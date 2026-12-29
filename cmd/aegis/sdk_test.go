@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -23,13 +22,7 @@ func TestExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	goExample := filepath.Join(t.TempDir(), "example")
-	if runtime.GOOS == "windows" {
-		goExample += ".exe"
-	}
-	if out, err := exec.Command("go", "build", "-o", goExample, "../../client/example").CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	goExample := build(t, "../../client/example")
 	i, olga := started(t)
 	olga.do("acme", "POST", "/api/v1/applications", m{"slug": "docs", "name": "Documents", "audience": "https://docs.test"}, nil)
 	olga.do("acme", "POST", "/api/v1/applications/docs/versions", m{"model": m{"types": m{"document": m{"relations": m{"owner": m{"subjects": []string{"user"}}}, "actions": m{"read": []string{"owner"}}}}}}, nil)

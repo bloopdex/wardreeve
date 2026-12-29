@@ -13,6 +13,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -36,6 +37,21 @@ type installation struct {
 	origin string // http:// or https:// and the host
 	ctx    context.Context
 }
+
+// build makes a program for a test. install gives the test a home directory of its own, where the
+// compiler would fetch every library again; so it gets the one from before.
+func build(t *testing.T, pkg string) string {
+	t.Helper()
+	exe := filepath.Join(t.TempDir(), filepath.Base(pkg)+".exe") // Windows wants the ending, others do not mind
+	c := exec.Command("go", "build", "-o", exe, pkg)
+	c.Env = environment
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	return exe
+}
+
+var environment = os.Environ()
 
 func install(t *testing.T, cert ...tls.Certificate) *installation {
 	t.Helper()

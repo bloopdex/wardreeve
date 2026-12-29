@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -103,13 +102,7 @@ func TestSAML(t *testing.T) {
 	carl.accept(links.FindString(i.letter("/t/corp/"))).sees("Keep your recovery codes")
 	carl.open("/t/corp/login").passkey().lands("/t/corp/console/")
 
-	exe := filepath.Join(t.TempDir(), "aegis-saml")
-	if runtime.GOOS == "windows" {
-		exe += ".exe"
-	}
-	if out, err := exec.Command("go", "build", "-o", exe, "../aegis-saml").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	exe := build(t, "../aegis-saml")
 	idp, sp := newBridge(t, exe), newBridge(t, exe)
 	idp.run(nil)
 	base := "http://" + i.host

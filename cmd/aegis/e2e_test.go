@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -14,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/bloopdex/aegis/client"
+
+	"github.com/jackc/pgx/v5"
 )
 
 type m = map[string]any
@@ -392,6 +395,29 @@ func TestFederation(t *testing.T) {
 	if olga.send(r).sees(`"location"`); olga.code != 200 {
 		t.Errorf("connect: %d", olga.code)
 	}
+	again := func(who *person, want int, what string) {
+		t.Helper()
+		r, _ := http.NewRequest("POST", base+"/t/acme/login/link/corp", nil)
+		r.Header.Set("Origin", base)
+		if who.send(r); who.code != want {
+			t.Errorf("connect %s: %d %s", what, who.code, who.page)
+		}
+	}
+	again(i.person(), 400, "without a session")
+	sql, err := pgx.Connect(t.Context(), os.Getenv("AEGIS_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sql.Close(context.Background())
+	for _, x := range []struct{ set, what string }{{"auth_time = now() - interval '2 hours'", "long after signing in"}, {"auth_time = now(), aal = 1", "without the second factor"}} {
+		if _, err := sql.Exec(t.Context(), "UPDATE sessions SET "+x.set); err != nil {
+			t.Fatal(err)
+		}
+		again(olga, 403, x.what)
+	}
+	// The console sends her here for the second factor; coming back without it would be a circle.
+	olga.open("/t/acme/login?level=2&to=x").sees(`value="olga"`).passkey().lands("/t/acme/console/")
+	again(olga, 200, "after signing in again")
 
 	// An answer that nobody asked for.
 	if i.person().open("/t/acme/login/callback/corp?code=x&state=y").code != 400 {

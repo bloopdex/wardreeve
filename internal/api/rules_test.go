@@ -1,0 +1,248 @@
+package api
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/google/uuid"
+)
+
+// Each of these is a guard that no other test noticed when it was switched off.
+
+// token gets a client's token for a resource.
+func (f *fix) token(sp *space, id, pass, resource string) string {
+	f.Helper()
+	form := url.Values{"grant_type": {"client_credentials"}, "resource": {resource}}
+	r := httptest.NewRequest("POST", "/token", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.SetBasicAuth(id, pass)
+	w := httptest.NewRecorder()
+	f.OAuth.Token(w, r, sp.site)
+	_, rest, _ := strings.Cut(w.Body.String(), `"access_token":"`)
+	t, _, ok := strings.Cut(rest, `"`)
+	if !ok {
+		f.Fatalf("no token: %d %s", w.Code, w.Body)
+	}
+	return t
+}
+
+func TestCallerRules(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	// What a page of another site can cause: the cookie, but not the header.
+	for _, method := range []string{"GET", "POST"} {
+		r := httptest.NewRequest(method, "/api/v1/groups", strings.NewReader(`{"name":"evil"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.AddCookie(&http.Cookie{Name: "sid", Value: sp.ownerSID})
+		w := httptest.NewRecorder()
+		if f.handler(w, r, sp.site); w.Code != 401 {
+			t.Errorf("%s with nothing but the cookie: %d", method, w.Code)
+		}
+	}
+
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/applications/docs", m{"audience": "https://docs.test"})
+	cl := f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications/docs/clients", m{"client_name": "S", "grant_types": []string{"client_credentials"}, "scopes": []string{"admin", "authz.check"}})
+	app, api := f.token(sp, cl.str("client_id"), cl.str("client_secret"), "https://docs.test"), f.token(sp, cl.str("client_id"), cl.str("client_secret"), sp.site.API())
+	f.no(sp, "auth Bearer "+app, "GET", "/api/v1/me", nil, 401, "invalid_token") // a token for the application, sent to Aegis
+	svc := f.service(sp, "docs", "authz.check")
+	ask := func(q m) answer { return f.call(sp, svc, "POST", "/api/v1/check", m{"requests": []any{q}}) }
+	about := q("", "read", "docs.document", "1")
+	about["token"] = api // a token for Aegis, sent to the application
+	if a := ask(about); a.status != 400 || a.str("code") != "invalid_subject_token" {
+		t.Error("another audience:", a.status, a.raw)
+	}
+	about["token"] = app
+	if a := ask(about); a.status != 200 {
+		t.Error("the right audience:", a.status, a.raw)
+	}
+	about["principal"] = sp.user.ID.String()
+	if a := ask(about); a.status != 400 || a.str("code") != "invalid" {
+		t.Error("a token and somebody else's name:", a.status, a.raw)
+	}
+
+	// Tokens for scripts.
+	good := func() m { return m{"name": "ci", "scopes": []string{"admin"}, "days": 1} }
+	for name, change := range map[string]m{"no name": {"name": ""}, "long name": {"name": strings.Repeat("x", 101)}, "no days": {"days": 0}, "many days": {"days": 367}, "no scopes": {"scopes": []string{}}, "unknown scope": {"scopes": []string{"openid"}}} {
+		in := good()
+		for k, v := range change {
+			in[k] = v
+		}
+		f.no(sp, sp.ownerSID, "POST", "/api/v1/me/tokens", in, 400, "invalid")
+		_ = name
+	}
+	bot := f.ok(sp, sp.ownerSID, "POST", "/api/v1/users", m{"username": "bot", "kind": "service"}).str("id")
+	f.no(sp, sp.ownerSID, "POST", "/api/v1/users/"+sp.user.ID.String()+"/tokens", good(), 400, "invalid") // a person's
+	f.ok(sp, sp.ownerSID, "POST", "/api/v1/users/"+bot+"/tokens", good())
+	tok := f.ok(sp, sp.ownerSID, "POST", "/api/v1/me/tokens", good()).str("token")
+	f.ok(sp, "auth Bearer "+tok, "GET", "/api/v1/users", nil)
+	f.no(sp, "auth Bearer "+tok, "POST", "/api/v1/users/"+bot+"/tokens", good(), 403, "forbidden") // a token that would outlive itself
+	if a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/me/tokens", nil); !strings.Contains(a.raw, "last_used_at") {
+		t.Error("nobody can see that a token is in use:", a.raw)
+	}
+
+	// The own activity shows that an administrator acted, not from where.
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.user.ID.String(), m{"name": "Ulf"})
+	f.ok(sp, sp.userSID, "PATCH", "/api/v1/me", m{"name": "Ulf U"})
+	for _, x := range f.ok(sp, sp.userSID, "GET", "/api/v1/me/activity", nil).items() {
+		row := x.(m)
+		if own := row["actor"] == "user:"+sp.user.ID.String(); own != (row["personal"] != nil) {
+			t.Error("activity:", row)
+		}
+	}
+
+	// A new address or number is not a proven one.
+	mia := f.ok(sp, sp.ownerSID, "POST", "/api/v1/users", m{"username": "mia", "phone": "+4915112345678", "phone_verified": true})
+	if a := f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+mia.str("id"), m{"phone": "+4915112345679"}); mia.body["phone_verified"] != true || a.body["phone_verified"] != false {
+		t.Error("phone:", mia.raw, a.raw)
+	}
+}
+
+func TestApplicationRules(t *testing.T) {
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	f.ok(sp, o, "POST", "/api/v1/applications", m{"slug": "pay", "name": "Pay"}) // without a policy
+	const docs = "/api/v1/applications/docs"
+	cl := f.ok(sp, o, "POST", docs+"/clients", m{"client_name": "S", "grant_types": []string{"client_credentials"}, "scopes": []string{"authz.check"}}).str("client_id")
+	many := make([]any, 1001)
+	for i := range many {
+		many[i] = tuple("docs.document:1", "viewer", "user:"+uuid.NewString())
+	}
+	for name, c := range map[string][3]any{
+		"own id":             {"POST", "/api/v1/applications", m{"slug": "x", "name": "x", "id": uuid.New()}},
+		"new short name":     {"PATCH", docs, m{"slug": "other"}},
+		"audience is us":     {"PATCH", docs, m{"audience": sp.site.Base}},
+		"overlap":            {"POST", docs + "/clients/" + cl + "/secret", m{"overlap_minutes": 7*24*60 + 1}},
+		"negative overlap":   {"POST", docs + "/clients/" + cl + "/secret", m{"overlap_minutes": -1}},
+		"another's type":     {"GET", docs + "/relations?object_type=pay.document", nil},
+		"tenant's roles":     {"GET", docs + "/relations?object_type=tenant", nil},
+		"too many relations": {"POST", docs + "/relations", m{"add": many}},
+		"full type":          {"DELETE", docs + "/objects/docs.document/1", nil},
+		"no policy":          {"GET", "/api/v1/applications/pay/permissions?type=document&id=1&principal=" + sp.user.ID.String(), nil},
+		"no such type":       {"GET", docs + "/permissions?type=nope&id=1&principal=" + sp.user.ID.String(), nil},
+		"signing algorithm":  {"POST", "/api/v1/keys/rotate", m{"alg": "none"}},
+		"role's place":       {"POST", "/api/v1/assignments", m{"role": "owner", "scope": m{"type": "planet", "id": "1"}, "subject": m{"type": "user", "id": sp.user.ID}}},
+	} {
+		if a := f.call(sp, o, c[0].(string), c[1].(string), c[2]); a.status != 400 || a.str("code") != "invalid" {
+			t.Errorf("%s: %d %s", name, a.status, a.raw)
+		}
+	}
+	f.no(sp, o, "PUT", docs+"/versions/0", m{"note": "x"}, 404, "not_found")
+	assign := func(tenant any) m {
+		return m{"role": "auditor", "scope": m{"type": "tenant", "id": tenant}, "subject": m{"type": "user", "id": sp.user.ID}}
+	}
+	f.no(sp, o, "POST", "/api/v1/assignments", assign(f.other.site.Tenant.ID), 404, "not_found")
+	f.ok(sp, o, "POST", "/api/v1/assignments", assign(sp.site.Tenant.ID))
+
+	// Searches of AuthZEN stay inside the applications.
+	for _, typ := range []string{"tenant", "pay.document"} {
+		if a := f.call(sp, o, "POST", "/access/v1/search/resource", m{"subject": m{"type": "user", "id": sp.user.ID}, "action": m{"name": "read"}, "resource": m{"type": typ}}); a.status != 400 {
+			t.Errorf("search in %s: %d %s", typ, a.status, a.raw)
+		}
+	}
+
+	// Who asked for access is shown to those who decide, and to nobody else.
+	f.ok(sp, o, "PUT", "/api/v1/roles/reader", m{"description": "", "permissions": []string{"tenant:users.read"}, "includes": []string{}, "settings": m{"requestable": true, "max_minutes": 60, "approvals": 1}})
+	mia := f.person(sp, "mia")
+	if a := f.call(sp, f.login(sp, mia, 2), "POST", "/api/v1/me/requests", m{"kind": "role", "role": "reader", "object": m{"type": "tenant", "id": sp.site.Tenant.ID}, "reason": "Quarterly audit", "minutes": 60}); a.status >= 300 {
+		t.Fatal(a.raw)
+	}
+	see := func(sid string) int { return len(f.ok(sp, sid, "GET", "/api/v1/requests", nil).items()) }
+	stranger := f.login(sp, f.person(sp, "sam"), 2)
+	if see(o) != 1 || see(stranger) != 0 {
+		t.Errorf("requests: the owner sees %d, a stranger %d", see(o), see(stranger))
+	}
+}
+
+func TestSCIMRules(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	tok := "auth Bearer " + f.ok(sp, sp.ownerSID, "POST", "/api/v1/me/tokens", m{"name": "x", "scopes": []string{"scim"}, "days": 1}).str("token")
+	bad := func(what, method, path string, body any, status int) {
+		t.Helper()
+		if a := f.call(sp, tok, method, path, body); a.status != status {
+			t.Errorf("%s: %d %s", what, a.status, a.raw)
+		}
+	}
+	const users, groups = "/scim/v2/Users", "/scim/v2/Groups"
+	bad("two values", "POST", users, `{"userName":"a"}{"userName":"b"}`, 400)
+	bad("no name", "POST", users, m{"displayName": "A"}, 400)
+	bad("empty name", "POST", users, m{"userName": ""}, 400)
+	bad("active is a word", "POST", users, m{"userName": "a", "active": "perhaps"}, 400)
+
+	a := f.ok(sp, tok, "POST", users, m{"userName": "ann", "externalId": "e1", "emails": []any{m{"value": "first@acme.test"}, m{"value": "main@acme.test", "primary": true}}, "phoneNumbers": []any{m{"value": "+49 (151) 123-45678"}}})
+	id := a.str("id")
+	path := users + "/" + id
+	if !strings.Contains(a.raw, "main@acme.test") || strings.Contains(a.raw, "first@") || !strings.Contains(a.raw, "+4915112345678") || a.str("externalId") != "e1" {
+		t.Error(a.raw)
+	}
+	bad("unknown operation", "PATCH", path, patchOp(m{"op": "move", "path": "displayName", "value": "x"}), 400)
+	bad("removal without a path", "PATCH", path, patchOp(m{"op": "remove", "value": m{"displayName": "x"}}), 400)
+	bad("name removed", "PATCH", path, patchOp(m{"op": "remove", "path": "userName"}), 400)
+	if a := f.ok(sp, tok, "PATCH", path, patchOp(m{"op": "remove", "path": "externalId", "value": "e1"}, m{"op": "remove", "path": "phoneNumbers"})); a.str("externalId") != "" || strings.Contains(a.raw, "phoneNumbers") {
+		t.Error("removed attributes:", a.raw)
+	}
+	// Whom SCIM made it may delete, with whatever rights they hold in applications.
+	f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications/docs/relations", m{"add": []any{tuple("docs.document:1", "owner", "user:"+id)}})
+
+	// A service account is no person.
+	bot := f.ok(sp, sp.ownerSID, "POST", "/api/v1/users", m{"username": "bot", "kind": "service"}).str("id")
+	bad("service account", "GET", users+"/"+bot, nil, 404)
+	bad("service account", "DELETE", users+"/"+bot, nil, 404)
+	if a := f.ok(sp, tok, "GET", users, nil); strings.Contains(a.raw, bot) || !strings.Contains(a.raw, id) {
+		t.Error("list of people:", a.raw)
+	}
+	if a := f.ok(sp, tok, "GET", users+"?count=1&startIndex=2", nil); a.body["itemsPerPage"] != 1.0 || a.body["startIndex"] != 2.0 || a.body["totalResults"].(float64) < 3 {
+		t.Error("a page:", a.raw)
+	}
+
+	// Members: once each, groups in groups, replaced, removed, and all removed.
+	inner := f.ok(sp, tok, "POST", groups, m{"displayName": "Inner"}).str("id")
+	g := f.ok(sp, tok, "POST", groups, m{"displayName": "Outer", "externalId": "g", "members": []any{m{"value": id}, m{"value": strings.ToUpper(id)}, m{"value": inner}}})
+	gp := groups + "/" + g.str("id")
+	members := func(want ...string) {
+		t.Helper()
+		a := f.ok(sp, tok, "GET", gp, nil)
+		list, _ := a.body["members"].([]any)
+		for _, w := range want {
+			if !strings.Contains(a.raw, w) {
+				t.Errorf("%s is missing: %s", w, a.raw)
+			}
+		}
+		if len(list) != len(want) || a.str("externalId") != "g" {
+			t.Errorf("want %d members: %s", len(want), a.raw)
+		}
+	}
+	members(id, inner)
+	f.in(sp, func(tx *db.Tx) error {
+		var n int
+		if err := tx.QueryRow(f.ctx, `SELECT count(*) FROM tuples WHERE tenant_id = $1 AND object_id = $2 AND subject_type = 'group' AND subject_id = $3`, tx.Tenant, g.str("id"), inner).Scan(&n); err != nil || n != 1 {
+			t.Error("a group in a group is stored as something else", n, err)
+		}
+		return nil
+	})
+	f.ok(sp, tok, "PATCH", gp, patchOp(m{"op": "replace", "path": "members", "value": m{"value": id}})) // one, not in a list
+	members(id)
+	bad("member without an id", "PATCH", gp, patchOp(m{"op": "add", "path": "members", "value": []any{m{"value": "ann"}}}), 400)
+	bad("attribute", "PATCH", gp, patchOp(m{"op": "replace", "path": "roles", "value": "x"}), 400)
+	f.ok(sp, tok, "PATCH", gp, patchOp(m{"op": "replace", "path": "displayName", "value": "Outside"}))
+	if a := f.ok(sp, tok, "GET", gp, nil); a.str("displayName") != "Outside" {
+		t.Error("a new name:", a.raw)
+	}
+	f.ok(sp, tok, "PATCH", gp, patchOp(m{"op": "remove", "path": "members"}))
+	members()
+
+	f.assign(sp, sp.user, "auditor", sp.tenant())
+	f.ok(sp, tok, "DELETE", path, nil)
+	f.in(sp, func(tx *db.Tx) error {
+		ts, err := authz.Find(f.ctx, tx, authz.Filter{Subject: authz.Ref{Type: "user", ID: id}, Limit: 10})
+		if len(ts) > 0 {
+			t.Error("a deleted person still has rights:", ts)
+		}
+		return err
+	})
+}

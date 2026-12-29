@@ -148,13 +148,7 @@ func TestKeycloak(t *testing.T) {
 	}
 
 	// Upstream over SAML, through the bridge.
-	exe := filepath.Join(t.TempDir(), "aegis-saml")
-	if runtime.GOOS == "windows" {
-		exe += ".exe"
-	}
-	if out, err := exec.Command("go", "build", "-o", exe, "../aegis-saml").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	exe := build(t, "../aegis-saml")
 	sp, pass := newBridge(t, exe), secret.Token()
 	sp.file("client", pass)
 	sp.file("idp.xml", k.get("/realms/corp/protocol/saml/descriptor"))
