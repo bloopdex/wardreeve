@@ -235,8 +235,8 @@ func Discard(ctx context.Context, tx *db.Tx, app uuid.UUID, n int) error {
 
 // Rejected carries the findings that stopped a version.
 type Rejected struct {
-	Problems []Problem
-	Failed   []Outcome
+	Problems []Problem `json:"problems"`
+	Failed   []Outcome `json:"failed"`
 }
 
 func (r Rejected) Error() string {

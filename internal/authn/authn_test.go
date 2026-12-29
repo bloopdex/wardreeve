@@ -215,6 +215,25 @@ func TestHashes(t *testing.T) {
 	}
 }
 
+// AN-03: an attempt that waited in line until the pause was over is still refused, because it was
+// not counted.
+func TestThrottleAfterWaiting(t *testing.T) {
+	f := setup(t, nil)
+	f.ok(reserve(f.ctx, f.DB, f.t, "k", 5))
+	done := make(chan error, 1)
+	f.do(func(tx *db.Tx) error {
+		if _, err := tx.Exec(f.ctx, `UPDATE throttles SET blocked_until = clock_timestamp() + interval '300 milliseconds' WHERE tenant_id = $1`, f.t); err != nil {
+			return err
+		}
+		go func() { done <- reserve(f.ctx, f.DB, f.t, "k", 5) }()
+		time.Sleep(600 * time.Millisecond)
+		return nil
+	})
+	if err := <-done; !isThrottled(err) {
+		t.Fatalf("an uncounted attempt was let through: %v", err)
+	}
+}
+
 // AN-03: every guess is counted, however many arrive together.
 func TestThrottleCountsParallelGuesses(t *testing.T) {
 	f := setup(t, nil)

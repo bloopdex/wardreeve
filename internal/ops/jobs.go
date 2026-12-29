@@ -1,0 +1,365 @@
+package ops
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/federation"
+	"github.com/bloopdex/aegis/internal/governance"
+	"github.com/bloopdex/aegis/internal/mail"
+	"github.com/bloopdex/aegis/internal/oauth"
+	"github.com/bloopdex/aegis/internal/safehttp"
+	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Worker does what does not belong to any request. Any number of instances may run one.
+type Worker struct {
+	OAuth *oauth.Server
+	Fed   *federation.Service
+	Gov   *governance.Service
+	Box   *secret.Box
+	Net   *safehttp.Client
+	Email mail.Sender // nil: messages wait
+	SMS   mail.Sender
+	Site  func(tenant.Tenant) oauth.Site
+
+	Delivered, Failed, GaveUp atomic.Int64
+	LastJobs                  atomic.Int64 // unix time of the last complete round
+}
+
+// Run works until ctx ends.
+func (w *Worker) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	wg.Go(func() { w.OAuth.Authz.RunLog(ctx) })
+	wg.Go(func() { every(ctx, time.Second, func() { w.report(ctx, "delivery", w.Deliver(ctx)) }) })
+	wg.Go(func() {
+		last := time.Time{}
+		every(ctx, time.Minute, func() {
+			hourly := time.Since(last) >= time.Hour
+			ran, err := w.Jobs(ctx, hourly)
+			w.report(ctx, "jobs", err)
+			if ran && hourly {
+				last = time.Now()
+			}
+		})
+	})
+	wg.Wait()
+}
+
+func (w *Worker) report(ctx context.Context, what string, err error) {
+	if err != nil && ctx.Err() == nil {
+		slog.ErrorContext(ctx, "background work failed", "work", what, "error", err)
+	}
+}
+
+func every(ctx context.Context, d time.Duration, fn func()) {
+	t := time.NewTicker(d)
+	defer t.Stop()
+	for {
+		fn()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+const jobLock = 748120932
+
+// Jobs runs one round of maintenance over all tenants, unless another instance is doing so. A
+// problem in one tenant does not keep the others waiting.
+func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
+	d := w.OAuth.DB
+	conn, err := d.Pool.Acquire(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Release()
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, jobLock).Scan(&ran); err != nil || !ran {
+		return false, err
+	}
+	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, jobLock)
+	ts, err := tenant.List(ctx, d)
+	if err != nil {
+		return true, err
+	}
+	ctx = authz.AsSystem(ctx)
+	var errs []error
+	for _, t := range ts {
+		steps := map[string]func() error{
+			"expire": func() error { return d.InTenant(ctx, t.ID, func(tx *db.Tx) error { return w.Gov.Expire(ctx, tx) }) },
+			"seal": func() error {
+				for {
+					n := 0
+					if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) (err error) { n, err = audit.Seal(ctx, tx); return err }); err != nil || n == 0 {
+						return err
+					}
+				}
+			},
+		}
+		if hourly {
+			steps["repair"] = func() error { return tenant.Repair(ctx, d, w.OAuth.Keys, t.ID) }
+			steps["keys"] = func() error {
+				return d.InTenant(ctx, t.ID, func(tx *db.Tx) error { return w.OAuth.Keys.Maintain(ctx, tx) })
+			}
+			steps["cleanup"] = func() error { return Cleanup(ctx, d, t) }
+			if t.Status == "active" {
+				steps["directories"] = func() error { return w.Fed.Sweep(ctx, t.ID) }
+			}
+		}
+		for name, run := range steps {
+			if err := run(); err != nil {
+				errs = append(errs, fmt.Errorf("tenant %s: %s: %w", t.Slug, name, err))
+			}
+		}
+	}
+	w.LastJobs.Store(time.Now().Unix())
+	return true, errors.Join(errs...)
+}
+
+// Cleanup deletes what has ended. Nothing here decides anything: every reader checks expiry itself.
+func Cleanup(ctx context.Context, d *db.DB, t tenant.Tenant) error {
+	days := t.Settings.Decisions.RetentionDays
+	if days == 0 {
+		days = 30
+	}
+	for _, q := range []string{
+		`DELETE FROM one_time_tokens WHERE tenant_id = $1 AND expires_at < now() - interval '1 day'`,
+		`DELETE FROM login_flows WHERE tenant_id = $1 AND expires_at < now()`,
+		`DELETE FROM device_codes WHERE tenant_id = $1 AND expires_at < now() - interval '1 day'`,
+		`DELETE FROM pushed_requests WHERE tenant_id = $1 AND expires_at < now() - interval '1 day'`,
+		`DELETE FROM seen_ids WHERE tenant_id = $1 AND expires_at < now()`,
+		`DELETE FROM access_tokens WHERE tenant_id = $1 AND expires_at < now()`,
+		`DELETE FROM auth_codes WHERE tenant_id = $1 AND expires_at < now() - interval '1 day'`,
+		`DELETE FROM refresh_tokens WHERE tenant_id = $1 AND expires_at < now()`,
+		`DELETE FROM grants WHERE tenant_id = $1 AND (expires_at < now() - interval '30 days' OR revoked_at < now() - interval '30 days')`,
+		`DELETE FROM sessions s WHERE tenant_id = $1 AND (expires_at < now() - interval '30 days' OR revoked_at < now() - interval '30 days')
+			AND NOT EXISTS (SELECT 1 FROM grants g WHERE g.tenant_id = $1 AND g.session_id = s.id AND g.offline AND g.revoked_at IS NULL AND g.expires_at > now())`,
+		`DELETE FROM throttles WHERE tenant_id = $1 AND last_at < now() - interval '30 days' AND blocked_until < now()`,
+		`DELETE FROM totps WHERE tenant_id = $1 AND confirmed_at IS NULL AND created_at < now() - interval '1 day'`,
+		`DELETE FROM api_tokens WHERE tenant_id = $1 AND expires_at < now() - interval '30 days'`,
+		`DELETE FROM changes WHERE tenant_id = $1 AND at < now() - interval '7 days'`,
+		`DELETE FROM outbox WHERE tenant_id = $1 AND done_at < now() - interval '30 days'`,
+	} {
+		if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) error { _, err := tx.Exec(ctx, q, tx.Tenant); return err }); err != nil {
+			return err
+		}
+	}
+	return d.InTenant(ctx, t.ID, func(tx *db.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM decision_log WHERE tenant_id = $1 AND at < now() - make_interval(days => $2)`, tx.Tenant, days)
+		return err
+	})
+}
+
+// ---------------------------------------------------------------- delivery
+
+type queued struct {
+	ID        uuid.UUID
+	Kind      string
+	Target    string
+	Payload   []byte
+	Attempts  int
+	CreatedAt time.Time
+}
+
+const maxAttempts = 12 // about two days
+
+// errFinal marks a refusal that a repetition will not change.
+var errFinal = errors.New("refused")
+
+// Deliver sends what is due. A message is claimed before it is sent and marked afterwards, so a
+// crash in between sends it again: receivers get everything at least once, with an ID to compare.
+func (w *Worker) Deliver(ctx context.Context) error {
+	var due []uuid.UUID
+	err := w.OAuth.DB.InPlatform(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT DISTINCT tenant_id FROM outbox WHERE done_at IS NULL AND next_at <= now()`)
+		if err != nil {
+			return err
+		}
+		due, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		return err
+	})
+	if err != nil || len(due) == 0 {
+		return err
+	}
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for _, t := range due { // each tenant gets a turn, so that a slow receiver only delays its own
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			for range 20 {
+				if more, err := w.one(ctx, t); err != nil || !more {
+					w.report(ctx, "delivery", err)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	return nil
+}
+
+func (w *Worker) one(ctx context.Context, t uuid.UUID) (more bool, err error) {
+	var q []queued
+	d := w.OAuth.DB
+	if err := d.InTenant(ctx, t, func(tx *db.Tx) (err error) {
+		q, err = db.All[queued](ctx, tx, `UPDATE outbox SET attempts = attempts + 1, next_at = now() + make_interval(secs => least(20 * power(3, attempts), 21600))
+			WHERE tenant_id = $1 AND id = (SELECT id FROM outbox WHERE tenant_id = $1 AND done_at IS NULL AND next_at <= now() ORDER BY next_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+			RETURNING id, kind, target, payload, attempts, created_at`, tx.Tenant)
+		return err
+	}); err != nil || len(q) == 0 {
+		return false, err
+	}
+	m := q[0]
+	sendCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	sendErr := w.send(sendCtx, t, m)
+	cancel()
+	if ctx.Err() != nil {
+		return false, ctx.Err() // stopped, not refused
+	}
+	set, note := `next_at = next_at`, ""
+	switch {
+	case sendErr == nil:
+		w.Delivered.Add(1)
+		set = `done_at = now(), payload = '{}'`
+	case errors.Is(sendErr, errFinal) || m.Attempts >= maxAttempts:
+		w.GaveUp.Add(1)
+		slog.WarnContext(ctx, "message given up", "tenant", t, "kind", m.Kind, "id", m.ID, "attempts", m.Attempts, "error", sendErr)
+		set, note = `done_at = now(), payload = '{}'`, sendErr.Error()
+	default:
+		w.Failed.Add(1)
+		note = sendErr.Error()
+	}
+	if len(note) > 500 {
+		note = note[:500]
+	}
+	return true, d.InTenant(ctx, t, func(tx *db.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE outbox SET `+set+`, error = $3 WHERE tenant_id = $1 AND id = $2`, tx.Tenant, m.ID, strings.ToValidUTF8(note, "?"))
+		return err
+	})
+}
+
+func (w *Worker) send(ctx context.Context, t uuid.UUID, m queued) error {
+	switch m.Kind {
+	case "email", "sms":
+		if time.Since(m.CreatedAt) > 3*24*time.Hour {
+			return fmt.Errorf("%w: too old", errFinal)
+		}
+		sender := w.Email
+		if m.Kind == "sms" {
+			sender = w.SMS
+		}
+		if sender == nil {
+			return errors.New("no " + m.Kind + " delivery is configured")
+		}
+		msg, err := mail.Unseal(ctx, w.Box, t, m.ID, m.Payload)
+		if err != nil {
+			return err
+		}
+		return sender.Send(ctx, msg)
+	case "logout":
+		var p struct{ Sub, Sid string }
+		if err := json.Unmarshal(m.Payload, &p); err != nil {
+			return err
+		}
+		var address, token string
+		if err := w.OAuth.DB.InTenant(ctx, t, func(tx *db.Tx) error {
+			ten, err := tenant.Get(ctx, tx)
+			if err != nil {
+				return err
+			}
+			address, token, err = w.OAuth.LogoutToken(ctx, tx, w.Site(ten).Issuer(), m.Target, p.Sub, p.Sid)
+			return err
+		}); err != nil || address == "" {
+			return err
+		}
+		return w.post(ctx, address, "application/x-www-form-urlencoded", []byte(url.Values{"logout_token": {token}}.Encode()), nil)
+	case "webhook":
+		var hook struct {
+			URL     string
+			Secret  []byte
+			Enabled bool
+		}
+		if err := w.OAuth.DB.InTenant(ctx, t, func(tx *db.Tx) (err error) {
+			hook, err = db.One[struct {
+				URL     string
+				Secret  []byte
+				Enabled bool
+			}](ctx, tx, `SELECT url, secret, enabled FROM webhooks WHERE tenant_id = $1 AND id = $2::uuid`, tx.Tenant, m.Target)
+			return err
+		}); errors.Is(err, db.ErrNotFound) || err == nil && !hook.Enabled {
+			return nil // removed or switched off since
+		} else if err != nil {
+			return err
+		}
+		plain, err := w.Box.Open(ctx, "webhook", t, m.Target, hook.Secret)
+		if err != nil {
+			return err
+		}
+		now := strconv.FormatInt(time.Now().Unix(), 10)
+		var e struct{ ID string }
+		if err := json.Unmarshal(m.Payload, &e); err != nil {
+			return err
+		}
+		return w.post(ctx, hook.URL, "application/json", m.Payload, map[string]string{"webhook-id": e.ID, "webhook-timestamp": now, "webhook-signature": SignWebhook(plain, e.ID, now, m.Payload)})
+	}
+	return fmt.Errorf("%w: unknown kind %q", errFinal, m.Kind)
+}
+
+func (w *Worker) post(ctx context.Context, address, typ string, body []byte, headers map[string]string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", typ)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	status, _, _, err := w.Net.Do(req)
+	if err != nil {
+		return err
+	}
+	if status == http.StatusBadRequest || status == http.StatusGone {
+		return fmt.Errorf("%w: %s answered with status %d", errFinal, address, status)
+	}
+	if status < 200 || status > 299 {
+		return fmt.Errorf("%s answered with status %d", address, status)
+	}
+	return nil
+}
+
+// SignWebhook makes the signature of the Standard Webhooks specification, version 1. key is the
+// token as stored; receivers hold it as WebhookSecret writes it.
+func SignWebhook(key []byte, id, timestamp string, body []byte) string {
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte(id + "." + timestamp + "."))
+	m.Write(body)
+	return "v1," + base64.StdEncoding.EncodeToString(m.Sum(nil))
+}
+
+// WebhookSecret writes a webhook's key the way libraries for Standard Webhooks expect it.
+func WebhookSecret(token string) string {
+	return "whsec_" + base64.StdEncoding.EncodeToString([]byte(token))
+}

@@ -73,21 +73,27 @@ func AtLeast(have, want string) bool {
 // decision was made; callers must refuse.
 func (e *Engine) Check(ctx context.Context, tenant uuid.UUID, reqs []Request, opt Options) ([]Decision, error) {
 	var out []Decision
-	err := e.DB.Snapshot(ctx, tenant, func(tx *db.Tx) (err error) {
-		out, err = e.CheckTx(ctx, tx, reqs, opt)
+	err := e.DB.Consistent(ctx, tenant, func(tx *db.Tx) (err error) {
+		out, err = e.Decide(ctx, tx, reqs, opt)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+	return out, nil
+}
+
+// Decide is Check inside an existing transaction, which must be a single snapshot. Permits that a
+// policy wants recorded are recorded in the same transaction: without the record there is no permit.
+func (e *Engine) Decide(ctx context.Context, tx *db.Tx, reqs []Request, opt Options) ([]Decision, error) {
+	out, err := e.CheckTx(ctx, tx, reqs, opt)
+	if err != nil {
+		return nil, err
+	}
 	for i, d := range out {
 		if d.audit {
-			// The policy demands a record. Without one there is no permit.
-			err := e.DB.InTenant(ctx, tenant, func(tx *db.Tx) error {
-				return audit.Record(ctx, tx, audit.Event{Type: "decision.allowed", Actor: "user:" + reqs[i].Principal, Target: reqs[i].Resource.String(),
-					Data: map[string]any{"action": reqs[i].Action, "policy_version": d.Version, "client": reqs[i].Session.Client}})
-			})
-			if err != nil {
+			if err := audit.Record(ctx, tx, audit.Event{Type: "decision.allowed", Actor: "user:" + reqs[i].Principal, Target: reqs[i].Resource.String(),
+				Data: map[string]any{"action": reqs[i].Action, "policy_version": d.Version, "client": reqs[i].Session.Client}}); err != nil {
 				return nil, err
 			}
 		}
@@ -95,7 +101,7 @@ func (e *Engine) Check(ctx context.Context, tenant uuid.UUID, reqs []Request, op
 	return out, nil
 }
 
-// CheckTx is Check inside an existing transaction.
+// CheckTx answers without recording. It serves Aegis's own permission checks, lists and previews.
 func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Options) ([]Decision, error) {
 	out := make([]Decision, len(reqs))
 	fail := func(result, reason, detail, rev string) {

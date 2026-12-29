@@ -1,0 +1,667 @@
+// Package api serves the management and decision API of a tenant. Every endpoint is an entry in one
+// table that names the permission it needs; the OpenAPI description comes from the same table.
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/authn"
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/directory"
+	"github.com/bloopdex/aegis/internal/federation"
+	"github.com/bloopdex/aegis/internal/governance"
+	"github.com/bloopdex/aegis/internal/oauth"
+	"github.com/bloopdex/aegis/internal/safehttp"
+	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/aegis/internal/session"
+	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/google/uuid"
+)
+
+// Server holds what the endpoints need.
+type Server struct {
+	OAuth     *oauth.Server // with the database, keys, authentication and the decision engine
+	Fed       *federation.Service
+	Gov       *governance.Service
+	Box       *secret.Box
+	Net       *safehttp.Client
+	LookupTXT func(context.Context, string) ([]string, error)
+	SiteOf    func(tenant.Tenant) oauth.Site // the address of another tenant
+	Version   string
+
+	routes []Route
+	mux    *http.ServeMux
+}
+
+// Route is one endpoint.
+type Route struct {
+	Method, Path string
+	// Need is the permission: "tenant:users.read", or with a path parameter "application:write" and
+	// "group:read". Alternatives are separated by "|". Empty: any signed-in caller. "body": what the
+	// request names decides, and the handler checks it.
+	Need    string
+	Scope   string // of an access token; empty: admin
+	Summary string
+	Browser bool // only from a browser session: these change how the caller signs in
+	Fresh   bool // a browser session must have signed in within the last hour
+	NoTx    bool // the handler talks to the network, or to other tenants, and opens transactions itself
+	Created bool // answers 201
+	Snap    bool // everything is read from one snapshot, for decisions
+
+	in, out reflect.Type
+	run     func(*Call, any) (any, error)
+}
+
+// Call is one authenticated request.
+type Call struct {
+	context.Context
+	*Server
+	Tx     *db.Tx
+	Site   oauth.Site
+	Caller Caller
+	App    authz.App       // of a path with {app}
+	Group  directory.Group // of a path with {group}
+	r      *http.Request
+}
+
+// Caller is who sent a request, and what is known about their sign-in.
+type Caller struct {
+	User   uuid.UUID
+	Client string // ID of the OAuth client, if any
+	App    string // slug of that client's application, or of the API token's
+	Scopes []string
+	Auth   authz.Session
+	Sess   *session.Session // of a browser
+	Token  bool             // an API token
+}
+
+func route[I, O any](method, path, need, summary string, fn func(*Call, I) (O, error), more ...func(*Route)) Route {
+	r := Route{Method: method, Path: path, Need: need, Summary: summary, in: reflect.TypeFor[I](), out: reflect.TypeFor[O](),
+		run: func(c *Call, in any) (any, error) { return fn(c, *in.(*I)) }}
+	for _, m := range more {
+		m(&r)
+	}
+	return r
+}
+
+func scope(s string) func(*Route) { return func(r *Route) { r.Scope = s } }
+func browser(r *Route)            { r.Browser, r.Fresh = true, true }
+func fresh(r *Route)              { r.Fresh = true }
+func noTx(r *Route)               { r.NoTx = true }
+func created(r *Route)            { r.Created = true }
+func snap(r *Route)               { r.Snap = true }
+
+type none struct{}
+
+// Page is part of a list. Next is the "after" value of the next page.
+type Page[T any] struct {
+	Items []T    `json:"items"`
+	Next  string `json:"next,omitempty"`
+}
+
+func page[T any](items []T, limit int, key func(T) string) Page[T] {
+	p := Page[T]{Items: items}
+	if len(items) == limit && limit > 0 {
+		p.Next = key(items[limit-1])
+	}
+	return p
+}
+
+func all[T any](items []T, err error) (Page[T], error) {
+	if items == nil {
+		items = []T{}
+	}
+	return Page[T]{Items: items}, err
+}
+
+func limited(n int) int {
+	if n <= 0 {
+		return 50
+	}
+	return min(n, 500)
+}
+
+// ---------------------------------------------------------------- errors
+
+// Problem is an error answer (RFC 9457).
+type Problem struct {
+	Type     string             `json:"type"`
+	Title    string             `json:"title"`
+	Status   int                `json:"status"`
+	Code     string             `json:"code"`
+	Detail   string             `json:"detail,omitempty"`
+	Required []authz.Obligation `json:"required,omitempty"` // what would turn a refusal into a permit
+	Findings any                `json:"findings,omitempty"` // of a policy version
+}
+
+func (p Problem) Error() string { return p.Code + ": " + p.Detail }
+
+func problem(status int, code, detail string) Problem {
+	return Problem{Type: "about:blank", Title: http.StatusText(status), Status: status, Code: code, Detail: detail}
+}
+
+func bad(f string, a ...any) error { return problem(400, "invalid", fmt.Sprintf(f, a...)) }
+
+// problemOf translates the errors of the services. Everything unknown is a 503 without details:
+// the caller was not served, and the reason is in the log.
+func problemOf(err error) Problem {
+	var p Problem
+	var inv authz.Invalid
+	var rej authz.Rejected
+	var sod authz.ErrConflict
+	var wait authn.ErrThrottled
+	var oe *oauth.Error
+	switch {
+	case errors.As(err, &p):
+		return p
+	case errors.Is(err, directory.ErrTaken):
+		return problem(409, "taken", err.Error())
+	case errors.As(err, &rej):
+		p = problem(422, "policy_rejected", err.Error())
+		p.Findings = rej
+		return p
+	case errors.As(err, &sod):
+		return problem(409, "separation_of_duties", err.Error())
+	case errors.As(err, &inv):
+		return problem(400, "invalid", inv.Msg)
+	case errors.Is(err, db.ErrNotFound):
+		return problem(404, "not_found", "There is no such object.")
+	case errors.Is(err, authz.ErrEscalation):
+		return problem(403, "escalation", err.Error())
+	case errors.Is(err, governance.ErrNotApprover):
+		return problem(403, "forbidden", err.Error())
+	case errors.Is(err, authz.ErrLastOwner):
+		return problem(409, "last_owner", err.Error())
+	case errors.Is(err, authn.ErrWrong):
+		return problem(400, "wrong", err.Error())
+	case errors.As(err, &wait), errors.Is(err, authn.ErrBusy):
+		return problem(429, "too_many_attempts", err.Error())
+	case errors.As(err, &oe):
+		return problem(oe.Status, oe.Code, oe.Desc)
+	}
+	return problem(503, "unavailable", "The request could not be carried out. Nothing was changed.")
+}
+
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	p := problemOf(err)
+	if p.Status >= 500 {
+		slog.ErrorContext(r.Context(), "api request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+	}
+	if p.Status == http.StatusUnauthorized {
+		oauth.Challenge(w, &oauth.Error{Code: p.Code, Desc: p.Detail, Status: p.Status})
+	}
+	reply(w, "application/problem+json", p.Status, p)
+}
+
+func reply(w http.ResponseWriter, typ string, status int, v any) {
+	w.Header().Set("Content-Type", typ)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	enc.Encode(v)
+}
+
+// ---------------------------------------------------------------- authentication
+
+// caller finds out who sent the request: a browser session, an access token for this API, or an
+// API token.
+func (s *Server) caller(ctx context.Context, tx *db.Tx, r *http.Request, site oauth.Site) (Caller, error) {
+	unknown := problem(401, "invalid_token", "Sign in, or send a valid access token.")
+	h := r.Header.Get("Authorization")
+	if h == "" {
+		// Other sites can make a browser send the cookie, but not this header: CORS does not allow it.
+		if r.Header.Get("X-Requested-With") == "" {
+			return Caller{}, unknown
+		}
+		sess, err := s.OAuth.UI.Session(r, tx)
+		if err != nil {
+			return Caller{}, err
+		}
+		if sess == nil {
+			return Caller{}, unknown
+		}
+		return Caller{User: sess.UserID, Sess: sess, Scopes: []string{oauth.ScopeAdmin},
+			Auth: authz.Session{AAL: sess.AAL, AMR: sess.AMR, AuthAt: sess.AuthTime, Risk: sess.Risk, Present: true}}, nil
+	}
+	if _, token, _ := strings.Cut(h, " "); strings.HasPrefix(token, "agt_") {
+		t, err := db.All[struct {
+			ID, UserID uuid.UUID
+			Scopes     []string
+			Stale      bool
+		}](ctx, tx, `SELECT t.id, t.user_id, t.scopes, coalesce(t.last_used_at < now() - interval '1 hour', true) AS stale FROM api_tokens t JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.user_id
+			WHERE t.tenant_id = $1 AND t.hash = $2 AND t.revoked_at IS NULL AND t.expires_at > now() AND u.status = 'active'`, tx.Tenant, secret.Hash(token))
+		if err != nil {
+			return Caller{}, err
+		}
+		if len(t) == 0 {
+			return Caller{}, unknown
+		}
+		if t[0].Stale {
+			if _, err := tx.Exec(ctx, `UPDATE api_tokens SET last_used_at = now() WHERE tenant_id = $1 AND id = $2`, tx.Tenant, t[0].ID); err != nil {
+				return Caller{}, err
+			}
+		}
+		return Caller{User: t[0].UserID, Scopes: t[0].Scopes, Token: true}, nil
+	}
+	c, err := s.OAuth.Bearer(ctx, tx, r, site, site.Base+r.URL.Path)
+	if err != nil {
+		return Caller{}, err
+	}
+	user, err := uuid.Parse(c.Subject)
+	if c.Audience != site.API() || err != nil {
+		return Caller{}, unknown // a token for an application must not work here
+	}
+	cl, err := oauth.GetClient(ctx, tx, c.Client)
+	if err != nil {
+		return Caller{}, err
+	}
+	out := Caller{User: user, Client: c.Client, App: cl.AppSlug, Scopes: strings.Fields(c.Scope), Auth: authz.Session{Client: c.Client}}
+	if c.AuthTime > 0 {
+		out.Auth = authz.Session{AAL: c.AAL(), AMR: c.AMR, AuthAt: time.Unix(c.AuthTime, 0), Client: c.Client, Present: true}
+	}
+	return out, nil
+}
+
+// ---------------------------------------------------------------- permission
+
+// may checks a management permission of the caller.
+func (c *Call) may(permission string, on authz.Ref) error {
+	ok, err := c.can(permission, on)
+	if err != nil || ok {
+		return err
+	}
+	return problem(403, "forbidden", "This needs the permission "+permission+" on "+on.String()+".")
+}
+
+func (c *Call) can(permission string, on authz.Ref) (bool, error) {
+	if m := c.Site.Tenant.Settings.Login.MFA; c.Caller.Auth.Present && c.Caller.Auth.AAL < 2 && m != "optional" {
+		p := problem(403, "step_up_required", "Administration needs a sign-in with a second factor.")
+		p.Required = []authz.Obligation{{Kind: "require_aal", Args: []string{"2"}}}
+		return false, p
+	}
+	_, action, _ := strings.Cut(permission, ":")
+	req := []authz.Request{{Principal: c.Caller.User.String(), Action: action, Resource: authz.Resource{Ref: on}, Session: c.Caller.Auth}}
+	ds, err := c.OAuth.Authz.CheckTx(c, c.Tx, req, authz.Options{})
+	if err != nil {
+		return false, err
+	}
+	c.OAuth.Authz.Log(c.Tx.Tenant, req, ds, false, false)
+	return ds[0].Allowed, nil
+}
+
+func (c *Call) tenant() authz.Ref { return authz.Ref{Type: "tenant", ID: c.Site.Tenant.ID.String()} }
+
+// allowed checks what the route needs.
+func (c *Call) allowed(rt *Route) error {
+	want := rt.Scope
+	if want == "" {
+		want = oauth.ScopeAdmin
+	}
+	if !slices.Contains(c.Caller.Scopes, want) && !slices.Contains(c.Caller.Scopes, oauth.ScopeAdmin) {
+		return problem(403, "insufficient_scope", "The access token needs the scope "+want+".")
+	}
+	if rt.Browser && c.Caller.Sess == nil {
+		return problem(403, "browser_only", "Sign-in methods can only be changed on the account page.")
+	}
+	if rt.Fresh && c.Caller.Sess != nil && time.Since(c.Caller.Sess.AuthTime) > time.Hour {
+		p := problem(403, "step_up_required", "Confirm that it is you: sign in again.")
+		p.Required = []authz.Obligation{{Kind: "reauthenticate", Args: []string{"3600"}}}
+		return p
+	}
+	if rt.Need == "" || rt.Need == "body" {
+		return nil
+	}
+	var last error
+	for need := range strings.SplitSeq(rt.Need, "|") {
+		on := c.tenant()
+		switch typ, _, _ := strings.Cut(need, ":"); typ {
+		case "application":
+			on = authz.Ref{Type: "application", ID: c.App.ID.String()}
+		case "group":
+			on = authz.Ref{Type: "group", ID: c.Group.ID.String()}
+		}
+		if last = c.may(need, on); last == nil {
+			return nil
+		}
+	}
+	return last
+}
+
+// ---------------------------------------------------------------- serving
+
+// Handler builds the API. Its paths start at the tenant's base address.
+func (s *Server) Handler() func(http.ResponseWriter, *http.Request, oauth.Site) {
+	s.routes = slices.Concat(s.me(), s.directory(), s.access(), s.applications(), s.decisions(), s.administration())
+	s.mux = http.NewServeMux()
+	doc := s.openapi()
+	for i := range s.routes {
+		rt := &s.routes[i]
+		s.mux.HandleFunc(rt.Method+" "+rt.Path, func(w http.ResponseWriter, r *http.Request) { s.serve(rt, w, r) })
+	}
+	s.scim()
+	s.mux.HandleFunc("GET /.well-known/authzen-configuration", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, "application/json", 200, zenMetadata(r.Context().Value(siteKey{}).(oauth.Site).Base))
+	})
+	s.mux.HandleFunc("GET /api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) { reply(w, "application/json", 200, doc) })
+	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		s.fail(w, r, problem(404, "not_found", "There is no such endpoint, or not with this method."))
+	})
+	return func(w http.ResponseWriter, r *http.Request, site oauth.Site) {
+		// Callers with a token may live on any origin. The session cookie does not come along then.
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Expose-Headers", "WWW-Authenticate, X-Authz-Revision, X-Request-Id, Retry-After")
+		if r.Method == http.MethodOptions {
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, DPoP")
+			w.Header().Set("Access-Control-Max-Age", "3600")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		s.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), siteKey{}, site)))
+	}
+}
+
+type siteKey struct{}
+
+// Routes lists the endpoints, for tests and documentation.
+func (s *Server) Routes() []Route { return s.routes }
+
+const maxBody = 4 << 20
+
+func (s *Server) serve(rt *Route, w http.ResponseWriter, r *http.Request) {
+	in := reflect.New(rt.in).Interface()
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	unread := decode(r, in) // before the transaction, which must not wait for a slow sender
+	var out any
+	var revision string
+	begin := s.OAuth.DB.InTenant
+	if rt.Snap {
+		begin = s.OAuth.DB.Consistent
+	}
+	err := s.do(begin, r, func(c *Call) (err error) {
+		if err := c.resolve(); err != nil {
+			return err
+		}
+		if err := c.allowed(rt); err != nil {
+			return err
+		}
+		if unread != nil {
+			return unread
+		}
+		if rt.NoTx {
+			return nil
+		}
+		if out, err = rt.run(c, in); err != nil {
+			return err
+		}
+		revision, err = c.revision()
+		return err
+	}, func(c *Call) (err error) {
+		if rt.NoTx {
+			c.Tx = nil
+			out, err = rt.run(c, in)
+		}
+		return err
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if revision != "" {
+		w.Header().Set("X-Authz-Revision", revision)
+	}
+	status := http.StatusOK
+	if rt.Created {
+		status = http.StatusCreated
+	}
+	if f, ok := out.(stream); ok {
+		f(w)
+	} else if rt.out == reflect.TypeFor[none]() {
+		w.WriteHeader(http.StatusNoContent)
+	} else {
+		reply(w, "application/json", status, out)
+	}
+}
+
+// stream is an answer that is not JSON.
+type stream func(http.ResponseWriter)
+
+// do authenticates a request and runs in inside the tenant's transaction, then after outside of it.
+func (s *Server) do(begin func(context.Context, uuid.UUID, func(*db.Tx) error) error, r *http.Request, in, after func(*Call) error) error {
+	site := r.Context().Value(siteKey{}).(oauth.Site)
+	var c *Call
+	err := begin(r.Context(), site.Tenant.ID, func(tx *db.Tx) error {
+		who, err := s.caller(r.Context(), tx, r, site)
+		if err != nil {
+			return err
+		}
+		ctx := audit.WithOrigin(r.Context(), "user:"+who.User.String(), audit.IP(r.Context()), audit.Agent(r.Context()))
+		c = &Call{Context: ctx, Server: s, Tx: tx, Site: site, Caller: who, r: r}
+		return in(c)
+	})
+	if err != nil || after == nil {
+		return err
+	}
+	return after(c)
+}
+
+// revision is the consistency token of a change, for a later check that must see it (DA-02).
+func (c *Call) revision() (string, error) {
+	if c.Tx.Revision == 0 {
+		return "", nil
+	}
+	var epoch int
+	err := c.Tx.QueryRow(c, `SELECT epoch FROM tenants WHERE id = $1`, c.Tx.Tenant).Scan(&epoch)
+	return authz.Revision(c.Tx.Tenant, epoch, c.Tx.Revision), err
+}
+
+// resolve loads the application or group that the path names, by ID or short name.
+func (c *Call) resolve() (err error) {
+	if v := c.r.PathValue("app"); v != "" {
+		if c.App, err = findApp(c, c.Tx, v); err != nil {
+			return err
+		}
+	}
+	if v := c.r.PathValue("group"); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return db.ErrNotFound
+		}
+		if c.Group, err = directory.GetGroup(c, c.Tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func findApp(ctx context.Context, tx *db.Tx, v string) (authz.App, error) {
+	id, err := uuid.Parse(v)
+	if err != nil {
+		ids, err := db.Column[uuid.UUID](ctx, tx, `SELECT id FROM applications WHERE tenant_id = $1 AND slug = $2`, tx.Tenant, v)
+		if err != nil {
+			return authz.App{}, err
+		}
+		if len(ids) == 0 {
+			return authz.App{}, db.ErrNotFound
+		}
+		id = ids[0]
+	}
+	return authz.GetApp(ctx, tx, id)
+}
+
+// ---------------------------------------------------------------- input
+
+// decode fills in from the body, then the fields tagged path and query from the address.
+func decode(r *http.Request, in any) error {
+	v := reflect.ValueOf(in).Elem()
+	if hasBody(v.Type()) {
+		if err := strict(r.Body, in); err != nil {
+			return err
+		}
+	}
+	q := r.URL.Query()
+	known := []string{}
+	for i := range v.NumField() {
+		f := v.Type().Field(i)
+		if n := f.Tag.Get("path"); n != "" {
+			if err := set(v.Field(i), r.PathValue(n)); err != nil {
+				return db.ErrNotFound // an ID that cannot exist
+			}
+		}
+		if n := f.Tag.Get("query"); n != "" {
+			known = append(known, n)
+			if s := q.Get(n); s != "" {
+				if err := set(v.Field(i), s); err != nil {
+					return bad("the query parameter %s is not valid", n)
+				}
+			}
+		}
+	}
+	for n := range q {
+		if !slices.Contains(known, n) {
+			return bad("unknown query parameter %s", n)
+		}
+	}
+	return nil
+}
+
+// strict reads one JSON value and refuses unknown fields: a misspelled setting must not pass silently.
+func strict(r io.Reader, v any) error {
+	d := json.NewDecoder(r)
+	d.DisallowUnknownFields()
+	d.UseNumber() // whole numbers beyond 2^53 stay exact
+	err := d.Decode(v)
+	if err == nil {
+		if _, more := d.Token(); more != io.EOF {
+			err = errors.New("more than one value")
+		}
+	}
+	if err == io.EOF {
+		return bad("the request needs a JSON body")
+	}
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		return problem(413, "too_large", "The request body is larger than "+strconv.Itoa(maxBody>>20)+" MiB.")
+	}
+	if err != nil {
+		return bad("the body is not valid: %s", strings.TrimPrefix(err.Error(), "json: "))
+	}
+	return nil
+}
+
+func inAddress(f reflect.StructField) bool {
+	return f.Tag.Get("path") != "" || f.Tag.Get("query") != ""
+}
+
+func hasBody(t reflect.Type) bool {
+	for i := range t.NumField() {
+		if !inAddress(t.Field(i)) {
+			return true
+		}
+	}
+	return false
+}
+
+func set(v reflect.Value, s string) error {
+	if v.Kind() == reflect.Pointer {
+		v.Set(reflect.New(v.Type().Elem()))
+		v = v.Elem()
+	}
+	if u, ok := v.Addr().Interface().(encoding.TextUnmarshaler); ok {
+		return u.UnmarshalText([]byte(s))
+	}
+	switch v.Kind() {
+	case reflect.Int:
+		n, err := strconv.Atoi(s)
+		v.SetInt(int64(n))
+		return err
+	case reflect.Bool:
+		b, err := strconv.ParseBool(s)
+		v.SetBool(b)
+		return err
+	default:
+		v.SetString(s)
+		return nil
+	}
+}
+
+// Merge is a JSON Merge Patch (RFC 7396) for a T: absent fields stay, null removes.
+type Merge[T any] struct{ raw json.RawMessage }
+
+func (m *Merge[T]) UnmarshalJSON(b []byte) error { m.raw = slices.Clone(b); return nil }
+func (Merge[T]) of() reflect.Type                { return reflect.TypeFor[T]() }
+
+// has reports whether the patch names a field.
+func (m Merge[T]) has(field string) bool {
+	var f map[string]json.RawMessage
+	json.Unmarshal(m.raw, &f)
+	_, ok := f[field]
+	return ok
+}
+
+// Into applies the patch to a value.
+func (m Merge[T]) Into(old T) (out T, err error) {
+	var a, b any
+	x, err := json.Marshal(old)
+	if err != nil {
+		return out, err
+	}
+	exact := func(raw []byte, v any) error {
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.UseNumber()
+		return d.Decode(v)
+	}
+	if err := errors.Join(exact(x, &a), exact(m.raw, &b)); err != nil {
+		return out, bad("the body is not valid JSON")
+	}
+	if _, ok := b.(map[string]any); !ok {
+		return out, bad("the body must be a JSON object")
+	}
+	if x, err = json.Marshal(mergePatch(a, b)); err != nil {
+		return out, err
+	}
+	return out, strict(bytes.NewReader(x), &out)
+}
+
+func mergePatch(target, patch any) any {
+	p, ok := patch.(map[string]any)
+	if !ok {
+		return patch
+	}
+	t, ok := target.(map[string]any)
+	if !ok {
+		t = map[string]any{}
+	}
+	for k, v := range p {
+		if v == nil {
+			delete(t, k)
+		} else {
+			t[k] = mergePatch(t[k], v)
+		}
+	}
+	return t
+}
+
+// systemTenant reports whether the request came in for the platform's own tenant.
+func (c *Call) systemTenant() error {
+	if c.Site.Tenant.Slug != tenant.System {
+		return problem(404, "not_found", "Tenants are managed in the tenant "+tenant.System+".")
+	}
+	return nil
+}

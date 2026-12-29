@@ -428,7 +428,7 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 
 // forgive takes back the attempt that a success had counted against a network.
 func forgive(ctx context.Context, tx *db.Tx, key string) error {
-	_, err := tx.Exec(ctx, `UPDATE throttles SET fails = greatest(0, fails - 1), blocked_until = now() WHERE tenant_id = $1 AND key = $2`, tx.Tenant, key)
+	_, err := tx.Exec(ctx, `UPDATE throttles SET fails = greatest(0, fails - 1), blocked_until = 'epoch' WHERE tenant_id = $1 AND key = $2`, tx.Tenant, key)
 	return err
 }
 

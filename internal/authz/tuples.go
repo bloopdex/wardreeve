@@ -308,7 +308,7 @@ func (e *Engine) Withdraw(ctx context.Context, tx *db.Tx, ts []Tuple) error {
 				return err
 			}
 		}
-		if err := e.mayGive(ctx, tx, perms, t.Object, t.ExpiresAt); err != nil {
+		if err := e.MayGive(ctx, tx, perms, t.Object, t.ExpiresAt); err != nil {
 			return err
 		}
 	}

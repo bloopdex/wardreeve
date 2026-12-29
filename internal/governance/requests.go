@@ -259,6 +259,16 @@ func (s *Service) grant(ctx context.Context, tx *db.Tx, r Request) (Request, err
 	return GetRequest(ctx, tx, r.ID)
 }
 
+// MayDecide reports whether a person has a say in a request.
+func (s *Service) MayDecide(ctx context.Context, tx *db.Tx, r Request, who uuid.UUID) (bool, error) {
+	err := s.approver(ctx, tx, r, who)
+	var no authz.Invalid
+	if errors.Is(err, ErrNotApprover) || errors.As(err, &no) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // approver checks that a person may decide about a request: it needs requests.approve, and it is
 // never one's own request.
 func (s *Service) approver(ctx context.Context, tx *db.Tx, r Request, who uuid.UUID) error {

@@ -243,7 +243,7 @@ func (s *Server) exchange(ctx context.Context, tx *db.Tx, site Site, c Client, r
 	if f.Get("subject_token_type") != tokenTypeAccess || f.Has("requested_token_type") && f.Get("requested_token_type") != tokenTypeAccess || f.Has("actor_token") {
 		return nil, fail("invalid_request", "Only access tokens can be exchanged, and the client itself is the actor.")
 	}
-	sub, err := s.inspect(ctx, tx, site, f.Get("subject_token"))
+	sub, err := s.Inspect(ctx, tx, site, f.Get("subject_token"))
 	if err == ErrToken {
 		return nil, fail("invalid_grant", "The subject token is not valid.")
 	} else if err != nil {
@@ -333,7 +333,7 @@ func (s *Server) Introspect(w http.ResponseWriter, r *http.Request, site Site) {
 			}
 			return map[string]any{"active": true, "client_id": g.ClientID, "sub": g.UserID, "scope": strings.Join(g.Scopes, " "), "exp": x.Expires.Unix(), "iss": site.Issuer()}, nil
 		}
-		cl, err := s.inspect(ctx, tx, site, token)
+		cl, err := s.Inspect(ctx, tx, site, token)
 		if err == ErrToken || err == nil && cl.Audience != c.Audience && cl.Client != c.ID {
 			return inactive, nil
 		} else if err != nil {
@@ -370,7 +370,7 @@ func (s *Server) Revoke(w http.ResponseWriter, r *http.Request, site Site) {
 			_, err := tx.Exec(ctx, `UPDATE access_tokens SET revoked_at = now() WHERE tenant_id = $1 AND hash = $2 AND client_id = $3 AND revoked_at IS NULL`, tx.Tenant, secret.Hash(token), c.ID)
 			return done, err
 		}
-		cl, err := s.inspect(ctx, tx, site, token)
+		cl, err := s.Inspect(ctx, tx, site, token)
 		if err == ErrToken || err == nil && cl.Client != c.ID {
 			return done, nil
 		} else if err != nil {

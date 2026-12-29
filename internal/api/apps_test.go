@@ -1,0 +1,250 @@
+package api
+
+import (
+	"encoding/base64"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/google/uuid"
+)
+
+// service registers a confidential client with scopes and returns its Authorization header.
+func (f *fix) service(sp *space, app string, scopes ...string) string {
+	f.Helper()
+	c := f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications/"+app+"/clients", m{"client_name": "Service", "grant_types": []string{"client_credentials"}, "scopes": scopes})
+	form := url.Values{"grant_type": {"client_credentials"}, "scope": {strings.Join(scopes, " ")}, "resource": {sp.site.API()}}
+	r := httptest.NewRequest("POST", "/token", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(c.str("client_id")+":"+c.str("client_secret"))))
+	w := httptest.NewRecorder()
+	f.OAuth.Token(w, r, sp.site)
+	tok := answer{raw: w.Body.String()}
+	if _, rest, ok := strings.Cut(tok.raw, `"access_token":"`); ok {
+		t, _, _ := strings.Cut(rest, `"`)
+		return "auth Bearer " + t
+	}
+	f.Fatalf("no token: %d %s", w.Code, tok.raw)
+	return ""
+}
+
+func tuple(obj, rel, sub string) m {
+	ot, oi, _ := strings.Cut(obj, ":")
+	st, si, _ := strings.Cut(sub, ":")
+	return m{"object": m{"type": ot, "id": oi}, "relation": rel, "subject": m{"type": st, "id": si}}
+}
+
+func q(who, action, typ, id string) m {
+	return m{"principal": who, "action": action, "resource": m{"type": typ, "id": id}}
+}
+
+func TestDecisions(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	ulf := sp.user.ID.String()
+	svc := f.service(sp, "docs", "authz.check", "authz.write")
+	a := f.ok(sp, svc, "POST", "/api/v1/applications/docs/relations", m{"add": []any{tuple("docs.document:1", "viewer", "user:"+ulf), tuple("docs.document:2", "owner", "user:"+ulf)}})
+	rev := a.head.Get("X-Authz-Revision")
+
+	allowed := func(a answer) (out string) {
+		t.Helper()
+		ds, _ := a.body["decisions"].([]any)
+		for _, d := range ds {
+			out += map[bool]string{true: "+", false: "-"}[d.(m)["allowed"].(bool)]
+		}
+		return out
+	}
+	ask := m{"min_revision": rev, "requests": []any{q(ulf, "read", "docs.document", "1"), q(ulf, "write", "docs.document", "1"), q(ulf, "write", "docs.document", "2"), q(f.person(sp, "mia").ID.String(), "read", "docs.document", "1"), q(uuid.NewString(), "read", "docs.document", "1")}}
+	if got := allowed(f.ok(sp, svc, "POST", "/api/v1/check", ask)); got != "+-+--" {
+		t.Error("check:", got)
+	}
+	for name, r := range map[string]m{"unknown application": q(ulf, "read", "nope.document", "1"), "nobody": q("", "read", "docs.document", "1")} {
+		if a := f.call(sp, svc, "POST", "/api/v1/check", m{"requests": []any{r}}); a.status != 400 {
+			t.Errorf("%s: %d %s", name, a.status, a.raw)
+		}
+	}
+	f.no(sp, svc, "POST", "/api/v1/check", m{"requests": []any{}}, 400, "invalid")
+	// Explanations reveal more than the scope permits.
+	why := q(ulf, "read", "docs.document", "1")
+	why["explain"] = true
+	f.no(sp, svc, "POST", "/api/v1/check", m{"requests": []any{why}}, 403, "")
+	if a := f.ok(sp, sp.ownerSID, "POST", "/api/v1/check", m{"requests": []any{why}}); !strings.Contains(a.raw, `"explanation"`) {
+		t.Error(a.raw)
+	}
+	// Nor does it reach what the application does not own.
+	f.no(sp, svc, "POST", "/api/v1/check", m{"requests": []any{q(ulf, "users.read", "tenant", sp.site.Tenant.ID.String())}}, 403, "")
+	f.no(sp, sp.userSID, "POST", "/api/v1/check", m{"requests": []any{q(ulf, "read", "docs.document", "1")}}, 403, "")
+
+	if a := f.ok(sp, svc, "POST", "/api/v1/list-objects", q(ulf, "read", "docs.document", "")); a.raw != "" && !strings.Contains(a.raw, `"ids":["1","2"]`) {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, svc, "POST", "/api/v1/list-subjects", m{"action": "read", "resource": m{"type": "docs.document", "id": "1"}}); !strings.Contains(a.raw, ulf) {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, svc, "GET", "/api/v1/applications/docs/permissions?type=document&id=2&principal="+ulf, nil); len(a.body["actions"].(m)) != 3 || a.body["actions"].(m)["write"].(m)["allowed"] != true {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, svc, "GET", "/api/v1/applications/docs/relations?object_type=docs.document&object_id=1", nil); len(a.items()) != 1 {
+		t.Error(a.raw)
+	}
+
+	// Another application of the same tenant is out of reach, for its clients and by its types.
+	f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications", m{"slug": "pay", "name": "Pay"})
+	pay := f.service(sp, "pay", "authz.check", "authz.write")
+	f.no(sp, pay, "POST", "/api/v1/check", m{"requests": []any{q(ulf, "read", "docs.document", "1")}}, 403, "")
+	f.no(sp, pay, "POST", "/api/v1/applications/docs/relations", m{"add": []any{tuple("docs.document:1", "owner", "user:"+ulf)}}, 403, "")
+	if a := f.call(sp, pay, "POST", "/api/v1/applications/pay/relations", m{"add": []any{tuple("docs.document:1", "owner", "user:"+ulf)}}); a.status < 400 {
+		t.Error("an application writes relationships of another:", a.raw)
+	}
+	if a := f.call(sp, svc, "POST", "/api/v1/applications/docs/relations", m{"add": []any{tuple("tenant:"+sp.site.Tenant.ID.String(), "role.owner", "user:"+ulf)}}); a.status < 400 {
+		t.Error("an application gives out roles of the tenant:", a.raw)
+	}
+	f.no(sp, pay, "GET", "/api/v1/applications/docs/relations?object_type=docs.document", nil, 403, "")
+	f.no(sp, svc, "GET", "/api/v1/users", nil, 403, "")
+
+	f.ok(sp, svc, "DELETE", "/api/v1/applications/docs/objects/document/2", nil)
+	if got := allowed(f.ok(sp, svc, "POST", "/api/v1/check", m{"requests": []any{q(ulf, "write", "docs.document", "2")}})); got != "-" {
+		t.Error("a forgotten object still permits")
+	}
+
+	// A consistency token from the future or of another installation refuses rather than guesses.
+	if a := f.call(sp, svc, "POST", "/api/v1/check", m{"min_revision": "x", "requests": []any{q(ulf, "read", "docs.document", "1")}}); a.status == 200 && allowed(a) != "-" {
+		t.Error("min_revision is ignored:", a.raw)
+	}
+}
+
+func TestAuthZEN(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	ulf := sp.user.ID.String()
+	svc := f.service(sp, "docs", "authz.check", "authz.write")
+	f.ok(sp, svc, "POST", "/api/v1/applications/docs/relations", m{"add": []any{tuple("docs.document:1", "viewer", "user:"+ulf)}})
+	z := func(action, id string) m {
+		return m{"subject": m{"type": "user", "id": ulf}, "action": m{"name": action}, "resource": m{"type": "docs.document", "id": id}}
+	}
+	if a := f.ok(sp, svc, "POST", "/access/v1/evaluation", z("read", "1")); a.body["decision"] != true {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, svc, "POST", "/access/v1/evaluation", z("write", "1")); a.body["decision"] != false {
+		t.Error(a.raw)
+	}
+	batch := z("read", "1")
+	batch["evaluations"] = []any{m{}, m{"action": m{"name": "write"}}, m{"resource": m{"type": "docs.document", "id": "1"}}}
+	n := func(sem string) int {
+		batch["options"] = m{"evaluations_semantic": sem}
+		return len(f.ok(sp, svc, "POST", "/access/v1/evaluations", batch).body["evaluations"].([]any))
+	}
+	if n("execute_all") != 3 || n("deny_on_first_deny") != 2 || n("permit_on_first_permit") != 1 {
+		t.Error("the semantics of a batch")
+	}
+	batch["options"] = m{"evaluations_semantic": "x"}
+	f.no(sp, svc, "POST", "/access/v1/evaluations", batch, 400, "")
+	claims := z("read", "9")
+	claims["subject"].(m)["properties"] = m{"role": "admin"}
+	f.no(sp, svc, "POST", "/access/v1/evaluation", claims, 400, "")
+	res := z("read", "")
+	if a := f.ok(sp, svc, "POST", "/access/v1/search/resource", res); len(a.body["results"].([]any)) != 1 || a.body["context"].(m)["complete"] != true {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, svc, "POST", "/access/v1/search/subject", z("read", "1")); len(a.body["results"].([]any)) != 2 || !strings.Contains(a.raw, ulf) { // and the owner of the tenant
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, "", "GET", "/.well-known/authzen-configuration", nil); a.str("access_evaluation_endpoint") != sp.site.Base+"/access/v1/evaluation" {
+		t.Error(a.raw)
+	}
+}
+
+// The administrator of one application must not reach the tenant through a client they register.
+func TestApplicationAdminCannotEscalate(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	dev := f.person(sp, "dev")
+	f.assign(sp, dev, "app_admin", authz.Ref{Type: "application", ID: sp.app.ID.String()})
+	sid := f.login(sp, dev, 2)
+	const cs = "/api/v1/applications/docs/clients"
+	web := m{"client_name": "Web", "redirect_uris": []string{"https://docs.test/cb"}}
+	id := f.ok(sp, sid, "POST", cs, web).str("client_id")
+	f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications", m{"slug": "pay", "name": "Pay", "audience": "https://pay.test"})
+	for name, more := range map[string]m{
+		"scope admin":            {"scopes": []string{"openid", "admin"}},
+		"another's audience":     {"resources": []string{"https://pay.test"}},
+		"admin with credentials": {"scopes": []string{"admin"}, "grant_types": []string{"client_credentials"}},
+	} {
+		set := m{"client_name": "Web", "redirect_uris": []string{"https://docs.test/cb"}}
+		for k, v := range more {
+			set[k] = v
+		}
+		if a := f.call(sp, sid, "POST", cs, set); a.status != 403 && a.status != 400 {
+			t.Errorf("%s: registered: %d %s", name, a.status, a.raw)
+		}
+		if a := f.call(sp, sid, "PATCH", cs+"/"+id, m{"settings": more}); a.status != 403 && a.status != 400 {
+			t.Errorf("%s: changed: %d %s", name, a.status, a.raw)
+		}
+	}
+	// A client whose service account an owner gave a role: its secret is the owner's to renew.
+	strong := f.ok(sp, sp.ownerSID, "POST", cs, m{"client_name": "Sync", "grant_types": []string{"client_credentials"}, "scopes": []string{"admin"}}).str("client_id")
+	f.no(sp, sid, "POST", cs+"/"+strong+"/secret", m{"overlap_minutes": 0}, 403, "")
+	f.no(sp, sid, "PATCH", cs+"/"+strong, m{"settings": m{"client_name": "Mine"}}, 403, "")
+	f.no(sp, sid, "POST", "/api/v1/applications/pay/clients", web, 403, "")
+	f.no(sp, sid, "GET", "/api/v1/users", nil, 403, "")
+	// The client of one application is not found through another.
+	f.no(sp, sp.ownerSID, "GET", "/api/v1/applications/pay/clients/"+id, nil, 404, "")
+	if a := f.ok(sp, sid, "GET", "/api/v1/applications", nil); len(a.items()) != 1 {
+		t.Error("shows applications beyond the role:", a.raw)
+	}
+	// No answer carries a stored hash.
+	if a := f.ok(sp, sp.ownerSID, "GET", cs, nil); strings.Contains(a.raw, `"hash"`) {
+		t.Error(a.raw)
+	}
+}
+
+func TestRegistration(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	tok := f.ok(sp, sp.ownerSID, "POST", "/api/v1/me/tokens", m{"name": "dcr", "scopes": []string{"clients.register"}, "days": 1}).str("token")
+	a := f.ok(sp, "auth Bearer "+tok, "POST", "/api/v1/applications/docs/register", m{"client_name": "New", "redirect_uris": []string{"https://n.test/cb"}, "token_endpoint_auth_method": "client_secret_basic", "grant_types": []string{"authorization_code"}, "tos_uri": "https://n.test/tos", "scope": "openid"})
+	if a.status != 201 || a.str("client_id") == "" || a.str("client_secret") == "" || a.body["client_secret_expires_at"] != 0.0 || a.str("scope") != "openid" {
+		t.Error(a.raw)
+	}
+	f.no(sp, "auth Bearer "+tok, "GET", "/api/v1/applications/docs/clients", nil, 403, "")
+	f.no(sp, "", "POST", "/api/v1/applications/docs/register", m{"client_name": "New"}, 401, "")
+}
+
+func TestPolicyLifecycle(t *testing.T) {
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	const vs = "/api/v1/applications/docs/versions"
+	if a := f.ok(sp, o, "POST", "/api/v1/applications/docs/validate", m{"model": m{"types": m{}}, "policies": "permit("}); a.body["ok"] != false || len(a.body["problems"].([]any)) == 0 {
+		t.Error(a.raw)
+	}
+	var mod any = parsed(model)
+	n := f.ok(sp, o, "POST", vs, m{"model": mod, "policies": `@id("no-secret") forbid (principal, action, resource is document) when { resource has class && resource.class == "secret" };`, "note": "secrets",
+		"scenarios": m{"tests": []any{m{"name": "secret", "principal": sp.user.ID.String(), "action": "read", "resource": m{"type": "docs.document", "id": "1", "attributes": m{"class": "secret"}}, "expect": "deny"}}}})
+	num := n.body["version"]
+	if num != 2.0 {
+		t.Fatal(n.raw)
+	}
+	f.ok(sp, o, "PATCH", "/api/v1/applications/docs", m{"settings": m{"four_eyes": true}})
+	f.ok(sp, o, "POST", vs+"/2/submit", nil)
+	f.no(sp, o, "POST", vs+"/2/activate", nil, 400, "invalid")
+	f.no(sp, o, "POST", vs+"/2/approve", nil, 400, "invalid") // the author
+	second := f.person(sp, "anna")
+	f.assign(sp, second, "owner", sp.tenant())
+	sid := f.login(sp, second, 2)
+	f.ok(sp, sid, "POST", vs+"/2/approve", nil)
+	if a := f.ok(sp, sid, "GET", vs+"/2/compare?with=1", nil); !strings.Contains(a.raw, "no-secret") {
+		t.Error(a.raw)
+	}
+	f.ok(sp, sid, "GET", vs+"/2/impact", nil)
+	f.ok(sp, sid, "POST", vs+"/2/activate", nil)
+	if a := f.ok(sp, o, "GET", "/api/v1/applications/docs", nil); a.body["active_version"] != 2.0 {
+		t.Error(a.raw)
+	}
+	f.ok(sp, sid, "POST", vs+"/1/activate", nil) // back
+	// Four eyes can only be switched off by who could have set the application up.
+	dev := f.person(sp, "dev")
+	f.assign(sp, dev, "app_admin", authz.Ref{Type: "application", ID: sp.app.ID.String()})
+	f.no(sp, f.login(sp, dev, 2), "PATCH", "/api/v1/applications/docs", m{"settings": m{"four_eyes": false}}, 403, "")
+}

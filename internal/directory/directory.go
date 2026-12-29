@@ -31,12 +31,13 @@ type User struct {
 	Status        string         `json:"status"` // invited, active, suspended
 	Attributes    map[string]any `json:"attributes"`
 	ExternalID    *string        `json:"external_id,omitempty"`
+	ManagedBy     string         `json:"managed_by,omitempty"` // scim: kept up to date from outside
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
 	LastLoginAt   *time.Time     `json:"last_login_at,omitempty"`
 }
 
-const userColumns = `id, kind, username, email, email_verified, phone, phone_verified, name, status, attributes, external_id, created_at, updated_at, last_login_at`
+const userColumns = `id, kind, username, email, email_verified, phone, phone_verified, name, status, attributes, external_id, managed_by, created_at, updated_at, last_login_at`
 
 type Directory struct{ Authz *authz.Engine }
 
@@ -198,8 +199,13 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 		return u, invalid("status is invited, active or suspended")
 	}
 	moved := !same(old.Email, u.Email) || !same(old.Phone, u.Phone)
-	if moved || old.Username != u.Username || old.Status != u.Status || u.EmailVerified && !old.EmailVerified {
+	if moved || old.Username != u.Username || u.EmailVerified && !old.EmailVerified {
 		if err := d.Authz.MayControl(ctx, tx, u.ID); err != nil {
+			return u, err
+		}
+	}
+	if old.Status != u.Status {
+		if err := d.Authz.MayStop(ctx, tx, u.ID); err != nil {
 			return u, err
 		}
 	}
@@ -257,7 +263,7 @@ func (d *Directory) DeleteUser(ctx context.Context, tx *db.Tx, id uuid.UUID) err
 	if _, err := GetUser(ctx, tx, id); err != nil {
 		return err
 	}
-	if err := d.Authz.MayControl(ctx, tx, id); err != nil {
+	if err := d.Authz.MayStop(ctx, tx, id); err != nil {
 		return err
 	}
 	if err := session.EndUser(ctx, tx, id, "deleted", uuid.Nil, true); err != nil {
@@ -298,11 +304,12 @@ type Group struct {
 	Description string         `json:"description"`
 	Attributes  map[string]any `json:"attributes"`
 	ExternalID  *string        `json:"external_id,omitempty"`
+	ManagedBy   string         `json:"managed_by,omitempty"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 }
 
-const groupColumns = `id, kind, name, description, attributes, external_id, created_at, updated_at`
+const groupColumns = `id, kind, name, description, attributes, external_id, managed_by, created_at, updated_at`
 
 func (g *Group) check() (string, error) {
 	if g.Kind == "" {

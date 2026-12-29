@@ -157,7 +157,7 @@ func (e *Engine) PutRole(ctx context.Context, tx *db.Tx, r Role) error {
 	if r.Settings != rules && (r.Settings.Requestable || r.Settings.Emergency) {
 		added = changed[r.Name] // so does letting people take it for a while
 	}
-	if err := e.mayGive(ctx, tx, added, Ref{"tenant", tx.Tenant.String()}, nil); err != nil {
+	if err := e.MayGive(ctx, tx, added, Ref{"tenant", tx.Tenant.String()}, nil); err != nil {
 		return err
 	}
 	return e.Guarded(ctx, tx, func() error {
@@ -294,7 +294,7 @@ func (e *Engine) assign(ctx context.Context, tx *db.Tx, a Assignment, add bool) 
 			return err
 		}
 	}
-	if err := e.mayGive(ctx, tx, role.Effective, a.Scope, a.ExpiresAt); err != nil {
+	if err := e.MayGive(ctx, tx, role.Effective, a.Scope, a.ExpiresAt); err != nil {
 		return err
 	}
 	event := "role.assigned"
@@ -349,9 +349,9 @@ func Administrative(perms []string) bool {
 	})
 }
 
-// mayGive checks that the actor holds every permission on the scope for at least as long as it is
+// MayGive checks that the actor holds every permission on the scope for at least as long as it is
 // given. Authority that ends cannot be turned into authority that lasts.
-func (e *Engine) mayGive(ctx context.Context, tx *db.Tx, perms []string, scope Ref, until *time.Time) error {
+func (e *Engine) MayGive(ctx context.Context, tx *db.Tx, perms []string, scope Ref, until *time.Time) error {
 	if ctx.Value(systemKey{}) != nil || len(perms) == 0 {
 		return nil
 	}
@@ -393,7 +393,7 @@ func (e *Engine) mayGive(ctx context.Context, tx *db.Tx, perms []string, scope R
 // MayOwn checks that the actor could do anything in the tenant. Whoever decides which outside
 // provider speaks for existing accounts could otherwise take them over.
 func (e *Engine) MayOwn(ctx context.Context, tx *db.Tx) error {
-	return e.mayGive(ctx, tx, []string{"*:*"}, Ref{"tenant", tx.Tenant.String()}, nil)
+	return e.MayGive(ctx, tx, []string{"*:*"}, Ref{"tenant", tx.Tenant.String()}, nil)
 }
 
 // Grant is a role that something holds, and where.
@@ -437,7 +437,7 @@ func (e *Engine) MayPass(ctx context.Context, tx *db.Tx, n Node, until *time.Tim
 		return err
 	}
 	for _, g := range gs {
-		if err := e.mayGive(ctx, tx, g.Effective, g.Scope, until); err != nil {
+		if err := e.MayGive(ctx, tx, g.Effective, g.Scope, until); err != nil {
 			return err
 		}
 	}
@@ -451,6 +451,23 @@ func (e *Engine) MayControl(ctx context.Context, tx *db.Tx, user uuid.UUID) erro
 		return nil
 	}
 	return e.MayPass(ctx, tx, Node{Ref{"user", user.String()}, ""}, nil)
+}
+
+// MayStop checks that the actor may suspend or delete a user. That gives nobody anything, so
+// unlike taking over it only needs the administrative authority the user holds: otherwise helpers
+// could switch off administrators, or nobody could switch off people with rights in applications.
+func (e *Engine) MayStop(ctx context.Context, tx *db.Tx, user uuid.UUID) error {
+	gs, err := Grants(ctx, tx, Node{Ref{"user", user.String()}, ""})
+	if err != nil {
+		return err
+	}
+	for _, g := range gs {
+		admin := slices.DeleteFunc(slices.Clone(g.Effective), func(p string) bool { return !Administrative([]string{p}) })
+		if err := e.MayGive(ctx, tx, admin, g.Scope, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SoDRule limits how many of the listed roles one person may hold, on any scope.

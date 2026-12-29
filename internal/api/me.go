@@ -1,0 +1,430 @@
+package api
+
+import (
+	"encoding/json"
+	"slices"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/authn"
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/directory"
+	"github.com/bloopdex/aegis/internal/federation"
+	"github.com/bloopdex/aegis/internal/governance"
+	"github.com/bloopdex/aegis/internal/oauth"
+	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/aegis/internal/session"
+	"github.com/google/uuid"
+)
+
+// Me is the signed-in caller.
+type Me struct {
+	User        directory.User   `json:"user"`
+	Tenant      TenantInfo       `json:"tenant"`
+	Session     *session.Session `json:"session,omitempty"`
+	Factors     *authn.Factors   `json:"factors,omitempty"`
+	Roles       []Held           `json:"roles"`
+	MinPassword int              `json:"min_password"`
+}
+
+type TenantInfo struct {
+	ID   uuid.UUID `json:"id"`
+	Slug string    `json:"slug"`
+	Name string    `json:"name"`
+	Base string    `json:"base"`
+}
+
+// Held is a role somebody has, directly or through a group.
+type Held struct {
+	Role        string    `json:"role"`
+	Scope       authz.Ref `json:"scope"`
+	Permissions []string  `json:"permissions"`
+}
+
+func held(gs []authz.Grant, err error) ([]Held, error) {
+	out := make([]Held, len(gs))
+	for i, g := range gs {
+		out[i] = Held{g.Role, g.Scope, g.Effective}
+	}
+	return out, err
+}
+
+func (c *Call) me() (directory.User, error) { return directory.GetUser(c, c.Tx, c.Caller.User) }
+
+type byID struct {
+	ID uuid.UUID `path:"id"`
+}
+
+type codes struct {
+	RecoveryCodes []string `json:"recovery_codes,omitempty"` // shown once
+}
+
+func (s *Server) me() []Route {
+	return []Route{
+		route("GET", "/api/v1/me", "", "The caller, with roles and sign-in methods", func(c *Call, _ none) (out Me, err error) {
+			if out.User, err = c.me(); err != nil {
+				return out, err
+			}
+			t := c.Site.Tenant
+			out.Tenant, out.Session = TenantInfo{t.ID, t.Slug, t.Name, c.Site.Base}, c.Caller.Sess
+			f, err := authn.GetFactors(c, c.Tx, c.Caller.User)
+			if err != nil {
+				return out, err
+			}
+			out.Factors, out.MinPassword = &f, authn.MinPassword(t.Settings, f)
+			out.Roles, err = held(authz.Grants(c, c.Tx, authz.Node{Ref: authz.Ref{Type: "user", ID: c.Caller.User.String()}}))
+			return out, err
+		}),
+		route("PATCH", "/api/v1/me", "", "Change your name", func(c *Call, in struct {
+			Name string `json:"name"`
+		}) (directory.User, error) {
+			u, err := c.me()
+			if err != nil {
+				return u, err
+			}
+			u.Name = in.Name
+			return c.OAuth.Authn.Dir.UpdateUser(c, c.Tx, u)
+		}),
+		route("PUT", "/api/v1/me/email", "", "Change your address; a link to confirm it is sent there", func(c *Call, in struct {
+			Email string `json:"email"`
+		}) (directory.User, error) {
+			u, err := c.strong()
+			if err != nil {
+				return u, err
+			}
+			if err := c.OAuth.Authn.Notify(c, c.Tx, u, "The email address of your account is being changed to "+in.Email+"."); err != nil {
+				return u, err
+			}
+			u.Email, u.EmailVerified = &in.Email, false
+			if u, err = c.OAuth.Authn.Dir.UpdateUser(c, c.Tx, u); err != nil {
+				return u, err
+			}
+			return u, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u)
+		}, browser),
+		route("POST", "/api/v1/me/email/verify", "", "Send the link again", func(c *Call, _ none) (none, error) {
+			u, err := c.me()
+			if err != nil {
+				return none{}, err
+			}
+			return none{}, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u)
+		}, browser),
+
+		route("PUT", "/api/v1/me/password", "", "Set a new password and end all other sessions", func(c *Call, in struct {
+			Password string `json:"password"`
+		}) (none, error) {
+			u, err := c.strong()
+			if err != nil {
+				return none{}, err
+			}
+			if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, false); err != nil {
+				return none{}, err
+			}
+			if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.Caller.Sess.ID, true); err != nil {
+				return none{}, err
+			}
+			return none{}, c.OAuth.Authn.Notify(c, c.Tx, u, "The password of your account was changed.")
+		}, browser),
+		route("DELETE", "/api/v1/me/password", "", "Remove your password; a passkey must remain", func(c *Call, _ none) (none, error) {
+			u, err := c.strong()
+			if err != nil {
+				return none{}, err
+			}
+			return none{}, c.OAuth.Authn.RemovePassword(c, c.Tx, u)
+		}, browser),
+		route("POST", "/api/v1/me/passkeys/options", "", "Begin adding a passkey", func(c *Call, _ none) (out PasskeyStart, err error) {
+			u, err := c.strong()
+			if err != nil {
+				return out, err
+			}
+			opt, sess, err := c.OAuth.Authn.BeginPasskey(c, c.Tx, c.Site.Site, u)
+			if err != nil {
+				return out, err
+			}
+			out.Options = opt
+			out.Ceremony, err = authn.Issue(c, c.Tx, "passkey", u.ID, sess, 5*time.Minute)
+			return out, err
+		}, browser),
+		route("POST", "/api/v1/me/passkeys", "", "Finish adding a passkey", func(c *Call, in struct {
+			Ceremony string          `json:"ceremony"`
+			Name     string          `json:"name"`
+			Response json.RawMessage `json:"response"`
+		}) (codes, error) {
+			u, err := c.strong()
+			if err != nil {
+				return codes{}, err
+			}
+			t, err := authn.Redeem(c, c.Tx, in.Ceremony)
+			if err != nil {
+				return codes{}, err
+			}
+			if t.Purpose != "passkey" || t.UserID == nil || *t.UserID != u.ID {
+				return codes{}, bad("the ceremony has expired; begin again")
+			}
+			if _, err := c.OAuth.Authn.FinishPasskey(c, c.Tx, c.Site.Site, u, t.Data, in.Name, in.Response); err != nil {
+				return codes{}, err
+			}
+			return c.firstCodes(u)
+		}, browser),
+		route("DELETE", "/api/v1/me/passkeys/{id}", "", "Remove a passkey", func(c *Call, in struct {
+			ID Base64 `path:"id"`
+		}) (none, error) {
+			return none{}, c.removeFactor("passkey", in.ID)
+		}, browser),
+		route("POST", "/api/v1/me/totp", "", "Begin adding an authenticator app", func(c *Call, _ none) (out TOTPStart, err error) {
+			u, err := c.strong()
+			if err != nil {
+				return out, err
+			}
+			_, out.Key, out.URI, err = c.OAuth.Authn.BeginTOTP(c, c.Tx, u, c.Site.Tenant.Name)
+			return out, err
+		}, browser),
+		route("POST", "/api/v1/me/totp/confirm", "", "Finish adding an authenticator app with its first code", func(c *Call, in struct {
+			Name string `json:"name"`
+			Code string `json:"code"`
+		}) (codes, error) {
+			u, err := c.strong()
+			if err != nil {
+				return codes{}, err
+			}
+			if err := c.OAuth.Authn.ConfirmTOTP(c, c.Tx, u, in.Name, in.Code); err != nil {
+				return codes{}, err
+			}
+			return c.firstCodes(u)
+		}, browser),
+		route("DELETE", "/api/v1/me/totp/{id}", "", "Remove an authenticator app", func(c *Call, in byID) (none, error) {
+			return none{}, c.removeFactor("totp", in.ID[:])
+		}, browser),
+		route("POST", "/api/v1/me/recovery-codes", "", "Replace your recovery codes", func(c *Call, _ none) (codes, error) {
+			u, err := c.strong()
+			if err != nil {
+				return codes{}, err
+			}
+			list, err := c.OAuth.Authn.NewRecoveryCodes(c, c.Tx, u)
+			return codes{list}, err
+		}, browser),
+
+		route("GET", "/api/v1/me/sessions", "", "Your sessions", func(c *Call, _ none) (Page[session.Session], error) {
+			return all(session.List(c, c.Tx, c.Caller.User))
+		}),
+		route("DELETE", "/api/v1/me/sessions/{id}", "", "End one of your sessions", func(c *Call, in byID) (none, error) {
+			return none{}, c.endSession(c.Caller.User, in.ID)
+		}),
+		route("DELETE", "/api/v1/me/sessions", "", "End all your other sessions and every token", func(c *Call, _ none) (none, error) {
+			keep := uuid.Nil
+			if c.Caller.Sess != nil {
+				keep = c.Caller.Sess.ID
+			}
+			return none{}, session.EndUser(c, c.Tx, c.Caller.User, "signed_out_everywhere", keep, true)
+		}),
+		route("GET", "/api/v1/me/consents", "", "Applications you have allowed to act for you", func(c *Call, _ none) (Page[oauth.Consented], error) {
+			return all(oauth.Consents(c, c.Tx, c.Caller.User))
+		}),
+		route("DELETE", "/api/v1/me/consents/{client}", "", "Withdraw an application's access", func(c *Call, in struct {
+			Client string `path:"client"`
+		}) (none, error) {
+			return none{}, oauth.WithdrawConsent(c, c.Tx, c.Caller.User, in.Client)
+		}),
+		route("GET", "/api/v1/me/identities", "", "Accounts elsewhere that sign you in", func(c *Call, _ none) (Page[federation.Link], error) {
+			return all(federation.Links(c, c.Tx, c.Caller.User))
+		}),
+		route("DELETE", "/api/v1/me/identities/{id}", "", "Disconnect an account elsewhere", func(c *Call, in byID) (none, error) {
+			if _, err := c.strong(); err != nil {
+				return none{}, err
+			}
+			return none{}, federation.Unlink(c, c.Tx, c.Caller.User, in.ID)
+		}, browser),
+		route("GET", "/api/v1/me/activity", "", "What happened to your account", func(c *Call, in struct {
+			After uuid.UUID `query:"after"`
+			Limit int       `query:"limit"`
+		}) (Page[audit.Row], error) {
+			n := limited(in.Limit)
+			rows, err := audit.List(c, c.Tx, audit.Filter{Target: "user:" + c.Caller.User.String(), Before: in.After, Limit: n, Personal: true})
+			if err != nil {
+				return Page[audit.Row]{}, err
+			}
+			for i := range rows {
+				if rows[i].Actor != "user:"+c.Caller.User.String() {
+					rows[i].Personal = nil // the address of an administrator is not theirs to see
+				}
+			}
+			return page(rows, n, func(r audit.Row) string { return r.ID.String() }), nil
+		}),
+
+		route("GET", "/api/v1/me/tokens", "", "Your API tokens", func(c *Call, _ none) (Page[APIToken], error) {
+			return all(apiTokens(c, c.Caller.User))
+		}),
+		route("POST", "/api/v1/me/tokens", "", "Make an API token", func(c *Call, in NewToken) (APIToken, error) {
+			if _, err := c.strong(); err != nil {
+				return APIToken{}, err
+			}
+			return makeToken(c, c.Caller.User, in)
+		}, browser, created),
+		route("DELETE", "/api/v1/me/tokens/{id}", "", "Revoke an API token", func(c *Call, in byID) (none, error) {
+			return none{}, revokeToken(c, c.Caller.User, in.ID)
+		}),
+
+		route("GET", "/api/v1/me/delegations", "", "Authority you gave to others, or received", func(c *Call, _ none) (Page[authz.Delegation], error) {
+			return all(authz.Delegations(c, c.Tx, c.Caller.User))
+		}),
+		route("POST", "/api/v1/me/delegations", "", "Let someone else, or the holder of a token, use part of your authority", func(c *Call, in authz.Delegation) (out NewDelegation, err error) {
+			in.DelegatorID, in.RevokedAt = c.Caller.User, nil
+			out.Delegation, out.Token, err = c.OAuth.Authz.Delegate(c, c.Tx, in)
+			return out, err
+		}, fresh, created),
+		route("DELETE", "/api/v1/me/delegations/{id}", "", "End a delegation you gave", func(c *Call, in byID) (none, error) {
+			return none{}, c.OAuth.Authz.RevokeDelegation(c, c.Tx, in.ID, c.Caller.User)
+		}),
+
+		route("GET", "/api/v1/me/roles", "", "Roles that can be requested", func(c *Call, _ none) (Page[authz.Role], error) {
+			rs, err := authz.Roles(c, c.Tx)
+			return all(slices.DeleteFunc(rs, func(r authz.Role) bool { return !r.Settings.Requestable && !r.Settings.Emergency }), err)
+		}),
+		route("GET", "/api/v1/me/requests", "", "Your requests for access", func(c *Call, _ none) (Page[governance.Request], error) {
+			return all(governance.Requests(c, c.Tx, governance.RequestFilter{Requester: c.Caller.User, Limit: 200}))
+		}),
+		route("POST", "/api/v1/me/requests", "", "Ask for access, or take emergency access", func(c *Call, in Ask) (governance.Request, error) {
+			return c.Gov.Ask(c, c.Tx, governance.Request{Kind: in.Kind, RequesterID: c.Caller.User, Role: in.Role, Action: in.Action, ObjectType: in.Object.Type, ObjectID: in.Object.ID, Reason: in.Reason, Minutes: in.Minutes})
+		}, fresh, created),
+	}
+}
+
+// Ask is a request for access.
+type Ask struct {
+	Kind    string    `json:"kind"` // role, operation or emergency
+	Role    string    `json:"role,omitempty"`
+	Action  string    `json:"action,omitempty"`
+	Object  authz.Ref `json:"object"`
+	Reason  string    `json:"reason"`
+	Minutes int       `json:"minutes,omitempty"`
+}
+
+type PasskeyStart struct {
+	Ceremony string `json:"ceremony"`
+	Options  any    `json:"options"`
+}
+
+type TOTPStart struct {
+	Key string `json:"key"`
+	URI string `json:"uri"`
+}
+
+type NewDelegation struct {
+	authz.Delegation
+	Token string `json:"token,omitempty"` // of a delegation without delegatee; shown once
+}
+
+// Base64 is bytes in an address.
+type Base64 []byte
+
+func (b *Base64) UnmarshalText(t []byte) (err error) { *b, err = unbase64(string(t)); return err }
+
+// strong is for changing how one signs in: that needs a sign-in as strong as the account allows,
+// so that a stolen password alone cannot replace the second factor (AN-07).
+func (c *Call) strong() (directory.User, error) {
+	u, err := c.me()
+	if err != nil {
+		return u, err
+	}
+	f, err := authn.GetFactors(c, c.Tx, u.ID)
+	if err != nil {
+		return u, err
+	}
+	if f.Second() && c.Caller.Auth.AAL < 2 {
+		p := problem(403, "step_up_required", "Confirm that it is you with your second factor.")
+		p.Required = []authz.Obligation{{Kind: "require_aal", Args: []string{"2"}}}
+		return u, p
+	}
+	return u, nil
+}
+
+// firstCodes hands out recovery codes together with the first second factor.
+func (c *Call) firstCodes(u directory.User) (codes, error) {
+	f, err := authn.GetFactors(c, c.Tx, u.ID)
+	if err != nil || f.RecoveryLeft > 0 {
+		return codes{}, err
+	}
+	list, err := c.OAuth.Authn.NewRecoveryCodes(c, c.Tx, u)
+	return codes{list}, err
+}
+
+func (c *Call) removeFactor(kind string, id []byte) error {
+	u, err := c.strong()
+	if err != nil {
+		return err
+	}
+	return c.OAuth.Authn.RemoveFactor(c, c.Tx, u, kind, id)
+}
+
+func (c *Call) endSession(user, id uuid.UUID) error {
+	n, err := db.Column[uuid.UUID](c, c.Tx, `SELECT id FROM sessions WHERE tenant_id = $1 AND user_id = $2 AND id = $3 AND revoked_at IS NULL`, c.Tx.Tenant, user, id)
+	if err != nil {
+		return err
+	}
+	if len(n) == 0 {
+		return db.ErrNotFound
+	}
+	return session.End(c, c.Tx, "ended", id)
+}
+
+// ---------------------------------------------------------------- API tokens
+
+type APIToken struct {
+	ID         uuid.UUID  `json:"id"`
+	Name       string     `json:"name"`
+	Scopes     []string   `json:"scopes"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Token      string     `json:"token,omitempty" db:"-"` // shown once
+}
+
+type NewToken struct {
+	Name   string   `json:"name"`
+	Scopes []string `json:"scopes"` // admin, authz.check, authz.write, scim, clients.register
+	Days   int      `json:"days"`
+}
+
+const scopeSCIM, scopeRegister = "scim", "clients.register"
+
+var tokenScopes = []string{oauth.ScopeAdmin, oauth.ScopeCheck, oauth.ScopeWrite, scopeSCIM, scopeRegister}
+
+func apiTokens(c *Call, user uuid.UUID) ([]APIToken, error) {
+	return db.All[APIToken](c, c.Tx, `SELECT id, name, scopes, expires_at, created_at, last_used_at FROM api_tokens WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at`, c.Tx.Tenant, user)
+}
+
+func makeToken(c *Call, user uuid.UUID, in NewToken) (APIToken, error) {
+	if in.Name == "" || len(in.Name) > 100 {
+		return APIToken{}, bad("a token needs a name of at most 100 bytes")
+	}
+	if in.Days < 1 || in.Days > 366 {
+		return APIToken{}, bad("a token lasts 1 to 366 days")
+	}
+	if len(in.Scopes) == 0 {
+		return APIToken{}, bad("a token needs scopes")
+	}
+	for _, s := range in.Scopes {
+		if !slices.Contains(tokenScopes, s) {
+			return APIToken{}, bad("scope %q is not one of %v", s, tokenScopes)
+		}
+	}
+	plain := "agt_" + secret.Token()
+	t, err := db.One[APIToken](c, c.Tx, `INSERT INTO api_tokens (tenant_id, hash, user_id, name, scopes, expires_at) VALUES ($1,$2,$3,$4,$5, now() + make_interval(days => $6))
+		RETURNING id, name, scopes, expires_at, created_at, last_used_at`, c.Tx.Tenant, secret.Hash(plain), user, in.Name, in.Scopes, in.Days)
+	if err != nil {
+		return t, err
+	}
+	t.Token = plain
+	return t, audit.Record(c, c.Tx, audit.Event{Type: "token.created", Target: "user:" + user.String(), Data: map[string]any{"token": t.ID, "name": t.Name, "scopes": t.Scopes, "expires_at": t.ExpiresAt.UTC()}})
+}
+
+func revokeToken(c *Call, user, id uuid.UUID) error {
+	n, err := c.Tx.Exec(c, `UPDATE api_tokens SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND id = $3 AND revoked_at IS NULL`, c.Tx.Tenant, user, id)
+	if err != nil {
+		return err
+	}
+	if n.RowsAffected() == 0 {
+		return db.ErrNotFound
+	}
+	return audit.Record(c, c.Tx, audit.Event{Type: "token.revoked", Target: "user:" + user.String(), Data: map[string]any{"token": id}})
+}

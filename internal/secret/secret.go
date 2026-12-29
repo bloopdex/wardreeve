@@ -126,3 +126,13 @@ func pick(n int, alphabet string) string {
 	}
 	return string(out)
 }
+
+// Reseal encrypts a sealed value under the first master key if it is under another one.
+func (b *Box) Reseal(ctx context.Context, purpose string, tenant uuid.UUID, id string, sealed []byte) (out []byte, changed bool, err error) {
+	plain, err := b.Open(ctx, purpose, tenant, id, sealed)
+	if err != nil || [4]byte(sealed[1:5]) == b.masters[0].id {
+		return sealed, false, err
+	}
+	out, err = b.Seal(ctx, purpose, tenant, id, plain)
+	return out, true, err
+}

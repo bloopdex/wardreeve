@@ -1,0 +1,443 @@
+package ops
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/authn"
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/directory"
+	"github.com/bloopdex/aegis/internal/federation"
+	"github.com/bloopdex/aegis/internal/governance"
+	"github.com/bloopdex/aegis/internal/keys"
+	"github.com/bloopdex/aegis/internal/mail"
+	"github.com/bloopdex/aegis/internal/oauth"
+	"github.com/bloopdex/aegis/internal/safehttp"
+	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/aegis/internal/session"
+	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/aegis/internal/testkit"
+	"github.com/google/uuid"
+)
+
+func TestMain(m *testing.M) { defer testkit.DropTemplate(); m.Run() }
+
+const (
+	keyA = "dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3Q="
+	keyB = "b3RoZXJvdGhlcm90aGVyb3RoZXJvdGhlcm90aGVyb3Q="
+)
+
+type outbox struct {
+	sync.Mutex
+	sent []mail.Message
+	fail error
+}
+
+func (o *outbox) Send(_ context.Context, m mail.Message) error {
+	o.Lock()
+	defer o.Unlock()
+	if o.fail == nil {
+		o.sent = append(o.sent, m)
+	}
+	return o.fail
+}
+
+type fix struct {
+	*testing.T
+	*Worker
+	d    *db.DB
+	ctx  context.Context
+	mail *outbox
+}
+
+func site(t tenant.Tenant) oauth.Site {
+	return oauth.Site{Site: authn.Site{Origin: "https://id.test", Base: "https://id.test/t/" + t.Slug, Host: "id.test", Name: t.Name}, Tenant: t}
+}
+
+func setup(t *testing.T, masterKeys ...string) *fix {
+	d := testkit.Open(t)
+	if masterKeys == nil {
+		masterKeys = []string{keyA}
+	}
+	box, err := secret.NewBox(masterKeys...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := authz.NewEngine(d)
+	net := safehttp.New([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, true)
+	dir := &directory.Directory{Authz: eng}
+	an := &authn.Service{DB: d, Box: box, Dir: dir, Hash: authn.NewHasher(4)}
+	out := &outbox{}
+	return &fix{T: t, d: d, mail: out, ctx: authz.AsSystem(audit.WithOrigin(context.Background(), "", "192.0.2.7", "")), Worker: &Worker{
+		OAuth: &oauth.Server{DB: d, Keys: &keys.Service{Box: box}, Authz: eng, Authn: an, Net: net},
+		Fed:   &federation.Service{DB: d, Box: box, Dir: dir, Net: net, Authn: an}, Gov: &governance.Service{Authz: eng, Authn: an}, Box: box, Net: net, Email: out, Site: site}}
+}
+
+func (f *fix) ok(err error) {
+	f.Helper()
+	if err != nil {
+		f.Fatal(err)
+	}
+}
+
+func (f *fix) tenant(slug, email string) CreatedTenant {
+	f.Helper()
+	in := NewTenant{Slug: slug}
+	in.Owner.Username, in.Owner.Email = "olga", email
+	t, err := CreateTenant(f.ctx, f.OAuth, site, in)
+	f.ok(err)
+	return t
+}
+
+func (f *fix) in(t uuid.UUID, fn func(*db.Tx) error) { f.Helper(); f.ok(f.d.InTenant(f.ctx, t, fn)) }
+
+// Every tenant table is either part of an export or left out on purpose, and every encrypted
+// column is known to Rekey.
+func TestEveryTableIsAccountedFor(t *testing.T) {
+	f := setup(t)
+	f.in(f.tenant("acme", "").ID, func(tx *db.Tx) error {
+		tables, err := db.Column[string](f.ctx, tx, `SELECT DISTINCT c.table_name FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
+			WHERE c.table_schema = 'public' AND t.table_type = 'BASE TABLE' AND c.column_name = 'tenant_id' ORDER BY 1`)
+		if err != nil {
+			return err
+		}
+		known := []string{}
+		for _, m := range moved {
+			if m.name != "tenants" {
+				known = append(known, m.name)
+			}
+			for _, c := range m.secret {
+				var n int
+				if err := tx.QueryRow(f.ctx, `SELECT count(*) FROM information_schema.columns WHERE table_name = $1 AND (column_name = $2 OR $2 = '*')`, m.name, c).Scan(&n); err != nil || n == 0 {
+					t.Errorf("%s has no column %s (%v)", m.name, c, err)
+				}
+			}
+		}
+		known = append(known, left...)
+		slices.Sort(known)
+		if !slices.Equal(tables, known) {
+			t.Errorf("tables: %v\nknown:  %v", tables, known)
+		}
+		binary, err := db.Column[string](f.ctx, tx, `SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public' AND data_type = 'bytea' AND table_name = ANY($1)`, slices.Collect(maps.Keys(sealed)))
+		for _, c := range binary {
+			table, col, _ := strings.Cut(c, ".")
+			if sealed[table][0] != col {
+				t.Error("not re-encrypted:", c)
+			}
+		}
+		return err
+	})
+}
+
+func (f *fix) fill(t CreatedTenant) (user directory.User, sid string) {
+	f.Helper()
+	f.in(t.ID, func(tx *db.Tx) (err error) {
+		email := "kim@acme.test"
+		if user, err = f.OAuth.Authn.Dir.CreateUser(f.ctx, tx, directory.User{Username: "kim", Email: &email, EmailVerified: true, Attributes: map[string]any{"n": json.Number("9007199254740993")}}); err != nil {
+			return err
+		}
+		if err = f.OAuth.Authn.SetPassword(f.ctx, tx, user, "correct horse battery staple", false); err != nil {
+			return err
+		}
+		if _, sid, err = session.Create(f.ctx, tx, session.New{UserID: user.ID, AMR: []string{"pwd"}, AAL: 1, Idle: time.Hour, Max: time.Hour}); err != nil {
+			return err
+		}
+		id := uuid.New()
+		v, err := f.Box.Seal(f.ctx, "webhook", tx.Tenant, id.String(), []byte("hook-key"))
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(f.ctx, `INSERT INTO webhooks (tenant_id, id, url, events, secret, enabled) VALUES ($1,$2,'https://x.test/','{*}',$3,false)`, tx.Tenant, id, v)
+		return err
+	})
+	for {
+		n := 0
+		f.in(t.ID, func(tx *db.Tx) (err error) { n, err = audit.Seal(f.ctx, tx); return err })
+		if n == 0 {
+			return user, sid
+		}
+	}
+}
+
+func TestExportAndImport(t *testing.T) {
+	a := setup(t)
+	ten := a.tenant("acme", "")
+	other := a.tenant("other", "")
+	user, _ := a.fill(ten)
+	var file bytes.Buffer
+	a.ok(Export(a.ctx, a.d, ten.ID, &file, true))
+	if strings.Contains(file.String(), other.ID.String()) {
+		t.Fatal("the export holds another tenant's data")
+	}
+
+	// Without secrets, nothing that opens anything is inside.
+	var open bytes.Buffer
+	a.ok(Export(a.ctx, a.d, ten.ID, &open, false))
+	for _, bad := range []string{`"private"`, `"secret"`, `"secrets":[`, "argon2", `"token_hash"`} {
+		if strings.Contains(open.String(), bad) {
+			t.Error("an export without secrets holds", bad)
+		}
+	}
+
+	b := setup(t, keyB, keyA)
+	refused := func(name string, r io.Reader, want string) {
+		t.Helper()
+		if _, err := Import(b.ctx, b.d, b.Box, r); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if ts, _ := tenant.List(b.ctx, b.d); len(ts) != 0 {
+			t.Errorf("%s: something was left behind", name)
+		}
+	}
+	lines := strings.SplitAfter(strings.TrimSpace(file.String()), "\n")
+	refused("no secrets", &open, "no secrets")
+	refused("not an export", strings.NewReader("{}"), "not a tenant export")
+	refused("cut short", strings.NewReader(strings.Join(lines[:len(lines)-3], "")), "cut short")
+	refused("a row removed", strings.NewReader(strings.Join(slices.Concat(lines[:len(lines)-2], lines[len(lines)-1:]), "")), "rows instead of")
+	refused("a row of another tenant", strings.NewReader(strings.Join(slices.Concat(lines[:3], []string{strings.ReplaceAll(lines[3], ten.ID.String(), other.ID.String())}, lines[4:]), "")), "another tenant")
+	refused("other schema", strings.NewReader(strings.Replace(file.String(), `"schema":`, `"schema":9`, 1)), "schema version")
+	refused("another table", strings.NewReader(strings.Replace(file.String(), `{"table":"users"`, `{"table":"schema_migrations"`, 1)), "unknown table")
+	c := setup(t, keyB)
+	if _, err := Import(c.ctx, c.d, c.Box, bytes.NewReader(file.Bytes())); err == nil {
+		t.Error("an import whose secrets cannot be opened")
+	}
+
+	id, err := Import(b.ctx, b.d, b.Box, bytes.NewReader(file.Bytes()))
+	b.ok(err)
+	if id != ten.ID {
+		t.Fatal("another ID")
+	}
+	if _, err := Import(b.ctx, b.d, b.Box, bytes.NewReader(file.Bytes())); err == nil {
+		t.Error("imported twice")
+	}
+	b.in(id, func(tx *db.Tx) error {
+		u, err := directory.GetUser(b.ctx, tx, user.ID)
+		if err != nil || u.Attributes["n"] != json.Number("9007199254740993") {
+			t.Error("the user:", u, err)
+		}
+		// The proof of the audit log survives the move.
+		if r, err := audit.Verify(b.ctx, tx, nil); err != nil || !r.OK {
+			t.Errorf("the audit chain: %+v %v", r, err)
+		}
+		return err
+	})
+	// The signing key works here, so tokens issued before the move stay valid.
+	b.in(id, func(tx *db.Tx) error {
+		_, err := b.OAuth.Keys.Sign(b.ctx, tx, "ES256", "test", map[string]any{"a": 1})
+		return err
+	})
+
+	// Rekey: afterwards the old master key is not needed.
+	n, err := Rekey(b.ctx, b.d, b.Box, id)
+	b.ok(err)
+	if n < 2 {
+		t.Error("only", n, "values encrypted again")
+	}
+	only, _ := secret.NewBox(keyB)
+	b.in(id, func(tx *db.Tx) error { _, err := reseal(b.ctx, tx, only, true); return err })
+	if n, err := Rekey(b.ctx, b.d, b.Box, id); err != nil || n != 0 {
+		t.Error("a second run changes", n, err)
+	}
+}
+
+func (f *fix) pending(t uuid.UUID) (n int) {
+	f.Helper()
+	f.in(t, func(tx *db.Tx) error {
+		return tx.QueryRow(f.ctx, `SELECT count(*) FROM outbox WHERE tenant_id = $1 AND done_at IS NULL`, t).Scan(&n)
+	})
+	return n
+}
+
+func (f *fix) due(t uuid.UUID) {
+	f.Helper()
+	f.in(t, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE outbox SET next_at = now() - interval '1 second' WHERE tenant_id = $1`, t)
+		return err
+	})
+}
+
+func TestDeliverEmail(t *testing.T) {
+	f := setup(t)
+	ten := f.tenant("acme", "olga@acme.test")
+	if ten.Link != "" {
+		t.Error("the invitation link is shown although it was sent")
+	}
+	f.mail.fail = errors.New("451 later")
+	f.ok(f.Deliver(f.ctx))
+	if f.pending(ten.ID) != 1 || f.Failed.Load() != 1 {
+		t.Fatal("a failed message is lost")
+	}
+	f.ok(f.Deliver(f.ctx)) // not due yet
+	if f.Failed.Load() != 1 {
+		t.Error("no pause between attempts")
+	}
+	f.mail.fail = nil
+	f.due(ten.ID)
+	var wg sync.WaitGroup // several instances
+	for range 5 {
+		wg.Go(func() {
+			if err := f.Deliver(f.ctx); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if len(f.mail.sent) != 1 || f.mail.sent[0].To != "olga@acme.test" || !strings.Contains(f.mail.sent[0].Body, ten.Issuer) {
+		t.Fatalf("%+v", f.mail.sent)
+	}
+	f.in(ten.ID, func(tx *db.Tx) error {
+		var left string
+		err := tx.QueryRow(f.ctx, `SELECT payload::text FROM outbox WHERE tenant_id = $1`, tx.Tenant).Scan(&left)
+		if left != "{}" {
+			t.Error("the message stays in the database")
+		}
+		return err
+	})
+}
+
+func TestDeliverWebhook(t *testing.T) {
+	f := setup(t)
+	ten := f.tenant("acme", "")
+	var mu sync.Mutex
+	var got []*http.Request
+	var bodies [][]byte
+	status := 500
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		got, bodies = append(got, r), append(bodies, b)
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	hook := uuid.New()
+	f.in(ten.ID, func(tx *db.Tx) error {
+		v, err := f.Box.Seal(f.ctx, "webhook", tx.Tenant, hook.String(), []byte("hook-key"))
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(f.ctx, `INSERT INTO webhooks (tenant_id, id, url, events, secret, enabled) VALUES ($1,$2,$3,'{user.}',$4,true)`, tx.Tenant, hook, srv.URL, v)
+		return err
+	})
+	f.in(ten.ID, func(tx *db.Tx) error {
+		_, err := f.OAuth.Authn.Dir.CreateUser(f.ctx, tx, directory.User{Username: "kim"})
+		return err
+	})
+	f.ok(f.Deliver(f.ctx))
+	status = 200
+	f.due(ten.ID)
+	f.ok(f.Deliver(f.ctx))
+	if len(got) != 2 || f.pending(ten.ID) != 0 {
+		t.Fatalf("%d requests, %d pending", len(got), f.pending(ten.ID))
+	}
+	h := got[1].Header
+	if h.Get("webhook-id") == "" || h.Get("webhook-id") != got[0].Header.Get("webhook-id") {
+		t.Error("a repetition cannot be recognized")
+	}
+	if h.Get("webhook-signature") != SignWebhook([]byte("hook-key"), h.Get("webhook-id"), h.Get("webhook-timestamp"), bodies[1]) || !bytes.Contains(bodies[1], []byte("user.created")) {
+		t.Errorf("%v %s", h, bodies[1])
+	}
+	// Gone means gone, a removed webhook is no error, and nothing is tried for ever.
+	event := func() {
+		f.in(ten.ID, func(tx *db.Tx) error {
+			_, err := f.OAuth.Authn.Dir.CreateUser(f.ctx, tx, directory.User{Username: uuid.NewString()})
+			return err
+		})
+	}
+	status = 410
+	event()
+	f.ok(f.Deliver(f.ctx))
+	if f.pending(ten.ID) != 0 || f.GaveUp.Load() != 1 {
+		t.Error("410 is tried again")
+	}
+	status = 503
+	event()
+	for range maxAttempts {
+		f.due(ten.ID)
+		f.ok(f.Deliver(f.ctx))
+	}
+	if f.pending(ten.ID) != 0 || f.GaveUp.Load() != 2 {
+		t.Error("no end of attempts")
+	}
+}
+
+// Known answer of the Standard Webhooks specification.
+func TestWebhookSignature(t *testing.T) {
+	key, _ := base64.StdEncoding.DecodeString("MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw")
+	if got := SignWebhook(key, "msg_p5jXN8AQM9LWM0D4loKWxJek", "1614265330", []byte(`{"test": 2432232314}`)); got != "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=" {
+		t.Error(got)
+	}
+	if WebhookSecret("abc") != "whsec_YWJj" {
+		t.Error(WebhookSecret("abc"))
+	}
+}
+
+func TestJobs(t *testing.T) {
+	f := setup(t)
+	ten := f.tenant("acme", "")
+	user, sid := f.fill(ten)
+	f.in(ten.ID, func(tx *db.Tx) error {
+		if _, err := tx.Exec(f.ctx, `INSERT INTO seen_ids (tenant_id, kind, hash, expires_at) SELECT $1, 'x', uuid_send(gen_random_uuid()), now() + make_interval(hours => h) FROM (VALUES (-1), (1)) v(h)`, tx.Tenant); err != nil {
+			return err
+		}
+		_, err := tx.Exec(f.ctx, `UPDATE sessions SET expires_at = now() - interval '31 days', created_at = now() - interval '40 days', auth_time = now() - interval '40 days', last_seen_at = now() - interval '40 days' WHERE tenant_id = $1`, tx.Tenant)
+		return err
+	})
+	// Two instances at once: one works, the other leaves it to the first.
+	var ran int
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			did, err := f.Jobs(f.ctx, true)
+			if err != nil {
+				t.Error(err)
+			}
+			if did {
+				mu.Lock()
+				ran++
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if ran == 0 || f.LastJobs.Load() == 0 {
+		t.Fatal("no jobs ran")
+	}
+	f.in(ten.ID, func(tx *db.Tx) error {
+		var seen, sessions, unsealed int
+		err := tx.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM seen_ids WHERE tenant_id = $1), (SELECT count(*) FROM sessions WHERE tenant_id = $1), 0`, tx.Tenant).Scan(&seen, &sessions, &unsealed)
+		if seen != 1 || sessions != 0 {
+			t.Error("cleanup:", seen, sessions, user.ID, sid)
+		}
+		return err
+	})
+}
+
+func TestAddOwner(t *testing.T) {
+	f := setup(t)
+	ten := f.tenant("acme", "")
+	link, err := AddOwner(f.ctx, f.OAuth, site(ten.Tenant), "rescue", "")
+	f.ok(err)
+	if !strings.HasPrefix(link, ten.Issuer) {
+		t.Error("no invitation link:", link)
+	}
+	if ten.Link == "" {
+		t.Error("the first owner's link is lost")
+	}
+}

@@ -312,6 +312,8 @@ func value(typ string, v any) (cedar.Value, error) {
 			if i, err := n.Int64(); err == nil {
 				return cedar.Long(i), nil
 			}
+			f, _ := n.Float64() // 5.0
+			return value(typ, f)
 		case float64:
 			if n == float64(int64(n)) && n < 1<<53 && n > -1<<53 {
 				return cedar.Long(int64(n)), nil

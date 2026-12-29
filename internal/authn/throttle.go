@@ -31,26 +31,29 @@ func human(d time.Duration) string {
 // reserve counts one attempt at guessing the secret behind key, before the secret is checked, so
 // that parallel guesses cannot outrun the count (AN-03). free attempts have no delay; after them
 // it doubles from one second to 15 minutes. At 100 the key is closed for a day.
+//
+// No pause is written as the epoch, not as now(): that is when a transaction began, so the now() of
+// another one could lie a moment in the future and look like a pause.
 func reserve(ctx context.Context, d *db.DB, tenant uuid.UUID, key string, free int) error {
 	var fails int
-	var until time.Time
+	var until *time.Time // set if the attempt was refused, even if the pause ended while it waited for the row
 	err := d.InTenant(ctx, tenant, func(tx *db.Tx) error {
-		return tx.QueryRow(ctx, `INSERT INTO throttles AS t (tenant_id, key, fails, last_at, blocked_until) VALUES ($1, $2, 1, now(), now())
+		return tx.QueryRow(ctx, `INSERT INTO throttles AS t (tenant_id, key, fails, last_at, blocked_until) VALUES ($1, $2, 1, now(), 'epoch')
 			ON CONFLICT (tenant_id, key) DO UPDATE SET
 			  fails = CASE WHEN t.blocked_until > now() THEN t.fails WHEN t.last_at < now() - interval '24 hours' THEN 1 ELSE t.fails + 1 END,
 			  last_at = CASE WHEN t.blocked_until > now() THEN t.last_at ELSE now() END,
 			  blocked_until = CASE
 			    WHEN t.blocked_until > now() THEN t.blocked_until
-			    WHEN t.last_at < now() - interval '24 hours' OR t.fails + 1 <= $3 THEN now()
+			    WHEN t.last_at < now() - interval '24 hours' OR t.fails + 1 <= $3 THEN 'epoch'
 			    WHEN t.fails + 1 >= 100 THEN now() + interval '24 hours'
 			    ELSE now() + make_interval(secs => least(900, power(2, least(t.fails - $3, 10)))) END
-			RETURNING new.fails, CASE WHEN old.blocked_until > now() THEN old.blocked_until ELSE 'epoch'::timestamptz END`, tenant, key, free).Scan(&fails, &until)
+			RETURNING new.fails, CASE WHEN old.blocked_until > now() THEN old.blocked_until END`, tenant, key, free).Scan(&fails, &until)
 	})
 	if err != nil {
 		return err
 	}
-	if until.After(time.Now()) {
-		return ErrThrottled{until}
+	if until != nil {
+		return ErrThrottled{*until}
 	}
 	return nil
 }

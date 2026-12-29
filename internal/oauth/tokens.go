@@ -38,6 +38,14 @@ type Claims struct {
 	Actor    map[string]any `json:"act,omitempty"`
 }
 
+// AAL is the assurance level of the sign-in behind the token.
+func (c Claims) AAL() int {
+	if c.ACR == acr(2) {
+		return 2
+	}
+	return 1
+}
+
 type confirmation struct {
 	JKT  string `json:"jkt,omitempty"`
 	Cert string `json:"x5t#S256,omitempty"`
@@ -278,9 +286,9 @@ func (s *Server) userClaims(ctx context.Context, tx *db.Tx, id uuid.UUID, scopes
 // ErrToken is the answer to every access token that is not good.
 var ErrToken = &Error{Code: "invalid_token", Desc: "The access token is not valid.", Status: http.StatusUnauthorized}
 
-// inspect checks an access token of this tenant against the database: signature or hash, expiry,
+// Inspect checks an access token of this tenant against the database: signature or hash, expiry,
 // revocation, and that its grant, user and client still count.
-func (s *Server) inspect(ctx context.Context, tx *db.Tx, site Site, token string) (Claims, error) {
+func (s *Server) Inspect(ctx context.Context, tx *db.Tx, site Site, token string) (Claims, error) {
 	var c Claims
 	if strings.HasPrefix(token, "aga_") {
 		raw, err := db.Column[[]byte](ctx, tx, `SELECT claims FROM access_tokens WHERE tenant_id = $1 AND hash = $2 AND expires_at > now() AND revoked_at IS NULL`, tx.Tenant, secret.Hash(token))
@@ -330,7 +338,7 @@ func (s *Server) Bearer(ctx context.Context, tx *db.Tx, r *http.Request, site Si
 	if !isDPoP && !strings.EqualFold(scheme, "Bearer") || token == "" {
 		return Claims{}, ErrToken
 	}
-	c, err := s.inspect(ctx, tx, site, token)
+	c, err := s.Inspect(ctx, tx, site, token)
 	if err != nil {
 		return c, err
 	}

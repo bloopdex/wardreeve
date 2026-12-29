@@ -6,8 +6,10 @@
 package db
 
 import (
+	"bytes"
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -50,11 +53,21 @@ func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
 	}
 	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "30000"
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "30000"
-	if setRole {
-		cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
-			_, err := c.Exec(ctx, "SET ROLE aegis_runtime")
-			return err
+	cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
+		for name, t := range map[string]struct {
+			oid   uint32
+			codec pgtype.Codec
+		}{
+			"json":  {pgtype.JSONOID, &pgtype.JSONCodec{Marshal: json.Marshal, Unmarshal: exactJSON}},
+			"jsonb": {pgtype.JSONBOID, &pgtype.JSONBCodec{Marshal: json.Marshal, Unmarshal: exactJSON}},
+		} {
+			c.TypeMap().RegisterType(&pgtype.Type{Name: name, OID: t.oid, Codec: t.codec})
 		}
+		if !setRole {
+			return nil
+		}
+		_, err := c.Exec(ctx, "SET ROLE aegis_runtime")
+		return err
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -66,6 +79,14 @@ func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
 		return nil, err
 	}
 	return d, nil
+}
+
+// exactJSON keeps numbers as they are stored: a float64 would change whole numbers beyond 2^53,
+// and with them the decisions of policies that compare them.
+func exactJSON(data []byte, v any) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	return d.Decode(v)
 }
 
 func (d *DB) check(ctx context.Context) error {
@@ -154,6 +175,11 @@ func (d *DB) InTenant(ctx context.Context, tenant uuid.UUID, fn func(*Tx) error)
 // Snapshot runs fn read-only on a single snapshot.
 func (d *DB) Snapshot(ctx context.Context, tenant uuid.UUID, fn func(*Tx) error) error {
 	return d.run(ctx, tenant, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, fn)
+}
+
+// Consistent runs fn on a single snapshot too, but lets it write.
+func (d *DB) Consistent(ctx context.Context, tenant uuid.UUID, fn func(*Tx) error) error {
+	return d.run(ctx, tenant, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, fn)
 }
 
 func (d *DB) run(ctx context.Context, tenant uuid.UUID, opt pgx.TxOptions, fn func(*Tx) error) error {

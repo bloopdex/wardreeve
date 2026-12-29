@@ -41,6 +41,7 @@ CREATE TABLE users (
   status         text NOT NULL DEFAULT 'active' CHECK (status IN ('invited','active','suspended')),
   attributes     jsonb NOT NULL DEFAULT '{}',
   external_id    text,
+  managed_by     text NOT NULL DEFAULT '',  -- 'scim': created and kept up to date from outside
   created_at     timestamptz NOT NULL DEFAULT now(),
   updated_at     timestamptz NOT NULL DEFAULT now(),
   last_login_at  timestamptz,
@@ -59,6 +60,7 @@ CREATE TABLE groups (
   description text NOT NULL DEFAULT '',
   attributes  jsonb NOT NULL DEFAULT '{}',
   external_id text,
+  managed_by  text NOT NULL DEFAULT '',
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),

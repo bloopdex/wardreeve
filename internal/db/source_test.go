@@ -1,0 +1,96 @@
+package db_test
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/bloopdex/aegis/internal/testkit"
+)
+
+// Row-level security keeps tenants apart even if a query forgets them, but a forgotten tenant is
+// still a mistake: the query would be slow, and one layer of two would be missing (TN-02).
+func TestEveryQueryNamesTheTenant(t *testing.T) {
+	d := testkit.Open(t)
+	rows, err := d.Pool.Query(t.Context(), `SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'tenant_id'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables []string
+	for rows.Next() {
+		var s string
+		rows.Scan(&s)
+		tables = append(tables, s)
+	}
+	touches := regexp.MustCompile(`(?i)\b(?:FROM|JOIN|INTO|UPDATE)\s+(\w+)`)
+	named := regexp.MustCompile(`(?is)tenant_id = |INSERT INTO \S+( AS \w)? \([^)]*tenant_id`)
+	across := []string{
+		// The callers complete it with the tenant.
+		"SELECT id, at, type, actor, target, outcome, data, commitment, NULL::jsonb AS personal FROM audit_events",
+		// Which tenant a host name belongs to, inside InPlatform.
+		"SELECT t.id, t.slug, t.name, t.status, t.settings, t.created_at FROM tenant_domains d JOIN tenants t ON t.id = d.tenant_id\n\t\t\tWHERE d.host = $1 AND d.verified_at IS NOT NULL",
+		// Which tenants have something to deliver, inside InPlatform.
+		"SELECT DISTINCT tenant_id FROM outbox WHERE done_at IS NULL AND next_at <= now()",
+	}
+	n := 0
+	filepath.WalkDir("..", func(path string, e fs.DirEntry, err error) error {
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		set := token.NewFileSet()
+		file, err := parser.ParseFile(set, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var text func(ast.Expr) string
+		text = func(x ast.Expr) string {
+			switch x := x.(type) {
+			case *ast.BasicLit:
+				s, _ := strconv.Unquote(x.Value)
+				return s
+			case *ast.BinaryExpr:
+				return text(x.X) + text(x.Y)
+			case *ast.ParenExpr:
+				return text(x.X)
+			}
+			return " ? "
+		}
+		check := func(x ast.Expr) {
+			sql := text(x)
+			for _, m := range touches.FindAllStringSubmatch(sql, -1) {
+				if !slices.Contains(tables, m[1]) {
+					continue
+				}
+				n++
+				if !named.MatchString(sql) && !slices.Contains(across, strings.TrimSpace(sql)) {
+					t.Errorf("%s: %s", set.Position(x.Pos()), sql)
+				}
+			}
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch x := node.(type) {
+			case *ast.BinaryExpr:
+				if x.Op == token.ADD {
+					check(x)
+					return false
+				}
+			case *ast.BasicLit:
+				if x.Kind == token.STRING {
+					check(x)
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	if n < 200 {
+		t.Errorf("only %d uses of tables found", n)
+	}
+}

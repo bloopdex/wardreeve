@@ -286,13 +286,12 @@ func AddDomain(ctx context.Context, tx *db.Tx, host string) (Domain, error) {
 }
 
 // VerifyDomain compares the published TXT records with the token.
-func VerifyDomain(ctx context.Context, tx *db.Tx, host string, lookup func(context.Context, string) ([]string, error)) error {
+func VerifyDomain(ctx context.Context, tx *db.Tx, host string, records []string, lookupErr error) error {
 	d, err := db.One[Domain](ctx, tx, `SELECT host, token, verified_at FROM tenant_domains WHERE tenant_id = $1 AND host = $2`, tx.Tenant, host)
 	if err != nil {
 		return err
 	}
-	records, err := lookup(ctx, "_aegis-challenge."+d.Host)
-	if err != nil {
+	if lookupErr != nil {
 		return authz.Invalid{Msg: "the TXT record _aegis-challenge." + d.Host + " could not be read"}
 	}
 	for _, r := range records {

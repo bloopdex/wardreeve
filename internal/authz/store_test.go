@@ -397,7 +397,11 @@ func TestNoEscalation(t *testing.T) {
 	f.write(tup("group:%s#member@group:%s#member", g, staff))
 	sub := func(u string) Node { return Node{Ref{"user", u}, ""} }
 	soon := time.Now().Add(time.Hour)
-	temp := f.user("temp")
+	temp, worker := f.user("temp"), f.user("worker")
+	f.do(func(tx *db.Tx) error {
+		return f.e.PutRole(f.sys, tx, Role{Name: "clerk", Permissions: []string{"app.document:read"}})
+	})
+	f.assign("clerk", f.here(), worker)
 	f.do(func(tx *db.Tx) error {
 		return f.e.Assign(f.sys, tx, Assignment{Role: "admin", Scope: f.here(), Subject: sub(temp), ExpiresAt: &soon})
 	})
@@ -428,8 +432,12 @@ func TestNoEscalation(t *testing.T) {
 		"admin adds to the admin group": {admin, func(c context.Context, tx *db.Tx) error {
 			return f.e.Write(c, tx, "", []Tuple{tup("group:%s#member@user:%s", g, victim)}, nil)
 		}, true},
-		"helper takes over an admin":     {helper, func(c context.Context, tx *db.Tx) error { return f.e.MayControl(c, tx, uuid.MustParse(admin)) }, false},
-		"helper resets an ordinary user": {helper, func(c context.Context, tx *db.Tx) error { return f.e.MayControl(c, tx, uuid.MustParse(victim)) }, true},
+		"helper takes over an admin":      {helper, func(c context.Context, tx *db.Tx) error { return f.e.MayControl(c, tx, uuid.MustParse(admin)) }, false},
+		"helper resets an ordinary user":  {helper, func(c context.Context, tx *db.Tx) error { return f.e.MayControl(c, tx, uuid.MustParse(victim)) }, true},
+		"helper suspends an admin":        {helper, func(c context.Context, tx *db.Tx) error { return f.e.MayStop(c, tx, uuid.MustParse(admin)) }, false},
+		"helper suspends an app's user":   {helper, func(c context.Context, tx *db.Tx) error { return f.e.MayStop(c, tx, uuid.MustParse(worker)) }, true},
+		"helper takes over an app's user": {helper, func(c context.Context, tx *db.Tx) error { return f.e.MayControl(c, tx, uuid.MustParse(worker)) }, false},
+		"admin suspends the owner":        {admin, func(c context.Context, tx *db.Tx) error { return f.e.MayStop(c, tx, uuid.MustParse(owner)) }, false},
 		"admin removes the owner": {admin, func(c context.Context, tx *db.Tx) error {
 			return f.e.Unassign(c, tx, Assignment{Role: "owner", Scope: f.here(), Subject: sub(owner)})
 		}, false},

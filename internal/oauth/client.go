@@ -273,6 +273,47 @@ func redirectAllowed(list []string, got string) bool {
 	return false
 }
 
+// mayChange keeps someone who runs one application from reaching further through its clients: into
+// the management API with other people's sign-ins, into other applications, or into what the
+// client's service account may do.
+func (s *Server) mayChange(ctx context.Context, tx *db.Tx, app uuid.UUID, old Client, set Settings) error {
+	if slices.Contains(set.Scopes, ScopeAdmin) || slices.Contains(old.Settings.Scopes, ScopeAdmin) {
+		if err := s.Authz.MayOwn(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if old.UserID != nil {
+		if err := s.Authz.MayControl(ctx, tx, *old.UserID); err != nil {
+			return err
+		}
+	}
+	// These scopes let the client itself ask about, or change, its application's relationships.
+	for scope, permission := range map[string]string{ScopeCheck: "application:decisions.check", ScopeWrite: "application:relations.write"} {
+		if slices.Contains(set.Scopes, scope) && !slices.Contains(old.Settings.Scopes, scope) {
+			if err := s.Authz.MayGive(ctx, tx, []string{permission}, authz.Ref{Type: "application", ID: app.String()}, nil); err != nil {
+				return err
+			}
+		}
+	}
+	for _, aud := range set.Resources {
+		if slices.Contains(old.Settings.Resources, aud) {
+			continue
+		}
+		scope := authz.Ref{Type: "tenant", ID: tx.Tenant.String()}
+		ids, err := db.Column[uuid.UUID](ctx, tx, `SELECT id FROM applications WHERE tenant_id = $1 AND audience = $2`, tx.Tenant, aud)
+		if err != nil {
+			return err
+		}
+		if len(ids) > 0 {
+			scope = authz.Ref{Type: "application", ID: ids[0].String()}
+		}
+		if err := s.Authz.MayGive(ctx, tx, []string{"application:clients.write"}, scope, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SaveClient creates a client when id is empty, else updates it. A new confidential client gets a
 // secret, returned once. Clients that act on their own get a service account.
 func (s *Server) SaveClient(ctx context.Context, tx *db.Tx, id string, app uuid.UUID, set Settings, enabled bool) (Client, string, error) {
@@ -280,6 +321,16 @@ func (s *Server) SaveClient(ctx context.Context, tx *db.Tx, id string, app uuid.
 		return Client{}, "", err
 	}
 	event, plain := "client.updated", ""
+	var old Client
+	if id != "" {
+		var err error
+		if old, err = GetClient(ctx, tx, id); err != nil {
+			return old, "", err
+		}
+	}
+	if err := s.mayChange(ctx, tx, app, old, set); err != nil {
+		return old, "", err
+	}
 	if id == "" {
 		event, id = "client.created", uuid.NewString()
 		secrets := []Secret{}
@@ -329,6 +380,16 @@ func newSecret() (string, Secret) {
 
 // RotateSecret adds a new secret. Old ones end after overlap.
 func (s *Server) RotateSecret(ctx context.Context, tx *db.Tx, id string, overlap time.Duration) (string, error) {
+	c, err := GetClient(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(c.Settings.Auth, "client_secret") {
+		return "", invalid("this client does not use a secret")
+	}
+	if err := s.mayChange(ctx, tx, c.AppID, c, c.Settings); err != nil {
+		return "", err
+	}
 	var raw []byte
 	if err := tx.QueryRow(ctx, `SELECT secrets FROM clients WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tx.Tenant, id).Scan(&raw); err != nil {
 		return "", db.ErrNotFound

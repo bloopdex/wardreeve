@@ -12,12 +12,13 @@ import (
 	"github.com/bloopdex/aegis/internal/directory"
 	"github.com/bloopdex/aegis/internal/mail"
 	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/aegis/internal/session"
 	"github.com/bloopdex/aegis/internal/tenant"
 	"github.com/google/uuid"
 )
 
-// issue makes a token that works once.
-func issue(ctx context.Context, tx *db.Tx, purpose string, user uuid.UUID, data any, life time.Duration) (string, error) {
+// Issue makes a token that works once.
+func Issue(ctx context.Context, tx *db.Tx, purpose string, user uuid.UUID, data any, life time.Duration) (string, error) {
 	token := secret.Token()
 	var who *uuid.UUID
 	if user != uuid.Nil {
@@ -27,15 +28,16 @@ func issue(ctx context.Context, tx *db.Tx, purpose string, user uuid.UUID, data 
 	return token, err
 }
 
-type ticket struct {
+// Ticket is what a one-time token stands for.
+type Ticket struct {
 	Purpose string
 	UserID  *uuid.UUID
 	Data    json.RawMessage
 }
 
-// redeem uses up a token. Of any number of parallel attempts exactly one gets the row.
-func redeem(ctx context.Context, tx *db.Tx, token string) (ticket, error) {
-	t, err := db.One[ticket](ctx, tx, `UPDATE one_time_tokens SET consumed_at = now() WHERE tenant_id = $1 AND hash = $2 AND consumed_at IS NULL AND expires_at > now() RETURNING purpose, user_id, data`,
+// Redeem uses up a token. Of any number of parallel attempts exactly one gets the row.
+func Redeem(ctx context.Context, tx *db.Tx, token string) (Ticket, error) {
+	t, err := db.One[Ticket](ctx, tx, `UPDATE one_time_tokens SET consumed_at = now() WHERE tenant_id = $1 AND hash = $2 AND consumed_at IS NULL AND expires_at > now() RETURNING purpose, user_id, data`,
 		tx.Tenant, secret.Hash(token))
 	if err == db.ErrNotFound {
 		err = authz.Invalid{Msg: "This link has expired or was already used."}
@@ -57,7 +59,7 @@ func (s *Service) Invite(ctx context.Context, tx *db.Tx, site Site, user directo
 	if user.Kind != "human" || user.Status == "suspended" {
 		return "", authz.Invalid{Msg: "only an invited or active person can get a link"}
 	}
-	token, err := issue(ctx, tx, purpose, user.ID, struct{}{}, 72*time.Hour)
+	token, err := Issue(ctx, tx, purpose, user.ID, struct{}{}, 72*time.Hour)
 	if err != nil {
 		return "", err
 	}
@@ -87,7 +89,7 @@ func (s *Service) Recover(ctx context.Context, t uuid.UUID, site Site, login str
 		if err != nil {
 			return err
 		}
-		token, err := issue(ctx, tx, "recover", user.ID, struct{}{}, time.Hour)
+		token, err := Issue(ctx, tx, "recover", user.ID, struct{}{}, time.Hour)
 		if err != nil {
 			return err
 		}
@@ -103,7 +105,7 @@ func (s *Service) VerifyEmail(ctx context.Context, tx *db.Tx, site Site, user di
 	if user.Email == nil || user.EmailVerified {
 		return authz.Invalid{Msg: "There is no address to confirm."}
 	}
-	token, err := issue(ctx, tx, "verify", user.ID, map[string]string{"email": *user.Email}, 24*time.Hour)
+	token, err := Issue(ctx, tx, "verify", user.ID, map[string]string{"email": *user.Email}, 24*time.Hour)
 	if err != nil {
 		return err
 	}
@@ -147,7 +149,7 @@ func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, 
 		} else if err != db.ErrNotFound {
 			return err
 		}
-		token, err := issue(ctx, tx, "signup", uuid.Nil, signup{username, email, name, hash}, 24*time.Hour)
+		token, err := Issue(ctx, tx, "signup", uuid.Nil, signup{username, email, name, hash}, 24*time.Hour)
 		if err != nil {
 			return err
 		}
@@ -172,7 +174,7 @@ func PeekLink(ctx context.Context, tx *db.Tx, token string) (string, error) {
 // a text that says what was done.
 func (s *Service) OpenLink(ctx context.Context, t uuid.UUID, token, device string) (flow, done string, err error) {
 	err = s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
-		k, err := redeem(ctx, tx, token)
+		k, err := Redeem(ctx, tx, token)
 		if err != nil {
 			return err
 		}
@@ -220,6 +222,9 @@ func (s *Service) ResetFactors(ctx context.Context, tx *db.Tx, user directory.Us
 		if _, err := tx.Exec(ctx, q, tx.Tenant, user.ID); err != nil {
 			return err
 		}
+	}
+	if err := session.EndUser(ctx, tx, user.ID, "factors_reset", uuid.Nil, true); err != nil {
+		return err
 	}
 	if err := audit.Record(ctx, tx, audit.Event{Type: "credential.factors_reset", Target: "user:" + user.ID.String()}); err != nil {
 		return err

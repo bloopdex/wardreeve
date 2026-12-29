@@ -497,7 +497,7 @@ func (s *Service) RemoveFactor(ctx context.Context, tx *db.Tx, user directory.Us
 	case "passkey":
 		q = `DELETE FROM passkeys WHERE tenant_id = $1 AND user_id = $2 AND id = $3`
 	case "totp":
-		q = `DELETE FROM totps WHERE tenant_id = $1 AND user_id = $2 AND id = encode($3, 'escape')::uuid`
+		q = `DELETE FROM totps WHERE tenant_id = $1 AND user_id = $2 AND uuid_send(id) = $3`
 	default:
 		return authz.Invalid{Msg: "unknown kind of sign-in method"}
 	}
