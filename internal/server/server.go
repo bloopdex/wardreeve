@@ -307,10 +307,12 @@ func (a *App) outer(next http.Handler) http.Handler {
 		}
 		h := w.Header()
 		h.Set("X-Request-Id", id)
-		notes := []any{"id", id, "method", r.Method, "path", r.URL.Path, "ip", ip}       // never the query: it can hold codes
-		if theirs != "" && theirs != id && strings.Contains(r.URL.Path, "/access/v1/") { // AuthZEN wants its own back
-			h.Set("X-Request-Id", theirs)
-			notes = append(notes, "client_id_of_request", theirs)
+		notes := []any{"id", id, "method", r.Method, "path", r.URL.Path, "ip", ip} // never the query: it can hold codes
+		if theirs != "" && theirs != id {
+			notes = append(notes, "callers_id", theirs)      // the client libraries send the ID of the request that they serve
+			if strings.Contains(r.URL.Path, "/access/v1/") { // AuthZEN wants its own back
+				h.Set("X-Request-Id", theirs)
+			}
 		}
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ func TestExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	goExample := build(t, "../../client/example")
+	goExample, goQuick := build(t, "../../client/example"), build(t, "../../client/example/quickstart")
 	i, olga := started(t)
 	olga.do("acme", "POST", "/api/v1/applications", m{"slug": "docs", "name": "Documents", "audience": "https://docs.test"}, nil)
 	olga.do("acme", "POST", "/api/v1/applications/docs/versions", m{"model": m{"types": m{"document": m{"relations": m{"owner": m{"subjects": []string{"user"}}}, "actions": m{"read": []string{"owner"}}}}}}, nil)
@@ -161,6 +162,19 @@ func TestExamples(t *testing.T) {
 			api(parts[1], tokens.AccessToken, 200, "Plan")
 			api("other", tokens.AccessToken, 403, "")
 			api(parts[1], tokens.IDToken, 401, "")
+
+			// The short program that the console shows to developers.
+			quick := slices.Clone(x.args)
+			if last := &quick[len(quick)-1]; x.name == "go" {
+				*last = goQuick
+			} else {
+				*last = strings.NewReplacer("app.", "quickstart.", "App.", "Quickstart.").Replace(*last)
+			}
+			run := exec.CommandContext(t.Context(), quick[0], quick[1:]...)
+			run.Dir, run.Env = cmd.Dir, append(slices.Clone(cmd.Env), "WARDREEVE_PERSON="+ulf.ID)
+			if out, err := run.CombinedOutput(); err != nil || !strings.HasPrefix(string(out), "allowed: true") {
+				t.Errorf("quickstart: %v %s", err, out)
+			}
 
 			// Signing out there ends the session here.
 			olga.do("acme", "DELETE", "/api/v1/users/"+ulf.ID+"/sessions", nil, nil)

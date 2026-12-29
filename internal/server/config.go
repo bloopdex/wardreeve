@@ -17,7 +17,7 @@ import (
 )
 
 // Settings lists every environment variable, its default and its meaning. The reference in
-// docs/configuration.md is generated from it. Each one also works with _FILE appended, naming a
+// docs/deployment/configuration.md is generated from it. Each one also works with _FILE appended, naming a
 // file that holds the value.
 var Settings = []struct{ Name, Default, Help string }{
 	{"DATABASE_URL", "", "PostgreSQL address for the login role that is a member of wardreeve_runtime. Required."},

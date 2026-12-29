@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -13,6 +14,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
@@ -177,9 +179,17 @@ func TestCallerAddress(t *testing.T) {
 
 func TestHeadersOfEveryAnswer(t *testing.T) {
 	a := setup(t, "WARDREEVE_TRUSTED_PROXIES=10.1.2.3")
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	w := get(a, "http://localhost:8080/t/acme/api/v1/me", func(r *http.Request) { r.Header.Set("X-Request-Id", "invented") })
-	if id := w.Header().Get("X-Request-Id"); id == "invented" || len(id) != 24 {
+	slog.SetDefault(before)
+	id := w.Header().Get("X-Request-Id")
+	if id == "invented" || len(id) != 24 {
 		t.Errorf("a stranger chose the request ID: %q", id)
+	}
+	if !strings.Contains(log.String(), "id="+id) || !strings.Contains(log.String(), "callers_id=invented") {
+		t.Errorf("the log does not connect the caller's ID with ours: %s", log.String())
 	}
 	for k, v := range map[string]string{"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Strict-Transport-Security": ""} {
 		if got := w.Header().Get(k); got != v {

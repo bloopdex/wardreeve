@@ -63,24 +63,37 @@ func init() {
 		"serve":       {"", "Run the server", serve},
 		"agent":       {"", "Run beside an application and answer its questions from a copy of the state; needs WARDREEVE_ISSUER and the WARDREEVE_AGENT_* settings", runAgent},
 		"setup":       {"--owner NAME [--email ADDRESS] [--tenant SLUG [--name NAME]]", "Create the tables, the platform tenant and its owner, and a first tenant", setup},
-		"migrate":     {"", "Bring the tables to this version", migrate},
+		"migrate":     {"[status]", "Bring the tables to this version, or only say whether they are", migrate},
+		"backup":      {"FILE | --record BYTES", "Write a backup with pg_dump and note the time for the status page, or only note one that another tool made", backup},
+		"restore":     {"FILE", "Put a backup into an empty database, and end the sessions and tokens in it", restore},
 		"doctor":      {"", "Check the configuration, the database and the keys", doctor},
+		"diagnostics": {"", "Print what a report of a problem needs: versions, names of settings, and what doctor says; no secrets", diagnostics},
 		"healthcheck": {"", "Ask the running server whether it is ready, for containers", healthcheck},
 		"config":      {"", "List every setting", printSettings},
 		"genkey":      {"", "Make a master key", func(context.Context, []string) error { fmt.Println(secret.NewKey()); return nil }},
 		"rekey":       {"", "Encrypt all secrets under the first master key", rekey},
-		"restored":    {"", "Must run after restoring a backup: ends sessions, tokens, links and remote copies from before it", restored},
+		"restored":    {"", "Must run after restoring a backup with another tool than wardreeve restore: ends sessions, tokens, links and remote copies from before it", restored},
 		"tenant":      {"list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | export SLUG [--secrets] | import", "Manage tenants on this server", tenants},
-		"audit":       {"verify SLUG [--checkpoint FILE]", "Prove that nobody changed the audit log", verifyAudit},
 		"version":     {"", "Print the version", func(context.Context, []string) error { fmt.Println(versionText()); return nil }},
 
-		"login":     {"ADDRESS", "Sign in, for the commands below. ADDRESS is the tenant's, such as https://id.example.com/t/acme", login},
-		"logout":    {"", "Sign out", logout},
-		"whoami":    {"", "Show who is signed in", whoami},
-		"api":       {"METHOD PATH [JSON | @FILE | -]", "Send any request of the API", callAPI},
-		"check":     {"[--explain] [--context JSON] [--attributes JSON] PRINCIPAL ACTION TYPE:ID", "Ask for a decision", check},
-		"relations": {"add|remove APPLICATION TUPLE...", "Change relationships, written as docs.document:1#viewer@user:ID", relations},
-		"policy":    {"test APPLICATION DIR | push APPLICATION DIR [--submit] [--activate] [--note TEXT] | pull APPLICATION DIR [VERSION]", "Work with a model and policies in files", policy},
+		"completion": {"bash|zsh|fish|powershell", "Print a script that completes commands in your shell", completion},
+
+		"login":      {"ADDRESS", "Sign in, for the commands below. ADDRESS is the tenant's, such as https://id.example.com/t/acme", login},
+		"logout":     {"", "Sign out", logout},
+		"whoami":     {"", "Show who is signed in", whoami},
+		"api":        {"METHOD PATH [JSON | @FILE | -]", "Send any request of the API", callAPI},
+		"check":      {"[--explain] [--context JSON] [--attributes JSON] USER ACTION TYPE:ID", "Ask for a decision", check},
+		"relations":  {"add|remove APPLICATION TUPLE...", "Change relationships, written as docs.document:1#viewer@user:ID", relations},
+		"init":       {"APPLICATION [DIR] [--name NAME] [--return-to ADDRESS]", "Connect a project: make the application, a client and a first policy, and write the settings to .env", initProject},
+		"app":        {"list [--json] | show APPLICATION | create APPLICATION [--name NAME]", "Manage applications", app},
+		"client":     {"list APPLICATION [--json] | show APPLICATION CLIENT | create APPLICATION NAME [--kind web|spa|device|service|agent] [--return-to ADDRESS]... [--env] | secret APPLICATION CLIENT | env APPLICATION CLIENT", "Manage the programs that sign people in or ask for decisions. secret makes one more; env prints settings for your code", clients},
+		"user":       {"list [SEARCH] [--json] | show USER | create USERNAME [--name NAME] [--email ADDRESS] | invite USER | suspend USER | activate USER", "Manage people. USER is an ID, a user name or an address", users},
+		"role":       {"list [--json] | show ROLE | assign ROLE USER [--on TYPE:ID] [--for DURATION] | unassign ROLE USER [--on TYPE:ID]", "Manage roles. Without --on they apply to the whole organization", roles},
+		"permission": {"list [--json]", "List what roles can contain", permissions},
+		"session":    {"list [USER] [--json] | end USER SESSION|all", "See who is signed in, and end it. all also ends the person's tokens", sessions},
+		"token":      {"inspect", "Explain a token from standard input", tokens},
+		"audit":      {"query [--type TYPE] [--actor USER] [--target USER|TYPE:ID] [--since TIME|DURATION] [--until TIME] [--request ID] [--limit N] [--json] | verify TENANT [--checkpoint FILE]", "Search the audit log, or prove on the server that nobody changed it", auditLog},
+		"policy":     {"test|validate APPLICATION DIR | push APPLICATION DIR [--submit] [--activate] [--note TEXT] | pull APPLICATION DIR [VERSION] | simulate APPLICATION VERSION USER ACTION TYPE:ID", "Work with a model and policies in files. simulate asks a version that is not active", policy},
 	}
 }
 
@@ -127,6 +140,13 @@ func run(ctx context.Context, args []string) int {
 		usage(os.Stderr)
 		return 2
 	}
+	if len(args) > 1 && slices.Contains([]string{"-h", "--help", "help"}, args[len(args)-1]) && args[1] != "words" {
+		fmt.Printf("%s.\n\n", c.help)
+		for part := range strings.SplitSeq(c.args, " | ") {
+			fmt.Printf("  wardreeve %s %s\n", args[0], part)
+		}
+		return 0
+	}
 	switch err := c.run(ctx, args[1:]); {
 	case err == nil:
 		return 0
@@ -136,7 +156,7 @@ func run(ctx context.Context, args []string) int {
 	case errors.Is(err, errNo):
 		return 3
 	default:
-		fmt.Fprintln(os.Stderr, "wardreeve:", err)
+		fmt.Fprintln(os.Stderr, "wardreeve:", strings.TrimPrefix(err.Error(), "wardreeve: "))
 		return 1
 	}
 }
@@ -235,17 +255,6 @@ func ownerURL(c server.Config) (string, error) {
 		return c.DatabaseURL, nil
 	}
 	return "", errors.New("WARDREEVE_OWNER_DATABASE_URL: is required to create or change tables")
-}
-
-func migrate(ctx context.Context, args []string) error {
-	if _, err := parse(args, 0, 0, nil); err != nil {
-		return err
-	}
-	c, err := config()
-	if err != nil {
-		return err
-	}
-	return bringUp(ctx, c)
 }
 
 func bringUp(ctx context.Context, c server.Config) error {
@@ -438,6 +447,13 @@ func restored(ctx context.Context, args []string) error {
 		fmt.Printf("%d tenants: sessions, tokens, links and remote copies from before the backup are no longer accepted. People sign in again.\n", n)
 	}
 	return err
+}
+
+func auditLog(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "query" {
+		return queryAudit(ctx, args[1:])
+	}
+	return verifyAudit(ctx, args)
 }
 
 func verifyAudit(ctx context.Context, args []string) error {

@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"net"
@@ -419,8 +420,7 @@ func TestGitHub(t *testing.T) {
 	})
 }
 
-// ldapServer runs the UnboundID in-memory directory server, a real LDAP implementation.
-func ldapServer(t *testing.T) string {
+func ldapJar(t *testing.T) string {
 	jar := os.Getenv("WARDREEVE_TEST_LDAP_JAR")
 	if jar == "" {
 		if os.Getenv("WARDREEVE_TEST_REQUIRE_LDAP") != "" {
@@ -428,6 +428,13 @@ func ldapServer(t *testing.T) string {
 		}
 		t.Skip("WARDREEVE_TEST_LDAP_JAR is not set")
 	}
+	return jar
+}
+
+// ldapServer runs the UnboundID in-memory directory server, a real LDAP implementation. more are its
+// options, such as those for TLS.
+func ldapServer(t *testing.T, more ...string) string {
+	jar := ldapJar(t)
 	ldif := filepath.Join(t.TempDir(), "d.ldif")
 	os.WriteFile(ldif, []byte(`dn: dc=corp,dc=test
 objectClass: domain
@@ -469,8 +476,8 @@ member: uid=ann,ou=people,dc=corp,dc=test
 	}
 	_, port, _ := net.SplitHostPort(l.Addr().String())
 	l.Close()
-	cmd := exec.Command(java, "-jar", jar, "in-memory-directory-server", "--baseDN", "dc=corp,dc=test", "--port", port, "--ldifFile", ldif,
-		"--additionalBindDN", "cn=reader", "--additionalBindPassword", "reader-password")
+	cmd := exec.Command(java, append([]string{"-jar", jar, "in-memory-directory-server", "--baseDN", "dc=corp,dc=test", "--port", port, "--ldifFile", ldif,
+		"--additionalBindDN", "cn=reader", "--additionalBindPassword", "reader-password"}, more...)...)
 	out, _ := cmd.StdoutPipe()
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -492,6 +499,70 @@ member: uid=ann,ou=people,dc=corp,dc=test
 		t.Fatal("the directory server did not start")
 	}
 	return "ldap://127.0.0.1:" + port
+}
+
+// certificate makes a key store for the directory server, and the certificate in it as PEM.
+func certificate(t *testing.T, names string) (store, pem string) {
+	keytool := "keytool"
+	if h := os.Getenv("JAVA_HOME"); h != "" {
+		keytool = filepath.Join(h, "bin", "keytool")
+	}
+	store = filepath.Join(t.TempDir(), "store.p12")
+	if out, err := exec.Command(keytool, "-genkeypair", "-alias", "dir", "-keyalg", "EC", "-dname", "CN=directory", "-ext", "san="+names, "-validity", "2",
+		"-storetype", "PKCS12", "-keystore", store, "-storepass", "store-password").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	out, err := exec.Command(keytool, "-exportcert", "-rfc", "-alias", "dir", "-keystore", store, "-storepass", "store-password").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, string(out)
+}
+
+// People sign in through an encrypted connection, and only to the server whose certificate is expected.
+func TestLDAPEncrypted(t *testing.T) {
+	ldapJar(t)
+	store, ca := certificate(t, "ip:127.0.0.1")
+	_, stranger := certificate(t, "ip:127.0.0.1")
+	elsewhere, otherName := certificate(t, "dns:directory.corp.test")
+	with := func(store string, how string) []string {
+		return []string{how, "--keyStorePath", store, "--keyStorePassword", "store-password"}
+	}
+	check := func(t *testing.T, how, at string) {
+		f := setup(t)
+		l := LDAP{URL: at, StartTLS: how == "starttls", BindDN: "cn=reader", BaseDN: "dc=corp,dc=test", CA: ca}
+		c := f.save(Connection{Slug: how, Kind: "ldap", Name: how, Settings: Settings{LDAP: &l}}, "reader-password")
+		if id, err := f.Test(f.ctx, f.t, c.ID, "ann"); err != nil || id == nil || id.Username != "ann" {
+			t.Errorf("%s: %+v %v", how, id, err)
+		}
+		var flow string
+		f.do(func(tx *db.Tx) (err error) {
+			flow, err = f.Authn.Begin(f.ctx, tx, authn.Flow{Kind: "login"})
+			return err
+		})
+		if err := f.Authn.Password(f.ctx, f.t, flow, "ann", "ann-directory-password"); err != nil {
+			t.Errorf("%s: sign-in: %v", how, err)
+		}
+		for name, ca := range map[string]string{"the system's authorities": "", "another authority": stranger} {
+			l := *c.Settings.LDAP
+			l.CA = ca
+			if conn, err := f.dial(&l); err == nil {
+				conn.Close()
+				t.Errorf("%s: a certificate that %s did not sign was accepted", how, name)
+			}
+		}
+	}
+	t.Run("ldaps", func(t *testing.T) {
+		check(t, "ldaps", strings.Replace(ldapServer(t, with(store, "--useSSL")...), "ldap:", "ldaps:", 1))
+	})
+	t.Run("starttls", func(t *testing.T) { check(t, "starttls", ldapServer(t, with(store, "--useStartTLS")...)) })
+	t.Run("another host", func(t *testing.T) {
+		l := LDAP{URL: strings.Replace(ldapServer(t, with(elsewhere, "--useSSL")...), "ldap:", "ldaps:", 1), CA: otherName}
+		var name x509.HostnameError
+		if conn, err := setup(t).dial(&l); !errors.As(err, &name) {
+			t.Errorf("the certificate of another host: %v %v", conn, err)
+		}
+	})
 }
 
 func TestLDAP(t *testing.T) {

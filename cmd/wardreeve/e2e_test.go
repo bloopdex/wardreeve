@@ -81,10 +81,16 @@ func TestCommandLine(t *testing.T) {
 
 	var ulf struct{ ID string }
 	json.Unmarshal([]byte(i.must("api", "post", "/api/v1/users", `{"username":"ulf"}`)), &ulf)
-	if out, code := i.wardreeve("check", ulf.ID, "docs.read", "docs.document:1"); code != 3 {
+	if out, code := i.wardreeve("check", ulf.ID, "read", "docs.document:1"); code != 3 {
 		t.Errorf("check before: %d %s", code, out)
 	}
-	i.must("relations", "add", "docs", "docs.document:1#viewer@user:"+ulf.ID)
+	i.must("relations", "add", "docs", "docs.document:1#viewer@user:ulf") // a name does as well as an ID
+	if out, code := i.wardreeve("check", "ulf", "read", "docs.document:1"); code != 0 {
+		t.Errorf("check by name: %d %s", code, out)
+	}
+	if out, code := i.wardreeve("check", "nobody", "read", "docs.document:1"); code != 1 || !strings.Contains(out, "there is no user") {
+		t.Errorf("check for nobody: %d %s", code, out)
+	}
 	if out, code := i.wardreeve("check", "user:"+ulf.ID, "read", "docs.document:1", "--explain"); code != 0 {
 		t.Errorf("check after: %d %s", code, out)
 	}

@@ -70,7 +70,8 @@ type Call struct {
 	OK       bool   `json:"ok"`
 	Status   int    `json:"status"` // of the error, if the server answered
 	Code     string `json:"code"`
-	Requests int    `json:"requests"` // that the API must have received: GET issuer + "/count"
+	Requests int    `json:"requests"` // that the API must have received, each with the X-Request-Id "caller-1": GET issuer + "/count"
+	Events   int    `json:"events"`   // that the application must hear of; the last one has the ID of the error's request
 }
 
 const (
@@ -248,6 +249,7 @@ func New(base string) *Server {
 		if c.Issuer = issuer(kind); strings.HasPrefix(kind, "agent") {
 			c.Agent, c.Issuer = c.Issuer, issuer("ok")
 		}
+		c.Events = max(c.Events, c.Requests)
 		s.Cases.Calls = append(s.Cases.Calls, c)
 	}
 	call("good", "ok", "check", Call{OK: true, Requests: 1})
@@ -261,8 +263,8 @@ func New(base string) *Server {
 	call("an answer that is none", "nonsense", "check", Call{Requests: 1})
 	call("a change is not repeated", "away", "post", Call{Status: 503, Code: "unavailable", Requests: 1})
 	call("a removal is repeated", "busy", "delete", Call{OK: true, Requests: 3})
-	call("an agent", "agent", "check", Call{OK: true, Requests: 0})
-	call("an agent that is away", "agent-away", "check", Call{Status: 503, Code: "unavailable", Requests: 0})
+	call("an agent", "agent", "check", Call{OK: true, Requests: 0, Events: 1})
+	call("an agent that is away", "agent-away", "check", Call{Status: 503, Code: "unavailable", Requests: 0, Events: 3})
 
 	s.Cases.Audience, s.Cases.ClientID, s.Cases.ClientSecret = aud, id, secret
 
@@ -329,7 +331,11 @@ func New(base string) *Server {
 		s.mu.Lock()
 		s.count[n]++
 		c := s.count[n]
+		if r.Header.Get("X-Request-Id") != "caller-1" {
+			s.count[n] = -1000
+		}
 		s.mu.Unlock()
+		w.Header().Set("X-Request-Id", fmt.Sprint("answer-", c))
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		problem := func(status int, code string) {
 			w.Header().Set("Content-Type", "application/problem+json")

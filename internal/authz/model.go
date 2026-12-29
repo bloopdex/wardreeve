@@ -1,7 +1,7 @@
 // Package authz decides whether a principal may perform an action on a resource.
 //
 // Facts (relationships, roles, attributes) and policies (Cedar) meet in one evaluation. A denial
-// wins, and an error, a limit or a missing fact is never a permit. See docs/authorization-model.md.
+// wins, and an error, a limit or a missing fact is never a permit. See docs/authorization/README.md.
 package authz
 
 import (

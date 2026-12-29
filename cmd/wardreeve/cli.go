@@ -245,15 +245,18 @@ func check(ctx context.Context, args []string) error {
 		return err
 	}
 	typ, id, ok := strings.Cut(rest[2], ":")
-	q := client.Question{Principal: strings.TrimPrefix(rest[0], "user:"), Action: rest[1], Resource: client.Resource{Type: typ, ID: id}, Explain: explain}
+	q := client.Question{Action: rest[1], Resource: client.Resource{Type: typ, ID: id}, Explain: explain}
 	if !ok || json.Unmarshal([]byte(values), &q.Context) != nil || json.Unmarshal([]byte(attributes), &q.Resource.Attributes) != nil {
 		return errUsage
 	}
-	c, err := signedIn()
+	r, err := connect(false)
 	if err != nil {
 		return err
 	}
-	d, err := c.Check(ctx, q)
+	if q.Principal, err = r.user(ctx, rest[0]); err != nil {
+		return err
+	}
+	d, err := r.Check(ctx, q)
 	if err != nil {
 		return err
 	}
@@ -279,11 +282,18 @@ func relations(ctx context.Context, args []string) error {
 		}
 		ts = append(ts, t)
 	}
-	c, err := signedIn()
+	r, err := connect(false)
 	if err != nil {
 		return err
 	}
-	rev, err := c.Do(ctx, http.MethodPost, "/api/v1/applications/"+url.PathEscape(rest[1])+"/relations", map[string]any{rest[0]: ts}, nil)
+	for i := range ts {
+		if s := &ts[i].Subject; s.Type == "user" && s.ID != "*" {
+			if s.ID, err = r.user(ctx, s.ID); err != nil {
+				return err
+			}
+		}
+	}
+	rev, err := r.Do(ctx, http.MethodPost, "/api/v1/applications/"+url.PathEscape(rest[1])+"/relations", map[string]any{rest[0]: ts}, nil)
 	if err == nil {
 		fmt.Println(rev)
 	}
@@ -320,6 +330,9 @@ func readPolicy(dir string) (p policyFiles, err error) {
 }
 
 func policy(ctx context.Context, args []string) error {
+	if len(args) == 6 && args[0] == "simulate" {
+		return simulatePolicy(ctx, args[1], args[2], args[3], args[4], args[5])
+	}
 	var submit, activate bool
 	var note string
 	rest, err := parse(args, 3, 4, func(f *flag.FlagSet) {
@@ -331,7 +344,7 @@ func policy(ctx context.Context, args []string) error {
 		return err
 	}
 	switch {
-	case rest[0] == "test" && len(rest) == 3:
+	case (rest[0] == "test" || rest[0] == "validate") && len(rest) == 3:
 		return testPolicy(rest[1], rest[2])
 	case rest[0] == "push" && len(rest) == 3, rest[0] == "pull":
 	default:
