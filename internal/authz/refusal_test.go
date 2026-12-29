@@ -1,6 +1,7 @@
 package authz
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -218,5 +219,68 @@ func TestRolesRefused(t *testing.T) {
 	}
 	if err := put(Role{Name: "a", Includes: []string{"b"}}); !errors.As(err, new(Invalid)) {
 		t.Error("two roles include each other:", err)
+	}
+
+	admin, gone := f.user("admin"), f.user("gone")
+	f.assign("admin", f.here(), admin)
+	f.assign("owner", f.here(), f.user("owner"))
+	f.assign("owner", f.here(), gone)
+	f.assign("b", f.here(), admin)
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.sys, "UPDATE users SET status = 'suspended' WHERE id = $1", gone)
+		return err
+	})
+	if err := put(Role{Name: "c", Permissions: []string{"app.document:export"}}); err != nil {
+		t.Fatal(err)
+	}
+	past, who, group := time.Now().Add(-time.Minute), Node{Ref{"user", admin}, ""}, f.group("g")
+	assign := func(a Assignment) func(context.Context, *db.Tx) error {
+		return func(c context.Context, tx *db.Tx) error { return f.e.Assign(c, tx, a) }
+	}
+	rule := func(r SoDRule) func(context.Context, *db.Tx) error {
+		return func(c context.Context, tx *db.Tx) error { _, err := f.e.AddSoDRule(c, tx, r); return err }
+	}
+	remove := func(name string) func(context.Context, *db.Tx) error {
+		return func(c context.Context, tx *db.Tx) error { return f.e.DeleteRole(c, tx, name) }
+	}
+	invalid := func(err error) bool { return errors.As(err, new(Invalid)) }
+	escalation := func(err error) bool { return errors.Is(err, ErrEscalation) }
+	for name, c := range map[string]struct {
+		ctx  context.Context
+		fn   func(context.Context, *db.Tx) error
+		want func(error) bool
+	}{
+		"change a built-in role": {f.sys, func(c context.Context, tx *db.Tx) error {
+			return f.e.PutRole(c, tx, Role{Name: "auditor", Permissions: []string{"*:*"}})
+		}, invalid},
+		"include the owner": {f.sys, func(c context.Context, tx *db.Tx) error {
+			return f.e.PutRole(c, tx, Role{Name: "x", Includes: []string{"owner"}})
+		}, invalid},
+		"let people request a role": {f.as(admin), func(c context.Context, tx *db.Tx) error {
+			return f.e.PutRole(c, tx, Role{Name: "c", Permissions: []string{"app.document:export"}, Settings: RoleSettings{Requestable: true, MaxMinutes: 60}})
+		}, escalation},
+		"delete a built-in role":  {f.sys, remove("auditor"), invalid},
+		"delete an included role": {f.sys, remove("a"), invalid},
+		"delete a held role":      {f.sys, remove("b"), invalid},
+		"delete no role":          {f.sys, remove("nope"), func(err error) bool { return errors.Is(err, db.ErrNotFound) }},
+		"own an application":      {f.sys, assign(Assignment{Role: "owner", Scope: Ref{"application", f.app.String()}, Subject: who}), invalid},
+		"assign for the past":     {f.sys, assign(Assignment{Role: "a", Scope: f.here(), Subject: who, ExpiresAt: &past}), invalid},
+		"assign to everybody":     {f.sys, assign(Assignment{Role: "a", Scope: f.here(), Subject: Node{Ref{"user", "*"}, ""}}), invalid},
+		"suspended owner assigns": {f.as(gone), assign(Assignment{Role: "a", Scope: f.here(), Subject: who}), escalation},
+		"relation for the past": {f.sys, func(c context.Context, tx *db.Tx) error {
+			x := tup("group:%s#member@user:%s", group, admin)
+			x.ExpiresAt = &past
+			return f.e.Write(c, tx, "", []Tuple{x}, nil)
+		}, invalid},
+		"rule without a name":   {f.sys, rule(SoDRule{Roles: []string{"a", "c"}, MaxHeld: 1}), invalid},
+		"rule for one role":     {f.sys, rule(SoDRule{Name: "x", Roles: []string{"a", "a"}, MaxHeld: 1}), invalid},
+		"rule that allows none": {f.sys, rule(SoDRule{Name: "x", Roles: []string{"a", "c"}}), invalid},
+		"rule that allows all":  {f.sys, rule(SoDRule{Name: "x", Roles: []string{"a", "c"}, MaxHeld: 2}), invalid},
+		"rule for no such role": {f.sys, rule(SoDRule{Name: "x", Roles: []string{"a", "nope"}, MaxHeld: 1}), invalid},
+		"rule broken already":   {f.sys, rule(SoDRule{Name: "x", Roles: []string{"admin", "b"}, MaxHeld: 1}), func(err error) bool { return errors.As(err, new(ErrConflict)) }},
+	} {
+		if err := f.try(func(tx *db.Tx) error { return c.fn(c.ctx, tx) }); !c.want(err) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
