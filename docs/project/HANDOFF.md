@@ -10,7 +10,7 @@ For whoever continues: where the project stands, what is proven and by what, wha
 | Class | **Beta, for evaluation.** Complete against its requirements; nobody outside the project has examined it |
 | Repository | `github.com/bloopdex/aegis`, private until a name is cleared |
 | Releases | [Record](#release-record) |
-| Size | 24,000 lines of Go and 11,000 of tests; 3,000 lines of console and client libraries; one migration |
+| Size | 26,000 lines of Go and 13,000 of tests; 3,000 lines of console and client libraries; one migration |
 
 It is not 4.0.0, which the mandate allowed "if the architecture and evolution justify it". The capabilities of all four groups are built, but a version
 number states maturity towards users, and there are none yet ([ADR-025](../adr/025-beta-until-examined.md), [roadmap](roadmap.md)).
