@@ -38,7 +38,7 @@ accounts, sessions and policies stay as they are; settings, programs and package
 
 - **A database machine that vanishes without closing its connections** stopped every answer until callers gave up and 15 seconds longer. Service is now
   back within seconds of the standby ([reliability](docs/reliability.md)).
-- **With more work than a server can do**, every request waited until its caller gave up. What gets no connection to the database within 5 seconds
+- **With more work than a server can do**, every request waited until its caller gave up. What gets no connection to the database within 3 seconds
   is refused with 503 now, and the rest is answered.
 - After a restart of PostgreSQL, the first requests failed on old connections. They now take a new one.
 - **The policy that the console suggested for a new application was wrong:** whoever signed in with two factors could read every confidential document,

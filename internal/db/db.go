@@ -57,7 +57,7 @@ func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
 	if cfg.ConnConfig.ConnectTimeout == 0 {
 		cfg.ConnConfig.ConnectTimeout = connect
 	}
-	cfg.ConnConfig.DialFunc = dialer.DialContext
+	cfg.ConnConfig.DialFunc = dial
 	cfg.ShouldPing = func(context.Context, pgxpool.ShouldPingParams) bool { return false } // transaction finds out, and does not wait as long
 	cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
 		for name, t := range map[string]struct {

@@ -12,7 +12,7 @@ What happens when something breaks, how that was tested, how long it takes to be
 | One of several servers dies | The others answer | The same; nobody is signed out, since servers keep nothing | Start it again | `scripts/multi-service-test.sh` |
 | A server is told to stop | It finishes what it has begun, 20 seconds at most, then ends | The same | | `TestRun` |
 | PostgreSQL restarts, or a standby takes over | 503 meanwhile | 503; what was confirmed is kept | By itself, [in seconds](#measured) | `TestFailover` |
-| There is more work than can be done | What gets no connection to PostgreSQL within 5 seconds gets 503; the rest is answered | The same. The client libraries try again | By itself | `TestTooMuchWork`, `TestLoad` |
+| There is more work than can be done | What gets no connection to PostgreSQL within 3 seconds gets 503; the rest is answered | The same. The client libraries try again | By itself | `TestTooMuchWork`, `TestLoad` |
 | PostgreSQL is slow | Slow, and right | The same; after 45 seconds 503 | By itself | `TestSlowDatabase` |
 | PostgreSQL falls silent | None within 3 to 10 seconds, then 503. `/readyz` says 503 after 2 | The same | By itself | `TestSlowDatabase` |
 | The server is out of reach of an [agent](deployment/agent.md) | From its copy until the maximum age, then refused | Not possible | By itself | `TestAgent` |
@@ -23,7 +23,7 @@ What happens when something breaks, how that was tested, how long it takes to be
 | Stored data was changed by hand | A bundle, key or token that does not verify is refused; a changed audit log is found | | [Restore](administration/operations.md#restoring) | `TestAgent`, `TestChain` |
 
 Requests are limited in size, in time (45 seconds) and per address; password hashing is limited to what the processors can do, so that sign-ins queue
-and checks do not suffer; connections to the database are limited, the rest waits 5 seconds at most and gets 503.
+and checks do not suffer; connections to the database are limited, the rest waits 3 seconds at most and gets 503.
 
 There is no circuit breaker: the only dependency of a decision is PostgreSQL, and an answer without it would be a guess.
 

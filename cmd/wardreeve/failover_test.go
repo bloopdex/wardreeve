@@ -410,7 +410,9 @@ func failover(t *testing.T, p *pair, address string, silence, move func()) {
 				if bad++; e.end.Before(gone) {
 					t.Errorf("%s failed before: %v", name, e.err)
 				}
-				last = e.end.Sub(back)
+				if last = e.end.Sub(back); last > 5*time.Second {
+					t.Logf("%s: at %v, after %v: %v", name, last.Round(time.Millisecond), e.end.Sub(e.start).Round(time.Millisecond), e.err)
+				}
 			case e.end.After(back):
 				if good++; first == 0 {
 					first = e.end.Sub(back)

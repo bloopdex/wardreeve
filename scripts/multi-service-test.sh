@@ -23,7 +23,7 @@ docker compose exec -T db psql -U postgres -d wardreeve -q -v ON_ERROR_STOP=1 -c
   SELECT tenant_id, '\\x$hash', id, 'test', '{admin}', now() + interval '1 hour' FROM users WHERE username = 'olga' AND tenant_id = (SELECT id FROM tenants WHERE slug = 'acme')"
 WARDREEVE_API_TOKEN=$token ./multi-service.sh acme
 
-cli() { docker compose run --rm -T --no-deps -v "$PWD/docs:/docs:ro" -e WARDREEVE_ISSUER=https://id.localhost/t/acme -e WARDREEVE_API_TOKEN="$token" -e SSL_CERT_FILE=/docs/ca.crt wardreeve "$@"; }
+cli() { docker compose run --rm -T --no-deps --user "$(id -u):$(id -g)" -v "$PWD/docs:/docs:ro" -e WARDREEVE_ISSUER=https://id.localhost/t/acme -e WARDREEVE_API_TOKEN="$token" -e SSL_CERT_FILE=/docs/ca.crt wardreeve "$@"; }
 location=$(curl -sk --retry 20 --retry-all-errors --retry-delay 1 -o /dev/null -w '%{redirect_url}' https://docs.id.localhost/login)
 case $location in https://id.localhost/t/acme/*) ;; *) fail "the application sends people to '$location'" ;; esac
 for _ in $(seq 30); do cli api GET status > status.json; grep -q '"state": "current"' status.json && break; sleep 1; done
