@@ -1,0 +1,221 @@
+package oauth
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"slices"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/authn"
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/keys"
+	"github.com/bloopdex/aegis/internal/safehttp"
+	"github.com/bloopdex/aegis/internal/session"
+	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/google/uuid"
+)
+
+// Site is the tenant a request came in for, and its address.
+type Site struct {
+	authn.Site
+	Tenant tenant.Tenant
+}
+
+// Issuer identifies the tenant in every token.
+func (s Site) Issuer() string { return s.Base }
+
+// API is the audience of the management and decision API.
+func (s Site) API() string { return s.Base + "/api" }
+
+// UI is what the protocol needs from the pages.
+type UI interface {
+	// Session returns the browser's session, or nil.
+	Session(r *http.Request, tx *db.Tx) (*session.Session, error)
+	// SignIn stores the flow and sends the browser to the sign-in page.
+	SignIn(w http.ResponseWriter, r *http.Request, site Site, f authn.Flow)
+	Consent(w http.ResponseWriter, r *http.Request, site Site, c Consent)
+	SignOut(w http.ResponseWriter, r *http.Request, site Site, o SignOut)
+	Problem(w http.ResponseWriter, r *http.Request, site Site, status int, text string)
+	// Posted reports whether a form came from a page of this browser.
+	Posted(r *http.Request) bool
+	Forget(w http.ResponseWriter, site Site) // removes the session cookie
+}
+
+type Server struct {
+	DB        *db.DB
+	Keys      *keys.Service
+	Authn     *authn.Service
+	Authz     *authz.Engine
+	Net       *safehttp.Client
+	UI        UI
+	ClientCAs *x509.CertPool // for tls_client_auth
+}
+
+// send writes a JSON answer that must not be cached.
+func send(w http.ResponseWriter, status int, v any) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Pragma", "no-cache")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+// open lets browser applications on other origins call an endpoint. No cookie is read there.
+func open(w http.ResponseWriter, r *http.Request) (preflight bool) {
+	h := w.Header()
+	h.Set("Access-Control-Allow-Origin", "*")
+	if r.Method != http.MethodOptions {
+		h.Set("Access-Control-Expose-Headers", "WWW-Authenticate, DPoP-Nonce")
+		return false
+	}
+	h.Set("Access-Control-Allow-Methods", "GET, POST")
+	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, DPoP")
+	h.Set("Access-Control-Max-Age", "3600")
+	w.WriteHeader(http.StatusNoContent)
+	return true
+}
+
+func (s *Server) sendError(w http.ResponseWriter, r *http.Request, site Site, err error) {
+	var e *Error
+	if errors.As(err, &e) {
+		if e.Code == "invalid_client" && r.Header.Get("Authorization") != "" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="`+site.Issuer()+`"`)
+		}
+		send(w, e.Status, map[string]string{"error": e.Code, "error_description": e.Desc})
+		return
+	}
+	slog.ErrorContext(r.Context(), "oauth request failed", "path", r.URL.Path, "error", err)
+	send(w, http.StatusServiceUnavailable, map[string]string{"error": "temporarily_unavailable", "error_description": "Please try again."})
+}
+
+// form reads a POST body of the expected type. A parameter given twice is an error (RFC 6749 §3.1).
+func form(w http.ResponseWriter, r *http.Request) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
+	if err := r.ParseForm(); err != nil {
+		return fail("invalid_request", "The form cannot be read.")
+	}
+	for k, v := range r.Form {
+		if len(v) > 1 && k != "resource" && k != "audience" {
+			return fail("invalid_request", "The parameter "+printable(k)+" is given twice.")
+		}
+	}
+	return nil
+}
+
+// do runs fn in one transaction. An *Error is an answer, not a failure: the transaction commits, so
+// what the request used up stays used up. Any other error rolls back.
+func (s *Server) do(ctx context.Context, site Site, fn func(tx *db.Tx) error) error {
+	var answer *Error
+	err := s.DB.InTenant(ctx, site.Tenant.ID, func(tx *db.Tx) error {
+		answer = nil
+		if err := fn(tx); !errors.As(err, &answer) {
+			return err
+		}
+		return nil
+	})
+	if err == nil && answer != nil {
+		return answer
+	}
+	return err
+}
+
+// post serves an endpoint that clients call directly.
+func (s *Server) post(w http.ResponseWriter, r *http.Request, site Site, fn func(ctx context.Context, tx *db.Tx, c Client) (any, error)) {
+	if open(w, r) {
+		return
+	}
+	if err := form(w, r); err != nil {
+		s.sendError(w, r, site, err)
+		return
+	}
+	var out any
+	err := s.do(r.Context(), site, func(tx *db.Tx) error {
+		c, err := s.authenticate(r.Context(), tx, r, site)
+		if err == nil {
+			out, err = fn(audit.WithOrigin(r.Context(), "client:"+c.ID, audit.IP(r.Context()), audit.Agent(r.Context())), tx, c)
+		}
+		return err
+	})
+	if err != nil {
+		s.sendError(w, r, site, err)
+		return
+	}
+	send(w, http.StatusOK, out)
+}
+
+// Metadata describes the server (OpenID Discovery, RFC 8414).
+func (s *Server) Metadata(w http.ResponseWriter, r *http.Request, site Site) {
+	if open(w, r) {
+		return
+	}
+	b := site.Base
+	auth := allAuth
+	algs := []string{"ES256", "ES384", "EdDSA", "RS256", "PS256"}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	json.NewEncoder(w).Encode(map[string]any{
+		"issuer": b, "authorization_endpoint": b + "/oauth/authorize", "token_endpoint": b + "/oauth/token", "jwks_uri": b + "/oauth/jwks", "userinfo_endpoint": b + "/oauth/userinfo",
+		"introspection_endpoint": b + "/oauth/introspect", "revocation_endpoint": b + "/oauth/revoke", "device_authorization_endpoint": b + "/oauth/device",
+		"pushed_authorization_request_endpoint": b + "/oauth/par", "end_session_endpoint": b + "/oauth/logout", "registration_endpoint": b + "/oauth/register",
+		"response_types_supported": []string{"code"}, "response_modes_supported": []string{"query", "form_post"}, "grant_types_supported": allGrants,
+		"subject_types_supported": []string{"public"}, "id_token_signing_alg_values_supported": []string{"RS256", "ES256", "EdDSA"},
+		"token_endpoint_auth_methods_supported": auth, "token_endpoint_auth_signing_alg_values_supported": algs,
+		"introspection_endpoint_auth_methods_supported": auth, "revocation_endpoint_auth_methods_supported": auth,
+		"code_challenge_methods_supported": []string{"S256"}, "authorization_response_iss_parameter_supported": true, "dpop_signing_alg_values_supported": algs,
+		"tls_client_certificate_bound_access_tokens": true, "scopes_supported": []string{"openid", "profile", "email", "phone", "groups", "roles", "offline_access"},
+		"claims_supported":     []string{"sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "sid", "name", "preferred_username", "updated_at", "email", "email_verified", "phone_number", "phone_number_verified", "groups", "roles"},
+		"acr_values_supported": []string{"aal1", "aal2"}, "prompt_values_supported": []string{"none", "login", "consent", "select_account"},
+		"claims_parameter_supported": false, "request_parameter_supported": false, "request_uri_parameter_supported": false,
+		"backchannel_logout_supported": true, "backchannel_logout_session_supported": true, "frontchannel_logout_supported": true, "frontchannel_logout_session_supported": true,
+	})
+}
+
+// JWKS publishes the verification keys.
+func (s *Server) JWKS(w http.ResponseWriter, r *http.Request, site Site) {
+	if open(w, r) {
+		return
+	}
+	var set any
+	if err := s.DB.InTenant(r.Context(), site.Tenant.ID, func(tx *db.Tx) (err error) { set, err = s.Keys.JWKS(r.Context(), tx); return err }); err != nil {
+		s.sendError(w, r, site, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/jwk-set+json")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	json.NewEncoder(w).Encode(set)
+}
+
+// audienceFor picks the one application a token is for: by default the client's own.
+func audienceFor(site Site, c Client, asked []string, scopes []string) (string, error) {
+	if len(asked) == 0 {
+		if slices.Contains(scopes, ScopeAdmin) || slices.Contains(scopes, ScopeCheck) || slices.Contains(scopes, ScopeWrite) {
+			return site.API(), nil
+		}
+		return c.Audience, nil
+	}
+	if len(asked) > 1 {
+		return "", fail("invalid_target", "Ask for one resource at a time.")
+	}
+	a := asked[0]
+	if a == c.Audience || slices.Contains(c.Settings.Resources, a) || a == site.API() && apiClient(c) {
+		return a, nil
+	}
+	return "", fail("invalid_target", "The client may not ask for this resource.")
+}
+
+func apiClient(c Client) bool {
+	return slices.ContainsFunc(c.Settings.Scopes, func(s string) bool { return s == ScopeAdmin || s == ScopeCheck || s == ScopeWrite })
+}
+
+func ptr(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}

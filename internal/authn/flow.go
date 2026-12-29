@@ -210,7 +210,7 @@ func administers(ctx context.Context, tx *db.Tx, user uuid.UUID) (bool, error) {
 	for _, g := range gs {
 		for _, p := range g.Effective {
 			typ, _, _ := strings.Cut(p, ":")
-			if typ == "*" || authz.Management[typ] != nil {
+			if typ == "*" || authz.Management[typ] != nil && p != "application:use" {
 				return true, nil
 			}
 		}

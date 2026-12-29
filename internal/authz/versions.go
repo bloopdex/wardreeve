@@ -194,18 +194,6 @@ func Inspect(app string, version int, model []byte, policies string, scenarios [
 	return set, nil, []Problem{{Message: "scenarios: " + err.Error()}}
 }
 
-type appInfo struct {
-	Slug          string
-	ActiveVersion *int
-	Settings      struct {
-		FourEyes bool `json:"four_eyes"`
-	}
-}
-
-func appOf(ctx context.Context, tx *db.Tx, id uuid.UUID) (appInfo, error) {
-	return db.One[appInfo](ctx, tx, `SELECT slug, active_version, settings FROM applications WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id)
-}
-
 // SaveDraft stores a draft: a new version when n is 0, otherwise a change to draft n.
 // Drafts may contain errors; Submit does not accept them.
 func SaveDraft(ctx context.Context, tx *db.Tx, app uuid.UUID, n int, v Version) (int, error) {
@@ -269,7 +257,7 @@ func proven(slug string, v Version) error {
 
 // Submit freezes a draft for review. It must compile and pass its scenarios.
 func Submit(ctx context.Context, tx *db.Tx, app uuid.UUID, n int) error {
-	a, err := appOf(ctx, tx, app)
+	a, err := GetApp(ctx, tx, app)
 	if err != nil {
 		return err
 	}
@@ -309,7 +297,7 @@ func (e *Engine) Activate(ctx context.Context, tx *db.Tx, app uuid.UUID, n int) 
 	if err := tx.BumpRevision(ctx); err != nil {
 		return err
 	}
-	a, err := appOf(ctx, tx, app)
+	a, err := GetApp(ctx, tx, app)
 	if err != nil {
 		return err
 	}

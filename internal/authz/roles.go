@@ -28,6 +28,7 @@ var Management = map[string]map[string]string{
 		"scim": "Provision users and groups over SCIM", "export": "Export the tenant",
 	},
 	"application": {
+		"use":  "Sign in to the application when it requires an assignment",
 		"read": "See the application, its clients and policies", "write": "Change the application", "clients.write": "Manage its clients and their secrets",
 		"policies.write": "Draft models and policies", "policies.approve": "Approve policy versions", "policies.publish": "Publish, activate and roll back policy versions",
 		"relations.read": "Read relationships", "relations.write": "Change relationships",
@@ -66,6 +67,7 @@ var BuiltinRoles = []Role{
 	{Name: "user_admin", Description: "Users, groups and their roles", Permissions: []string{"tenant:read", "tenant:users.read", "tenant:users.write", "tenant:groups.read", "tenant:groups.write", "tenant:access.read", "tenant:access.write", "group:*"}},
 	{Name: "auditor", Description: "Read everything, change nothing", Permissions: []string{"tenant:read", "tenant:users.read", "tenant:groups.read", "tenant:access.read", "tenant:connections.read", "tenant:keys.read", "tenant:audit.read", "application:read", "application:relations.read", "application:decisions.explain", "group:read"}},
 	{Name: "app_admin", Description: "Run applications, including their policies", Permissions: []string{"application:*"}},
+	{Name: "app_user", Description: "Sign in to an application that requires an assignment", Permissions: []string{"application:use"}},
 	{Name: "approver", Description: "Approve access requests", Permissions: []string{"tenant:requests.approve", "application:requests.approve", "group:requests.approve"}},
 	{Name: "group_admin", Description: "Manage the members of a group", Permissions: []string{"group:read", "group:members.write"}},
 }

@@ -1,0 +1,394 @@
+// Package oauth is the OAuth 2.0 and OpenID Connect server.
+//
+// Every credential that works once is used up by one conditional UPDATE in the same transaction
+// that issues what it buys, so neither parallel requests nor several servers can use it twice.
+package oauth
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"fmt"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/directory"
+	"github.com/bloopdex/aegis/internal/safehttp"
+	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/google/uuid"
+)
+
+// Settings of a client. Names follow RFC 7591 where it has them.
+type Settings struct {
+	Name             string              `json:"client_name"`
+	LogoURI          string              `json:"logo_uri,omitempty"`
+	Auth             string              `json:"token_endpoint_auth_method"` // none, client_secret_basic, client_secret_post, private_key_jwt, tls_client_auth, self_signed_tls_client_auth
+	RedirectURIs     []string            `json:"redirect_uris,omitempty"`
+	PostLogoutURIs   []string            `json:"post_logout_redirect_uris,omitempty"`
+	BackchannelURI   string              `json:"backchannel_logout_uri,omitempty"`
+	FrontchannelURI  string              `json:"frontchannel_logout_uri,omitempty"`
+	Grants           []string            `json:"grant_types"`
+	Scopes           []string            `json:"scopes"`
+	JWKS             *jose.JSONWebKeySet `json:"jwks,omitempty"`
+	JWKSURI          string              `json:"jwks_uri,omitempty"`
+	TLSSubject       string              `json:"tls_client_auth_subject_dn,omitempty"`
+	TLSSAN           string              `json:"tls_client_auth_san,omitempty"` // a DNS name or URI such as spiffe://...
+	BoundTokens      string              `json:"bound_tokens,omitempty"`        // "", dpop or mtls: refuse unbound tokens
+	Workloads        []Workload          `json:"workloads,omitempty"`
+	Trusted          bool                `json:"trusted,omitempty"` // the tenant's own application: no consent page
+	OpaqueTokens     bool                `json:"opaque_tokens,omitempty"`
+	IDTokenAlg       string              `json:"id_token_signed_response_alg,omitempty"`
+	AccessTokenAlg   string              `json:"access_token_signing_alg,omitempty"`
+	RequirePAR       bool                `json:"require_pushed_authorization_requests,omitempty"`
+	PKCEOptional     bool                `json:"pkce_optional,omitempty"`   // for old confidential clients that cannot do PKCE
+	KeepRefresh      bool                `json:"keep_refresh,omitempty"`    // confidential clients: do not rotate refresh tokens
+	RolesInTokens    bool                `json:"roles_in_tokens,omitempty"` // snapshot of role names; may be stale
+	ClaimsInIDToken  bool                `json:"claims_in_id_token,omitempty"`
+	MinAAL           int                 `json:"min_aal,omitempty"`
+	AccessMinutes    int                 `json:"access_token_minutes,omitempty"`
+	RefreshIdleHours int                 `json:"refresh_idle_hours,omitempty"`
+	RefreshMaxDays   int                 `json:"refresh_max_days,omitempty"`
+	Resources        []string            `json:"resources,omitempty"` // audiences besides the client's own application
+}
+
+// Workload lets a process prove itself with a token from another issuer instead of a secret, for
+// example a SPIFFE JWT-SVID, a Kubernetes service account or a CI job.
+type Workload struct {
+	Issuer   string            `json:"issuer,omitempty"` // empty for JWT-SVIDs without iss
+	JWKSURI  string            `json:"jwks_uri"`
+	Audience string            `json:"audience"` // must be in the token's aud
+	Subject  string            `json:"subject"`
+	Claims   map[string]string `json:"claims,omitempty"` // further exact matches
+}
+
+const (
+	grantCode     = "authorization_code"
+	grantRefresh  = "refresh_token"
+	grantClient   = "client_credentials"
+	grantDevice   = "urn:ietf:params:oauth:grant-type:device_code"
+	grantExchange = "urn:ietf:params:oauth:grant-type:token-exchange"
+)
+
+var allGrants = []string{grantCode, grantRefresh, grantClient, grantDevice, grantExchange}
+var allAuth = []string{"none", "client_secret_basic", "client_secret_post", "private_key_jwt", "tls_client_auth", "self_signed_tls_client_auth"}
+
+// Scopes with a meaning in Aegis. Others belong to applications and are passed through.
+const (
+	ScopeOpenID  = "openid"
+	ScopeOffline = "offline_access"
+	ScopeAdmin   = "admin"       // use the management API with the user's own permissions
+	ScopeCheck   = "authz.check" // ask for decisions about the application's objects
+	ScopeWrite   = "authz.write" // change the application's relationships
+)
+
+var scopeRE = regexp.MustCompile(`^[\x21\x23-\x5b\x5d-\x7e]{1,100}$`)
+
+type Client struct {
+	ID        string     `json:"client_id"`
+	AppID     uuid.UUID  `json:"app_id"`
+	UserID    *uuid.UUID `json:"service_account_id,omitempty"`
+	Settings  Settings   `json:"settings"`
+	Secrets   []Secret   `json:"secrets"`
+	Enabled   bool       `json:"enabled"`
+	CreatedAt time.Time  `json:"created_at"`
+
+	AppSlug     string            `json:"app"`
+	AppName     string            `json:"app_name"`
+	Audience    string            `json:"audience"`
+	AppSettings authz.AppSettings `json:"-"`
+}
+
+// Secret is a hashed client secret. Two can overlap during rotation.
+type Secret struct {
+	Hash      []byte     `json:"hash,omitempty"`
+	Hint      string     `json:"hint"` // last four characters
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
+const clientSQL = `SELECT c.id, c.app_id, c.user_id, c.settings, c.secrets, c.enabled, c.created_at, a.slug AS app_slug, a.name AS app_name, a.audience, a.settings AS app_settings
+	FROM clients c JOIN applications a ON a.tenant_id = c.tenant_id AND a.id = c.app_id WHERE c.tenant_id = $1 `
+
+func GetClient(ctx context.Context, tx *db.Tx, id string) (Client, error) {
+	return db.One[Client](ctx, tx, clientSQL+`AND c.id = $2`, tx.Tenant, id)
+}
+
+func Clients(ctx context.Context, tx *db.Tx, app uuid.UUID) ([]Client, error) {
+	return db.All[Client](ctx, tx, clientSQL+`AND c.app_id = $2 ORDER BY c.created_at`, tx.Tenant, app)
+}
+
+func (c Client) public() bool { return c.Settings.Auth == "none" }
+
+func (c Client) may(grant string) bool { return slices.Contains(c.Settings.Grants, grant) }
+
+func invalid(f string, a ...any) error { return authz.Invalid{Msg: fmt.Sprintf(f, a...)} }
+
+// check validates settings and fills defaults.
+func (s *Settings) check(net *safehttp.Client) error {
+	if s.Name = strings.TrimSpace(s.Name); s.Name == "" || len(s.Name) > 100 {
+		return invalid("a client needs a name of at most 100 bytes")
+	}
+	if s.Auth == "" {
+		s.Auth = "client_secret_basic"
+	}
+	if !slices.Contains(allAuth, s.Auth) {
+		return invalid("token_endpoint_auth_method must be one of %s", strings.Join(allAuth, ", "))
+	}
+	if len(s.Grants) == 0 {
+		s.Grants = []string{grantCode, grantRefresh}
+	}
+	for _, g := range s.Grants {
+		if !slices.Contains(allGrants, g) {
+			return invalid("grant type %q is not supported; the implicit and password grants are not offered", g)
+		}
+		if s.Auth == "none" && (g == grantClient || g == grantExchange) {
+			return invalid("%s needs client authentication", g)
+		}
+	}
+	if len(s.Scopes) == 0 {
+		s.Scopes = []string{ScopeOpenID, "profile", "email"}
+	}
+	for _, x := range s.Scopes {
+		if !scopeRE.MatchString(x) {
+			return invalid("scope %q is not valid", x)
+		}
+	}
+	if slices.Contains(s.Grants, grantCode) && len(s.RedirectURIs) == 0 {
+		return invalid("the authorization code grant needs a redirect URI")
+	}
+	for _, u := range slices.Concat(s.RedirectURIs, s.PostLogoutURIs) {
+		if err := checkRedirect(u); err != nil {
+			return err
+		}
+	}
+	for _, u := range []string{s.BackchannelURI, s.JWKSURI} {
+		if u != "" {
+			if err := net.CheckURL(u); err != nil {
+				return authz.Invalid{Msg: err.Error()}
+			}
+		}
+	}
+	for _, u := range []string{s.LogoURI, s.FrontchannelURI} {
+		if p, err := url.Parse(u); u != "" && (err != nil || p.Scheme != "https" && !loopback(p) || p.Host == "") {
+			return invalid("%q must be an https address", u)
+		}
+	}
+	switch s.Auth {
+	case "private_key_jwt":
+		if (s.JWKS == nil || len(s.JWKS.Keys) == 0) && s.JWKSURI == "" && len(s.Workloads) == 0 {
+			return invalid("private_key_jwt needs jwks, jwks_uri or workloads")
+		}
+	case "tls_client_auth":
+		if (s.TLSSubject == "") == (s.TLSSAN == "") {
+			return invalid("tls_client_auth needs either tls_client_auth_subject_dn or tls_client_auth_san")
+		}
+	case "self_signed_tls_client_auth":
+		if s.JWKS == nil || len(s.JWKS.Keys) == 0 {
+			return invalid("self_signed_tls_client_auth needs jwks with x5c certificates")
+		}
+	}
+	if s.JWKS != nil {
+		for _, k := range s.JWKS.Keys {
+			if !k.Valid() || !k.IsPublic() {
+				return invalid("jwks must hold public keys only")
+			}
+		}
+	}
+	for _, w := range s.Workloads {
+		if err := net.CheckURL(w.JWKSURI); err != nil || w.Audience == "" || w.Subject == "" || strings.Contains(w.Subject, "*") {
+			return invalid("a workload needs a jwks_uri, an audience and an exact subject")
+		}
+	}
+	if s.PKCEOptional && s.Auth == "none" {
+		return invalid("public clients always need PKCE")
+	}
+	if s.KeepRefresh && s.Auth == "none" {
+		return invalid("refresh tokens of public clients are always rotated")
+	}
+	if s.BoundTokens != "" && s.BoundTokens != "dpop" && s.BoundTokens != "mtls" {
+		return invalid("bound_tokens is dpop or mtls")
+	}
+	for _, a := range []*string{&s.IDTokenAlg, &s.AccessTokenAlg} {
+		if *a == "" {
+			*a = map[bool]string{true: "RS256", false: "ES256"}[a == &s.IDTokenAlg] // RS256 is what every OpenID client must support
+		}
+		if *a != "ES256" && *a != "RS256" && *a != "EdDSA" {
+			return invalid("signing algorithms are ES256, RS256 and EdDSA")
+		}
+	}
+	for name, r := range map[string][4]int{"min_aal": {s.MinAAL, 0, 2}, "access_token_minutes": {s.AccessMinutes, 0, 1440}, "refresh_idle_hours": {s.RefreshIdleHours, 0, 24 * 365}, "refresh_max_days": {s.RefreshMaxDays, 0, 3650}} {
+		if r[0] < r[1] || r[0] > r[2] {
+			return invalid("%s must be between %d and %d", name, r[1], r[2])
+		}
+	}
+	return nil
+}
+
+func loopback(u *url.URL) bool {
+	a, err := netip.ParseAddr(u.Hostname())
+	return u.Scheme == "http" && (err == nil && a.IsLoopback() || u.Hostname() == "localhost")
+}
+
+// checkRedirect accepts https addresses, http on the own machine, and private schemes of apps.
+func checkRedirect(s string) error {
+	u, err := url.Parse(s)
+	if err != nil || strings.ContainsAny(s, "#*\\ \t\r\n") || u.User != nil || strings.Contains(u.EscapedPath(), "/../") || strings.Contains(strings.ToLower(s), "%2e%2e") {
+		return invalid("redirect address %q is not valid", s)
+	}
+	switch {
+	case u.Scheme == "https" && u.Host != "", loopback(u):
+		return nil
+	case strings.Contains(u.Scheme, ".") && u.Host == "": // com.example.app:/callback, RFC 8252 §7.1
+		return nil
+	}
+	return invalid("redirect address %q must use https, http on localhost, or an app's own scheme such as com.example.app:/callback", s)
+}
+
+// redirectAllowed compares exactly; only the port of an http loopback IP address may differ (OA-02).
+func redirectAllowed(list []string, got string) bool {
+	if slices.Contains(list, got) {
+		return true
+	}
+	g, err := url.Parse(got)
+	if err != nil || g.Scheme != "http" {
+		return false
+	}
+	if a, err := netip.ParseAddr(g.Hostname()); err != nil || !a.IsLoopback() {
+		return false
+	}
+	for _, s := range list {
+		r, err := url.Parse(s)
+		if err == nil && r.Scheme == "http" && r.Hostname() == g.Hostname() && got == strings.Replace(s, r.Host, g.Host, 1) {
+			return true
+		}
+	}
+	return false
+}
+
+// SaveClient creates a client when id is empty, else updates it. A new confidential client gets a
+// secret, returned once. Clients that act on their own get a service account.
+func (s *Server) SaveClient(ctx context.Context, tx *db.Tx, id string, app uuid.UUID, set Settings, enabled bool) (Client, string, error) {
+	if err := set.check(s.Net); err != nil {
+		return Client{}, "", err
+	}
+	event, plain := "client.updated", ""
+	if id == "" {
+		event, id = "client.created", uuid.NewString()
+		secrets := []Secret{}
+		if strings.HasPrefix(set.Auth, "client_secret") {
+			var x Secret
+			plain, x = newSecret()
+			secrets = append(secrets, x)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO clients (tenant_id, id, app_id, settings, secrets) VALUES ($1,$2,$3,$4,$5)`, tx.Tenant, id, app, set, secrets); err != nil {
+			return Client{}, "", err
+		}
+	} else {
+		c, err := tx.Exec(ctx, `UPDATE clients SET settings = $3, enabled = $4 WHERE tenant_id = $1 AND id = $2 AND app_id = $5`, tx.Tenant, id, set, enabled, app)
+		if err != nil {
+			return Client{}, "", err
+		}
+		if c.RowsAffected() == 0 {
+			return Client{}, "", db.ErrNotFound
+		}
+		if !enabled {
+			if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND client_id = $2 AND revoked_at IS NULL`, tx.Tenant, id); err != nil {
+				return Client{}, "", err
+			}
+		}
+	}
+	c, err := GetClient(ctx, tx, id)
+	if err != nil {
+		return c, "", err
+	}
+	if c.UserID == nil && slices.Contains(set.Grants, grantClient) {
+		u, err := s.Authn.Dir.CreateUser(ctx, tx, directory.User{Kind: "service", Username: "client-" + id, Name: set.Name})
+		if err != nil {
+			return c, "", err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE clients SET user_id = $3 WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id, u.ID); err != nil {
+			return c, "", err
+		}
+		c.UserID = &u.ID
+	}
+	return c, plain, audit.Record(ctx, tx, audit.Event{Type: event, Target: "client:" + id, Data: map[string]any{"name": set.Name, "enabled": enabled, "grants": set.Grants, "auth": set.Auth, "redirect_uris": set.RedirectURIs}})
+}
+
+func newSecret() (string, Secret) {
+	p := "ags_" + secret.Token()
+	return p, Secret{Hash: secret.Hash(p), Hint: p[len(p)-4:], CreatedAt: time.Now().UTC()}
+}
+
+// RotateSecret adds a new secret. Old ones end after overlap.
+func (s *Server) RotateSecret(ctx context.Context, tx *db.Tx, id string, overlap time.Duration) (string, error) {
+	var raw []byte
+	if err := tx.QueryRow(ctx, `SELECT secrets FROM clients WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tx.Tenant, id).Scan(&raw); err != nil {
+		return "", db.ErrNotFound
+	}
+	var list []Secret
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return "", err
+	}
+	end := time.Now().Add(overlap)
+	list = slices.DeleteFunc(list, func(x Secret) bool { return overlap <= 0 || x.ExpiresAt != nil && x.ExpiresAt.Before(time.Now()) })
+	for i := range list {
+		if list[i].ExpiresAt == nil || list[i].ExpiresAt.After(end) {
+			list[i].ExpiresAt = &end
+		}
+	}
+	plain, x := newSecret()
+	if _, err := tx.Exec(ctx, `UPDATE clients SET secrets = $3 WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id, append(list, x)); err != nil {
+		return "", err
+	}
+	return plain, audit.Record(ctx, tx, audit.Event{Type: "client.secret_rotated", Target: "client:" + id, Data: map[string]any{"overlap_minutes": int(overlap.Minutes())}})
+}
+
+// DeleteClient removes a client with its grants and service account.
+func (s *Server) DeleteClient(ctx context.Context, tx *db.Tx, id string) error {
+	c, err := GetClient(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM clients WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id); err != nil {
+		return err
+	}
+	if c.UserID != nil {
+		if err := s.Authn.Dir.DeleteUser(ctx, tx, *c.UserID); err != nil {
+			return err
+		}
+	}
+	return audit.Record(ctx, tx, audit.Event{Type: "client.deleted", Target: "client:" + id})
+}
+
+// DeleteApp removes an application with its clients and their service accounts.
+func (s *Server) DeleteApp(ctx context.Context, tx *db.Tx, app uuid.UUID) error {
+	cs, err := Clients(ctx, tx, app)
+	if err != nil {
+		return err
+	}
+	for _, c := range cs {
+		if err := s.DeleteClient(ctx, tx, c.ID); err != nil {
+			return err
+		}
+	}
+	return s.Authz.DeleteApp(ctx, tx, app)
+}
+
+func (c Client) secretMatches(got string) bool {
+	h, ok := secret.Hash(got), false
+	for _, s := range c.Secrets {
+		if s.ExpiresAt != nil && s.ExpiresAt.Before(time.Now()) {
+			continue
+		}
+		ok = subtle.ConstantTimeCompare(h, s.Hash) == 1 || ok
+	}
+	return ok
+}
