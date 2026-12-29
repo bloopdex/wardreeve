@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/keys"
-	"github.com/bloopdex/aegis/internal/secret"
-	"github.com/bloopdex/aegis/internal/testkit"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/keys"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 )
 
 var ctx = context.Background()

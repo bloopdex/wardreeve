@@ -1,0 +1,73 @@
+# Wardreeve on your own machine, to try it or to write an application against it. Not for anybody else's accounts:
+# plain HTTP, and a database without a password, both reachable from this machine only.
+#
+#   docker compose up            in this directory; then open the link that `setup` prints
+#   docker compose down -v       forgets everything
+#
+#   http://localhost:8080/t/acme/console/     the console
+#   http://localhost:8025                     every mail that Wardreeve sends
+name: wardreeve-development
+
+services:
+  db:
+    image: postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust # only the services in this file can reach it
+      POSTGRES_DB: wardreeve
+    volumes: [db:/var/lib/postgresql]
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "wardreeve"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  # Every machine makes a master key of its own.
+  key:
+    image: postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    entrypoint: ["sh", "-c", "[ -s /key/master ] || head -c 32 /dev/urandom | base64 > /key/master; chmod 644 /key/master"]
+    volumes: [key:/key]
+    network_mode: none
+
+  setup:
+    image: ${WARDREEVE_IMAGE:-ghcr.io/bloopdex/wardreeve:1.0.0-beta.2}
+    build: ../.. # when the image cannot be fetched
+    command: [setup, --owner, "${WARDREEVE_OWNER:-admin}", --tenant, acme, --name, Acme]
+    depends_on:
+      db: { condition: service_healthy }
+      key: { condition: service_completed_successfully }
+    environment: &settings
+      WARDREEVE_DEV: "true"
+      WARDREEVE_PUBLIC_URL: http://localhost:8080
+      WARDREEVE_DATABASE_URL: postgres://postgres@db:5432/wardreeve?sslmode=disable
+      WARDREEVE_MASTER_KEYS_FILE: /key/master
+      WARDREEVE_SMTP_URL: smtp://localhost:1025
+      WARDREEVE_MAIL_FROM: wardreeve@localhost.test
+    volumes: [key:/key:ro]
+    networks: [data]
+
+  wardreeve:
+    image: ${WARDREEVE_IMAGE:-ghcr.io/bloopdex/wardreeve:1.0.0-beta.2}
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    environment: *settings
+    volumes: [key:/key:ro]
+    networks: [data, front]
+    ports: ["127.0.0.1:8080:8080", "127.0.0.1:8025:8025"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Catches mail. It shares the network of the server, because mail leaves unencrypted only to the same machine.
+  mail:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    network_mode: service:wardreeve
+    depends_on: [wardreeve]
+
+networks:
+  data: { internal: true }
+  front:
+
+volumes:
+  db:
+  key:

@@ -10,14 +10,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/authn"
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/keys"
-	"github.com/bloopdex/aegis/internal/safehttp"
-	"github.com/bloopdex/aegis/internal/session"
-	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authn"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/keys"
+	"github.com/bloopdex/wardreeve/internal/safehttp"
+	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 )
 

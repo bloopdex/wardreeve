@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/oauth"
-	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/oauth"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 )
 
@@ -55,11 +55,11 @@ func TestCallerRules(t *testing.T) {
 	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/applications/docs", m{"audience": "https://docs.test"})
 	cl := f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications/docs/clients", m{"client_name": "S", "grant_types": []string{"client_credentials"}, "scopes": []string{"admin", "authz.check"}})
 	app, api := f.token(sp, cl.str("client_id"), cl.str("client_secret"), "https://docs.test"), f.token(sp, cl.str("client_id"), cl.str("client_secret"), sp.site.API())
-	f.no(sp, "auth Bearer "+app, "GET", "/api/v1/me", nil, 401, "invalid_token") // a token for the application, sent to Aegis
+	f.no(sp, "auth Bearer "+app, "GET", "/api/v1/me", nil, 401, "invalid_token") // a token for the application, sent to Wardreeve
 	svc := f.service(sp, "docs", "authz.check")
 	ask := func(q m) answer { return f.call(sp, svc, "POST", "/api/v1/check", m{"requests": []any{q}}) }
 	about := q("", "read", "docs.document", "1")
-	about["token"] = api // a token for Aegis, sent to the application
+	about["token"] = api // a token for Wardreeve, sent to the application
 	if a := ask(about); a.status != 400 || a.str("code") != "invalid_subject_token" {
 		t.Error("another audience:", a.status, a.raw)
 	}
@@ -289,7 +289,7 @@ func TestTenantsAreManagedInOnePlace(t *testing.T) {
 }
 
 // A question may carry the person's token instead of a name. What it says about the sign-in, and the
-// risk Aegis noted for the session, reach the policies.
+// risk Wardreeve noted for the session, reach the policies.
 func TestDecisionsSeeTheSession(t *testing.T) {
 	f := setup(t)
 	sp, o := &f.acme, f.acme.ownerSID
@@ -347,7 +347,7 @@ func TestDomainsBelongToWhoProvesThem(t *testing.T) {
 	const host = "id.shop.test"
 	published := map[string]bool{}
 	f.LookupTXT = func(_ context.Context, name string) (out []string, _ error) {
-		if name != "_aegis-challenge."+host {
+		if name != "_wardreeve-challenge."+host {
 			t.Error("asked for", name)
 		}
 		for s := range published {

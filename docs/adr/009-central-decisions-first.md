@@ -19,7 +19,7 @@
 
 **Trade-offs.** Every check is a network call, and Aegis being down means refusals. Availability of the database is availability of decisions.
 
-**Consequences.** Guarantees and failure behaviour are specified [per mode](../authorization-model.md#consistency). Read replicas are not used for decisions.
+**Consequences.** Guarantees and failure behaviour are specified [per mode](../authorization/README.md#consistency). Read replicas are not used for decisions.
 
 **Revisit when** NF-04 or NF-07 is missed after query tuning, or a user needs decisions during an outage.
 

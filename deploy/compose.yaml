@@ -1,12 +1,12 @@
-# Aegis on one machine: PostgreSQL, the server, and Caddy for HTTPS.
+# Wardreeve on one machine: PostgreSQL, the server, and Caddy for HTTPS.
 #
 #   ./init.sh id.example.com                                 makes .env and the secrets, once
-#   docker compose run --rm aegis setup --owner NAME --tenant acme --name "Acme"
+#   docker compose run --rm wardreeve setup --owner NAME --tenant acme --name "Acme"
 #   docker compose up -d
 #
 # With the name `localhost` Caddy signs its own certificate, which browsers do not trust by themselves.
-# See docs/deployment.md for backups, updates and more than one machine.
-name: aegis
+# backup.sh and restore.sh keep and bring back the data. More: docs/deployment/docker.md
+name: wardreeve
 
 x-log: &log
   driver: json-file
@@ -21,32 +21,32 @@ services:
     secrets: [postgres_password, owner_password, app_password]
     volumes:
       - db:/var/lib/postgresql
-      - ./db-init.sh:/docker-entrypoint-initdb.d/aegis.sh:ro
+      - ./db-init.sh:/docker-entrypoint-initdb.d/wardreeve.sh:ro
     networks: [data]
     shm_size: 256m
     healthcheck:
       # On the first start the entrypoint runs a server that listens only on the socket.
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "aegis_app", "-d", "aegis"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "wardreeve_app", "-d", "wardreeve"]
       interval: 5s
       timeout: 5s
       retries: 30
     logging: *log
 
-  aegis:
-    image: ${AEGIS_IMAGE:-ghcr.io/bloopdex/aegis:1.0.0-beta.1}
+  wardreeve:
+    image: ${WARDREEVE_IMAGE:-ghcr.io/bloopdex/wardreeve:1.0.0-beta.2}
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
     environment:
-      AEGIS_PUBLIC_URL: https://${AEGIS_HOST:?run ./init.sh first}
-      AEGIS_DATABASE_URL_FILE: /run/secrets/database_url
-      AEGIS_MASTER_KEYS_FILE: /run/secrets/master_keys
-      AEGIS_TRUSTED_PROXIES: 172.30.86.0/24
-      AEGIS_METRICS_LISTEN: 127.0.0.1:9090
-      AEGIS_SMTP_URL_FILE: /run/secrets/smtp_url
-      AEGIS_MAIL_FROM: ${AEGIS_MAIL_FROM:-}
+      WARDREEVE_PUBLIC_URL: https://${WARDREEVE_HOST:?run ./init.sh first}
+      WARDREEVE_DATABASE_URL_FILE: /run/secrets/database_url
+      WARDREEVE_MASTER_KEYS_FILE: /run/secrets/master_keys
+      WARDREEVE_TRUSTED_PROXIES: 172.30.86.0/24
+      WARDREEVE_METRICS_LISTEN: 127.0.0.1:9090
+      WARDREEVE_SMTP_URL_FILE: /run/secrets/smtp_url
+      WARDREEVE_MAIL_FROM: ${WARDREEVE_MAIL_FROM:-}
       # Only `setup` and `migrate` use this one; remove it afterwards if you like.
-      AEGIS_OWNER_DATABASE_URL_FILE: /run/secrets/owner_database_url
+      WARDREEVE_OWNER_DATABASE_URL_FILE: /run/secrets/owner_database_url
     secrets: [database_url, owner_database_url, master_keys, smtp_url]
     networks: [data, front]
     read_only: true
@@ -59,9 +59,9 @@ services:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     depends_on:
-      aegis: { condition: service_healthy }
+      wardreeve: { condition: service_healthy }
     environment:
-      AEGIS_HOST: ${AEGIS_HOST}
+      WARDREEVE_HOST: ${WARDREEVE_HOST}
     ports: ["80:80", "443:443"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

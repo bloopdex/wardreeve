@@ -19,18 +19,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/authn"
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/federation"
-	"github.com/bloopdex/aegis/internal/governance"
-	"github.com/bloopdex/aegis/internal/oauth"
-	"github.com/bloopdex/aegis/internal/safehttp"
-	"github.com/bloopdex/aegis/internal/secret"
-	"github.com/bloopdex/aegis/internal/session"
-	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authn"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/federation"
+	"github.com/bloopdex/wardreeve/internal/governance"
+	"github.com/bloopdex/wardreeve/internal/oauth"
+	"github.com/bloopdex/wardreeve/internal/safehttp"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 )
 
@@ -44,6 +44,7 @@ type Server struct {
 	LookupTXT func(context.Context, string) ([]string, error)
 	SiteOf    func(tenant.Tenant) oauth.Site // the address of another tenant
 	Version   string
+	Platform  func(context.Context) (Platform, error) // the state of this instance
 
 	routes []Route
 	mux    *http.ServeMux
@@ -357,7 +358,7 @@ func (c *Call) allowed(rt *Route) error {
 
 // Handler builds the API. Its paths start at the tenant's base address.
 func (s *Server) Handler() func(http.ResponseWriter, *http.Request, oauth.Site) {
-	s.routes = slices.Concat(s.me(), s.directory(), s.access(), s.applications(), s.decisions(), s.authzen(), s.agents(), s.administration())
+	s.routes = slices.Concat(s.me(), s.directory(), s.access(), s.applications(), s.decisions(), s.authzen(), s.agents(), s.administration(), s.insight())
 	s.mux = http.NewServeMux()
 	doc := s.openapi()
 	for i := range s.routes {

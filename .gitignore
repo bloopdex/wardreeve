@@ -1,9 +1,10 @@
 /.dev/
 /dist/
-/aegis
-/aegis.exe
+/wardreeve
+/wardreeve.exe
 *.test
 *.out
+/console/src/schema.ts
 node_modules/
 __pycache__/
 node_modules/

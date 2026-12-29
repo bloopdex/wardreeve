@@ -1,6 +1,7 @@
 package client_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bloopdex/aegis/client"
-	"github.com/bloopdex/aegis/internal/contract"
+	"github.com/bloopdex/wardreeve/client"
+	"github.com/bloopdex/wardreeve/internal/contract"
 )
 
 // The cases that every client library must pass; see internal/contract.
@@ -22,8 +23,12 @@ func TestContract(t *testing.T) {
 	fake := contract.New(s.URL)
 	h = fake
 	cs := fake.Cases
-	connect := func(issuer, agent string) *client.Client {
-		c, err := client.New(issuer, client.Options{ClientID: cs.ClientID, ClientSecret: cs.ClientSecret, Audience: cs.Audience, Agent: agent, AgentToken: "agent-token"})
+	connect := func(issuer, agent string, observe ...func(context.Context, client.Exchange)) *client.Client {
+		o := client.Options{ClientID: cs.ClientID, ClientSecret: cs.ClientSecret, Audience: cs.Audience, Agent: agent, AgentToken: "agent-token", RequestID: func(context.Context) string { return "caller-1" }}
+		if len(observe) > 0 {
+			o.Observe = observe[0]
+		}
+		c, err := client.New(issuer, o)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,7 +63,8 @@ func TestContract(t *testing.T) {
 		}
 	}
 	for _, x := range cs.Calls {
-		c := connect(x.Issuer, x.Agent)
+		var heard []client.Exchange
+		c := connect(x.Issuer, x.Agent, func(_ context.Context, e client.Exchange) { heard = append(heard, e) })
 		var err error
 		switch x.Do {
 		case "check":
@@ -76,6 +82,9 @@ func TestContract(t *testing.T) {
 		status, code := 0, ""
 		if errors.As(err, &e) {
 			status, code = e.Status, e.Code
+		}
+		if len(heard) != x.Events || x.Status != 0 && (e == nil || heard[len(heard)-1].RequestID != e.RequestID || e.RequestID == "" || heard[len(heard)-1].Status != x.Status) || heard[len(heard)-1].Attempt != len(heard) {
+			t.Errorf("call: %s: heard of %+v", x.Name, heard)
 		}
 		r, _ := http.Get(x.Issuer + "/count")
 		n, _ := io.ReadAll(r.Body)

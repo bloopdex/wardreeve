@@ -10,14 +10,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/mail"
-	"github.com/bloopdex/aegis/internal/secret"
-	"github.com/bloopdex/aegis/internal/session"
-	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/mail"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 )
 
@@ -209,7 +209,7 @@ func (s *Service) next(ctx context.Context, tx *db.Tx, f Flow) (st Step, err err
 	return st, nil
 }
 
-// Administers reports whether the user holds any role over Aegis's own objects.
+// Administers reports whether the user holds any role over Wardreeve's own objects.
 func Administers(ctx context.Context, tx *db.Tx, user uuid.UUID) (bool, error) {
 	gs, err := authz.Grants(ctx, tx, authz.Node{Ref: authz.Ref{Type: "user", ID: user.String()}})
 	for _, g := range gs {
@@ -276,7 +276,7 @@ func network(ip string) string {
 	return p.String()
 }
 
-// risk scores a sign-in from what Aegis itself has seen of the account: 0 to 100.
+// risk scores a sign-in from what Wardreeve itself has seen of the account: 0 to 100.
 func risk(ctx context.Context, tx *db.Tx, user uuid.UUID, device string) (int, []string, error) {
 	hash, _ := hex.DecodeString(device)
 	var known, sameDevice, sameNet bool

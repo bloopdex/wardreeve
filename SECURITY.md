@@ -17,12 +17,12 @@ ready, with credit unless you prefer otherwise.
 certification. It is a beta for that reason, and it stays one until that has happened. What has been
 done, with evidence:
 
-- a [threat model](docs/threat-model.md), with the test for each threat;
-- the OpenID Foundation's conformance suite, run by us ([results](docs/conformance.md));
+- a [threat model](docs/security/threat-model.md), with the test for each threat;
+- the OpenID Foundation's conformance suite, run by us ([results](docs/security/conformance.md));
 - tests that attack: parallel use of every one-time credential, two tenants against each other, forged
   tokens and assertions, fuzzing of every parser of foreign input, and switched-off guards to see
   whether a test notices ([testing](docs/testing.md));
 - scans for known vulnerabilities in every build.
 
-The security architecture is in [docs/security.md](docs/security.md), and what the product does not
+The security architecture is in [docs/security/README.md](docs/security/README.md), and what the product does not
 protect against in [docs/limitations.md](docs/limitations.md).

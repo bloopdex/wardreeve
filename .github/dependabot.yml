@@ -11,6 +11,10 @@ updates:
     ignore:
       # The library promises Node 22, so it is checked against the types of 22.
       - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
+  - package-ecosystem: npm
+    directory: /console
+    schedule: { interval: weekly }
+    groups: { console: { update-types: [minor, patch] } }
   - package-ecosystem: uv
     directory: /sdk/python
     schedule: { interval: weekly }
@@ -27,5 +31,5 @@ updates:
     directory: /
     schedule: { interval: weekly }
   - package-ecosystem: docker-compose
-    directory: /deploy
+    directories: [/deploy, /deploy/development]
     schedule: { interval: weekly }

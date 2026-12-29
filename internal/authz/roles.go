@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
 )
 
-// Management lists the permissions over Aegis's own objects. Applications define theirs in models.
+// Management lists the permissions over Wardreeve's own objects. Applications define theirs in models.
 var Management = map[string]map[string]string{
 	"tenant": {
 		"read": "See the tenant, its applications and its roles", "settings.write": "Change settings, domains and branding",
@@ -320,7 +320,7 @@ func (e *Engine) assign(ctx context.Context, tx *db.Tx, a Assignment, add bool) 
 
 type systemKey struct{}
 
-// AsSystem marks work that Aegis does by itself or that an operator does on the server's command
+// AsSystem marks work that Wardreeve does by itself or that an operator does on the server's command
 // line. Without it, and without an actor, nothing can be granted.
 func AsSystem(ctx context.Context) context.Context { return context.WithValue(ctx, systemKey{}, true) }
 
@@ -341,7 +341,7 @@ func Covers(held []string, typ, action string) bool {
 	return slices.ContainsFunc(held, func(h string) bool { return covers(h, typ+":"+action) })
 }
 
-// Administrative reports whether permissions reach into Aegis itself.
+// Administrative reports whether permissions reach into Wardreeve itself.
 func Administrative(perms []string) bool {
 	return slices.ContainsFunc(perms, func(p string) bool {
 		typ, _, _ := strings.Cut(p, ":")

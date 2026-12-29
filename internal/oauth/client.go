@@ -16,12 +16,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/safehttp"
-	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/safehttp"
+	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 )
@@ -80,7 +80,7 @@ const (
 var allGrants = []string{grantCode, grantRefresh, grantClient, grantDevice, grantExchange}
 var allAuth = []string{"none", "client_secret_basic", "client_secret_post", "private_key_jwt", "tls_client_auth", "self_signed_tls_client_auth"}
 
-// Scopes with a meaning in Aegis. Others belong to applications and are passed through.
+// Scopes with a meaning in Wardreeve. Others belong to applications and are passed through.
 const (
 	ScopeOpenID  = "openid"
 	ScopeOffline = "offline_access"

@@ -1,0 +1,59 @@
+# Added to compose.yaml: two servers, an application that signs people in, and an agent beside it.
+# docs/deployment/docker.md shows how to use it; multi-service.sh connects the application.
+name: wardreeve
+
+services:
+  wardreeve:
+    deploy: { replicas: 2 }
+
+  caddy:
+    volumes: ["./multi-service.Caddyfile:/etc/caddy/Caddyfile:ro"]
+    networks:
+      front:
+        # Containers find the server and the application under the names that browsers use.
+        aliases: ["${WARDREEVE_HOST}", "docs.${WARDREEVE_HOST}"]
+
+  docs:
+    profiles: [apps]
+    build:
+      context: ..
+      dockerfile_inline: |
+        FROM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
+        WORKDIR /src
+        COPY . .
+        RUN CGO_ENABLED=0 go build -trimpath -o /app ./client/example
+        FROM scratch
+        COPY --from=build /app /app
+        USER 65532:65532
+        ENTRYPOINT ["/app"]
+    restart: unless-stopped
+    env_file: [{ path: ./docs/.env, required: false }]
+    environment:
+      APP_ADDRESS: https://docs.${WARDREEVE_HOST}
+      APP_LISTEN: 0.0.0.0:8081
+      WARDREEVE_AGENT: http://127.0.0.1:8181
+      SSL_CERT_FILE: /ca.crt
+    volumes: ["./docs/ca.crt:/ca.crt:ro"]
+    networks: [front]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # A sidecar: it shares the network of the application, so nobody else can ask it.
+  docs-agent:
+    profiles: [apps]
+    image: ${WARDREEVE_IMAGE:-ghcr.io/bloopdex/wardreeve:1.0.0-beta.2}
+    command: [agent]
+    restart: unless-stopped
+    depends_on: [docs]
+    env_file: [{ path: ./docs/agent.env, required: false }]
+    environment:
+      WARDREEVE_AGENT_APPLICATION: docs
+      WARDREEVE_AGENT_MAX_AGE: "60"
+      SSL_CERT_FILE: /ca.crt
+    healthcheck: { disable: true } # the one in the image is for the server; the agent has /readyz
+    volumes: ["./docs/ca.crt:/ca.crt:ro"]
+    network_mode: service:docs
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

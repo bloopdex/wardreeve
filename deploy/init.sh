@@ -15,10 +15,10 @@ owner=$(openssl rand -hex 24) app=$(openssl rand -hex 24)
 put postgres_password "$(openssl rand -hex 24)"
 put owner_password "$owner"
 put app_password "$app"
-put owner_database_url "postgres://aegis_owner:$owner@db:5432/aegis?sslmode=disable"
-put database_url "postgres://aegis_app:$app@db:5432/aegis?sslmode=disable"
+put owner_database_url "postgres://wardreeve_owner:$owner@db:5432/wardreeve?sslmode=disable"
+put database_url "postgres://wardreeve_app:$app@db:5432/wardreeve?sslmode=disable"
 put master_keys "$(openssl rand -base64 32)"
 put smtp_url ""
-printf 'AEGIS_HOST=%s\n# Sender of mail. The server is in secrets/smtp_url, such as smtps://user:password@mail.example.com:465\nAEGIS_MAIL_FROM=\n' "$1" > .env
+printf 'WARDREEVE_HOST=%s\n# Sender of mail. The server is in secrets/smtp_url, such as smtps://user:password@mail.example.com:465\nWARDREEVE_MAIL_FROM=\n' "$1" > .env
 echo "Made .env and secrets/. Keep a copy of secrets/master_keys apart from the backups of the database:"
 echo "without it the backups cannot be used, and with it they can be read."

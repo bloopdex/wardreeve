@@ -31,7 +31,7 @@ A published version is never changed. A bad one gets a successor and a note.
 1. Answer within 7 days. Reproduce it in a test on a private branch.
 2. Look for the same mistake elsewhere: other routes, the agent, the libraries, the bridge.
 3. Fix, release, publish an advisory with what was affected, since when, and what to do. Name who found it, if they want.
-4. Update the [threat model](threat-model.md) with the test.
+4. Update the [threat model](security/threat-model.md) with the test.
 
 ## Changing stored data
 

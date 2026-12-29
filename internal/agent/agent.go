@@ -26,9 +26,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/bloopdex/aegis/client"
-	"github.com/bloopdex/aegis/internal/api"
-	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/wardreeve/client"
+	"github.com/bloopdex/wardreeve/internal/api"
+	"github.com/bloopdex/wardreeve/internal/authz"
 )
 
 // Settings lists the environment variables, like server.Settings.
@@ -36,7 +36,7 @@ var Settings = []struct{ Name, Default, Help string }{
 	{"ISSUER", "", "Address of the tenant, such as https://id.example.com/t/acme. Required."},
 	{"AGENT_APPLICATION", "", "Short name of the application whose questions the agent answers. Required."},
 	{"AGENT_CLIENT_ID", "", "Client of the application with the scopes authz.check and authz.sync. Required."},
-	{"AGENT_CLIENT_SECRET", "", "Its secret; or AEGIS_AGENT_CLIENT_SECRET_FILE. Required."},
+	{"AGENT_CLIENT_SECRET", "", "Its secret; or WARDREEVE_AGENT_CLIENT_SECRET_FILE. Required."},
 	{"AGENT_LISTEN", "127.0.0.1:8181", "Address and port for the application."},
 	{"AGENT_TOKEN", "", "What the application sends as a bearer token. Needed unless the address is local to the machine."},
 	{"AGENT_MAX_AGE", "60", "Seconds after which the copy no longer counts if the server cannot be reached. 30 to 86400. Access that was taken away can last this long during an outage."},
@@ -46,6 +46,7 @@ var Settings = []struct{ Name, Default, Help string }{
 type Config struct {
 	Issuer, Application, ClientID, ClientSecret, Listen, Token string
 	MaxAge                                                     time.Duration
+	Version                                                    string       // for the server's status
 	HTTP                                                       *http.Client // for connections to the server; default: one with a timeout of 55 seconds
 }
 
@@ -58,7 +59,7 @@ func Load(env []string) (c Config, err error) {
 	given := map[string]bool{}
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
-		name, ours := strings.CutPrefix(k, "AEGIS_")
+		name, ours := strings.CutPrefix(k, "WARDREEVE_")
 		if !ours || v == "" || !strings.HasPrefix(name, "AGENT_") && strings.TrimSuffix(name, "_FILE") != "ISSUER" {
 			continue
 		}
@@ -77,17 +78,17 @@ func Load(env []string) (c Config, err error) {
 	get := func(name string) string { return vars[name] }
 	c = Config{Issuer: strings.TrimRight(get("ISSUER"), "/"), Application: get("AGENT_APPLICATION"), ClientID: get("AGENT_CLIENT_ID"), ClientSecret: get("AGENT_CLIENT_SECRET"), Listen: get("AGENT_LISTEN"), Token: get("AGENT_TOKEN")}
 	if c.Issuer == "" || c.Application == "" || c.ClientID == "" || c.ClientSecret == "" {
-		err = errors.Join(err, errors.New("AEGIS_ISSUER, AEGIS_AGENT_APPLICATION, AEGIS_AGENT_CLIENT_ID and AEGIS_AGENT_CLIENT_SECRET are needed"))
+		err = errors.Join(err, errors.New("WARDREEVE_ISSUER, WARDREEVE_AGENT_APPLICATION, WARDREEVE_AGENT_CLIENT_ID and WARDREEVE_AGENT_CLIENT_SECRET are needed"))
 	}
 	n, e := strconv.Atoi(get("AGENT_MAX_AGE"))
 	if e != nil || n < 30 || n > 86400 {
-		err = errors.Join(err, errors.New("AEGIS_AGENT_MAX_AGE must be between 30 and 86400"))
+		err = errors.Join(err, errors.New("WARDREEVE_AGENT_MAX_AGE must be between 30 and 86400"))
 	}
 	c.MaxAge = time.Duration(n) * time.Second
 	if host, _, e := net.SplitHostPort(c.Listen); e != nil {
-		err = errors.Join(err, fmt.Errorf("AEGIS_AGENT_LISTEN: %w", e))
+		err = errors.Join(err, fmt.Errorf("WARDREEVE_AGENT_LISTEN: %w", e))
 	} else if !loopback(host) && len(c.Token) < 32 {
-		err = errors.Join(err, errors.New("AEGIS_AGENT_LISTEN can be reached from other machines, so AEGIS_AGENT_TOKEN with at least 32 characters is needed"))
+		err = errors.Join(err, errors.New("WARDREEVE_AGENT_LISTEN can be reached from other machines, so WARDREEVE_AGENT_TOKEN with at least 32 characters is needed"))
 	}
 	return c, err
 }
@@ -96,8 +97,9 @@ func loopback(host string) bool { return host == "localhost" || net.ParseIP(host
 
 // Agent is one running agent.
 type Agent struct {
-	c   Config
-	api *client.Client
+	c        Config
+	api      *client.Client
+	instance string
 
 	mu     sync.RWMutex
 	r      authz.Replica
@@ -117,8 +119,11 @@ func New(c Config) (*Agent, error) {
 	if c.HTTP == nil {
 		c.HTTP = &http.Client{Timeout: 55 * time.Second}
 	}
-	a := &Agent{c: c}
-	var err error
+	host, err := os.Hostname()
+	if err != nil {
+		host = "agent"
+	}
+	a := &Agent{c: c, instance: host[:min(len(host), 60)] + "-" + strconv.FormatUint(rand.Uint64()%1e6, 10)}
 	a.api, err = client.New(c.Issuer, client.Options{ClientID: c.ClientID, ClientSecret: c.ClientSecret, Scopes: []string{"authz.check", "authz.sync"}, Attempts: 1, HTTP: c.HTTP})
 	return a, err
 }
@@ -181,7 +186,7 @@ func (a *Agent) sync(ctx context.Context) error {
 	start := time.Now()
 	var b api.SignedBundle
 	wait := int(min(a.c.MaxAge/3, 20*time.Second).Seconds())
-	if _, err := a.api.Do(ctx, http.MethodGet, "/api/v1/applications/"+url.PathEscape(a.c.Application)+"/bundle?"+url.Values{"after": {have}, "wait": {strconv.Itoa(wait)}}.Encode(), nil, &b); err != nil {
+	if _, err := a.api.Do(ctx, http.MethodGet, "/api/v1/applications/"+url.PathEscape(a.c.Application)+"/bundle?"+url.Values{"after": {have}, "wait": {strconv.Itoa(wait)}, "instance": {a.instance}, "version": {a.c.Version}}.Encode(), nil, &b); err != nil {
 		return err
 	}
 	var m api.BundleManifest
@@ -433,7 +438,7 @@ func (a *Agent) flush(ctx context.Context) {
 
 func (a *Agent) metrics(w http.ResponseWriter, r *http.Request) {
 	one := func(name, typ, help string, v any) {
-		fmt.Fprintf(w, "# HELP aegis_agent_%s %s\n# TYPE aegis_agent_%s %s\naegis_agent_%s %v\n", name, help, name, typ, name, v)
+		fmt.Fprintf(w, "# HELP wardreeve_agent_%s %s\n# TYPE wardreeve_agent_%s %s\nwardreeve_agent_%s %v\n", name, help, name, typ, name, v)
 	}
 	a.mu.RLock()
 	loaded, age := a.r.Revision != "", time.Since(a.fresh).Seconds()

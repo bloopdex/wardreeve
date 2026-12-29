@@ -1,21 +1,23 @@
 # Testing
 
 ```sh
-AEGIS_TEST_DATABASE_URL='postgres://postgres:secret@localhost:5432/postgres?sslmode=disable' go test ./...
+WARDREEVE_TEST_DATABASE_URL='postgres://postgres:secret@localhost:5432/postgres?sslmode=disable' go test ./...
 ```
 
 The user of that address must be a superuser, because each test gets a database of its own. No database: the tests that need one are
-skipped, unless `AEGIS_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
+skipped, unless `WARDREEVE_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 
 | Variable | Adds |
 |---|---|
-| `AEGIS_TEST_BROWSER` | A path to Chrome or Edge, for `TestConsole`. Found by itself where possible |
-| `AEGIS_TEST_AXE`, `AEGIS_TEST_LDAP_JAR` | Files that `.github/setup-test-tools.sh` fetches: the accessibility checker, and the LDAP server |
-| `AEGIS_TEST_NODE`, `AEGIS_TEST_PYTHON`, `AEGIS_TEST_JAVA` | The examples in these languages, for `TestExamples` |
-| `AEGIS_TEST_REQUIRE_LDAP`, `_BROWSER`, `_SDKS` | Fail instead of skip |
-| `AEGIS_TEST_KEYCLOAK` | A directory with Keycloak, for `TestKeycloak` |
-| `AEGIS_TEST_CONFORMANCE` | The address of the OpenID conformance suite, for `TestConformance` ([how](conformance.md)) |
-| `AEGIS_TEST_LOAD` | `TestLoad`, about ten minutes ([performance](performance.md)) |
+| `WARDREEVE_TEST_BROWSER` | A path to Chrome or Edge, for `TestConsole`. Found by itself where possible |
+| `WARDREEVE_TEST_AXE`, `WARDREEVE_TEST_LDAP_JAR` | Files that `.github/setup-test-tools.sh` fetches: the accessibility checker, and the LDAP server |
+| `WARDREEVE_TEST_NODE`, `WARDREEVE_TEST_PYTHON`, `WARDREEVE_TEST_JAVA` | The examples in these languages, for `TestExamples` |
+| `WARDREEVE_TEST_REQUIRE_LDAP`, `_BROWSER`, `_SDKS`, `_PG_DUMP` | Fail instead of skip. `pg_dump` and `pg_restore` of PostgreSQL 18 in the `PATH` are for `TestBackupAndRestore` |
+| `WARDREEVE_TEST_SHOTS` | A directory for a picture of every page that `TestConsole` checks, light and dark |
+| `WARDREEVE_TEST_KEYCLOAK` | A directory with Keycloak, for `TestKeycloak` |
+| `WARDREEVE_TEST_CONFORMANCE` | The address of the OpenID conformance suite, for `TestConformance` ([how](security/conformance.md)) |
+| `WARDREEVE_TEST_LOAD` | `TestLoad`, about ten minutes ([performance](performance.md)). `WARDREEVE_TEST_LOAD_CHECKS` is how many checks a second, 1000 unless set |
+| `WARDREEVE_TEST_FAILOVER` | `TestFailover`, about three minutes ([reliability](reliability.md)). Needs the programs of a PostgreSQL 18 server in the `PATH`, and for one of its cases Linux with `sudo iptables` |
 
 ## What is tested how
 
@@ -26,14 +28,16 @@ skipped, unless `AEGIS_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 | Everything against a second tenant | Each route is called with the rights and the IDs of another tenant; a route without this fails the build | `TestTwoTenants`, `TestEveryRouteHasAPermission` |
 | Against a naive twin | Random worlds, decided by the engine and by a simple evaluator written separately; the same for lists and agents | `TestEngineAgreesWithReference`, `TestDatabaseAgreesWithReference`, `TestReplicaFollows` |
 | At the same time | Every one-time credential is used in parallel; guesses, approvals, owners and duties race | `TestParallelRedemption`, `TestLinksWorkOnceInParallel`, `TestSeparationOfDutiesUnderConcurrency` |
-| When something breaks | Broken policies, limits, lost database, agent without server, damaged bundles, restore | `TestLimitsAndFailuresRefuse`, `TestAgent`, `TestRestored` |
+| When something breaks | Broken policies, limits, agent without server, damaged bundles, restore; a database that is lost, slow, silent, or replaced by its standby | `TestLimitsAndFailuresRefuse`, `TestAgent`, `TestRestored`, `TestSlowDatabase`, `TestFailover` |
 | Foreign input | Fuzzing of policies, notation, agents' bundles, addresses, password hashes | `FuzzCompile`, `FuzzReplica`, `FuzzCheckURL` |
 | The source itself | Every query names the tenant; every table has it in its keys; every table is in the export or named as left out | `TestEveryQueryNamesTheTenant`, `TestTenantInEveryKey`, `TestEveryTableIsAccountedFor` |
+| The console | A real browser goes through the main tasks and through what goes wrong: slow and failing answers, ended sessions, missing rights, two people at once. axe-core checks every page for WCAG 2.2 AA in light, dark and on a narrow screen. Its types are made from `openapi.json`, and its built files must equal the source | `TestConsole`, `TestConsoleTrouble`, `npm run check` in `console` |
+| The command line | Used as in a script, with its exit codes and JSON; wrong use of every command; completion in real shells | `TestManageFromScripts`, `TestWrongUse`, `TestCompletion` |
 | The logs | The log of each test with a server is searched for passwords, tokens and codes | `TestSignInPages` |
-| Deployment | Compose from nothing with backup and restore; Kubernetes with two servers | `scripts/compose-test.sh`, `scripts/kubernetes-test.sh` |
-| Documents | The references are made from the program; named tests, files and headings must exist; the example must work | `TestDocuments` |
+| Deployment | Each Compose file from nothing: development, one server with backup and restore, several services with an agent; Kubernetes with two servers; a scan of the image for known vulnerabilities | `scripts/development-test.sh`, `scripts/compose-test.sh`, `scripts/multi-service-test.sh`, `scripts/kubernetes-test.sh` |
+| Documents | The references are made from the program; named tests, files, headings and commands with their options must exist; quoted code must be in the file it names, which is compiled and run elsewhere; the example must work | `TestDocuments` |
 
-Tests with a race detector run on Linux for every change; Windows, macOS, conformance, Keycloak, Kubernetes and longer fuzzing weekly and before each
+Tests with a race detector run on Linux for every change; Windows, macOS, conformance, Keycloak, Kubernetes, failover, load and longer fuzzing weekly and before each
 release.
 
 ## Do the tests notice?

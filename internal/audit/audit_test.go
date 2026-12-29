@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/testkit"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )

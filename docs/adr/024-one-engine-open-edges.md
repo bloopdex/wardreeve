@@ -15,7 +15,7 @@
 | Plugins loaded into the server | Extensible | Foreign code with access to all keys |
 | One engine; contracts at the network | Each contract can be tested against a stand-in | Others must speak a protocol |
 
-**Evaluation criteria.** Do the guarantees in the [model](../authorization-model.md) survive; can the contract be versioned and tested.
+**Evaluation criteria.** Do the guarantees in the [model](../authorization/README.md) survive; can the contract be versioned and tested.
 
 **Evidence.** [EXP-01](../../experiments/README.md#exp-01-policy-engines): Cedar and OPA differ on failing rules and on missing data, in a way that changes who gets in.
 

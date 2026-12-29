@@ -243,7 +243,7 @@ func TestCombineObligationsIsOrderFree(t *testing.T) {
 
 // ---------------------------------------------------------------- reference evaluator
 
-// naive answers from the definitions in docs/authorization-model.md by plain recursion over the
+// naive answers from the definitions in docs/authorization/README.md by plain recursion over the
 // list of tuples. It shares no code with the engine.
 type naive struct {
 	m      Model

@@ -50,10 +50,15 @@ func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
 		return nil, errors.New("database URL is not valid") // the parser's message may contain the password
 	}
 	if cfg.ConnConfig.RuntimeParams["application_name"] == "" {
-		cfg.ConnConfig.RuntimeParams["application_name"] = "aegis"
+		cfg.ConnConfig.RuntimeParams["application_name"] = "wardreeve"
 	}
 	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "30000"
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "30000"
+	if cfg.ConnConfig.ConnectTimeout == 0 {
+		cfg.ConnConfig.ConnectTimeout = connect
+	}
+	cfg.ConnConfig.DialFunc = dial
+	cfg.ShouldPing = func(context.Context, pgxpool.ShouldPingParams) bool { return false } // transaction finds out, and does not wait as long
 	cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
 		for name, t := range map[string]struct {
 			oid   uint32
@@ -67,7 +72,7 @@ func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
 		if !setRole {
 			return nil
 		}
-		_, err := c.Exec(ctx, "SET ROLE aegis_runtime")
+		_, err := c.Exec(ctx, "SET ROLE wardreeve_runtime")
 		return err
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
@@ -105,13 +110,13 @@ func (d *DB) check(ctx context.Context) error {
 	}
 	if privileged {
 		return errors.New("the server's database role is a superuser, bypasses row-level security or owns the tables; " +
-			"use a login role that is only a member of aegis_runtime")
+			"use a login role that is only a member of wardreeve_runtime")
 	}
 	if err := d.Pool.QueryRow(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&applied); err != nil {
-		return fmt.Errorf("the database is not initialized; run `aegis migrate`: %w", err)
+		return fmt.Errorf("the database is not initialized; run `wardreeve migrate`: %w", err)
 	}
 	if want := latest(); applied != want {
-		return fmt.Errorf("database schema is version %d, this program needs %d; run `aegis migrate`", applied, want)
+		return fmt.Errorf("database schema is version %d, this program needs %d; run `wardreeve migrate`", applied, want)
 	}
 	return nil
 }
@@ -121,6 +126,15 @@ func files() []string {
 	return names // Glob sorts
 }
 func latest() int { return len(files()) }
+
+// EnsureRole creates a role without login. An owner without the right to create roles is fine if it exists.
+func EnsureRole(ctx context.Context, q interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, name string) error {
+	_, err := q.Exec(ctx, `DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '`+name+`') THEN CREATE ROLE `+name+` NOLOGIN; END IF;
+		EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$`)
+	return err
+}
 
 // Migrate applies missing migrations as the owner role, all in one transaction, one process at a time.
 func Migrate(ctx context.Context, ownerURL string) (from, to int, err error) {
@@ -140,10 +154,12 @@ func Migrate(ctx context.Context, ownerURL string) (from, to int, err error) {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(748120931)`); err != nil {
 			return err
 		}
-		// CREATE ROLE has no IF NOT EXISTS, and roles are shared by all databases of the server.
-		if _, err := tx.Exec(ctx, `DO $$ BEGIN CREATE ROLE aegis_runtime NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$;
-			CREATE TABLE IF NOT EXISTS schema_migrations (version int PRIMARY KEY, at timestamptz NOT NULL DEFAULT now());
-			GRANT SELECT ON schema_migrations TO aegis_runtime; GRANT USAGE ON SCHEMA public TO aegis_runtime`); err != nil {
+		// Roles are shared by all databases of the server.
+		if err := EnsureRole(ctx, tx, "wardreeve_runtime"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version int PRIMARY KEY, at timestamptz NOT NULL DEFAULT now());
+			GRANT SELECT ON schema_migrations TO wardreeve_runtime; GRANT USAGE ON SCHEMA public TO wardreeve_runtime`); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&from); err != nil {
@@ -168,32 +184,41 @@ func Migrate(ctx context.Context, ownerURL string) (from, to int, err error) {
 	return from, to, err
 }
 
+// Version returns the version of the tables, 0 without any, and the one that this program needs.
+func Version(ctx context.Context, url string) (have, want int, err error) {
+	c, err := pgx.Connect(ctx, url)
+	if err != nil {
+		return 0, 0, fmt.Errorf("connect: %w", err)
+	}
+	defer c.Close(ctx)
+	err = c.QueryRow(ctx, `SELECT max(version) FROM schema_migrations`).Scan(&have)
+	if e := new(pgconn.PgError); errors.As(err, &e) && e.Code == "42P01" { // no such table
+		err = nil
+	}
+	return have, latest(), err
+}
+
 // InTenant runs fn in a read-committed transaction for one tenant.
 func (d *DB) InTenant(ctx context.Context, tenant uuid.UUID, fn func(*Tx) error) error {
-	return d.run(ctx, tenant, pgx.TxOptions{}, fn)
+	return d.run(ctx, tenant, "begin", fn)
 }
 
 // Snapshot runs fn read-only on a single snapshot.
 func (d *DB) Snapshot(ctx context.Context, tenant uuid.UUID, fn func(*Tx) error) error {
-	return d.run(ctx, tenant, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, fn)
+	return d.run(ctx, tenant, "begin isolation level repeatable read read only", fn)
 }
 
 // Consistent runs fn on a single snapshot too, but lets it write.
 func (d *DB) Consistent(ctx context.Context, tenant uuid.UUID, fn func(*Tx) error) error {
-	return d.run(ctx, tenant, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, fn)
+	return d.run(ctx, tenant, "begin isolation level repeatable read", fn)
 }
 
-func (d *DB) run(ctx context.Context, tenant uuid.UUID, opt pgx.TxOptions, fn func(*Tx) error) error {
+func (d *DB) run(ctx context.Context, tenant uuid.UUID, begin string, fn func(*Tx) error) error {
 	if tenant == uuid.Nil {
 		return errors.New("db: no tenant")
 	}
 	for attempt := 0; ; attempt++ {
-		err := pgx.BeginTxFunc(ctx, d.Pool, opt, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant', $1, true)`, tenant.String()); err != nil {
-				return err
-			}
-			return fn(&Tx{Tx: tx, Tenant: tenant})
-		})
+		err := d.transaction(ctx, begin+"; set local app.tenant = '"+tenant.String()+"'", func(tx pgx.Tx) error { return fn(&Tx{Tx: tx, Tenant: tenant}) })
 		if attempt < 3 && retryable(err) {
 			time.Sleep(time.Duration(10<<attempt) * time.Millisecond)
 			continue
@@ -204,12 +229,40 @@ func (d *DB) run(ctx context.Context, tenant uuid.UUID, opt pgx.TxOptions, fn fu
 
 // InPlatform gives access to the tenants table and nothing else.
 func (d *DB) InPlatform(ctx context.Context, fn func(pgx.Tx) error) error {
-	return pgx.BeginFunc(ctx, d.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT set_config('app.platform', 'on', true)`); err != nil {
+	return d.transaction(ctx, "begin; set local app.platform = 'on'", fn)
+}
+
+// transaction runs fn after begin, which goes in one message. Until fn runs nothing has happened, so if a connection does
+// not even start a transaction, because the database has moved to another machine, the next one is tried.
+func (d *DB) transaction(ctx context.Context, begin string, fn func(pgx.Tx) error) error {
+	for attempt := 0; ; attempt++ {
+		soon, cancel := context.WithTimeout(ctx, turn)
+		c, err := d.Pool.Acquire(soon)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("no connection to the database was free: %w", err)
+		}
+		soon, cancel = context.WithTimeout(ctx, patience)
+		tx, err := c.BeginTx(soon, pgx.TxOptions{BeginQuery: begin})
+		cancel()
+		if err != nil {
+			if !c.Conn().IsClosed() {
+				c.Release()
+				return err
+			}
+			c.Hijack() // Release would keep its place in the pool until the end is confirmed, for up to 15 seconds
+			if attempt < 3 && ctx.Err() == nil {
+				continue
+			}
 			return err
 		}
-		return fn(tx)
-	})
+		defer c.Release()
+		defer tx.Rollback(ctx) // does nothing after Commit
+		if err := fn(tx); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
 }
 
 // BumpRevision must be the first write of every authorization change. It locks the tenant's

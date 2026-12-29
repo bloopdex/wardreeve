@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bloopdex/aegis/internal/testkit"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 )
 
 // Row-level security keeps tenants apart even if a query forgets them, but a forgotten tenant is

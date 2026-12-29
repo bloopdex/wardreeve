@@ -1,0 +1,28 @@
+name: Something is wrong
+description: It does not do what the documentation says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**A weakness in security? [Report it privately](https://github.com/bloopdex/wardreeve/security/advisories/new) instead.** Remove passwords, tokens and names of people from what you paste."
+  - type: input
+    id: version
+    attributes: { label: Version, description: "`wardreeve version`, or the tag of the image", placeholder: 1.0.0-beta.2 }
+    validations: { required: true }
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [Server or API, Console, Sign-in pages, Command line, Agent, SAML bridge, A library, Container or Kubernetes, Documentation]
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: What you did, description: "The smallest steps that show it" }
+    validations: { required: true }
+  - type: textarea
+    id: result
+    attributes: { label: What happened, and what you expected, description: "With the message, and the request ID (`X-Request-Id`) if there is one" }
+    validations: { required: true }
+  - type: textarea
+    id: doctor
+    attributes: { label: Output of `wardreeve doctor`, render: text }

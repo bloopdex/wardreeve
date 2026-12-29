@@ -1,13 +1,13 @@
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import io.github.bloopdex.aegis.Aegis;
-import io.github.bloopdex.aegis.AegisException;
-import io.github.bloopdex.aegis.Identity;
-import io.github.bloopdex.aegis.Login;
-import io.github.bloopdex.aegis.Question;
-import io.github.bloopdex.aegis.Ref;
-import io.github.bloopdex.aegis.Resource;
-import io.github.bloopdex.aegis.Tuple;
+import io.github.bloopdex.wardreeve.Wardreeve;
+import io.github.bloopdex.wardreeve.WardreeveException;
+import io.github.bloopdex.wardreeve.Identity;
+import io.github.bloopdex.wardreeve.Login;
+import io.github.bloopdex.wardreeve.Question;
+import io.github.bloopdex.wardreeve.Ref;
+import io.github.bloopdex.wardreeve.Resource;
+import io.github.bloopdex.wardreeve.Tuple;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
 /**
- * A small application: people sign in with Aegis, and Aegis decides who may see which document. Its
+ * A small application: people sign in with Wardreeve, and Wardreeve decides who may see which document. Its
  * settings come from the environment; see ../../README.md. Run after mvn package, with Java 17 or newer:
  * java -cp "target/classes:target/lib/*" example/App.java
  */
@@ -40,7 +40,7 @@ public class App {
 	interface Handler { void handle(HttpExchange x) throws IOException; }
 
 	static final String ADDRESS = System.getenv("APP_ADDRESS"); // http://localhost:8081
-	static final Aegis AEGIS = new Aegis(System.getenv("AEGIS_ISSUER"), Aegis.Options.client(System.getenv("AEGIS_CLIENT_ID"), System.getenv("AEGIS_CLIENT_SECRET")).withAudience(System.getenv("AEGIS_AUDIENCE")));
+	static final Wardreeve WARDREEVE = new Wardreeve(System.getenv("WARDREEVE_ISSUER"), Wardreeve.Options.client(System.getenv("WARDREEVE_CLIENT_ID"), System.getenv("WARDREEVE_CLIENT_SECRET")).withAudience(System.getenv("WARDREEVE_AUDIENCE")));
 
 	// Sessions and documents live in memory here; keep them in your database.
 	static final Map<String, Session> SESSIONS = new ConcurrentHashMap<>();
@@ -69,7 +69,7 @@ public class App {
 		switch (x.getRequestMethod() + " " + path) {
 			case "GET /" -> send(x, 200, "Hello " + (session(x).who == null ? "stranger" : session(x).who.username()));
 			case "GET /login" -> {
-				var s = AEGIS.begin(new Login.Options(ADDRESS + "/callback"));
+				var s = WARDREEVE.begin(new Login.Options(ADDRESS + "/callback"));
 				begin(x, new Session(s.login(), null));
 				redirect(x, s.url());
 			}
@@ -78,8 +78,8 @@ public class App {
 				SESSIONS.remove(cookie(x));
 				if (login == null) throw new Answer(400, "Please start again.");
 				try {
-					begin(x, new Session(null, AEGIS.finish(login, x.getRequestURI().getRawQuery()))); // a new ID, so that nobody can prepare one
-				} catch (AegisException e) {
+					begin(x, new Session(null, WARDREEVE.finish(login, x.getRequestURI().getRawQuery()))); // a new ID, so that nobody can prepare one
+				} catch (WardreeveException e) {
 					e.printStackTrace();
 					throw new Answer(403, "You are not signed in.");
 				}
@@ -87,20 +87,20 @@ public class App {
 			}
 			case "GET /logout" -> {
 				SESSIONS.remove(cookie(x));
-				redirect(x, AEGIS.signOutUrl(ADDRESS + "/"));
+				redirect(x, WARDREEVE.signOutUrl(ADDRESS + "/"));
 			}
-			case "POST /signed-out" -> { // Aegis says when a session ended elsewhere
+			case "POST /signed-out" -> { // Wardreeve says when a session ended elsewhere
 				try {
-					var out = AEGIS.signedOut(field(x, "logout_token"));
+					var out = WARDREEVE.signedOut(field(x, "logout_token"));
 					SESSIONS.values().removeIf(s -> s.who != null && (out.session() != null ? out.session().equals(s.who.session()) : out.subject().equals(s.who.subject())));
-				} catch (AegisException.Token e) {
+				} catch (WardreeveException.Token e) {
 					throw new Answer(400, "");
 				}
 				x.getResponseHeaders().set("Cache-Control", "no-store");
 				send(x, 200, "");
 			}
 			case "GET /documents" -> {
-				var may = AEGIS.listObjects(Question.by(person(x), "read", new Resource("docs.document", "*")));
+				var may = WARDREEVE.listObjects(Question.by(person(x), "read", new Resource("docs.document", "*")));
 				var ids = may.all() ? List.copyOf(DOCUMENTS.keySet()) : may.ids();
 				send(x, 200, ids.stream().filter(DOCUMENTS::containsKey).map(App::document).collect(Collectors.joining(",", "[", "]")));
 			}
@@ -108,19 +108,19 @@ public class App {
 				var who = person(x);
 				var id = UUID.randomUUID().toString();
 				var title = field(x, "title");
-				AEGIS.write("docs", List.of(new Tuple(new Ref("docs.document", id), "owner", new Ref("user", who))), List.of());
+				WARDREEVE.write("docs", List.of(new Tuple(new Ref("docs.document", id), "owner", new Ref("user", who))), List.of());
 				DOCUMENTS.put(id, title);
 				send(x, 201, "{\"id\":\"" + id + "\"}");
 			}
 			default -> {
 				if (path.startsWith("/documents/")) {
 					var id = path.substring("/documents/".length());
-					if (!AEGIS.check(Question.by(person(x), "read", new Resource("docs.document", id))).allowed()) throw new Answer(403, "You may not see this.");
+					if (!WARDREEVE.check(Question.by(person(x), "read", new Resource("docs.document", id))).allowed()) throw new Answer(403, "You may not see this.");
 					send(x, 200, document(id));
 				} else if (path.startsWith("/api/documents/")) { // the same for programs that bring an access token
 					var id = path.substring("/api/documents/".length());
 					var token = bearer(x);
-					if (!AEGIS.check(Question.byToken(token, "read", new Resource("docs.document", id))).allowed()) throw new Answer(403, "You may not see this.");
+					if (!WARDREEVE.check(Question.byToken(token, "read", new Resource("docs.document", id))).allowed()) throw new Answer(403, "You may not see this.");
 					send(x, 200, document(id));
 				} else throw new Answer(404, "There is no such page.");
 			}
@@ -132,8 +132,8 @@ public class App {
 		x.getResponseHeaders().set("WWW-Authenticate", "Bearer");
 		if (h == null || !h.regionMatches(true, 0, "Bearer ", 0, 7)) throw new Answer(401, "An access token is needed.");
 		try {
-			AEGIS.verify(h.substring(7));
-		} catch (AegisException.Token e) {
+			WARDREEVE.verify(h.substring(7));
+		} catch (WardreeveException.Token e) {
 			throw new Answer(401, "The access token is not valid.");
 		}
 		x.getResponseHeaders().remove("WWW-Authenticate");

@@ -1,0 +1,144 @@
+# Authentication
+
+How people and programs prove who they are, what your application gets, and how to set it up. Why each part is safe, with every number, is in
+[security](../security/README.md#signing-in); what was tested against what is in [compatibility](../compatibility.md#signing-in).
+
+## The ideas
+
+| | |
+|---|---|
+| **Tenant** | An organization with its own people, keys and address, such as `https://id.example.com/t/acme`. That address is the **issuer** |
+| **Client** | How one program of yours is known: its ID, how it proves itself, and where people may be sent back to |
+| **Level** | 1: one factor. 2: two factors, or a passkey that checked the person. Tokens say it in `acr` as `aal1` or `aal2` |
+| **Session** | One sign-in of one person in one browser at Wardreeve. Your application has a session of its own |
+| **ID token** | Tells your application who signed in. Only for that moment, never for an API |
+| **Access token** | Goes with requests to an API. 5 minutes by default |
+| **Refresh token** | Gets new access tokens. Works once and is replaced |
+
+## Let people sign in to your application
+
+You need an application with a client. `wardreeve init` made one, or:
+
+```sh
+wardreeve client create docs "Website" --return-to https://docs.example.com/callback
+```
+
+Use the [client libraries](../../sdk/README.md) (`begin`, `finish`), or any certified OpenID Connect library with the issuer, the client and the code flow with
+PKCE (`S256`). Wardreeve describes itself at `ISSUER/.well-known/openid-configuration`.
+
+| Your program | Client | Notes |
+|---|---|---|
+| Website with a server | `--kind web` | Keep tokens on the server; give the browser a session cookie of your own |
+| Only in the browser, mobile, desktop | `--kind spa` | No secret: whatever is shipped to people is not secret |
+| Command line, television | `--kind device` | Shows a code that people confirm elsewhere |
+| Job, service | `--kind service` | No person; its rights are roles of its service account |
+
+**What you should get:** `sub`, the person's lasting ID, and with the scopes `profile` and `email` a name and address. Store `sub`. An
+address can change hands.
+
+**Try it:** the [example applications](../getting-started/README.md#let-people-sign-in-to-your-application) are complete.
+
+### Ask for more
+
+| You want | Send with the sign-in request | In the libraries |
+|---|---|---|
+| Two factors | `acr_values=aal2` | `strong` |
+| A fresh sign-in, before something dangerous | `prompt=login`, or `max_age=300` | `fresh`, `maxAge` |
+| No page, only an answer whether there is a session | `prompt=none` | `silent` |
+
+The server does what you ask, and your application checks that it did: look at `acr` and `auth_time`. The libraries do. To demand it for
+all people of an application, set the level in the client (*Two factors*), or write it into a [policy](../authorization/policies.md).
+
+### Signing out
+
+Send the browser to `end_session_endpoint` (`signOutURL`). Register a back-channel logout address in the client, so that your application
+hears when the session ends elsewhere, for instance because an administrator ended it.
+
+## Protect an API
+
+```ts
+const claims = await wardreeve.verify(token);      // signature, issuer, audience, time; without asking the server
+```
+
+A signed token counts until it expires, even if the person was suspended a minute ago. If that is too long: ask
+[`check`](../api/README.md#asking-for-a-decision), which knows at once, or give the client opaque tokens and use introspection.
+
+## Choose how people may sign in
+
+Console, *Signing in*, or in a script:
+
+```sh
+wardreeve api PATCH tenant '{"settings": {"login": {"mfa": "all", "no_password": true}}}'
+```
+
+| Method | On by default | Level |
+|---|---|---|
+| Passkeys | Yes, always | 2 |
+| Passwords | Yes; `no_password` turns them off | 1, or 2 with an authenticator app |
+| Authenticator app, recovery codes | Yes | Second factor |
+| Code by mail | No: `email_code` | 1 |
+| Code by SMS | No: `sms_code`, and [a gateway](../extending.md) | Second factor of last resort |
+
+`mfa` says who must have two factors: `admins` (default), `all`, or `optional`. All settings: [what a tenant decides](../security/README.md#what-a-tenant-decides).
+
+**Without a mail server** ([`WARDREEVE_SMTP_URL`](../deployment/configuration.md)) nobody can recover an account alone; administrators get links to pass on.
+
+## Sign in with another provider
+
+Console, *Identity providers*, *New identity provider*:
+
+| | You need | Not tried yet |
+|---|---|---|
+| OpenID Connect | Its issuer, a client ID and secret. At the provider, register the address that the console shows | Entra ID, Okta, Google, Auth0: written from their documentation |
+| GitHub | An OAuth app | With real accounts |
+| LDAP, Active Directory | Address, a reading account, base and filter. *Look someone up* tests it without a password | Active Directory |
+| SAML 2.0 | The separate program [`wardreeve-saml`](../deployment/README.md#the-saml-bridge) | |
+
+Decide three things:
+
+- **Who gets an account?** Everybody who can sign in there, or with *existing only*, people you invited.
+- **Is its second factor enough?** `mfa`: believe what it says (`claim`), or know that it always asks (`always`).
+- **Whose addresses may it speak for?** The domains. Accounts are matched by the provider's ID of the person, never by address.
+
+To create and remove accounts automatically, connect [SCIM](../api/README.md#scim).
+
+## Sessions
+
+People see and end their own sessions under *My account*. Administrators:
+
+```sh
+wardreeve session list
+wardreeve session end ada all          # and all tokens
+wardreeve user suspend ada             # and no new ones
+```
+
+A session ends after 12 hours without use and after 7 days at most, unless the tenant decides otherwise.
+
+## Programs without people
+
+```sh
+curl -u "$CLIENT_ID:$CLIENT_SECRET" https://id.example.com/t/acme/oauth/token \
+  -d grant_type=client_credentials -d resource=https://api.example.com
+```
+
+Better than a secret: a private key (`private_key_jwt`), a client certificate, or the token that your platform already gives the program
+(Kubernetes, GitHub Actions, SPIFFE: *Workloads* in the client). Bind tokens to the program with DPoP or mutual TLS where a stolen one would
+hurt. An **API token** (`agt_...`) belongs to a person or service account and is for scripts that manage Wardreeve.
+
+## What can go wrong
+
+| What you see | Why |
+|---|---|
+| A page of Wardreeve instead of a return to your application, `invalid_request` | The return address is not registered exactly like that. The page says what was sent |
+| `invalid_client` | Wrong ID or secret, or the client is disabled |
+| `invalid_grant` | The code was used twice or is older than a minute; or a refresh token was used twice, which ends all of its family |
+| The library says that the answer does not belong to this sign-in | The cookie of your application was lost: `SameSite=Lax` is right, `Strict` is not |
+| Passkeys are not offered | The page is not HTTPS or `localhost`, or the host name differs from the one where they were made |
+| `login_required` | You asked with `silent`, and there is no session. Send the person to a normal sign-in |
+
+`wardreeve token inspect < token.txt` explains a token. More in [troubleshooting](../troubleshooting/README.md).
+
+## Limits of the beta
+
+No implicit or hybrid flow, no password grant, no request objects, no pairwise IDs, no attestation of keys, English only, and no hardware key,
+phone or commercial identity provider was tried with a real account. The [list](../limitations.md#signing-in) is complete.

@@ -11,7 +11,7 @@ import (
 	cedar "github.com/cedar-policy/cedar-go"
 )
 
-// Session is what Aegis knows about the sign-in behind a request. It never comes from the caller's
+// Session is what Wardreeve knows about the sign-in behind a request. It never comes from the caller's
 // own statement: the API fills it from a verified access token or browser session.
 type Session struct {
 	AAL     int       `json:"aal"`
@@ -26,7 +26,7 @@ type Session struct {
 type Resource struct {
 	Ref
 	Attributes map[string]any `json:"attributes,omitempty"`
-	Parents    []Ref          `json:"parents,omitempty"` // containers Aegis has not been told about by a stored relationship
+	Parents    []Ref          `json:"parents,omitempty"` // containers Wardreeve has not been told about by a stored relationship
 }
 
 // Request is one question: may Principal do Action on Resource?
@@ -109,6 +109,8 @@ type Path struct {
 	On       string   `json:"on"`
 	Via      []string `json:"via"` // tuples from the principal to the relation
 	Granting bool     `json:"granting"`
+	// When the first tuple of the way ends, if one does.
+	Until *time.Time `json:"until,omitempty"`
 }
 
 // env holds what evaluation needs besides the facts.
@@ -316,7 +318,7 @@ func decide(q want, f *facts, r Request, e env) (d Decision) {
 	return q.set.combine(d, f, diag, r, e)
 }
 
-// combine applies the rule of docs/authorization-model.md: a forbid that is true refuses; a forbid
+// combine applies the rule of docs/authorization/README.md: a forbid that is true refuses; a forbid
 // that failed, or missing facts, cannot permit; only then does a permit count. Cedar on its own
 // would skip a failing forbid, so its verdict is not used.
 func (s *Set) combine(d Decision, f *facts, diag cedar.Diagnostic, r Request, e env) Decision {
@@ -380,7 +382,7 @@ func (s *Set) combine(d Decision, f *facts, diag cedar.Diagnostic, r Request, e 
 	return settle(d, combine(all), f.approvals, r, e)
 }
 
-// settle checks the obligations Aegis can judge itself and hands the others to the application.
+// settle checks the obligations Wardreeve can judge itself and hands the others to the application.
 func settle(d Decision, all []Obligation, approvals int, r Request, e env) Decision {
 	refuse := func(o Obligation, reason, detail string) Decision {
 		d.Obligations = nil
@@ -535,18 +537,21 @@ func (f *facts) explain(q want, st standing, x *Explanation) {
 			}
 		}
 	}
-	path := func(t Tuple) []string {
-		via := []string{t.String()}
+	path := func(t Tuple) ([]string, *time.Time) {
+		via, until := []string{t.String()}, t.ExpiresAt
 		for n, guard := t.Subject, 0; guard < 100; guard++ {
 			l, ok := came[n]
 			if !ok {
 				break
 			}
 			via = append(via, l.String())
+			if l.ExpiresAt != nil && (until == nil || l.ExpiresAt.Before(*until)) {
+				until = l.ExpiresAt
+			}
 			n = l.Subject
 		}
 		slices.Reverse(via)
-		return via
+		return via, until
 	}
 	above := map[Ref]bool{}
 	for _, o := range f.ancestors(q) {
@@ -556,7 +561,8 @@ func (f *facts) explain(q want, st standing, x *Explanation) {
 		if !above[t.Object] {
 			continue
 		}
-		p := Path{Relation: t.Relation, On: t.Object.String(), Via: path(t)}
+		p := Path{Relation: t.Relation, On: t.Object.String()}
+		p.Via, p.Until = path(t)
 		if name, ok := strings.CutPrefix(t.Relation, "role."); ok {
 			p.Relation = name
 			p.Granting = slices.ContainsFunc(f.roles[name], func(s string) bool { return Permits(s, q.resource.Type, q.action) })

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
 )
 
@@ -33,6 +33,12 @@ type Event struct {
 
 type origin struct{ actor, ip, agent string }
 type originKey struct{}
+type requestKey struct{}
+
+// WithRequest records the ID under which the request that causes the events is in the server's log.
+func WithRequest(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, requestKey{}, id)
+}
 
 // WithOrigin records who causes the events written under ctx, and from where.
 func WithOrigin(ctx context.Context, actor, ip, agent string) context.Context {
@@ -70,6 +76,9 @@ func Record(ctx context.Context, tx *db.Tx, e Event) error {
 	}
 	if ip := IP(ctx); ip != "" {
 		p := map[string]any{"ip": ip, "user_agent": Agent(ctx)}
+		if id, ok := ctx.Value(requestKey{}).(string); ok {
+			p["request_id"] = id
+		}
 		for k, v := range e.Personal {
 			p[k] = v
 		}
@@ -207,7 +216,7 @@ func link(n int64, prev []byte, events []Row) ([]byte, error) {
 	return h.Sum(nil), nil
 }
 
-// Checkpoint names a position in the chain. Kept outside Aegis, it proves later that nothing before it changed.
+// Checkpoint names a position in the chain. Kept outside Wardreeve, it proves later that nothing before it changed.
 type Checkpoint struct {
 	N    int64     `json:"n" db:"n"`
 	Hash []byte    `json:"hash" db:"hash"`
@@ -325,6 +334,7 @@ func Erase(ctx context.Context, tx *db.Tx, user uuid.UUID) error {
 type Filter struct {
 	Type, Actor, Target string
 	Since, Until        time.Time
+	Request             string    // ID of the request that caused them
 	Before              uuid.UUID // page cursor: older than this event
 	Limit               int
 	Personal            bool
@@ -336,7 +346,8 @@ func List(ctx context.Context, tx *db.Tx, f Filter) ([]Row, error) {
 		FROM audit_events e LEFT JOIN audit_personal p ON p.tenant_id = e.tenant_id AND p.event_id = e.id
 		WHERE e.tenant_id = $1 AND ($2 = '' OR starts_with(e.type, $2)) AND ($3 = '' OR e.actor = $3) AND ($4 = '' OR e.target = $4)
 		  AND ($5::timestamptz IS NULL OR e.at >= $5) AND ($6::timestamptz IS NULL OR e.at < $6) AND ($7::uuid IS NULL OR e.id < $7)
-		ORDER BY e.id DESC LIMIT $8`, tx.Tenant, f.Type, f.Actor, f.Target, nz(f.Since), nz(f.Until), nz(f.Before), f.Limit, f.Personal)
+		  AND ($10 = '' OR p.data->>'request_id' = $10)
+		ORDER BY e.id DESC LIMIT $8`, tx.Tenant, f.Type, f.Actor, f.Target, nz(f.Since), nz(f.Until), nz(f.Before), f.Limit, f.Personal, f.Request)
 }
 
 func nz[T comparable](v T) *T {

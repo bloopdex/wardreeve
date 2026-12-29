@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/authz"
 )
 
 // AuthZEN Authorization API 1.0, for applications and gateways that speak it. Types are written
@@ -73,7 +73,7 @@ func (z zenRequest) question() (Question, error) {
 	return Question{Principal: who, Action: z.Action.Name, Resource: authz.Resource{Ref: authz.Ref{Type: z.Resource.Type, ID: z.Resource.ID}, Attributes: z.Resource.Properties}, Context: z.Context}, nil
 }
 
-// ignored names what the caller said and Aegis does not use: a subject is described by the
+// ignored names what the caller said and Wardreeve does not use: a subject is described by the
 // directory, never by who asks, and what a request is about belongs in context. The standard wants
 // such properties accepted, so the answer says that they had no part in it.
 func (z zenRequest) ignored() (out []string) {

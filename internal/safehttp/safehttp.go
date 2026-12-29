@@ -1,4 +1,4 @@
-// Package safehttp is the only way Aegis calls addresses that someone typed in (OA-08). It checks
+// Package safehttp is the only way Wardreeve calls addresses that someone typed in (OA-08). It checks
 // the address after name resolution, follows no redirects, and limits time and size.
 package safehttp
 
@@ -32,7 +32,7 @@ type Client struct {
 
 const maxBody = 1 << 20
 
-// ErrBlocked means that the address is not one Aegis may call.
+// ErrBlocked means that the address is not one Wardreeve may call.
 var ErrBlocked = errors.New("the address is private, local or reserved")
 
 // New allows the public internet and the given extra networks, for example a company's own.
@@ -66,7 +66,7 @@ var reserved = func() (out []netip.Prefix) {
 	return out
 }()
 
-// Allowed reports whether Aegis may connect to the address.
+// Allowed reports whether Wardreeve may connect to the address.
 func (c *Client) Allowed(a netip.Addr) bool {
 	a = a.Unmap()
 	for _, p := range c.private {

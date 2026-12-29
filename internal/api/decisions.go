@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/oauth"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/google/uuid"
 )
 
@@ -18,7 +18,7 @@ func itoa(n int) string { return strconv.Itoa(n) }
 // Question is one decision to make.
 type Question struct {
 	// Token is the access token the person sent to the application. With it, their identity and what
-	// Aegis knows about the sign-in (assurance, time, risk) come from Aegis itself. Without it,
+	// Wardreeve knows about the sign-in (assurance, time, risk) come from Wardreeve itself. Without it,
 	// policies that depend on the sign-in refuse.
 	Token      string         `json:"token,omitempty"`
 	Principal  string         `json:"principal,omitempty"` // ID of the user or service, instead of a token

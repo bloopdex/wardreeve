@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
 )
 
 // Finding is something an administrator should look at. It is a hint, not a verdict: usage is only
-// known for decisions that Aegis was asked for.
+// known for decisions that Wardreeve was asked for.
 type Finding struct {
 	Kind    string       `json:"kind"`
 	Level   string       `json:"level"` // info, warning, critical

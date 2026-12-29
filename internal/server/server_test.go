@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -13,6 +14,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
@@ -25,11 +27,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/safehttp"
-	"github.com/bloopdex/aegis/internal/secret"
-	"github.com/bloopdex/aegis/internal/tenant"
-	"github.com/bloopdex/aegis/internal/testkit"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/safehttp"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -37,7 +39,7 @@ func TestMain(m *testing.M) { defer testkit.DropTemplate(); m.Run() }
 
 func setup(t *testing.T, env ...string) *App {
 	t.Helper()
-	c, err := Load(append([]string{"AEGIS_DEV=true", "AEGIS_PUBLIC_URL=http://localhost:8080", "AEGIS_DATABASE_URL=" + testkit.Database(t), "AEGIS_MASTER_KEYS=" + secret.NewKey(), "AEGIS_DATABASE_CONNECTIONS=4"}, env...))
+	c, err := Load(append([]string{"WARDREEVE_DEV=true", "WARDREEVE_PUBLIC_URL=http://localhost:8080", "WARDREEVE_DATABASE_URL=" + testkit.Database(t), "WARDREEVE_MASTER_KEYS=" + secret.NewKey(), "WARDREEVE_DATABASE_CONNECTIONS=4"}, env...))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,39 +65,39 @@ func get(a *App, target string, change ...func(*http.Request)) *httptest.Respons
 
 func TestConfig(t *testing.T) {
 	key := secret.NewKey()
-	good := []string{"AEGIS_DATABASE_URL=postgres://x", "AEGIS_MASTER_KEYS=" + key, "AEGIS_PUBLIC_URL=https://ID.example.com/"}
+	good := []string{"WARDREEVE_DATABASE_URL=postgres://x", "WARDREEVE_MASTER_KEYS=" + key, "WARDREEVE_PUBLIC_URL=https://ID.example.com/"}
 	c, err := Load(good)
 	if err != nil || c.Public.String() != "https://id.example.com" || c.Listen != "127.0.0.1:8080" || !c.Jobs || c.RateLimit != 300 || len(c.Outbound) != 0 {
 		t.Fatalf("%+v %v", c, err)
 	}
 	file := filepath.Join(t.TempDir(), "key")
 	os.WriteFile(file, []byte(key+"\n"), 0o600)
-	if c, err := Load([]string{good[0], good[2], "AEGIS_MASTER_KEYS_FILE=" + file}); err != nil || c.MasterKeys[0] != key {
+	if c, err := Load([]string{good[0], good[2], "WARDREEVE_MASTER_KEYS_FILE=" + file}); err != nil || c.MasterKeys[0] != key {
 		t.Errorf("from a file: %v", err)
 	}
 	if _, err := Load(nil); err == nil || strings.Count(err.Error(), "required") != 3 {
 		t.Errorf("everything that is missing is named at once: %v", err)
 	}
 	for add, want := range map[string]string{
-		"AEGIS_LISTNE=x":                            "LISTNE: there is no such setting",
-		"AEGIS_MASTER_KEYS_FILE=" + file:            "given twice",
-		"AEGIS_TRUSTED_PROXIES=10.0.0.0/8,proxy":    `"proxy" is not a network`,
-		"AEGIS_JOBS=maybe":                          "true or false",
-		"AEGIS_RATE_LIMIT=-1":                       "not a number",
-		"AEGIS_LISTEN=8080":                         "address and port",
-		"AEGIS_TLS_CERT=a.pem":                      "one key for each",
-		"AEGIS_MTLS_LISTEN=:9443":                   "needs TLS_CERT",
-		"AEGIS_DEV=true":                            "only for a server at localhost",
-		"AEGIS_SMTP_URL=smtps://u:hush@mail.test":   "MAIL_FROM: is required",
-		"AEGIS_CLIENT_CA=" + file:                   "holds no certificate",
-		"AEGIS_MTLS_URL=https://x.test/path?query=": "must look like",
+		"WARDREEVE_LISTNE=x":                            "LISTNE: there is no such setting",
+		"WARDREEVE_MASTER_KEYS_FILE=" + file:            "given twice",
+		"WARDREEVE_TRUSTED_PROXIES=10.0.0.0/8,proxy":    `"proxy" is not a network`,
+		"WARDREEVE_JOBS=maybe":                          "true or false",
+		"WARDREEVE_RATE_LIMIT=-1":                       "not a number",
+		"WARDREEVE_LISTEN=8080":                         "address and port",
+		"WARDREEVE_TLS_CERT=a.pem":                      "one key for each",
+		"WARDREEVE_MTLS_LISTEN=:9443":                   "needs TLS_CERT",
+		"WARDREEVE_DEV=true":                            "only for a server at localhost",
+		"WARDREEVE_SMTP_URL=smtps://u:hush@mail.test":   "MAIL_FROM: is required",
+		"WARDREEVE_CLIENT_CA=" + file:                   "holds no certificate",
+		"WARDREEVE_MTLS_URL=https://x.test/path?query=": "must look like",
 	} {
 		if _, err := Load(append(good, add)); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "hush") || strings.Contains(err.Error(), key) {
 			t.Errorf("%s: %v", add, err)
 		}
 	}
 	for _, public := range []string{"http://id.example.com", "id.example.com", "https://id.example.com/path", "https://u@id.example.com", "http://localhost:80"} {
-		if _, err := Load([]string{good[0], good[1], "AEGIS_PUBLIC_URL=" + public}); err == nil {
+		if _, err := Load([]string{good[0], good[1], "WARDREEVE_PUBLIC_URL=" + public}); err == nil {
 			t.Errorf("%s was accepted", public)
 		}
 	}
@@ -176,10 +178,18 @@ func TestCallerAddress(t *testing.T) {
 }
 
 func TestHeadersOfEveryAnswer(t *testing.T) {
-	a := setup(t, "AEGIS_TRUSTED_PROXIES=10.1.2.3")
+	a := setup(t, "WARDREEVE_TRUSTED_PROXIES=10.1.2.3")
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	w := get(a, "http://localhost:8080/t/acme/api/v1/me", func(r *http.Request) { r.Header.Set("X-Request-Id", "invented") })
-	if id := w.Header().Get("X-Request-Id"); id == "invented" || len(id) != 24 {
+	slog.SetDefault(before)
+	id := w.Header().Get("X-Request-Id")
+	if id == "invented" || len(id) != 24 {
 		t.Errorf("a stranger chose the request ID: %q", id)
+	}
+	if !strings.Contains(log.String(), "id="+id) || !strings.Contains(log.String(), "callers_id=invented") {
+		t.Errorf("the log does not connect the caller's ID with ours: %s", log.String())
 	}
 	for k, v := range map[string]string{"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Strict-Transport-Security": ""} {
 		if got := w.Header().Get(k); got != v {
@@ -205,7 +215,7 @@ func TestHeadersOfEveryAnswer(t *testing.T) {
 }
 
 func TestLimitAndMetrics(t *testing.T) {
-	a := setup(t, "AEGIS_RATE_LIMIT=5")
+	a := setup(t, "WARDREEVE_RATE_LIMIT=5")
 	post := func(ip string) int {
 		return get(a, "http://localhost:8080/t/acme/login/password", func(r *http.Request) { r.Method = "POST"; r.RemoteAddr = ip }).Code
 	}
@@ -230,7 +240,7 @@ func TestLimitAndMetrics(t *testing.T) {
 	})
 	w := httptest.NewRecorder()
 	a.serveMetrics(w, httptest.NewRequest("GET", "/metrics", nil))
-	for _, want := range []string{`aegis_http_requests_total{area="login",status="429"}`, `aegis_http_requests_total{area="login",status="499"}`, "aegis_db_up 1", "aegis_outbox_waiting 0", `aegis_build_info{version="1.2.3 go`, `le="+Inf"`} {
+	for _, want := range []string{`wardreeve_http_requests_total{area="login",status="429"}`, `wardreeve_http_requests_total{area="login",status="499"}`, "wardreeve_db_up 1", "wardreeve_outbox_waiting 0", `wardreeve_build_info{version="1.2.3 go`, `le="+Inf"`} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("metrics lack %s:\n%s", want, w.Body)
 		}
@@ -293,7 +303,7 @@ func TestRun(t *testing.T) {
 	dir := t.TempDir()
 	cert, key, first := certificate(t, dir, "server")
 	public, mtls, metrics := free(t), free(t), free(t)
-	a := setup(t, "AEGIS_LISTEN="+public, "AEGIS_TLS_CERT="+cert, "AEGIS_TLS_KEY="+key, "AEGIS_MTLS_LISTEN="+mtls, "AEGIS_MTLS_URL=https://localhost:9443", "AEGIS_METRICS_LISTEN="+metrics)
+	a := setup(t, "WARDREEVE_LISTEN="+public, "WARDREEVE_TLS_CERT="+cert, "WARDREEVE_TLS_KEY="+key, "WARDREEVE_MTLS_LISTEN="+mtls, "WARDREEVE_MTLS_URL=https://localhost:9443", "WARDREEVE_METRICS_LISTEN="+metrics)
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- a.Run(ctx) }()
@@ -387,7 +397,7 @@ func TestSenders(t *testing.T) {
 	if e, s, err := senders(Config{SMTP: "smtps://mail.test", SMSURL: "https://sms.test"}, c); e == nil || s == nil || err != nil {
 		t.Error(e, s, err)
 	}
-	if _, err := Load([]string{"AEGIS_MASTER_KEYS=x", "AEGIS_MASTER_KEYS_FILE=" + os.DevNull}); err == nil || !strings.Contains(err.Error(), "given twice") {
+	if _, err := Load([]string{"WARDREEVE_MASTER_KEYS=x", "WARDREEVE_MASTER_KEYS_FILE=" + os.DevNull}); err == nil || !strings.Contains(err.Error(), "given twice") {
 		t.Error("two values for one setting:", err)
 	}
 }

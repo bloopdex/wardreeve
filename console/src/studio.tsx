@@ -1,0 +1,246 @@
+// The policy studio: versions of an application's model and policies, from a draft to the active one.
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { api, get, go, lines, p, refresh, suggest, unsaved, useData, words, wrong, type Paged } from './lib';
+import type { App, Diff, Findings, Impact, Model, PolicyInfo, Version as Raw } from './types';
+import { Decision, TryVersion } from './explorer';
+import type { May } from './apps';
+import { Button, Copyable, Empty, Link, More, Out, Panel, Row, State, Table, Tag, Tags, Wait, When, act, attempt, docs, sure, sureThen, toast, tone } from './ui';
+
+type Version = Raw & { model: Model; scenarios: unknown };
+const Badge = ({ v }: { v: Raw }) => v.active ? <Tag tone="good">active</Tag> : <State of={v.state} />;
+
+export function Versions({ app, may }: { app: App; may: May }) {
+  const q = useData(() => get<Paged<Raw>>(p`applications/${app.id}/versions`), app.id);
+  if (!q.data) return <Wait on={q} />;
+  const items = q.data.items, begin = may('policies.write') && <a className="button primary" href={'#apps/' + app.slug + '/policies/new'}>{items.length ? 'New version from the active one' : 'Write the first version'}</a>;
+  return <Panel title="Policies" note="A version holds the model of your objects, the policies, and scenarios that must come out right. One version is active; a new one is written, checked, compared and then published." actions={items.length > 0 && begin}>
+    {items.length ? <Table name="Versions" rows={items} cols={[['Version', v => <Link to={['apps', app.slug, 'policies', v.version]}>{'Version ' + v.version}</Link>], ['State', v => <><Badge v={v} />{v.approved_by && <Tag tone="good">approved</Tag>}</>], ['Note', v => v.note], ['Written by', v => v.created_by], ['When', v => <When at={v.created_at} />], ['Published', v => <When at={v.published_at} />]]} />
+      : <Empty action={begin}>There are no policies yet. Until a version is active, every question is refused. You start from a small example that works.</Empty>}
+  </Panel>;
+}
+
+const starter = (slug: string) => ({
+  model: { types: { document: { relations: { owner: { subjects: ['user'], implies: ['viewer'] }, viewer: { subjects: ['user', 'group#member'] } }, actions: { read: ['viewer'], write: ['owner'] }, attributes: { confidential: 'bool?' } } }, context: {} },
+  policies: '// Relations in the model already allow read and write. Policies add or refuse.\n@id("confidential-needs-second-factor")\n@message("Confidential documents need a sign-in with two factors")\nforbid (principal, action, resource is document)\nwhen { resource has confidential && resource.confidential }\nunless { context.sys.aal >= 2 };\n',
+  scenarios: { users: { ana: {}, ben: {} }, tuples: [slug + '.document:1#owner@user:ana'], tests: [{ name: 'the owner writes', principal: 'ana', action: 'write', resource: { type: slug + '.document', id: '1' }, expect: 'allow' }, { name: 'a stranger does not read', principal: 'ben', action: 'read', resource: { type: slug + '.document', id: '1' }, expect: 'deny' }, { name: 'confidential needs two factors', principal: 'ana', action: 'read', resource: { type: slug + '.document', id: '1', attributes: { confidential: true } }, expect: 'deny' }] },
+});
+const snippets: [string, string][] = [
+  ['A permit', '\n@id("name-of-the-rule")\n@description("Who may do what, and why")\npermit (principal, action == Action::"read", resource)\nwhen { principal.department == "sales" };\n'],
+  ['A prohibition', '\n@id("name-of-the-rule")\n@message("Shown to the person who is refused")\nforbid (principal, action, resource)\nunless { context.sys.aal >= 2 };\n'],
+  ['Only at certain hours', '\n@id("office-hours")\nforbid (principal, action, resource)\nunless { context.sys.weekday <= 5 && context.sys.hour >= 8 && context.sys.hour < 18 };\n'],
+  ['With an approval', '\n@id("needs-approval")\n@obligation("require_approval 1")\npermit (principal, action == Action::"write", resource)\nwhen { context.sys.granted };\n'],
+];
+
+// ------------------------------------------------------------------ editor
+
+const patterns = {
+  cedar: /(\/\/.*)|("(?:[^"\\\n]|\\.)*"?)|(@\w+)|\b(permit|forbid|when|unless|principal|action|resource|context|in|is|has|like|if|then|else|true|false)\b/g,
+  json: /(\/\/.*)|("(?:[^"\\\n]|\\.)*"(?=\s*:))|("(?:[^"\\\n]|\\.)*"?)|\b(true|false|null)\b/g,
+};
+const colors = { cedar: ['hl-c', 'hl-s', 'hl-a', 'hl-k'], json: ['hl-c', 'hl-k', 'hl-s', 'hl-a'] };
+type Language = keyof typeof patterns;
+
+function paint(line: string, language: Language): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of line.matchAll(patterns[language])) {
+    out.push(line.slice(last, m.index), <span key={m.index} className={colors[language][m.slice(1).findIndex(x => x !== undefined)]}>{m[0]}</span>);
+    last = m.index + m[0].length;
+  }
+  out.push(line.slice(last));
+  return out;
+}
+
+/**
+ * A real text area, so that every browser and screen reader knows it, over a colored copy of its text.
+ * What fits at the caret is offered below it: arrows choose, Enter takes, Escape hides, Ctrl+Space asks.
+ */
+function Editor({ label, value, change, language, readOnly, bad, model }: { label: string; value: string; change: (v: string) => void; language: Language; readOnly: boolean; bad?: Map<number, string>; model?: Model }) {
+  const area = useRef<HTMLTextAreaElement>(null), mark = useRef<HTMLSpanElement>(null), id = useId(), caret = useRef<number | null>(null);
+  const [offer, propose] = useState<{ at: number; typed: string; options: string[]; pick: number } | null>(null), [place, put] = useState({ left: 0, top: 0 });
+  const look = (asked: boolean) => {
+    const e = area.current!;
+    if (!model || readOnly || e.selectionStart !== e.selectionEnd) return propose(null);
+    const s = suggest(e.value.slice(0, e.selectionStart), model);
+    propose(s.options.length && (asked || s.typed.length > 0 || /[."]$/.test(e.value.slice(0, e.selectionStart))) ? { at: e.selectionStart, typed: s.typed, options: s.options.slice(0, 10), pick: asked ? 0 : -1 } : null);
+  };
+  const insert = (from: number, to: number, text: string) => { caret.current = from + text.length; change(value.slice(0, from) + text + value.slice(to)); propose(null); };
+  const take = (o: NonNullable<typeof offer>, i: number) => insert(o.at - o.typed.length, o.at, o.options[i]!);
+  useLayoutEffect(() => { if (caret.current !== null) { area.current!.setSelectionRange(caret.current, caret.current); caret.current = null; } });
+  useLayoutEffect(() => { if (offer && mark.current) put({ left: mark.current.offsetLeft, top: mark.current.offsetTop + 22 }); }, [offer]);
+  const key = (ev: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (ev.nativeEvent.isComposing || readOnly) return;
+    if (ev.key === ' ' && ev.ctrlKey) { ev.preventDefault(); look(true); return; }
+    if (offer) {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
+      if (step) { ev.preventDefault(); propose({ ...offer, pick: (offer.pick + step + offer.options.length) % offer.options.length }); return; }
+      if (ev.key === 'Escape') { ev.preventDefault(); propose(null); return; }
+      if (ev.key === 'Enter' && offer.pick >= 0) { ev.preventDefault(); take(offer, offer.pick); return; }
+    }
+    // Tab leaves the field, as everywhere; Enter keeps the indentation.
+    if (ev.key === 'Enter') {
+      const e = ev.currentTarget, before = value.slice(0, e.selectionStart), indent = /[ \t]*/.exec(before.slice(before.lastIndexOf('\n') + 1))![0];
+      if (indent) { ev.preventDefault(); insert(e.selectionStart, e.selectionEnd, '\n' + indent); }
+    }
+  };
+  // Where the caret is, for the list below it, stands in a hidden copy with the same letters.
+  return <div className="editor">
+    <pre aria-hidden="true">{value.split('\n').map((l, i) => <span key={i} className={bad?.has(i + 1) ? 'ln bad' : 'ln'} data-n={i + 1}>{paint(l, language)}{'\n'}</span>)}</pre>
+    {offer && <pre aria-hidden="true" className="ghost">{value.slice(0, offer.at - offer.typed.length)}<span ref={mark} /></pre>}
+    <textarea ref={area} aria-label={label} aria-describedby={bad?.size ? id + 'p' : undefined} aria-autocomplete={model ? 'list' : undefined} aria-controls={offer ? id : undefined} aria-activedescendant={offer && offer.pick >= 0 ? id + offer.pick : undefined}
+      spellCheck={false} autoCapitalize="none" autoComplete="off" readOnly={readOnly} value={value} onChange={ev => { change(ev.target.value); look(false); }} onKeyDown={key} onBlur={() => propose(null)} />
+    {offer && <ul className="offer" id={id} role="listbox" aria-label="Suggestions" style={place}>{offer.options.map((o, i) => <li key={o} id={id + i} role="option" aria-selected={i === offer.pick} onMouseDown={ev => { ev.preventDefault(); take(offer, i); }}>{o}</li>)}</ul>}
+    {bad && bad.size > 0 && <p className="sr" id={id + 'p'}>{[...bad].map(([n, text]) => 'Line ' + n + ': ' + text).join('. ')}</p>}
+  </div>;
+}
+
+// ------------------------------------------------------------------ one version
+
+type Texts = { policies: string; model: string; scenarios: string; note: string };
+const names = { policies: 'Policies', model: 'Model', scenarios: 'Scenarios', schema: 'Cedar schema' };
+type Tab = keyof typeof names;
+
+function parse(t: Texts) {
+  const out: { policies: string; note: string; model?: Model; scenarios?: unknown } = { policies: t.policies, note: t.note };
+  for (const k of ['model', 'scenarios'] as const) try { out[k] = JSON.parse(t[k]); } catch (x) { throw wrong((k === 'model' ? 'The model' : 'The scenarios') + ' cannot be read: ' + (x as Error).message); }
+  return out;
+}
+
+export function Studio({ app, may, id }: { app: App; may: May; id: string }) {
+  const path = p`applications/${app.id}/versions`, fresh = id === 'new';
+  const q = useData(async () => {
+    const all = (await get<Paged<Raw>>(path)).items, from = all.find(x => x.active) ?? all[0];
+    const v = !fresh ? await get<Version>(path + p`/${id}`) : from ? { ...await get<Version>(path + '/' + from.version), note: '' } : { ...starter(app.slug), note: '' } as unknown as Version;
+    return { all, v };
+  }, app.id, id);
+  if (!q.data) return <Wait on={q} />;
+  return <Desk key={fresh ? 'new' : q.data.v.version + q.data.v.state} app={app} may={may} path={path} fresh={fresh} {...q.data} />;
+}
+
+function Desk({ app, may, path, fresh, all, v }: { app: App; may: May; path: string; fresh: boolean; all: Raw[]; v: Version }) {
+  const write = may('policies.write'), draft = fresh || v.state === 'draft', editing = draft && write, n = v.version;
+  const start = useMemo<Texts>(() => ({ policies: v.policies ?? '', model: JSON.stringify(v.model, null, 2), scenarios: JSON.stringify(v.scenarios ?? { tests: [] }, null, 2), note: v.note ?? '' }), []);
+  const [texts, set] = useState(start), [saved, keep] = useState(start), [tab, show] = useState<Tab>('policies');
+  const [found, find] = useState<{ f?: Findings; broken?: string } | null>(null), [checking, check] = useState(false);
+  const dirty = (Object.keys(texts) as (keyof Texts)[]).some(k => texts[k] !== saved[k]), now = useRef(dirty);
+  now.current = dirty;
+  const known = useRef<Model>(v.model); // the last model that could be read, for suggestions
+
+  // Checks what is on the screen, also as one types. Only the latest answer counts.
+  const judge = useCallback(async (t: Texts, wanted: () => boolean) => {
+    check(true);
+    try {
+      const body = parse(t);
+      known.current = body.model!;
+      const f = await api<Findings>('POST', p`applications/${app.id}/validate`, body);
+      if (wanted()) find({ f });
+    } catch (x) { if (wanted()) find({ broken: (x as Error).message }); }
+    if (wanted()) check(false);
+  }, [app.id]);
+  useEffect(() => {
+    let wanted = true;
+    const timer = setTimeout(() => judge(texts, () => wanted), found ? 600 : 0);
+    return () => { wanted = false; clearTimeout(timer); };
+  }, [texts.policies, texts.model, texts.scenarios]);
+
+  // Leaving with unsaved text asks first: the window, and other pages of the console.
+  useEffect(() => {
+    const warn = (ev: BeforeUnloadEvent) => { if (now.current) ev.preventDefault(); };
+    addEventListener('beforeunload', warn);
+    unsaved.ask = async () => !now.current || sure('Leave without saving?', 'What you have changed in this version is lost.', 'Leave', () => { now.current = false; });
+    return () => { removeEventListener('beforeunload', warn); delete unsaved.ask; };
+  }, []);
+
+  const save = async (): Promise<number | undefined> => {
+    if (!dirty && !fresh) return n;
+    const r = await attempt(() => fresh ? api<Raw>('POST', path, parse(texts)) : api<Raw>('PUT', path + '/' + n, parse(texts)));
+    if (!r || r === true) return undefined;
+    keep(texts);
+    now.current = false;
+    toast('Version ' + r.version + ' is saved.');
+    return r.version;
+  };
+  const saveThen = async (then?: (n: number) => Promise<unknown>) => {
+    const version = await save();
+    if (!version || then && !await attempt(() => then(version))) return;
+    if (fresh) go('apps', app.slug, 'policies', version); else refresh();
+  };
+  const step = (name: string, done: string) => act(() => api('POST', path + '/' + n + '/' + name), done);
+  const publish = () => sureThen(v.state === 'published' ? 'Go back to version ' + n + '?' : 'Publish version ' + n + '?', 'From now on every question about ' + app.name + ' is answered by it. You can go back to an older version at any time.', 'Publish', () => api('POST', path + '/' + n + '/activate'));
+  const discard = async () => { if (await sure('Remove version ' + n + '?', 'It cannot be brought back.', 'Remove', () => api('DELETE', path + '/' + n))) { now.current = false; go('apps', app.slug, 'policies'); } };
+
+  const f = found?.f, bad = new Map(f?.problems.filter(x => x.line).map(x => [x.line!, x.message]));
+  const tabs = (Object.keys(names) as Tab[]).filter(k => k !== 'schema' || f?.schema);
+  const next = (ev: KeyboardEvent) => { const i = tabs.indexOf(tab) + ({ ArrowRight: 1, ArrowLeft: -1 }[ev.key] ?? 0); if (ev.key.startsWith('Arrow') && tabs[i]) { show(tabs[i]); (ev.currentTarget.parentElement!.children[i] as HTMLElement).focus(); } };
+  const editor = (k: 'policies' | 'model' | 'scenarios', language: Language) => <Editor key={k} label={names[k]} value={texts[k]} change={x => set({ ...texts, [k]: x })} language={language} readOnly={!editing} bad={k === 'policies' ? bad : undefined} model={k === 'policies' ? known.current : undefined} />;
+  return <>
+    <div className="title studio-head"><h2>{fresh ? 'New version' : <>Version {n} <Badge v={v} />{v.approved_by && <Tag tone="good">{'approved by ' + v.approved_by}</Tag>}</>}{dirty && <Tag tone="warn">not saved</Tag>}</h2><Row>
+      {editing && <><Button disabled={!dirty && !fresh} onClick={() => saveThen()}>Save the draft</Button><Button tone="primary" onClick={() => saveThen(x => api('POST', path + '/' + x + '/submit'))}>Submit for review</Button></>}
+      {v.state === 'review' && !fresh && may('policies.approve') && !v.approved_by && <Button onClick={() => step('approve', 'The version is approved.')}>Approve</Button>}
+      {!draft && !v.active && may('policies.publish') && <Button tone="primary" onClick={publish}>{v.state === 'published' ? 'Go back to this version' : 'Publish'}</Button>}
+      {!fresh && ['draft', 'review'].includes(v.state) && write && <Button tone="danger" onClick={discard}>{v.state === 'draft' ? 'Discard' : 'Reject'}</Button>}</Row></div>
+    <Stages v={fresh ? undefined : v} fourEyes={!!app.settings.four_eyes} />
+    <div className="field"><label htmlFor="note">What changed and why</label><input id="note" value={texts.note} maxLength={500} disabled={!editing} onChange={ev => set({ ...texts, note: ev.target.value })} /></div>
+    <div className="studio">
+      <div>
+        <div className="bar"><div className="tabs" role="tablist" aria-label="Parts of the version">{tabs.map(k => <button key={k} type="button" role="tab" className="tab" aria-selected={k === tab} tabIndex={k === tab ? 0 : -1} onClick={() => show(k)} onKeyDown={next}>{names[k]}{k === 'policies' && bad.size > 0 && <span className="count bad">{bad.size}</span>}</button>)}</div>
+          {editing && tab === 'policies' && <select aria-label="Insert an example" value="" onChange={ev => { const s = snippets[Number(ev.target.value)]; if (s) set({ ...texts, policies: texts.policies.trimEnd() + '\n' + s[1] }); }}><option value="">Insert …</option>{snippets.map(([t], i) => <option key={t} value={i}>{t}</option>)}</select>}</div>
+        {tab === 'policies' ? editor('policies', 'cedar') : tab === 'model' ? editor('model', 'json') : tab === 'scenarios' ? editor('scenarios', 'json') : <Copyable text={f!.schema} label="Cedar schema" />}
+        <p className="small">{tab === 'policies' ? <>Policies are written in <Out href="https://docs.cedarpolicy.com/">Cedar</Out>. Ctrl+Space suggests what fits. They stay exactly as you write them: there is no automatic formatting, because the Cedar library in the server would drop your comments.</> : tab === 'schema' ? 'Made from the model. Cedar checks the types in your policies against it.' : <Out href={docs + 'authorization/README.md'}>How the model and scenarios are written</Out>}</p>
+      </div>
+      <section aria-label="Result of the check" aria-busy={undefined}><h2>Check {checking && <span className="small">…</span>}</h2><div aria-live="polite">{found && <Result found={found} />}</div></section>
+    </div>
+    {!fresh && <Before app={app} path={path} v={v} others={all.filter(x => x.version !== n)} may={may} dirty={dirty} />}
+  </>;
+}
+
+/** How far a version has come. */
+function Stages({ v, fourEyes }: { v?: Raw; fourEyes: boolean }) {
+  const at = !v || v.state === 'draft' ? 0 : v.state === 'review' ? v.approved_by || !fourEyes ? 2 : 1 : 3;
+  const list = ['Draft', fourEyes ? 'Review by someone else' : 'Review', 'Ready to publish', v && v.state === 'published' && !v.active ? 'Was published' : 'Published'];
+  return <ol className="stages" aria-label="How far this version has come">{list.map((x, i) => <li key={x} className={i < at ? 'past' : undefined} aria-current={i === at ? 'step' : undefined}>{x}</li>)}</ol>;
+}
+
+function Result({ found: { f, broken } }: { found: { f?: Findings; broken?: string } }) {
+  if (!f) return <p className="error">{broken}</p>;
+  const passed = f.outcomes.filter(o => o.passed).length;
+  return <>
+    {f.ok ? <p className="notice">This version is sound. {passed} of {f.outcomes.length} scenarios pass.</p> : <p className="error">This version cannot be submitted yet.</p>}
+    {f.problems.length > 0 && <ul className="problems">{f.problems.map((x, i) => <li key={i}>{x.policy && <><code>{x.policy}</code> </>}{x.line && <strong>line {x.line}: </strong>}{x.message}</li>)}</ul>}
+    {f.outcomes.length > 0 && <><h3>Scenarios</h3>{f.outcomes.map(o => <More key={o.name} open={!o.passed} label={<><Tag tone={o.passed ? 'good' : 'bad'}>{o.passed ? 'pass' : 'fail'}</Tag> {o.name}</>}>{o.problem && <p>{o.problem}</p>}<Decision d={o.decision} /></More>)}</>}
+    {f.policies.length > 0 && <><h3>What the policies say</h3>{f.policies.map(x => <PolicyCard key={x.id} of={x} />)}</>}
+  </>;
+}
+const PolicyCard = ({ of: x }: { of: PolicyInfo }) => <More label={<><Tag tone={x.effect === 'permit' ? 'good' : 'bad'}>{x.effect}</Tag> {x.id}</>}>
+  <p>{x.description || 'No description. Add @description("…") above the policy.'}</p>{x.message && <p className="small">The person is told: {x.message}</p>}
+  {x.reads && x.reads.length > 0 && <p>Looks at <Tags of={x.reads} /></p>}{x.obligations && x.obligations.length > 0 && <p>Obliges to <Tags of={x.obligations.map(o => [o.kind, ...(o.args ?? [])].join(' '))} /></p>}</More>;
+
+// ------------------------------------------------------------------ before publishing
+
+function Before({ app, path, v, others, may, dirty }: { app: App; path: string; v: Version; others: Raw[]; may: May; dirty: boolean }) {
+  const [out, show] = useState<ReactNode>(null), active = others.find(x => x.active);
+  const ask = may('decisions.explain') && !v.active;
+  if (!others.length && !ask) return null;
+  const compare = (n: string) => attempt(async () => show(n ? <Difference d={await get(path + '/' + v.version + '/compare', { with: n })} with={n} /> : null));
+  return <Panel title={v.active ? 'Compare' : 'Before you publish'} note={dirty ? 'These look at the version as it was last saved.' : undefined}>
+    <Row>{others.length > 0 && <select aria-label="Compare with" defaultValue="" onChange={ev => compare(ev.target.value)}><option value="">Compare with …</option>{others.map(x => <option key={x.version} value={x.version}>{'version ' + x.version + (x.active ? ' (active)' : '')}</option>)}</select>}
+      {ask && <Button onClick={() => attempt(async () => show(<Effect i={await get(path + '/' + v.version + '/impact')} />))}>Show the effect on real questions</Button>}
+      {ask && active && <Button onClick={() => show(<TryVersion app={app} version={v.version} model={v.model} />)}>Try a question</Button>}</Row>
+    <div aria-live="polite">{out}</div>
+  </Panel>;
+}
+
+const Lines = ({ of }: { of: [' ' | '-' | '+', string][] }) => <pre className="diff" tabIndex={0}>{of.map(([s, l], i) => <span key={i} className={s === '+' ? 'diff-add' : s === '-' ? 'diff-del' : undefined}>{s} {l}{'\n'}</span>)}</pre>;
+const each = (l: PolicyInfo[], sign: '+' | '-') => l.map(x => <Lines key={x.id} of={x.text.split('\n').map(t => [sign, t])} />);
+function Difference({ d, with: n }: { d: Diff; with: string }) {
+  if (!d.added?.length && !d.removed?.length && !d.changed?.length && !d.model?.length) return <Empty>There is no difference to version {n}.</Empty>;
+  return <>
+    {d.model?.length > 0 && <><h3>Model</h3><ul>{(d.model as string[]).map(x => <li key={x}>{x}</li>)}</ul></>}
+    {d.added?.length > 0 && <><h3>New policies</h3>{each(d.added as PolicyInfo[], '+')}</>}
+    {d.removed?.length > 0 && <><h3>Removed policies</h3>{each(d.removed as PolicyInfo[], '-')}</>}
+    {d.changed?.length > 0 && <><h3>Changed policies</h3>{(d.changed as PolicyInfo[][]).map(([a, b]) => <Lines key={a!.id} of={lines(a!.text, b!.text)} />)}</>}
+  </>;
+}
+const Effect = ({ i }: { i: Impact }) => <>
+  <p className={i.changes.length ? 'warning' : 'notice'}>{i.compared} recorded questions were asked again. {i.changes.length} would be answered differently.{i.skipped ? ' ' + i.skipped + ' could not be compared.' : ''}</p>{i.note && <p className="small">{i.note}</p>}
+  {i.changes.length > 0 && <Table name="Changes" rows={i.changes} cols={[['Who', c => c.principal], ['Wanted to', c => <code>{c.action}</code>], ['On', c => <code>{c.resource}</code>], ['Now', c => <Tag tone={tone(c.before)}>{c.before}</Tag>], ['Then', c => <Tag tone={tone(c.after)}>{c.after}</Tag>], ['Why', c => words(c.reason)]]} />}</>;

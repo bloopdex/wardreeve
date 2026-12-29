@@ -20,22 +20,22 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/api"
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/authn"
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/federation"
-	"github.com/bloopdex/aegis/internal/governance"
-	"github.com/bloopdex/aegis/internal/keys"
-	"github.com/bloopdex/aegis/internal/mail"
-	"github.com/bloopdex/aegis/internal/oauth"
-	"github.com/bloopdex/aegis/internal/ops"
-	"github.com/bloopdex/aegis/internal/safehttp"
-	"github.com/bloopdex/aegis/internal/secret"
-	"github.com/bloopdex/aegis/internal/tenant"
-	"github.com/bloopdex/aegis/internal/web"
+	"github.com/bloopdex/wardreeve/internal/api"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authn"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/federation"
+	"github.com/bloopdex/wardreeve/internal/governance"
+	"github.com/bloopdex/wardreeve/internal/keys"
+	"github.com/bloopdex/wardreeve/internal/mail"
+	"github.com/bloopdex/wardreeve/internal/oauth"
+	"github.com/bloopdex/wardreeve/internal/ops"
+	"github.com/bloopdex/wardreeve/internal/safehttp"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/web"
 )
 
 // App is a running installation: all services on one database.
@@ -53,13 +53,14 @@ type App struct {
 	api     func(http.ResponseWriter, *http.Request, oauth.Site)
 	limit   *limiter
 	metrics metrics
+	started time.Time
 }
 
 // Open connects and assembles everything. The version is what the build was tagged with.
 func Open(ctx context.Context, c Config, version string) (*App, error) {
 	box, err := secret.NewBox(c.MasterKeys...)
 	if err != nil {
-		return nil, fmt.Errorf("AEGIS_MASTER_KEYS: %w", err)
+		return nil, fmt.Errorf("WARDREEVE_MASTER_KEYS: %w", err)
 	}
 	address := c.DatabaseURL
 	if c.Connections == 0 {
@@ -82,7 +83,7 @@ func Open(ctx context.Context, c Config, version string) (*App, error) {
 	eng := authz.NewEngine(d)
 	dir := &directory.Directory{Authz: eng}
 	an := &authn.Service{DB: d, Box: box, Dir: dir, Hash: authn.NewHasher(c.HashParallel), SMS: c.SMSURL != ""}
-	a := &App{Config: c, DB: d, Box: box, limit: newLimiter(c.RateLimit)}
+	a := &App{Config: c, DB: d, Box: box, started: time.Now(), limit: newLimiter(c.RateLimit)}
 	a.Fed = &federation.Service{DB: d, Box: box, Dir: dir, Net: client, Authn: an}
 	an.Outside = a.Fed.Outside
 	a.Gov = &governance.Service{Authz: eng, Authn: an}
@@ -94,7 +95,7 @@ func Open(ctx context.Context, c Config, version string) (*App, error) {
 		d.Pool.Close()
 		return nil, err
 	}
-	a.API = &api.Server{OAuth: a.OAuth, Fed: a.Fed, Gov: a.Gov, Box: box, Net: client, LookupTXT: net.DefaultResolver.LookupTXT, SiteOf: a.Site, Version: version}
+	a.API = &api.Server{OAuth: a.OAuth, Fed: a.Fed, Gov: a.Gov, Box: box, Net: client, LookupTXT: net.DefaultResolver.LookupTXT, SiteOf: a.Site, Version: version, Platform: a.platform}
 	a.api = a.API.Handler()
 	return a, nil
 }
@@ -108,13 +109,13 @@ func senders(c Config, client *safehttp.Client) (email, sms mail.Sender, err err
 	} else if c.SMTP != "" {
 		u, err := url.Parse(c.SMTP)
 		if err != nil || u.Scheme != "smtp" && u.Scheme != "smtps" {
-			return nil, nil, errors.New("AEGIS_SMTP_URL: must begin with smtps:// or smtp://") // without the value, which has a password
+			return nil, nil, errors.New("WARDREEVE_SMTP_URL: must begin with smtps:// or smtp://") // without the value, which has a password
 		}
 		email = mail.SMTP{URL: u, From: c.MailFrom}
 	}
 	if c.SMSURL != "" {
 		if err := client.CheckURL(c.SMSURL); err != nil {
-			return nil, nil, fmt.Errorf("AEGIS_SMS_URL: %w", err)
+			return nil, nil, fmt.Errorf("WARDREEVE_SMS_URL: %w", err)
 		}
 		sms = mail.Gateway{URL: c.SMSURL, Token: c.SMSToken, Do: client.Do}
 	}
@@ -306,10 +307,12 @@ func (a *App) outer(next http.Handler) http.Handler {
 		}
 		h := w.Header()
 		h.Set("X-Request-Id", id)
-		notes := []any{"id", id, "method", r.Method, "path", r.URL.Path, "ip", ip}       // never the query: it can hold codes
-		if theirs != "" && theirs != id && strings.Contains(r.URL.Path, "/access/v1/") { // AuthZEN wants its own back
-			h.Set("X-Request-Id", theirs)
-			notes = append(notes, "client_id_of_request", theirs)
+		notes := []any{"id", id, "method", r.Method, "path", r.URL.Path, "ip", ip} // never the query: it can hold codes
+		if theirs != "" && theirs != id {
+			notes = append(notes, "callers_id", theirs)      // the client libraries send the ID of the request that they serve
+			if strings.Contains(r.URL.Path, "/access/v1/") { // AuthZEN wants its own back
+				h.Set("X-Request-Id", theirs)
+			}
 		}
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
@@ -318,7 +321,7 @@ func (a *App) outer(next http.Handler) http.Handler {
 			h.Set("Strict-Transport-Security", "max-age=63072000")
 		}
 		ctx := context.WithValue(r.Context(), notesKey{}, &notes)
-		ctx = audit.WithOrigin(ctx, "", ip, r.UserAgent())
+		ctx = audit.WithRequest(audit.WithOrigin(ctx, "", ip, r.UserAgent()), id)
 		if c := a.certificate(r, proxied); c != nil {
 			ctx = oauth.WithClientCert(ctx, c)
 		}

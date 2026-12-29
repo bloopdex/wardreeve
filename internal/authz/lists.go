@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/google/uuid"
 )
 
@@ -24,7 +24,7 @@ const (
 // ObjectList answers "which objects of this type may the principal do this to?" It doubles as a
 // filter for the application's own queries: all, or in one of Under, or one of IDs; minus Except.
 type ObjectList struct {
-	All         bool     `json:"all"`             // every object of the type, also those Aegis has never heard of
+	All         bool     `json:"all"`             // every object of the type, also those Wardreeve has never heard of
 	AllIf       bool     `json:"all_conditional"` // the same, subject to a check with attributes
 	IDs         []string `json:"ids"`
 	Conditional []string `json:"conditional_ids"`

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/governance"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/governance"
 	"github.com/google/uuid"
 )
 
@@ -46,7 +46,7 @@ func (s *Server) access() []Route {
 		route("GET", "/api/v1/roles", "tenant:read", "List roles", func(c *Call, _ none) (Page[authz.Role], error) {
 			return all(authz.Roles(c, c.Tx))
 		}),
-		route("GET", "/api/v1/permissions", "", "The permissions over Aegis's own objects", func(c *Call, _ none) (map[string]map[string]string, error) {
+		route("GET", "/api/v1/permissions", "", "The permissions over Wardreeve's own objects", func(c *Call, _ none) (map[string]map[string]string, error) {
 			return authz.Management, nil
 		}),
 		route("PUT", "/api/v1/roles/{name}", "tenant:roles.write", "Create or replace a role", func(c *Call, in struct {
@@ -89,7 +89,7 @@ func (s *Server) access() []Route {
 			if err != nil {
 				return Page[AssignmentRow]{}, err
 			}
-			names, err := c.names(ts)
+			names, err := c.names(ends(ts))
 			if err != nil {
 				return Page[AssignmentRow]{}, err
 			}
@@ -150,7 +150,7 @@ func (s *Server) access() []Route {
 				ts[i] = e.Tuple
 			}
 			out.Edges, out.Complete = edges, !more
-			out.Names, err = c.names(ts)
+			out.Names, err = c.names(ends(ts))
 			return out, err
 		}),
 		route("GET", "/api/v1/analysis", "tenant:access.read", "Unused, redundant, conflicting and risky access", func(c *Call, _ none) (Page[governance.Finding], error) {
@@ -255,13 +255,19 @@ type Graph struct {
 }
 
 // names finds the readable names of the users and groups in tuples.
-func (c *Call) names(ts []authz.Tuple) (map[string]string, error) {
-	ids := map[string][]uuid.UUID{}
+// ends are the objects and subjects of relationships.
+func ends(ts []authz.Tuple) (out []authz.Ref) {
 	for _, t := range ts {
-		for _, r := range []authz.Ref{t.Object, t.Subject.Ref} {
-			if id, err := uuid.Parse(r.ID); err == nil && (r.Type == "user" || r.Type == "group") {
-				ids[r.Type] = append(ids[r.Type], id)
-			}
+		out = append(out, t.Object, t.Subject.Ref)
+	}
+	return out
+}
+
+func (c *Call) names(refs []authz.Ref) (map[string]string, error) {
+	ids := map[string][]uuid.UUID{}
+	for _, r := range refs {
+		if id, err := uuid.Parse(r.ID); err == nil && (r.Type == "user" || r.Type == "group") {
+			ids[r.Type] = append(ids[r.Type], id)
 		}
 	}
 	rows, err := db.All[struct {

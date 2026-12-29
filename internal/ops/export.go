@@ -11,10 +11,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/secret"
-	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -52,7 +52,7 @@ var moved = []struct {
 }
 
 // left stays behind on purpose: people sign in again after a move.
-var left = []string{"one_time_tokens", "throttles", "sessions", "login_flows", "grants", "auth_codes", "refresh_tokens", "access_tokens", "device_codes", "pushed_requests", "seen_ids", "changes", "decision_log", "outbox"}
+var left = []string{"one_time_tokens", "throttles", "sessions", "login_flows", "grants", "auth_codes", "refresh_tokens", "access_tokens", "device_codes", "pushed_requests", "seen_ids", "changes", "decision_log", "outbox", "agents", "marks"}
 
 func column(table string) string {
 	if table == "tenants" {
@@ -128,7 +128,7 @@ func Import(ctx context.Context, d *db.DB, box *secret.Box, r io.Reader) (uuid.U
 		return uuid.Nil, errors.New("this is not a tenant export")
 	}
 	if !h.Secrets {
-		return uuid.Nil, errors.New("the export has no secrets, so nobody could sign in; make it with `aegis tenant export --secrets`")
+		return uuid.Nil, errors.New("the export has no secrets, so nobody could sign in; make it with `wardreeve tenant export --secrets`")
 	}
 	var first line
 	var t struct {

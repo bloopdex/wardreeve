@@ -1,12 +1,16 @@
-# aegis-client for TypeScript and JavaScript
+# wardreeve-client for TypeScript and JavaScript
+
+```sh
+npm install https://github.com/bloopdex/wardreeve/releases/download/v1.0.0-beta.2/wardreeve-client-1.0.0-beta.2.tgz
+```
 
 ```ts
-import { Client } from 'aegis-client';
+import { Client } from 'wardreeve-client';
 
-const aegis = new Client('https://id.example.com/t/acme', { clientID, clientSecret, audience: 'https://docs.example.com' });
-const decision = await aegis.check({ token, action: 'read', resource: { type: 'docs.document', id: '1' } });
+const wardreeve = new Client('https://id.example.com/t/acme', { clientID, clientSecret, audience: 'https://docs.example.com' });
+const decision = await wardreeve.check({ token, action: 'read', resource: { type: 'docs.document', id: '1' } });
 if (!decision.allowed) { /* ... */ }
 ```
 
 For servers only: a client secret does not belong in a browser. See
-[the overview of all libraries](https://github.com/bloopdex/aegis/tree/main/sdk) and `example/app.ts`.
+[the overview of all libraries](https://github.com/bloopdex/wardreeve/tree/main/sdk) and `example/app.ts`.

@@ -15,13 +15,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/mail"
-	"github.com/bloopdex/aegis/internal/secret"
-	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/mail"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
@@ -29,7 +29,7 @@ import (
 	"rsc.io/qr"
 )
 
-// Proven is a person whom something outside Aegis has authenticated.
+// Proven is a person whom something outside Wardreeve has authenticated.
 type Proven struct {
 	User, Connection uuid.UUID
 	Level            int
@@ -37,7 +37,7 @@ type Proven struct {
 
 // Service performs authentication for all tenants.
 type Service struct {
-	// Outside checks a password that Aegis does not hold, against the tenant's LDAP directories.
+	// Outside checks a password that Wardreeve does not hold, against the tenant's LDAP directories.
 	// It returns nil if none of them accepts it.
 	Outside func(ctx context.Context, tenant uuid.UUID, login, password string) (*Proven, error)
 

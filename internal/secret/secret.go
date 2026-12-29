@@ -35,13 +35,13 @@ func NewBox(keys ...string) (*Box, error) {
 		}
 		raw, err := base64.StdEncoding.DecodeString(k)
 		if err != nil || len(raw) != 32 {
-			return nil, errors.New("a master key must be 32 bytes in base64; create one with `aegis genkey`")
+			return nil, errors.New("a master key must be 32 bytes in base64; create one with `wardreeve genkey`")
 		}
 		sum := sha256.Sum256(append([]byte("box/1/id/"), raw...))
 		b.masters = append(b.masters, master{[4]byte(sum[:4]), raw})
 	}
 	if len(b.masters) == 0 {
-		return nil, errors.New("no master key; create one with `aegis genkey`")
+		return nil, errors.New("no master key; create one with `wardreeve genkey`")
 	}
 	return b, nil
 }

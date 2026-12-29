@@ -1,0 +1,114 @@
+package io.github.bloopdex.wardreeve;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+
+/** The cases that every client library must pass. Run: go run ./sdk/contract sdk/java mvn test */
+class ContractTest {
+	static final Map<String, Object> CASES = Json.parse(get(System.getenv("WARDREEVE_CONTRACT") + "/cases"));
+
+	static String get(String url) {
+		try {
+			return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(url)).build(), HttpResponse.BodyHandlers.ofString()).body();
+		} catch (Exception e) {
+			throw new IllegalStateException("WARDREEVE_CONTRACT is not set right; see this class", e);
+		}
+	}
+
+	static Stream<DynamicTest> each(String kind, Consumer<Map<String, Object>> test) {
+		return Json.list(CASES.get(kind)).stream().map(x -> DynamicTest.dynamicTest(kind + ": " + x.get("name"), () -> test.accept(x)));
+	}
+
+	static Wardreeve connect(Map<String, Object> x) { return connect(x, e -> {}); }
+
+	static Wardreeve connect(Map<String, Object> x, Consumer<Wardreeve.Exchange> observer) {
+		var o = Wardreeve.Options.client((String) CASES.get("client_id"), (String) CASES.get("client_secret")).withAudience((String) CASES.get("audience")).withRequestId(() -> "caller-1").withObserver(observer);
+		var agent = Json.text(x, "agent");
+		return new Wardreeve((String) x.get("issuer"), agent.isEmpty() ? o : o.withAgent(agent, "agent-token"));
+	}
+
+	static boolean ok(Map<String, Object> x) { return (Boolean) x.get("ok"); }
+
+	@TestFactory Stream<DynamicTest> verify() {
+		return each("verify", x -> {
+			if (ok(x)) {
+				assertEquals(x.get("subject"), connect(x).verify((String) x.get("token")).get("sub"));
+				return;
+			}
+			var e = assertThrows(WardreeveException.class, () -> connect(x).verify((String) x.get("token")));
+			assertEquals(!(Boolean) x.get("unavailable"), e instanceof WardreeveException.Token, e.toString());
+		});
+	}
+
+	@TestFactory Stream<DynamicTest> signedOut() {
+		return each("signed_out", x -> {
+			if (!ok(x)) {
+				assertThrows(WardreeveException.Token.class, () -> connect(x).signedOut((String) x.get("token")));
+				return;
+			}
+			var s = connect(x).signedOut((String) x.get("token"));
+			assertEquals(x.get("subject"), s.subject());
+			assertEquals(x.get("session"), s.session() == null ? "" : s.session());
+		});
+	}
+
+	@TestFactory Stream<DynamicTest> finish() {
+		return each("finish", x -> {
+			@SuppressWarnings("unchecked") var l = (Map<String, Object>) x.get("login");
+			var login = new Login((String) l.get("state"), (String) l.get("nonce"), (String) l.get("verifier"), (String) l.get("redirect"), (Boolean) l.get("strong"), ((Number) l.get("after")).longValue());
+			if (ok(x)) {
+				var who = connect(x).finish(login, (String) x.get("query"));
+				assertEquals(List.of("ulf", "Ulf Ü", List.of("staff")), List.of(who.username(), who.name(), who.groups()));
+				return;
+			}
+			var e = assertThrows(WardreeveException.class, () -> connect(x).finish(login, (String) x.get("query")));
+			assertEquals(x.get("code"), e instanceof WardreeveException.OAuth a ? a.error() : "");
+		});
+	}
+
+	@TestFactory Stream<DynamicTest> calls() {
+		return each("calls", x -> {
+			var heard = new ArrayList<Wardreeve.Exchange>();
+			var q = Question.by("p", "read", new Resource("docs.document", "1"));
+			Runnable run = switch ((String) x.get("do")) {
+				case "check" -> () -> assertTrue(connect(x, heard::add).checkAll(List.of(q, q), null).stream().allMatch(Decision::allowed));
+				case "post" -> () -> connect(x, heard::add).call("POST", "/api/v1/things", Map.of());
+				default -> () -> connect(x, heard::add).call("DELETE", "/api/v1/things/1", null);
+			};
+			if (ok(x)) run.run();
+			else {
+				var e = assertThrows(WardreeveException.class, run::run);
+				assertEquals(((Number) x.get("status")).intValue(), e.status());
+				if (!"".equals(x.get("code"))) assertEquals(x.get("code"), e.code());
+				if (e.status() != 0) assertEquals(heard.get(heard.size() - 1).requestId(), e.requestId());
+			}
+			assertEquals(String.valueOf(((Number) x.get("requests")).intValue()), get(x.get("issuer") + "/count"));
+			assertEquals(((Number) x.get("events")).intValue(), heard.size());
+		});
+	}
+
+	@Test void addresses() {
+		var o = Wardreeve.Options.client("c", "s");
+		for (var bad : List.of("", "id.example.com", "http://id.example.com/t/a", "ftp://localhost")) assertThrows(IllegalArgumentException.class, () -> new Wardreeve(bad, o), bad);
+		assertThrows(IllegalArgumentException.class, () -> new Wardreeve("https://id.example.com/t/a", o.withAgent("http://agent:8181", "")));
+	}
+
+	@Test void begin() {
+		var s = connect(Map.of("issuer", "https://id.example.com/t/a")).begin(new Login.Options("https://app.test/callback", null, true, false, 0, false, null));
+		assertTrue(s.url().startsWith("https://id.example.com/t/a/oauth/authorize?"));
+		for (var part : List.of("state=" + s.login().state(), "nonce=" + s.login().nonce(), "code_challenge_method=S256", "acr_values=aal2", "redirect_uri=https%3A%2F%2Fapp.test%2Fcallback")) assertTrue(s.url().contains(part), part);
+		assertFalse(s.url().contains(s.login().verifier()));
+	}
+}

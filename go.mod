@@ -1,4 +1,4 @@
-module github.com/bloopdex/aegis
+module github.com/bloopdex/wardreeve
 
 go 1.27.0
 

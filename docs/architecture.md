@@ -4,19 +4,19 @@
 
 ```
  Browser ──sign in──────►┌────────────────────────────┐──► identity providers: OpenID Connect, GitHub, LDAP
- Application ──OIDC─────►│  aegis serve               │──► SMTP, SMS gateway, webhooks
+ Application ──OIDC─────►│  wardreeve serve               │──► SMTP, SMS gateway, webhooks
  Application ──check────►│  one Go program,           │
- Directory ────SCIM─────►│  1..n identical instances  │◄── aegis-saml ──► SAML providers and applications
+ Directory ────SCIM─────►│  1..n identical instances  │◄── wardreeve-saml ──► SAML providers and applications
  Console, CLI ─REST─────►└─────────────┬──────────────┘
                                        │ one connection pool            master keys: environment or file,
                               ┌────────▼────────┐                       NOT in the database
                               │ PostgreSQL 18+  │
                               └─────────────────┘
- Application ──check──► aegis agent ──signed copy of the state, by long poll──► aegis serve
- Application ──► its own database. Aegis never connects to it.
+ Application ──check──► wardreeve agent ──signed copy of the state, by long poll──► wardreeve serve
+ Application ──► its own database. Wardreeve never connects to it.
 ```
 
-- Aegis stands beside applications. They keep their database, ORM, language and structure, and use standard
+- Wardreeve stands beside applications. They keep their database, ORM, language and structure, and use standard
   protocols or a small REST API.
 - A modular monolith: one program and one database; no broker, no cache server
   ([ADR-004](adr/004-postgresql-single-store.md), [009](adr/009-central-decisions-first.md),
@@ -30,8 +30,8 @@
 
 | Package | Owns |
 |---|---|
-| `cmd/aegis` | The command line: server, agent, operator commands, client for people and scripts |
-| `cmd/aegis-saml` | The SAML bridge. Talks to Aegis only over OpenID Connect |
+| `cmd/wardreeve` | The command line: server, agent, operator commands, client for people and scripts |
+| `cmd/wardreeve-saml` | The SAML bridge. Talks to Wardreeve only over OpenID Connect |
 | `internal/server` | Configuration, listeners, finding the tenant of a request, limits, headers, metrics |
 | `internal/web` | Sign-in pages and the console. The console uses only the public API |
 | `internal/api` | REST API, SCIM, AuthZEN. One table of routes with the permission of each; OpenAPI is made from it |
@@ -51,12 +51,12 @@
 Rules that hold the parts apart:
 
 - `authn` and `authz` do not call each other's decisions. `authn` establishes who somebody is and how surely;
-  `authz` receives that as part of the question. Administration of Aegis is authorized through `authz` like
+  `authz` receives that as part of the question. Administration of Wardreeve is authorized through `authz` like
   everything else. An application can use either half alone.
 - The database is reached only through `db.InTenant` and its siblings, which set the tenant for row-level
   security. `TestEveryQueryNamesTheTenant` reads the source and fails if a query on a tenant's table does not name
   the tenant.
-- `aegis-saml` shares only the client library and the helpers for random values. It has no database, and reaches Aegis only as a client does.
+- `wardreeve-saml` shares only the client library and the helpers for random values. It has no database, and reaches Wardreeve only as a client does.
 
 ## A request
 
@@ -74,10 +74,10 @@ A sign-in is a state machine kept in the database (`login_flows`), 15 minutes at
 applies the tenant's rules and the risk score, and ends in exactly one session. A half-finished sign-in is a
 different thing from a session and cannot be used as one (`TestOneFlowOneSession`). OAuth requests wait in the
 database meanwhile, so nothing about them can be changed in the browser. Pages come from the server; the console
-is a small application of plain JavaScript modules without a build step
-([ADR-021](adr/021-console-as-static-modules.md)).
+is a React application that is built into the program and uses the public API like everybody else
+([ADR-028](adr/028-react-console.md)).
 
-Details: [security](security.md), [protocols](compatibility.md).
+Details: [security](security/README.md), [protocols](compatibility.md).
 
 ## Authorization
 
@@ -88,7 +88,7 @@ check ─► one transaction, one snapshot ─► relationships, roles, attribut
                     typed Cedar entities ─► schema check ─► cedar-go ─► strict combiner ─► obligations ─► answer
 ```
 
-The exact rules are in the [authorization model](authorization-model.md). Compiled versions are kept in memory:
+The exact rules are in the [authorization model](authorization/README.md). Compiled versions are kept in memory:
 they never change, so there is nothing to invalidate. **No fact and no decision is cached.** That costs a query
 per check ([performance](performance.md)) and buys the statement that a committed change is seen by the next check.
 
@@ -98,10 +98,10 @@ application.**
 
 ## The agent
 
-`aegis agent` holds a signed copy of what one application needs, follows the changes by long poll, and runs the same
+`wardreeve agent` holds a signed copy of what one application needs, follows the changes by long poll, and runs the same
 decision function as the server. `TestReplicaFollows` compares both on random worlds. It answers in microseconds
 and keeps answering while the server is away, up to a maximum age; the price is that access taken away can last that
-long during an outage ([consistency](authorization-model.md#consistency), [ADR-020](adr/020-agent-with-signed-copies.md)).
+long during an outage ([consistency](authorization/README.md#consistency), [ADR-020](adr/020-agent-with-signed-copies.md)).
 
 ## Data
 
@@ -126,7 +126,7 @@ does not own the tables, and refuses to start if it does (`TestOpenRefusesPrivil
 All instances are the same and keep nothing that another one needs. Put as many as you like behind a load balancer,
 without sticky sessions. Background work runs on one of them at a time, held by a lock in the database; if that one
 dies, another takes over. The database is the one part whose failure stops everything: run it with a standby and
-automatic failover, which PostgreSQL offers and Aegis does not add to. Agents bridge an outage for decisions, not for
+automatic failover, which PostgreSQL offers and Wardreeve does not add to. Agents bridge an outage for decisions, not for
 sign-in.
 
 Several active regions, and decisions from read replicas, are not supported: replicas lag without saying so.
@@ -137,7 +137,7 @@ A tenant is the boundary: own users, issuer, signing keys, policies, settings an
 of group inside a tenant, for the customers of a B2B product ([ADR-011](adr/011-tenants-and-organizations.md)). The
 issuer is `https://host/t/{slug}` or a host name of the tenant, after proof by DNS. Test and production are separate
 tenants. Whoever needs separate databases runs separate installations, and can move a tenant with
-[export and import](operations.md#moving-a-tenant).
+[export and import](administration/operations.md#moving-a-tenant).
 
 The tenant `system` administers the platform: it can create, suspend and list tenants, and cannot see into them.
 

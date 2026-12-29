@@ -5,14 +5,14 @@ import unittest
 
 import httpx
 
-from aegis_client import AegisError, Client, Login, OAuthError, Question, Resource, TokenError
+from wardreeve_client import WardreeveError, Client, Login, OAuthError, Question, Resource, TokenError
 
-BASE = os.environ["AEGIS_CONTRACT"]
+BASE = os.environ["WARDREEVE_CONTRACT"]
 CASES = httpx.get(BASE + "/cases").json()
 
 
-def connect(issuer, agent=""):
-    c = Client(issuer, client_id=CASES["client_id"], client_secret=CASES["client_secret"], audience=CASES["audience"], agent=agent, agent_token="agent-token")
+def connect(issuer, agent="", observe=None):
+    c = Client(issuer, client_id=CASES["client_id"], client_secret=CASES["client_secret"], audience=CASES["audience"], agent=agent, agent_token="agent-token", request_id=lambda: "caller-1", observe=observe)
     unittest.addModuleCleanup(c.close)
     return c
 
@@ -57,16 +57,21 @@ class Contract(unittest.TestCase):
         }
         for x in CASES["calls"]:
             with self.subTest(x["name"]):
-                c = connect(x["issuer"], x["agent"])
+                heard = []
+                c = connect(x["issuer"], x["agent"], heard.append)
                 if x["ok"]:
                     do[x["do"]](c)
                 else:
-                    with self.assertRaises((AegisError, ValueError)) as e:
+                    with self.assertRaises((WardreeveError, ValueError)) as e:
                         do[x["do"]](c)
                     self.assertEqual(getattr(e.exception, "status", 0), x["status"])
+                    if x["status"]:
+                        self.assertEqual(e.exception.request_id, heard[-1].request_id)
+                        self.assertTrue(e.exception.request_id)
                     if x["code"]:
                         self.assertEqual(e.exception.code, x["code"])
                 self.assertEqual(httpx.get(x["issuer"] + "/count").text, str(x["requests"]))
+                self.assertEqual([h.attempt for h in heard], list(range(1, x["events"] + 1)))
 
     def test_addresses(self):
         for bad in ("", "id.example.com", "http://id.example.com/t/a", "ftp://localhost"):

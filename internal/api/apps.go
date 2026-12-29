@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/oauth"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 )
@@ -51,7 +51,7 @@ type NewClient struct {
 }
 
 // Registration is client metadata as RFC 7591 and the OpenID Connect registration define it. What
-// Aegis has no use for is ignored, as the standard asks.
+// Wardreeve has no use for is ignored, as the standard asks.
 type Registration struct {
 	Name            string              `json:"client_name,omitempty"`
 	LogoURI         string              `json:"logo_uri,omitempty"`
@@ -374,7 +374,7 @@ func (s *Server) applications() []Route {
 				return none{}, bad("at most 1000 relationships at a time")
 			}
 			for i := range in.Add {
-				in.Add[i].Source = "" // only Aegis itself says where a relationship comes from
+				in.Add[i].Source = "" // only Wardreeve itself says where a relationship comes from
 			}
 			return none{}, e.Write(c, c.Tx, c.App.Slug, in.Add, in.Remove)
 		}, scope(oauth.ScopeWrite)),
@@ -396,7 +396,7 @@ func (s *Server) applications() []Route {
 
 func (c *Call) saveApp(a authz.App) (authz.App, error) {
 	if strings.HasPrefix(a.Audience, c.Site.Base) {
-		return a, bad("the audience is the address of your application, not of Aegis")
+		return a, bad("the audience is the address of your application, not of Wardreeve")
 	}
 	return authz.SaveApp(c, c.Tx, a)
 }

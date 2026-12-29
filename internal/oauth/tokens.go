@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/google/uuid"
 )
 
@@ -28,7 +28,7 @@ type Claims struct {
 	Expires  int64          `json:"exp"`
 	Issued   int64          `json:"iat"`
 	ID       string         `json:"jti"`
-	Grant    string         `json:"gid,omitempty"` // Aegis's own record of the authorization
+	Grant    string         `json:"gid,omitempty"` // Wardreeve's own record of the authorization
 	Session  string         `json:"sid,omitempty"`
 	AuthTime int64          `json:"auth_time,omitempty"`
 	ACR      string         `json:"acr,omitempty"`
@@ -331,7 +331,7 @@ func (s *Server) Inspect(ctx context.Context, tx *db.Tx, site Site, token string
 	return c, nil
 }
 
-// Bearer authenticates a request to one of Aegis's own endpoints, including the binding of the
+// Bearer authenticates a request to one of Wardreeve's own endpoints, including the binding of the
 // token to a key or certificate. address is the endpoint's public URL.
 func (s *Server) Bearer(ctx context.Context, tx *db.Tx, r *http.Request, site Site, address string) (Claims, error) {
 	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")

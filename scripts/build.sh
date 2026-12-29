@@ -9,10 +9,10 @@ mkdir -p dist
 sh scripts/licenses.sh > dist/THIRD-PARTY-LICENSES.txt
 for t in "${targets[@]}"; do
   os=${t%/*} arch=${t#*/}
-  name="aegis-$version-$os-$arch"
+  name="wardreeve-$version-$os-$arch"
   rm -rf "dist/$name"
   mkdir -p "dist/$name"
-  CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" -o "dist/$name/" ./cmd/aegis ./cmd/aegis-saml
+  CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" -o "dist/$name/" ./cmd/wardreeve ./cmd/wardreeve-saml
   cp LICENSE NOTICE README.md CHANGELOG.md dist/THIRD-PARTY-LICENSES.txt "dist/$name/"
   cd dist
   if [ "$os" = windows ]; then 7z a -bd "$name.zip" "$name" > /dev/null; else tar czf "$name.tar.gz" "$name"; fi

@@ -251,15 +251,13 @@
 <title>{{.Title}}</title>
 <link rel="icon" href="{{.Assets}}/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{{.Assets}}/app.css">
+<link rel="stylesheet" href="{{.Assets}}/console.css">
 <link rel="stylesheet" href="{{.Base}}/brand.css">
 <script type="module" src="{{.Assets}}/console.js"></script>
 </head>
 <body data-base="{{.Base}}" data-tenant="{{.Title}}">
-<a class="skip" href="#main">Skip to the content</a>
-<header id="top"><strong>{{.Title}}</strong><button id="menu" aria-expanded="false" aria-controls="nav">Menu</button><span id="who"></span></header>
-<nav id="nav" aria-label="Sections"></nav>
-<main id="main" tabindex="-1"><noscript>The console needs JavaScript. Signing in does not.</noscript></main>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="app"></div>
+<noscript>The console needs JavaScript. Signing in does not.</noscript>
 </body>
 </html>
 {{end}}

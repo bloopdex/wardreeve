@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
 )
 
-// App is an application protected by Aegis: the owner of a model, of policies and of clients.
+// App is an application protected by Wardreeve: the owner of a model, of policies and of clients.
 type App struct {
 	ID            uuid.UUID   `json:"id"`
 	Slug          string      `json:"slug"` // prefix of its types: shop.order
@@ -55,7 +55,7 @@ func SaveApp(ctx context.Context, tx *db.Tx, a App) (App, error) {
 		a.Audience = "app:" + a.Slug
 	}
 	if len(a.Audience) > 200 || strings.ContainsAny(a.Audience, " \t\r\n\"\\") || strings.HasSuffix(strings.TrimRight(a.Audience, "/"), "/api") && strings.Contains(a.Audience, "/t/") {
-		return a, invalid("the audience is not valid; the address of Aegis's own API is reserved")
+		return a, invalid("the audience is not valid; the address of Wardreeve's own API is reserved")
 	}
 	var err error
 	event := "application.updated"

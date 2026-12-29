@@ -58,6 +58,47 @@
     ],
     "type": "object"
    },
+   "AgentStatus": {
+    "properties": {
+     "application": {
+      "type": "string"
+     },
+     "client_id": {
+      "type": "string"
+     },
+     "instance": {
+      "type": "string"
+     },
+     "revision": {
+      "type": "string"
+     },
+     "seen_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "started_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "application",
+     "client_id",
+     "instance",
+     "version",
+     "started_at",
+     "seen_at",
+     "revision",
+     "state"
+    ],
+    "type": "object"
+   },
    "ApiLink": {
     "properties": {
      "link": {
@@ -139,6 +180,25 @@
       "type": "boolean"
      }
     },
+    "type": "object"
+   },
+   "ApplicationsCount": {
+    "properties": {
+     "applications": {
+      "type": "integer"
+     },
+     "clients": {
+      "type": "integer"
+     },
+     "with_policy": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "applications",
+     "clients",
+     "with_policy"
+    ],
     "type": "object"
    },
    "Ask": {
@@ -242,6 +302,61 @@
     ],
     "type": "object"
    },
+   "AuditPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Row"
+      },
+      "type": "array"
+     },
+     "names": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "names"
+    ],
+    "type": "object"
+   },
+   "AuditStatus": {
+    "properties": {
+     "late": {
+      "type": "integer"
+     },
+     "sealed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "seals": {
+      "type": "integer"
+     },
+     "unsealed": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "unsealed",
+     "late",
+     "sealed_at",
+     "seals"
+    ],
+    "type": "object"
+   },
    "AuthzDecision": {
     "properties": {
      "allowed": {
@@ -302,6 +417,22 @@
     ],
     "type": "object"
    },
+   "Backup": {
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "bytes": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "at",
+     "bytes"
+    ],
+    "type": "object"
+   },
    "Checkpoint": {
     "properties": {
      "at": {
@@ -320,6 +451,76 @@
      "n",
      "hash",
      "at"
+    ],
+    "type": "object"
+   },
+   "Claims": {
+    "properties": {
+     "acr": {
+      "type": "string"
+     },
+     "act": {
+      "additionalProperties": {},
+      "type": "object"
+     },
+     "amr": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "aud": {
+      "type": "string"
+     },
+     "auth_time": {
+      "type": "integer"
+     },
+     "client_id": {
+      "type": "string"
+     },
+     "cnf": {
+      "$ref": "#/components/schemas/Confirmation"
+     },
+     "exp": {
+      "type": "integer"
+     },
+     "gid": {
+      "type": "string"
+     },
+     "iat": {
+      "type": "integer"
+     },
+     "iss": {
+      "type": "string"
+     },
+     "jti": {
+      "type": "string"
+     },
+     "roles": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "scope": {
+      "type": "string"
+     },
+     "sid": {
+      "type": "string"
+     },
+     "sub": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "iss",
+     "sub",
+     "aud",
+     "client_id",
+     "scope",
+     "exp",
+     "iat",
+     "jti"
     ],
     "type": "object"
    },
@@ -399,6 +600,32 @@
        "type": "string"
       },
       "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "Configured": {
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "on": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "name",
+     "on"
+    ],
+    "type": "object"
+   },
+   "Confirmation": {
+    "properties": {
+     "jkt": {
+      "type": "string"
+     },
+     "x5t#S256": {
+      "type": "string"
      }
     },
     "type": "object"
@@ -494,6 +721,25 @@
     ],
     "type": "object"
    },
+   "Connections": {
+    "properties": {
+     "busy": {
+      "type": "integer"
+     },
+     "max": {
+      "type": "integer"
+     },
+     "open": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "open",
+     "busy",
+     "max"
+    ],
+    "type": "object"
+   },
    "Consented": {
     "properties": {
      "client_id": {
@@ -535,6 +781,21 @@
     },
     "required": [
      "items"
+    ],
+    "type": "object"
+   },
+   "Count": {
+    "properties": {
+     "count": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "count"
     ],
     "type": "object"
    },
@@ -589,6 +850,30 @@
     },
     "required": [
      "approve"
+    ],
+    "type": "object"
+   },
+   "DecisionDay": {
+    "properties": {
+     "allow": {
+      "type": "integer"
+     },
+     "day": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "deny": {
+      "type": "integer"
+     },
+     "indeterminate": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "day",
+     "allow",
+     "deny",
+     "indeterminate"
     ],
     "type": "object"
    },
@@ -1869,6 +2154,21 @@
     ],
     "type": "object"
    },
+   "Notice": {
+    "properties": {
+     "count": {
+      "type": "integer"
+     },
+     "kind": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "count"
+    ],
+    "type": "object"
+   },
    "ObjectList": {
     "properties": {
      "all": {
@@ -1966,6 +2266,49 @@
     ],
     "type": "object"
    },
+   "Overview": {
+    "properties": {
+     "applications": {
+      "$ref": "#/components/schemas/ApplicationsCount"
+     },
+     "attention": {
+      "items": {
+       "$ref": "#/components/schemas/Notice"
+      },
+      "type": "array"
+     },
+     "decisions": {
+      "items": {
+       "$ref": "#/components/schemas/DecisionDay"
+      },
+      "type": "array"
+     },
+     "logs_permits": {
+      "type": "boolean"
+     },
+     "methods": {
+      "items": {
+       "$ref": "#/components/schemas/Count"
+      },
+      "type": "array"
+     },
+     "people": {
+      "$ref": "#/components/schemas/PeopleCount"
+     },
+     "sign_ins": {
+      "items": {
+       "$ref": "#/components/schemas/SignInDay"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "applications",
+     "logs_permits",
+     "attention"
+    ],
+    "type": "object"
+   },
    "Passkey": {
     "properties": {
      "created_at": {
@@ -2019,6 +2362,10 @@
      "relation": {
       "type": "string"
      },
+     "until": {
+      "format": "date-time",
+      "type": "string"
+     },
      "via": {
       "items": {
        "type": "string"
@@ -2031,6 +2378,99 @@
      "on",
      "via",
      "granting"
+    ],
+    "type": "object"
+   },
+   "PeopleCount": {
+    "properties": {
+     "active": {
+      "type": "integer"
+     },
+     "groups": {
+      "type": "integer"
+     },
+     "invited": {
+      "type": "integer"
+     },
+     "services": {
+      "type": "integer"
+     },
+     "sessions": {
+      "type": "integer"
+     },
+     "strong": {
+      "type": "integer"
+     },
+     "suspended": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "active",
+     "invited",
+     "suspended",
+     "services",
+     "groups",
+     "strong",
+     "sessions"
+    ],
+    "type": "object"
+   },
+   "Platform": {
+    "properties": {
+     "configured": {
+      "items": {
+       "$ref": "#/components/schemas/Configured"
+      },
+      "type": "array"
+     },
+     "connections": {
+      "$ref": "#/components/schemas/Connections"
+     },
+     "database_bytes": {
+      "type": "integer"
+     },
+     "database_ms": {
+      "type": "number"
+     },
+     "decisions_dropped": {
+      "type": "integer"
+     },
+     "go": {
+      "type": "string"
+     },
+     "postgresql": {
+      "type": "string"
+     },
+     "requests": {
+      "items": {
+       "$ref": "#/components/schemas/RequestStatus"
+      },
+      "type": "array"
+     },
+     "schema": {
+      "type": "integer"
+     },
+     "started_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "tenants": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "started_at",
+     "go",
+     "postgresql",
+     "schema",
+     "database_ms",
+     "database_bytes",
+     "connections",
+     "tenants",
+     "decisions_dropped",
+     "requests",
+     "configured"
     ],
     "type": "object"
    },
@@ -2209,6 +2649,37 @@
     "required": [
      "action",
      "resource"
+    ],
+    "type": "object"
+   },
+   "Queue": {
+    "properties": {
+     "failing": {
+      "type": "integer"
+     },
+     "given_up": {
+      "type": "integer"
+     },
+     "oldest": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "waiting": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "waiting",
+     "failing",
+     "given_up",
+     "oldest"
     ],
     "type": "object"
    },
@@ -2436,6 +2907,33 @@
     },
     "required": [
      "items"
+    ],
+    "type": "object"
+   },
+   "RequestStatus": {
+    "properties": {
+     "area": {
+      "type": "string"
+     },
+     "count": {
+      "type": "integer"
+     },
+     "failed": {
+      "type": "integer"
+     },
+     "mean_ms": {
+      "type": "number"
+     },
+     "p95_ms": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "area",
+     "count",
+     "failed",
+     "mean_ms",
+     "p95_ms"
     ],
     "type": "object"
    },
@@ -2837,6 +3335,91 @@
     ],
     "type": "object"
    },
+   "SessionRow": {
+    "properties": {
+     "aal": {
+      "type": "integer"
+     },
+     "amr": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "auth_time": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "connection_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "expires_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "ip": {
+      "type": "string"
+     },
+     "last_seen_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "risk": {
+      "type": "integer"
+     },
+     "user_agent": {
+      "type": "string"
+     },
+     "user_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "username": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "user_id",
+     "amr",
+     "aal",
+     "risk",
+     "auth_time",
+     "created_at",
+     "last_seen_at",
+     "expires_at",
+     "ip",
+     "user_agent",
+     "username"
+    ],
+    "type": "object"
+   },
+   "SessionRowPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SessionRow"
+      },
+      "type": "array"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   },
    "Settings": {
     "properties": {
      "access_token_minutes": {
@@ -2962,6 +3545,26 @@
     ],
     "type": "object"
    },
+   "SignInDay": {
+    "properties": {
+     "day": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "failed": {
+      "type": "integer"
+     },
+     "succeeded": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "day",
+     "succeeded",
+     "failed"
+    ],
+    "type": "object"
+   },
    "SignedBundle": {
     "properties": {
      "data": {},
@@ -2972,6 +3575,45 @@
     "required": [
      "manifest",
      "data"
+    ],
+    "type": "object"
+   },
+   "Simulation": {
+    "properties": {
+     "after": {
+      "items": {
+       "$ref": "#/components/schemas/AuthzDecision"
+      },
+      "type": "array"
+     },
+     "before": {
+      "items": {
+       "$ref": "#/components/schemas/AuthzDecision"
+      },
+      "type": "array"
+     },
+     "complete": {
+      "type": "boolean"
+     },
+     "gained": {
+      "items": {
+       "$ref": "#/components/schemas/SubjectEntry"
+      },
+      "type": "array"
+     },
+     "lost": {
+      "items": {
+       "$ref": "#/components/schemas/SubjectEntry"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "before",
+     "after",
+     "lost",
+     "gained",
+     "complete"
     ],
     "type": "object"
    },
@@ -3016,6 +3658,74 @@
     },
     "required": [
      "items"
+    ],
+    "type": "object"
+   },
+   "Status": {
+    "properties": {
+     "agents": {
+      "items": {
+       "$ref": "#/components/schemas/AgentStatus"
+      },
+      "type": "array"
+     },
+     "audit": {
+      "$ref": "#/components/schemas/AuditStatus"
+     },
+     "backup": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Backup"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "deliveries": {
+      "items": {
+       "$ref": "#/components/schemas/Count"
+      },
+      "type": "array"
+     },
+     "jobs_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "now": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "platform": {
+      "$ref": "#/components/schemas/Platform"
+     },
+     "queue": {
+      "$ref": "#/components/schemas/Queue"
+     },
+     "revision": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "version",
+     "now",
+     "revision",
+     "jobs_at",
+     "backup",
+     "queue",
+     "audit",
+     "agents",
+     "deliveries"
     ],
     "type": "object"
    },
@@ -3284,6 +3994,40 @@
       "type": "string"
      }
     },
+    "type": "object"
+   },
+   "TokenReport": {
+    "properties": {
+     "active": {
+      "type": "boolean"
+     },
+     "claims": {
+      "$ref": "#/components/schemas/Claims"
+     },
+     "expires_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "scopes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "user_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "active",
+     "kind"
+    ],
     "type": "object"
    },
    "Tuple": {
@@ -3583,6 +4327,21 @@
     },
     "required": [
      "items"
+    ],
+    "type": "object"
+   },
+   "Who": {
+    "properties": {
+     "action": {
+      "type": "string"
+     },
+     "resource": {
+      "$ref": "#/components/schemas/Resource"
+     }
+    },
+    "required": [
+     "action",
+     "resource"
     ],
     "type": "object"
    },
@@ -4481,6 +5240,22 @@
       "required": false,
       "schema": {
        "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "instance",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "version",
+      "required": false,
+      "schema": {
+       "type": "string"
       }
      }
     ],
@@ -6568,6 +7343,14 @@
      },
      {
       "in": "query",
+      "name": "request",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
       "name": "after",
       "required": false,
       "schema": {
@@ -6589,7 +7372,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/RowPage"
+         "$ref": "#/components/schemas/AuditPage"
         }
        }
       },
@@ -6658,7 +7441,89 @@
       "session": []
      }
     ],
-    "summary": "The end of the sealed chain; keep it outside Aegis",
+    "summary": "The end of the sealed chain; keep it outside Wardreeve",
+    "tags": [
+     "audit"
+    ],
+    "x-permission": "tenant:audit.read"
+   }
+  },
+  "/api/v1/audit/export": {
+   "get": {
+    "operationId": "get_audit_export",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "type",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "actor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "target",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "format": "date-time",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "format": "date-time",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/x-ndjson": {}
+      },
+      "description": "One JSON object per line"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Matching audit events, oldest last, one JSON object per line",
     "tags": [
      "audit"
     ],
@@ -9784,6 +10649,48 @@
     ]
    }
   },
+  "/api/v1/overview": {
+   "get": {
+    "operationId": "get_overview",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Overview"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "What an administrator should know at a glance. Parts that need another permission are absent",
+    "tags": [
+     "overview"
+    ],
+    "x-permission": "tenant:read"
+   }
+  },
   "/api/v1/permissions": {
    "get": {
     "operationId": "get_permissions",
@@ -9825,7 +10732,7 @@
       "session": []
      }
     ],
-    "summary": "The permissions over Aegis's own objects",
+    "summary": "The permissions over Wardreeve's own objects",
     "tags": [
      "permissions"
     ]
@@ -10591,6 +11498,147 @@
     "x-permission": "tenant:roles.write"
    }
   },
+  "/api/v1/sessions": {
+   "get": {
+    "operationId": "get_sessions",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionRowPage"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Everybody's current sessions, those used last first",
+    "tags": [
+     "sessions"
+    ],
+    "x-permission": "tenant:users.read"
+   }
+  },
+  "/api/v1/simulate": {
+   "post": {
+    "operationId": "post_simulate",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "add": {
+          "items": {
+           "$ref": "#/components/schemas/Tuple"
+          },
+          "type": "array"
+         },
+         "remove": {
+          "items": {
+           "$ref": "#/components/schemas/Tuple"
+          },
+          "type": "array"
+         },
+         "requests": {
+          "items": {
+           "$ref": "#/components/schemas/Question"
+          },
+          "type": "array"
+         },
+         "versions": {
+          "additionalProperties": {
+           "type": "integer"
+          },
+          "type": "object"
+         },
+         "who": {
+          "$ref": "#/components/schemas/Who"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Simulation"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "How answers would change if relationships were added or removed, or another version of the policies decided. Nothing is changed and nothing is logged",
+    "tags": [
+     "simulate"
+    ],
+    "x-permission": "depends on the objects named in the request"
+   }
+  },
   "/api/v1/sod-rules": {
    "get": {
     "operationId": "get_sod_rules",
@@ -10745,6 +11793,48 @@
      "sod-rules"
     ],
     "x-permission": "tenant:roles.write"
+   }
+  },
+  "/api/v1/status": {
+   "get": {
+    "operationId": "get_status",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Status"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Background work, deliveries, audit seals and agents; for the platform's administrators the server too",
+    "tags": [
+     "status"
+    ],
+    "x-permission": "tenant:read"
    }
   },
   "/api/v1/tenant": {
@@ -11021,6 +12111,63 @@
      "tenants"
     ],
     "x-permission": "tenant:settings.write"
+   }
+  },
+  "/api/v1/tokens/inspect": {
+   "post": {
+    "operationId": "post_tokens_inspect",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "token": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TokenReport"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "What a token of this tenant is good for, and whether it still counts. The token is not logged",
+    "tags": [
+     "tokens"
+    ],
+    "x-permission": "tenant:users.read"
    }
   },
   "/api/v1/users": {

@@ -6,13 +6,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/federation"
-	"github.com/bloopdex/aegis/internal/keys"
-	"github.com/bloopdex/aegis/internal/ops"
-	"github.com/bloopdex/aegis/internal/secret"
-	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/federation"
+	"github.com/bloopdex/wardreeve/internal/keys"
+	"github.com/bloopdex/wardreeve/internal/ops"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 )
 
@@ -110,7 +111,7 @@ func (s *Server) administration() []Route {
 			return tenant.AddDomain(c, c.Tx, in.Host)
 		}, fresh, created),
 		route("POST", "/api/v1/domains/{host}/verify", "tenant:settings.write", "Look for the token in DNS", func(c *Call, in host) (none, error) {
-			records, lookupErr := s.LookupTXT(c, "_aegis-challenge."+in.Host) // before the transaction: DNS can be slow
+			records, lookupErr := s.LookupTXT(c, "_wardreeve-challenge."+in.Host) // before the transaction: DNS can be slow
 			return none{}, s.OAuth.DB.InTenant(c, c.Site.Tenant.ID, func(tx *db.Tx) error {
 				return tenant.VerifyDomain(c, tx, in.Host, records, lookupErr)
 			})
@@ -175,19 +176,33 @@ func (s *Server) administration() []Route {
 		}, fresh),
 
 		route("GET", "/api/v1/audit", "tenant:audit.read", "Audit events, newest first", func(c *Call, in struct {
-			Type   string    `query:"type"` // prefix
-			Actor  string    `query:"actor"`
-			Target string    `query:"target"`
-			Since  time.Time `query:"since"`
-			Until  time.Time `query:"until"`
-			After  uuid.UUID `query:"after"`
-			Limit  int       `query:"limit"`
-		}) (Page[audit.Row], error) {
+			Type    string    `query:"type"` // prefix
+			Actor   string    `query:"actor"`
+			Target  string    `query:"target"`
+			Since   time.Time `query:"since"`
+			Until   time.Time `query:"until"`
+			Request string    `query:"request"` // ID of a request, as in X-Request-Id and the server's log
+			After   uuid.UUID `query:"after"`
+			Limit   int       `query:"limit"`
+		}) (AuditPage, error) {
 			n := limited(in.Limit)
-			rows, err := audit.List(c, c.Tx, audit.Filter{Type: in.Type, Actor: in.Actor, Target: in.Target, Since: in.Since, Until: in.Until, Before: in.After, Limit: n, Personal: true})
-			return page(rows, n, func(r audit.Row) string { return r.ID.String() }), err
+			rows, err := audit.List(c, c.Tx, audit.Filter{Type: in.Type, Actor: in.Actor, Target: in.Target, Since: in.Since, Until: in.Until, Request: in.Request, Before: in.After, Limit: n, Personal: true})
+			if err != nil {
+				return AuditPage{}, err
+			}
+			var refs []authz.Ref
+			for _, r := range rows {
+				for _, s := range []string{r.Actor, r.Target} {
+					if typ, id, ok := strings.Cut(s, ":"); ok {
+						refs = append(refs, authz.Ref{Type: typ, ID: id})
+					}
+				}
+			}
+			out := AuditPage{Page: page(rows, n, func(r audit.Row) string { return r.ID.String() })}
+			out.Names, err = c.names(refs)
+			return out, err
 		}),
-		route("GET", "/api/v1/audit/checkpoint", "tenant:audit.read", "The end of the sealed chain; keep it outside Aegis", func(c *Call, _ none) (audit.Checkpoint, error) {
+		route("GET", "/api/v1/audit/checkpoint", "tenant:audit.read", "The end of the sealed chain; keep it outside Wardreeve", func(c *Call, _ none) (audit.Checkpoint, error) {
 			return audit.Head(c, c.Tx)
 		}),
 		route("POST", "/api/v1/audit/verify", "tenant:audit.read", "Check the whole chain, against an outside checkpoint if one is given", func(c *Call, in struct {

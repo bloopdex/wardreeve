@@ -5,9 +5,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/google/uuid"
 )
 
@@ -26,10 +26,16 @@ type Session struct {
 	Connection *uuid.UUID `json:"connection_id,omitempty"`
 }
 
-const columns = `s.id, s.user_id, s.amr, s.aal, s.risk, s.auth_time, s.created_at, s.last_seen_at, s.expires_at, s.ip, s.user_agent, s.connection_id AS connection`
+// Columns are those of a Session, from sessions AS s.
+const Columns = `s.id, s.user_id, s.amr, s.aal, s.risk, s.auth_time, s.created_at, s.last_seen_at, s.expires_at, s.ip, s.user_agent, s.connection_id AS connection`
 
 // Valid is the condition under which a session counts. Every reader uses it.
-const Valid = `s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(secs => s.idle_seconds) AND u.status = 'active'`
+const Valid = current + ` AND u.status = 'active'`
+
+const current = `s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(secs => s.idle_seconds)`
+
+// Count is the number of current sessions, as SQL. It asks for no users: suspending somebody ends theirs.
+const Count = `(SELECT count(*) FROM sessions s WHERE s.tenant_id = $1 AND ` + current + `)`
 
 // New describes a finished sign-in.
 type New struct {
@@ -47,7 +53,7 @@ type New struct {
 func Create(ctx context.Context, tx *db.Tx, n New) (Session, string, error) {
 	token := secret.Token()
 	s, err := db.One[Session](ctx, tx, `INSERT INTO sessions AS s (tenant_id, hash, user_id, amr, aal, risk, idle_seconds, expires_at, ip, user_agent, connection_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+columns, tx.Tenant, secret.Hash(token), n.UserID, n.AMR, n.AAL, n.Risk, int(n.Idle/time.Second),
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+Columns, tx.Tenant, secret.Hash(token), n.UserID, n.AMR, n.AAL, n.Risk, int(n.Idle/time.Second),
 		time.Now().Add(n.Max), audit.IP(ctx), audit.Agent(ctx), n.Connection)
 	if err != nil {
 		return s, "", err
@@ -67,7 +73,7 @@ func Create(ctx context.Context, tx *db.Tx, n New) (Session, string, error) {
 
 // Get returns the session of a token, or db.ErrNotFound. It moves the idle limit, at most once a minute.
 func Get(ctx context.Context, tx *db.Tx, token string) (Session, error) {
-	s, err := db.One[Session](ctx, tx, `SELECT `+columns+` FROM sessions s JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
+	s, err := db.One[Session](ctx, tx, `SELECT `+Columns+` FROM sessions s JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
 		WHERE s.tenant_id = $1 AND s.hash = $2 AND `+Valid, tx.Tenant, secret.Hash(token))
 	if err == nil && time.Since(s.LastSeenAt) > time.Minute {
 		_, err = tx.Exec(ctx, `UPDATE sessions SET last_seen_at = now() WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL`, tx.Tenant, s.ID)
@@ -77,7 +83,7 @@ func Get(ctx context.Context, tx *db.Tx, token string) (Session, error) {
 
 // List returns a user's current sessions.
 func List(ctx context.Context, tx *db.Tx, user uuid.UUID) ([]Session, error) {
-	return db.All[Session](ctx, tx, `SELECT `+columns+` FROM sessions s JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
+	return db.All[Session](ctx, tx, `SELECT `+Columns+` FROM sessions s JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
 		WHERE s.tenant_id = $1 AND s.user_id = $2 AND `+Valid+` ORDER BY s.last_seen_at DESC`, tx.Tenant, user)
 }
 
@@ -129,7 +135,7 @@ func EndUser(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uu
 func Renew(ctx context.Context, tx *db.Tx, id, user uuid.UUID, amr []string, aal, risk int) (Session, string, error) {
 	token := secret.Token()
 	s, err := db.One[Session](ctx, tx, `UPDATE sessions s SET hash = $4, amr = $5, aal = $6, risk = $7, auth_time = now(), last_seen_at = now()
-		FROM users u WHERE s.tenant_id = $1 AND s.id = $2 AND s.user_id = $3 AND u.tenant_id = s.tenant_id AND u.id = s.user_id AND `+Valid+` RETURNING `+columns,
+		FROM users u WHERE s.tenant_id = $1 AND s.id = $2 AND s.user_id = $3 AND u.tenant_id = s.tenant_id AND u.id = s.user_id AND `+Valid+` RETURNING `+Columns,
 		tx.Tenant, id, user, secret.Hash(token), amr, aal, risk)
 	return s, token, err
 }

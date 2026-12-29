@@ -28,7 +28,7 @@ What was asked of the product in Phase 0, and [what became of it](#state). Requi
 | AN-09 | Email links and codes as a convenience method only, never counted as a second factor | Optional 1.x | AN-06 | An MFA policy refuses them | NIST excludes email for this | I |
 | AN-10 | Sign-in through an upstream OIDC provider; key is connection + issuer + subject (Entra: tenant + object ID). No automatic linking by email (M10) | Mandatory 1.0 | OA-08 | A forged or unverified email never reaches an existing account | nOAuth takeover | X |
 | AN-11 | SMS codes | Rejected | - | - | Restricted by NIST; adds cost and an attack path | - |
-| AN-12 | Risk-based authentication | Future, later | - | - | Needs signals Aegis does not own | - |
+| AN-12 | Risk-based authentication | Future, later | - | - | Needs signals Wardreeve does not own | - |
 
 ## Sessions, tokens and OAuth/OIDC
 
@@ -58,7 +58,7 @@ What was asked of the product in Phase 0, and [what became of it](#state). Requi
 
 | ID | Requirement and rationale | Class, release | Depends | Accepted when | Security implication | Test |
 |---|---|---|---|---|---|---|
-| AZ-01 | One check evaluates roles, relationships, attributes, context and denials together, as specified in the [model](authorization-model.md) (B) | Mandatory 1.0 | ID-03 | The brief's ten-condition example works in one call | Split decisions leave gaps | I, P |
+| AZ-01 | One check evaluates roles, relationships, attributes, context and denials together, as specified in the [model](authorization/README.md) (B) | Mandatory 1.0 | ID-03 | The brief's ten-condition example works in one call | Split decisions leave gaps | I, P |
 | AZ-02 | Errors, timeouts, limits and missing facts always refuse (E1, E5) | Mandatory 1.0 | AZ-01 | Fault injection at every step never yields a permit | Fail-open is the worst failure here | P, I |
 | AZ-03 | Identity, membership and relationship changes commit together, and the next check sees them. *This is the product's main claim* | Mandatory 1.0 | ST-01 | Revoke then check, 10,000 times in parallel load: no stale permit | Revocation gap | I, P |
 | AZ-04 | Roles scoped to tenant, organization, application or resource; nesting; expiry (B) | Mandatory 1.0 | AZ-01 | An expired assignment stops at its time without a job running | - | I |
@@ -69,7 +69,7 @@ What was asked of the product in Phase 0, and [what became of it](#state). Requi
 | AZ-09 | Policy scenarios run as tests before publication (B) | Mandatory 1.0 | AZ-07 | A failing scenario blocks publication | - | I |
 | AZ-10 | Preview: who gains and loses access under a draft (B) | Important 1.0 | AZ-09 | Known differences in a seeded set are all reported, with coverage counts | Must not overstate certainty | I |
 | AZ-11 | "Who can access this?" and "what can this principal access?" (B) | Important 1.0 | AZ-05 | List and check agree on every item | List/check disagreement is a known flaw class | P |
-| AZ-12 | Obligation contract with `reauthenticate` and `mask_fields`; refused if the caller does not support it (B) | Important 1.0 | AZ-01 | An unaware caller gets a refusal | Aegis cannot verify enforcement | I |
+| AZ-12 | Obligation contract with `reauthenticate` and `mask_fields`; refused if the caller does not support it (B) | Important 1.0 | AZ-01 | An unaware caller gets a refusal | Wardreeve cannot verify enforcement | I |
 | AZ-13 | Delegation, checked against the delegator at decision time (B) | Future, 2.0 | AZ-03 | Delegator loses access: delegate loses it on the next check | Privilege escalation | P |
 | AZ-14 | Just-in-time and emergency access, approvals (B) | Future, 2.0 | AZ-13 | - | - | - |
 | AZ-15 | Static separation of duties, enforced in the assignment transaction (B, E3) | Future, 2.0 | AZ-04 | Parallel conflicting assignments never both commit | Write skew | I, P |
@@ -88,7 +88,7 @@ What was asked of the product in Phase 0, and [what became of it](#state). Requi
 | TN-05 | Tenant export and import | Important 1.0 | TN-01 | A tenant moves between installations and still works | Restore of one tenant depends on it | D |
 | TN-06 | Test and production as separate tenants (B) | Mandatory 1.0 | TN-01 | Documented; no special code | - | - |
 | ST-01 | PostgreSQL 18 or newer, only (E2, E3) | Mandatory 1.0 | - | The server refuses to start on an older version | Semantics differ between databases | I |
-| ST-02 | Aegis never touches the application's database (B) | Mandatory 1.0 | - | Integration guide needs no database access | - | X |
+| ST-02 | Wardreeve never touches the application's database (B) | Mandatory 1.0 | - | Integration guide needs no database access | - | X |
 | ST-03 | Upgrades run in a transaction; each release upgrades from the previous one | Mandatory 1.0 | ST-01 | An interrupted upgrade leaves the old version working | - | I, D |
 | ST-04 | More than one supported database | Rejected | - | - | Multiplies the security test matrix | - |
 | KY-01 | Signing keys: next, active, retired, destroyed. Wrapped by a key held outside the database. Overlapping rotation. Never shared between purposes (M24) | Mandatory 1.0 | - | Rotation causes no failed verification; emergency rotation drill passes | Key theft forges everything | I, D |
@@ -115,7 +115,7 @@ What was asked of the product in Phase 0, and [what became of it](#state). Requi
 | DA-02 | Revision token returned by every authorization write from 1.0 | Mandatory 1.0 | AZ-03 | Survives restore by changing epoch | Adding it later breaks the API | I |
 | SC-01 | SCIM server; deactivation ends sessions, tokens and keys in one transaction | Future, 1.x | ID-02 | - | Outside IDs must never become internal keys | - |
 | FD-01 | SAML, through a separate bridge process | Future, on demand | AN-10 | - | Recurring critical bypasses | - |
-| FD-02 | LDAP or Active Directory sign-in | Future, on demand | - | - | Aegis would handle directory passwords | - |
+| FD-02 | LDAP or Active Directory sign-in | Future, on demand | - | - | Wardreeve would handle directory passwords | - |
 
 ## Operations and supply chain
 
@@ -150,7 +150,7 @@ These are **starting targets**, not measurements. Reference deployment (RD): two
 
 ## State
 
-As of 1.0.0-beta.1. *Met* means that the acceptance above is checked by the named test in the pipeline.
+As of 1.0.0-beta.2. *Met* means that the acceptance above is checked by the named test in the pipeline.
 
 | ID | State | Test |
 |---|---|---|
@@ -207,7 +207,7 @@ As of 1.0.0-beta.1. *Met* means that the acceptance above is checked by the name
 | TN-01, TN-02, TN-03 | Met | `TestTenantInEveryKey`, `TestTwoTenants`, `TestRowSecurity` |
 | TN-04 | Met | `TestTenantsDoNotMix`, `TestRouting` |
 | TN-05 | Met | `TestExportAndImport` |
-| TN-06 | Met; [integration](integration.md#6-test-it) |  |
+| TN-06 | Met; [integration](integrations/README.md#6-test-it) |  |
 | ST-01 | Met | `TestOpenRefusesPrivilegedRole`; the check of the version itself has no test against an older server |
 | ST-02 | Met | `TestExamples` |
 | ST-03 | Met for one version; there is no earlier release to update from | `TestMigrateTwice` |

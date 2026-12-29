@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.png binary
+internal/web/static/console.* -diff linguist-generated
+internal/web/licenses.txt linguist-generated

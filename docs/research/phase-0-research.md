@@ -25,7 +25,7 @@
 
 **What would change the verdict**
 
-1. Usefulness reaches 7 if the owner names one real application that will use it, for example Taissir or ThornWA. Neither has a recorded need for it today; that is unknown, not negative.
+1. Usefulness reaches 7 if the owner names one real application that will use it. None has a recorded need for it today; that is unknown, not negative.
 2. Feasibility reaches 6 if the owner accepts the narrow 1.0, pays for or finds an outside security review, and accepts that other projects get less time.
 
 If neither happens, the honest result is to learn from this research and not build.
@@ -60,10 +60,9 @@ If neither happens, the honest result is to learn from this research and not bui
 | Weftcheck (DataWeave) | `api/access.rs`, 633 lines |
 | OpsPilot | `api/access.rs`, 900 lines |
 | GuardChange (SecretFlow) | `policy.rs` 211 and `oidc.rs` 723 lines |
-| PaperFlow | `auth.ts`, 189 lines |
 | Vaultline Dashboard | Accounts and TOTP |
 
-This shows repeated work, not demand. These tools are self-contained on purpose; making them depend on a PostgreSQL-backed identity server would harm them. The plausible users are the owner's web products (ThornWA, Taissir, HesabPro, Regard), whose needs are not recorded.
+This shows repeated work, not demand. These tools are self-contained on purpose; making them depend on a PostgreSQL-backed identity server would harm them. The plausible users are the owner's own web products, whose needs are not recorded.
 
 **Assets reused (source of truth §10):** real-database test kits, failpoint testing, HMAC audit chain, append-only triggers, sealed authorization state, format-freezing tests, and the release and verification pipeline. Most existing code is Rust, so with Go (ADR-002) the designs carry over but the code does not. That lowers the ecosystem score.
 
@@ -112,7 +111,7 @@ SCIM is the most valuable enterprise addition, but only if deactivation ends ses
 
 ### 7. Authorization models
 
-Roles, relationships, attributes, context and denials can be combined in one decision, and the theory for errors and unknown values exists (XACML's extended results, Kleene logic). Nothing new needs to be invented. NIST's NGAC is the strongest conceptual ancestor for access graphs and delegation. → [authorization model](../authorization-model.md), [R2 §11](notes/R2-authorization-engines.md)
+Roles, relationships, attributes, context and denials can be combined in one decision, and the theory for errors and unknown values exists (XACML's extended results, Kleene logic). Nothing new needs to be invented. NIST's NGAC is the strongest conceptual ancestor for access graphs and delegation. → [authorization model](../authorization/README.md), [R2 §11](notes/R2-authorization-engines.md)
 
 ### 8. Policy engine comparison
 

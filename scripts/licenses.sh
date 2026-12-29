@@ -3,7 +3,7 @@
 set -eu
 tmp=$(mktemp)
 for os in linux darwin windows; do
-  CGO_ENABLED=0 GOOS=$os go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}|{{.Dir}}{{end}}{{end}}' ./cmd/aegis ./cmd/aegis-saml
+  CGO_ENABLED=0 GOOS=$os go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}|{{.Dir}}{{end}}{{end}}' ./cmd/wardreeve ./cmd/wardreeve-saml
 done | sort -u > "$tmp"
 echo "Go $(go env GOVERSION)|$(go env GOROOT)" >> "$tmp"
 while IFS='|' read -r name dir; do
@@ -18,3 +18,4 @@ while IFS='|' read -r name dir; do
   [ -n "$found" ] || { echo "no license found for $name" >&2; exit 1; }
 done < "$tmp"
 rm "$tmp"
+cat "$(dirname "$0")/../internal/web/licenses.txt"

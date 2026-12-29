@@ -1,4 +1,4 @@
-"""A small application: people sign in with Aegis, and Aegis decides who may see which document. Its
+"""A small application: people sign in with Wardreeve, and Wardreeve decides who may see which document. Its
 settings come from the environment; see ../../README.md. Run: python example/app.py"""
 
 import os
@@ -11,11 +11,11 @@ import uvicorn
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse, RedirectResponse
 
-from aegis_client import Client, Question, Ref, Resource, Subject, TokenError, Tuple
-from aegis_client.fastapi import Access, Authorize, Bearer
+from wardreeve_client import Client, Question, Ref, Resource, Subject, TokenError, Tuple
+from wardreeve_client.fastapi import Access, Authorize, Bearer
 
 ADDRESS = os.environ["APP_ADDRESS"]  # http://localhost:8081
-aegis = Client(os.environ["AEGIS_ISSUER"], client_id=os.environ["AEGIS_CLIENT_ID"], client_secret=os.environ["AEGIS_CLIENT_SECRET"], audience=os.environ["AEGIS_AUDIENCE"])
+wardreeve = Client(os.environ["WARDREEVE_ISSUER"], client_id=os.environ["WARDREEVE_CLIENT_ID"], client_secret=os.environ["WARDREEVE_CLIENT_SECRET"], audience=os.environ["WARDREEVE_AUDIENCE"])
 app = FastAPI()
 
 # Sessions and documents live in memory here; keep them in your database.
@@ -47,7 +47,7 @@ def home(request: Request) -> Response:
 
 @app.get("/login")
 def login() -> Response:
-    url, state = aegis.begin(ADDRESS + "/callback")
+    url, state = wardreeve.begin(ADDRESS + "/callback")
     return begin(RedirectResponse(url, 303), state)
 
 
@@ -57,7 +57,7 @@ def callback(request: Request) -> Response:
     if not hasattr(state, "verifier"):
         raise HTTPException(400, "Please start again.")
     try:
-        who, _ = aegis.finish(state, request.url.query)
+        who, _ = wardreeve.finish(state, request.url.query)
     except Exception as e:
         raise HTTPException(403, "You are not signed in.") from e
     return begin(RedirectResponse("/", 303), who)  # a new key, so that nobody can prepare one
@@ -66,14 +66,14 @@ def callback(request: Request) -> Response:
 @app.get("/logout")
 def logout(request: Request) -> Response:
     sessions.pop(request.cookies.get("session", ""), None)
-    return RedirectResponse(aegis.sign_out_url(ADDRESS + "/"), 303)
+    return RedirectResponse(wardreeve.sign_out_url(ADDRESS + "/"), 303)
 
 
 @app.post("/signed-out")
 def signed_out(logout_token: Annotated[str, Form()]) -> Response:
-    """Aegis says when a session ended elsewhere."""
+    """Wardreeve says when a session ended elsewhere."""
     try:
-        session, subject = aegis.signed_out(logout_token)
+        session, subject = wardreeve.signed_out(logout_token)
     except TokenError:
         raise HTTPException(400) from None
     for key, who in list(sessions.items()):
@@ -84,27 +84,27 @@ def signed_out(logout_token: Annotated[str, Form()]) -> Response:
 
 @app.get("/documents")
 def list_documents(who: Person) -> list[dict[str, str]]:
-    may = aegis.list_objects(Question("read", Resource("docs.document", "*"), principal=who))
+    may = wardreeve.list_objects(Question("read", Resource("docs.document", "*"), principal=who))
     return list(documents.values()) if may.all else [documents[i] for i in may.ids if i in documents]
 
 
 @app.post("/documents", status_code=201)
 def create(who: Person, title: Annotated[str, Form()]) -> dict[str, str]:
     key = str(uuid.uuid4())
-    aegis.write("docs", add=[Tuple(Ref("docs.document", key), "owner", Subject("user", who))])
+    wardreeve.write("docs", add=[Tuple(Ref("docs.document", key), "owner", Subject("user", who))])
     documents[key] = {"title": title}
     return {"id": key}
 
 
 @app.get("/documents/{key}")
 def read(who: Person, key: str) -> dict[str, str] | None:
-    d = aegis.check(Question("read", Resource("docs.document", key), principal=who))
+    d = wardreeve.check(Question("read", Resource("docs.document", key), principal=who))
     if not d.allowed:
         raise HTTPException(403, d.message or "You may not see this.")
     return documents.get(key)
 
 
-may_read = Authorize(Bearer(aegis), "read", lambda r: Resource("docs.document", r.path_params["key"]))
+may_read = Authorize(Bearer(wardreeve), "read", lambda r: Resource("docs.document", r.path_params["key"]))
 
 
 @app.get("/api/documents/{key}")
