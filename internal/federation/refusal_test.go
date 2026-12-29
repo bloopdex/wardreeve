@@ -70,6 +70,9 @@ func TestConnectionSettingsRefused(t *testing.T) {
 	if s.check(&mixed) == nil {
 		t.Error("a directory with an issuer accepted")
 	}
+	if _, err := s.dial(&LDAP{URL: "ldaps://127.0.0.1:1"}); err == nil || !strings.Contains(err.Error(), safehttp.ErrBlocked.Error()) {
+		t.Error("a directory at an inside address:", err)
+	}
 }
 
 func TestAnswersRefused(t *testing.T) {
