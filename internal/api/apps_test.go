@@ -12,6 +12,7 @@ import (
 
 	"github.com/bloopdex/aegis/internal/authz"
 	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/directory"
 	"github.com/google/uuid"
 )
 
@@ -363,4 +364,28 @@ func TestAgents(t *testing.T) {
 	sid := f.login(sp, boss, 2)
 	f.ok(sp, sid, "POST", "/api/v1/applications/docs/clients", m{"client_name": "x", "grant_types": []string{"client_credentials"}, "scopes": []string{"authz.check"}})
 	f.no(sp, sid, "POST", "/api/v1/applications/docs/clients", m{"client_name": "x", "grant_types": []string{"client_credentials"}, "scopes": []string{"authz.sync"}}, 403, "")
+}
+
+// Someone who manages the clients of an application gets no further through them than they are themselves.
+func TestClientAuthority(t *testing.T) {
+	f := setup(t)
+	sp, docs := &f.acme, "/api/v1/applications/docs/clients"
+	f.ok(sp, sp.ownerSID, "PUT", "/api/v1/roles/client_admin", m{"description": "", "permissions": []string{"application:clients.write"}, "includes": []string{}})
+	keeper := f.person(sp, "keeper")
+	f.assign(sp, keeper, "client_admin", authz.Ref{Type: "application", ID: sp.app.ID.String()})
+	sid := f.login(sp, keeper, 2)
+	service := func(scopes ...string) m {
+		return m{"client_name": "x", "grant_types": []string{"client_credentials"}, "scopes": scopes}
+	}
+	id := f.ok(sp, sid, "POST", docs, service()).str("client_id")
+	for _, scope := range []string{"authz.check", "authz.write", "admin"} {
+		f.no(sp, sid, "POST", docs, service(scope), 403, "")
+		f.no(sp, sid, "PATCH", docs+"/"+id, m{"settings": m{"scopes": []string{scope}}}, 403, "")
+	}
+	f.ok(sp, sid, "POST", docs+"/"+id+"/secret", m{"overlap_minutes": 0})
+	// Once its account may do more, its secret is worth more than its keeper.
+	account := f.ok(sp, sp.ownerSID, "GET", docs+"/"+id, nil).str("service_account_id")
+	f.assign(sp, directory.User{ID: uuid.MustParse(account)}, "auditor", sp.tenant())
+	f.no(sp, sid, "POST", docs+"/"+id+"/secret", m{"overlap_minutes": 0}, 403, "")
+	f.no(sp, sid, "PATCH", docs+"/"+id, m{"settings": m{"client_name": "y"}}, 403, "")
 }
