@@ -1,0 +1,9 @@
+[package]
+name = "exp04"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+argon2 = "=0.6.0"
+aws-lc-rs = { version = "1", features = ["prebuilt-nasm"] }

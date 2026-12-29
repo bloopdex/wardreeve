@@ -1,0 +1,21 @@
+tuples: 990029
+== PostgreSQL 18.7 (loaded in 19s)
+  one query per node  ms p50    5.03 p95    6.84 p99    7.81 | allow 483/1000, disagreements 0 | deep 7.8 ok=true | wide 190.8 ok=true | big 0.4 ok=true
+  batched BFS         ms p50    1.92 p95    2.81 p99    3.19 | allow 483/1000, disagreements 0 | deep 7.0 ok=true | wide 2.4 ok=true | big 0.3 ok=true
+  recursive CTE       ms p50    0.34 p95    0.46 p99    0.50 | allow 483/1000, disagreements 0 | deep 0.4 ok=true | wide 4.5 ok=true | big 0.2 ok=true
+== MySQL 8.4.13 (loaded in 19s)
+  one query per node  ms p50    4.99 p95    6.76 p99    8.13 | allow 483/1000, disagreements 0 | deep 6.9 ok=true | wide 184.9 ok=true | big 0.3 ok=true
+  batched BFS         ms p50    1.97 p95    2.79 p99    3.06 | allow 483/1000, disagreements 0 | deep 6.3 ok=true | wide 7.8 ok=true | big 0.4 ok=true
+  recursive CTE       ms p50    0.47 p95    0.55 p99    0.60 | allow 483/1000, disagreements 0 | deep 0.5 ok=true | wide 3.4 ok=true | big 0.3 ok=true
+== MariaDB 11.8.10 (loaded in 6s)
+  one query per node  ms p50    3.95 p95    5.28 p99    5.79 | allow 483/1000, disagreements 0 | deep 5.2 ok=true | wide 156.3 ok=true | big 0.3 ok=true
+  batched BFS         ms p50    1.68 p95    2.41 p99    2.81 | allow 483/1000, disagreements 0 | deep 5.2 ok=true | wide 6.0 ok=true | big 0.3 ok=true
+  recursive CTE       ms p50    0.42 p95    0.50 p99    0.54 | allow 483/1000, disagreements 0 | deep 0.4 ok=true | wide 2.5 ok=true | big 0.3 ok=true
+== CockroachDB 26.4.3 (1 node) (loaded in 23s)
+  one query per node  ms p50   14.69 p95   19.93 p99   22.34 | allow 483/1000, disagreements 0 | deep 18.1 ok=true | wide 509.6 ok=true | big 1.1 ok=true
+  batched BFS         ms p50    6.19 p95   18.43 p99   19.47 | allow 483/1000, disagreements 0 | deep 18.3 ok=true | wide 109.6 ok=true | big 1.1 ok=true
+  recursive CTE       ms p50   15.35 p95   17.18 p99   18.16 | allow 483/1000, disagreements 0 | deep 30.9 ok=true | wide 32.7 ok=true | big 23.2 ok=true
+== SQLite (modernc) (loaded in 12s)
+  one query per node  ms p50    0.80 p95    1.06 p99    1.25 | allow 483/1000, disagreements 0 | deep 1.0 ok=true | wide 31.0 ok=true | big 0.1 ok=true
+  batched BFS         ms p50    0.37 p95    0.54 p99    0.66 | allow 483/1000, disagreements 0 | deep 1.1 ok=true | wide 2.8 ok=true | big 0.1 ok=true
+  recursive CTE       ms p50    0.30 p95    0.39 p99    0.58 | allow 483/1000, disagreements 0 | deep 0.3 ok=true | wide 3.5 ok=true | big 0.2 ok=true

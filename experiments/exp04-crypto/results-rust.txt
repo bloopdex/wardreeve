@@ -1,0 +1,9 @@
+argon2id m=19MiB t=2 p=1           p50   14725.0 us  p95   15272.6 us
+argon2id m=46MiB t=1 p=1           p50   21730.6 us  p95   22756.8 us
+argon2id m=64MiB t=3 p=1           p50   79611.3 us  p95   81387.2 us
+RS256 sign (2048)                  p50     430.8 us  p95     506.3 us
+RS256 verify                       p50      15.6 us  p95      17.8 us
+ES256 sign                         p50      15.9 us  p95      18.3 us
+ES256 verify                       p50      41.9 us  p95      47.1 us
+EdDSA sign                         p50      37.1 us  p95      42.1 us
+EdDSA verify                       p50     134.0 us  p95     153.5 us

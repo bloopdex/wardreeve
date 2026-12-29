@@ -1,0 +1,11 @@
+Part 1: every interleaving, horizon 8 ticks, TTL 2, max age 3, link may drop at any time
+  ttl cache over primary      states  6840  STALE ALLOW up to 1 ticks after the revoke
+  local copy, push only       states  6840  STALE ALLOW up to 8 ticks after the revoke (= horizon, unbounded)
+  local copy, max age         states  6840  STALE ALLOW up to 3 ticks after the revoke
+  local copy, caller's token  states  6840  no stale Allow reachable
+  read primary                states  6840  no stale Allow reachable
+  restore from backup, counter only     : evaluator believes it is current but holds different data
+  restore from backup, epoch + counter  : mismatch detected, evaluator reloads
+Part 2: combining rule over all policy outcomes up to 4 policies
+  plain Cedar rule : {'sets': 210, 'order_dependent': 0, 'adding_forbid_grants': 0, 'allow_despite_errored_forbid': 21, 'error_turns_refusal_into_allow': 21, 'no_policies': 'deny'}
+  strict combiner  : {'sets': 210, 'order_dependent': 0, 'adding_forbid_grants': 0, 'allow_despite_errored_forbid': 0, 'error_turns_refusal_into_allow': 0, 'no_policies': 'deny'}

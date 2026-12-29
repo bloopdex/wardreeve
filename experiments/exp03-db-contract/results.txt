@@ -1,0 +1,40 @@
+== PostgreSQL 18.7
+  code race       read-then-write: 39/40 rounds redeemed twice (worst 16); conditional UPDATE: 0/40 rounds redeemed twice (worst 1); 
+  last admin      default isolation: 30/30 orgs left with no admin, 0 aborts; serializable: 0/30 orgs left with no admin, 30 aborts; 
+  collation       default column compares exactly
+  change feed     reader tailing by sequence id skipped 1 committed row(s)
+  DDL             CREATE TABLE rolls back
+  RLS             app role, no tenant set: sees 0/2 rows, cross-tenant insert refused=true; app role, tenant 1: sees 1/2 rows, cross-tenant insert refused=true; superuser: sees 2/2 rows, cross-tenant insert refused=false
+  revision write  1 tenant(s): 2173 tx/s, 0 failed; 32 tenant(s): 24438 tx/s, 0 failed; 
+== MySQL 8.4.13
+  code race       read-then-write: 40/40 rounds redeemed twice (worst 16); conditional UPDATE: 0/40 rounds redeemed twice (worst 1); 
+  last admin      default isolation: 30/30 orgs left with no admin, 0 aborts; serializable: 0/30 orgs left with no admin, 30 aborts; 
+  collation       default column treats "Admin" = "admin", "ádmin" = "admin"
+  change feed     reader tailing by sequence id skipped 1 committed row(s)
+  DDL             CREATE TABLE survives ROLLBACK
+  RLS             not available
+  revision write  1 tenant(s): 331 tx/s, 0 failed; 32 tenant(s): 4400 tx/s, 0 failed; 
+== MariaDB 11.8.10
+  code race       read-then-write: 0/40 rounds redeemed twice (worst 1); conditional UPDATE: 0/40 rounds redeemed twice (worst 1); 
+  last admin      default isolation: 30/30 orgs left with no admin, 0 aborts; serializable: 0/30 orgs left with no admin, 30 aborts; 
+  collation       default column treats "Admin" = "admin", "ádmin" = "admin", "admin " = "admin"
+  change feed     reader tailing by sequence id skipped 1 committed row(s)
+  DDL             CREATE TABLE survives ROLLBACK
+  RLS             not available
+  revision write  1 tenant(s): 2393 tx/s, 0 failed; 32 tenant(s): 11294 tx/s, 0 failed; 
+== CockroachDB 26.4.3 (1 node)
+  code race       read-then-write: 0/40 rounds redeemed twice (worst 1); conditional UPDATE: 0/40 rounds redeemed twice (worst 1); 
+  last admin      default isolation: 0/30 orgs left with no admin, 30 aborts; serializable: 0/30 orgs left with no admin, 30 aborts; 
+  collation       default column compares exactly
+  change feed     reader blocked behind the open writer: timeout: context deadline exceeded
+  DDL             CREATE TABLE survives ROLLBACK
+  RLS             app role, no tenant set: sees 0/2 rows, cross-tenant insert refused=true; app role, tenant 1: sees 1/2 rows, cross-tenant insert refused=true; superuser: sees 1/2 rows, cross-tenant insert refused=true
+  revision write  1 tenant(s): 521 tx/s, 0 failed; 32 tenant(s): 7513 tx/s, 0 failed; 
+== SQLite (modernc, WAL)
+  code race       read-then-write: 0/40 rounds redeemed twice (worst 1); conditional UPDATE: 0/40 rounds redeemed twice (worst 1); 
+  last admin      default isolation: 0/30 orgs left with no admin, 30 aborts; immediate: 0/30 orgs left with no admin, 0 aborts; 
+  collation       default column compares exactly
+  change feed     single writer: allocation order is commit order
+  DDL             CREATE TABLE rolls back
+  RLS             not available
+  revision write  1 tenant(s): 695 tx/s, 17 failed; 32 tenant(s): 674 tx/s, 20 failed; 

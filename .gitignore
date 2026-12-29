@@ -1,0 +1,8 @@
+/.dev/
+/dist/
+/aegis
+/aegis.exe
+*.test
+*.out
+node_modules/
+__pycache__/

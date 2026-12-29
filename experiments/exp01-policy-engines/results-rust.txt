@@ -1,0 +1,7 @@
+strict validation passed: true
+cases 5000 mismatches 0 policy errors 0
+eval only  us p50 4.6 p95 6.0 p99 7.7
+json slice+eval us p50 73.0 p95 92.5 p99 107.0
+probe: slice missing legalHold, schema-checked load -> REJECTED
+probe: same slice, no schema check -> Cedar says Allow, errors: ["error while evaluating policy `policy1`: `Document::\"d187\"` does not have the attribute `legalHold`"]
+probe: strict combiner -> INDETERMINATE => deny

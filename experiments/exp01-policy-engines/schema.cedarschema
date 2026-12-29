@@ -1,0 +1,4 @@
+entity Group in [Group];
+entity User in [Group] { tenant: String, department: String };
+entity Document { tenant: String, department: String, state: String, amount: Long, legalHold: Bool, submitter: User, viewers: Group };
+action approve appliesTo { principal: User, resource: Document, context: { aal: Long, approvals: Long, deviceTrusted: Bool } };

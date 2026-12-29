@@ -1,0 +1,7 @@
+publish-time check  reference policy             accepted
+publish-time check  misspelled attribute         rejected: for policy `policy0`, attribute `legalHodl` on entity type `Document` not found
+publish-time check  wrong type                   rejected: the types Long and String are not compatible
+publish-time check  possible overflow            accepted
+runtime input check off  mismatches 0/5000  us p50 3.4 p95 8.3 p99 15.2 | missing legalHold -> indeterminate (forbid errored)
+runtime input check on   mismatches 0/5000  us p50 4.6 p95 10.4 p99 17.6 | missing legalHold -> indeterminate (input rejected)
+overflowing forbid on valid input: plain Cedar -> allow, strict combiner -> indeterminate (forbid errored)

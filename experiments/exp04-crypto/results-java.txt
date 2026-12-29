@@ -1,0 +1,7 @@
+Argon2 in JDK providers: false
+RS256 sign                         p50     767.9 us  p95     798.5 us
+RS256 verify                       p50      26.5 us  p95      26.9 us
+ES256 sign                         p50     137.0 us  p95     144.7 us
+ES256 verify                       p50     449.0 us  p95     462.3 us
+EdDSA sign                         p50     505.2 us  p95     529.4 us
+EdDSA verify                       p50     509.5 us  p95     536.4 us

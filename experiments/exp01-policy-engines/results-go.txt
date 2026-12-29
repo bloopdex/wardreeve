@@ -1,0 +1,11 @@
+cedar-go 1.9.5 (json+eval)         mismatches 0/5000   us p50    20.4  p95    28.7  p99    47.1
+   probe missing legalHold: allow (errors: 1)
+wazero: compile module 1.175s, instantiate+load policy 3.561ms, linear memory 2816 KiB
+Rust Cedar 4.16 in wazero (json+eval) mismatches 0/5000   us p50   159.6  p95   217.7  p99   292.3
+   probe missing legalHold: rejected | linear memory after run 2816 KiB
+OPA 1.23.3 library (map input)     mismatches 0/5000   us p50    15.1  p95    24.2  p99    51.3
+   probe missing legalHold: allow
+Casbin 2.135 (own role graph)      mismatches 0/5000   us p50     9.2  p95    10.8  p99    15.6
+   probe missing legalHold: error: No method or field 'legalHold' present on parameter 'r_obj'
+OpenFGA 1.23.1 (loopback HTTP, memory) mismatches 0/5000   us p50   619.2  p95  1307.6  p99  1905.8
+   tuples: 1862  probe missing legalHold: error 400 validation_error

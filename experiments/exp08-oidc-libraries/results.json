@@ -1,0 +1,66 @@
+[
+  {
+    "Library": "zitadel/oidc",
+    "Storage": "library's example storage",
+    "Rounds": 20,
+    "Parallel": 32,
+    "RoundsWithDoubleRedemption": 20,
+    "MaxSuccesses": 27,
+    "MinSuccesses": 5,
+    "SequentialReplay": "200 then 400 invalid_grant",
+    "WrongVerifier": "400 invalid_grant",
+    "NoChallenge": "code issued; redeem without verifier → 400 invalid_request",
+    "IssParam": "false",
+    "PKCEMethods": [
+      "S256"
+    ]
+  },
+  {
+    "Library": "zitadel/oidc",
+    "Storage": "consume-on-read storage",
+    "Rounds": 20,
+    "Parallel": 32,
+    "RoundsWithDoubleRedemption": 0,
+    "MaxSuccesses": 1,
+    "MinSuccesses": 1,
+    "SequentialReplay": "200 then 400 invalid_grant",
+    "WrongVerifier": "400 invalid_grant",
+    "NoChallenge": "code issued; redeem without verifier → 400 invalid_request",
+    "IssParam": "false",
+    "PKCEMethods": [
+      "S256"
+    ]
+  },
+  {
+    "Library": "luikyv/go-oidc",
+    "Storage": "library's default in-memory storage",
+    "Rounds": 20,
+    "Parallel": 32,
+    "RoundsWithDoubleRedemption": 5,
+    "MaxSuccesses": 3,
+    "MinSuccesses": 1,
+    "SequentialReplay": "200 then 400 invalid_grant",
+    "WrongVerifier": "400 invalid_grant",
+    "NoChallenge": "refused at authorization: invalid_request",
+    "IssParam": "true",
+    "PKCEMethods": [
+      "S256"
+    ]
+  },
+  {
+    "Library": "luikyv/go-oidc",
+    "Storage": "compare-and-set storage",
+    "Rounds": 20,
+    "Parallel": 32,
+    "RoundsWithDoubleRedemption": 0,
+    "MaxSuccesses": 1,
+    "MinSuccesses": 1,
+    "SequentialReplay": "200 then 400 invalid_grant",
+    "WrongVerifier": "400 invalid_grant",
+    "NoChallenge": "refused at authorization: invalid_request",
+    "IssParam": "true",
+    "PKCEMethods": [
+      "S256"
+    ]
+  }
+]

@@ -1,0 +1,11 @@
+argon2id m=19MiB t=2 p=1           p50   16679.2 us  p95   18255.1 us
+argon2id m=46MiB t=1 p=1           p50   21333.1 us  p95   22724.1 us
+argon2id m=64MiB t=3 p=1           p50   85605.3 us  p95   87815.9 us
+argon2id m=64MiB t=3 p=4           p50   28471.1 us  p95   30785.5 us
+argon2id 19MiB/2/1, 16 threads: 275 hashes/s
+RS256 sign (2048)                  p50     649.7 us  p95     691.0 us
+RS256 verify                       p50      21.2 us  p95      22.8 us
+ES256 sign                         p50      28.2 us  p95      32.9 us
+ES256 verify                       p50      58.3 us  p95      62.6 us
+EdDSA sign                         p50      16.1 us  p95      16.8 us
+EdDSA verify                       p50      35.8 us  p95      38.3 us
