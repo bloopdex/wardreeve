@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/bloopdex/wardreeve/client"
 	"github.com/bloopdex/wardreeve/internal/authn"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -294,7 +296,49 @@ func TestLoad(t *testing.T) {
 	if bad > 0 {
 		t.Errorf("sessions: %d errors", bad)
 	}
+
+	// What the console asks for, by somebody who may see everything.
+	for _, path := range []string{"overview", "status", "users?search=u123", "sessions", "audit", "analysis"} {
+		var took []time.Duration
+		for range 20 {
+			start := time.Now()
+			olga.do("acme", "GET", "/api/v1/"+path, nil, nil)
+			took = append(took, time.Since(start))
+		}
+		slices.Sort(took)
+		t.Logf("| console: %s, one after the other | | %s | %s | | |", path, at(took, 50), at(took, 95))
+	}
+	// Passwords alone, without a queue of others.
+	took, bad = constant(t.Context(), 5, time.Duration(seconds)*time.Second, func(context.Context) error {
+		p := i.person()
+		p.http.Transport = pool
+		p.open("/t/acme/login").submit(`name="password"`, "login", fmt.Sprintf("u%d", 10+next.Add(1)%90), "password", password)
+		if p.at.Path != "/t/acme/console/" {
+			return errors.New(p.at.Path)
+		}
+		return nil
+	})
+	t.Logf("| sign-in with a password: page, form, session | 5 | %s | %s | %s | %d |", at(took, 50), at(took, 95), at(took, 99), bad)
+
 	t.Logf("peak memory of the servers: %s before the load, %s after it", idle, memory())
+
+	// How long a backup takes, and how long until the service is back from it.
+	if have, _ := exec.Command("pg_restore", "--version").Output(); strings.Contains(string(have), " 18.") {
+		file := filepath.Join(t.TempDir(), "backup.dump")
+		start := time.Now()
+		i.must("backup", file)
+		t.Logf("backup: %v", time.Since(start).Round(100*time.Millisecond))
+		name := "wardreeve_restored_" + fmt.Sprint(time.Now().Unix())
+		if _, err := c.Exec(t.Context(), "CREATE DATABASE "+name); err != nil {
+			t.Fatal(err)
+		}
+		defer c.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
+		t.Setenv("WARDREEVE_DATABASE_URL", testkit.URL(name))
+		start = time.Now()
+		i.must("restore", file)
+		s, _ := os.Stat(file)
+		t.Logf("restore of %d MiB until a server may start: %v", s.Size()>>20, time.Since(start).Round(100*time.Millisecond))
+	}
 }
 
 func constant(ctx context.Context, rate int, span time.Duration, run func(context.Context) error) (took []time.Duration, bad int) {
