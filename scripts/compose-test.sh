@@ -37,6 +37,7 @@ docker compose run --rm aegis restored
 docker compose up -d --wait
 want "$(page /t/acme/.well-known/openid-configuration conf2.json)" 200 "discovery after the restore"
 cmp conf.json conf2.json
-want "$(page "${link#https://localhost}")" 200 "invitation after the restore"
+grep -q "error" <(curl -sk "$link") || { echo "a link from before the backup still works" >&2; exit 1; }
+docker compose exec -T aegis /aegis tenant owner acme anna | grep -q "https://localhost/t/acme/link?token="
 docker compose exec -T aegis /aegis doctor
 echo "compose test passed"

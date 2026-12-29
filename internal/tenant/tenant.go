@@ -247,18 +247,6 @@ func SetStatus(ctx context.Context, d *db.DB, id uuid.UUID, status string) error
 	})
 }
 
-// NewEpoch must run after a restore from backup: revisions repeat, so old consistency tokens and
-// remote copies must stop being accepted.
-func NewEpoch(ctx context.Context, d *db.DB) (int64, error) {
-	var n int64
-	err := d.InPlatform(ctx, func(tx pgx.Tx) error {
-		c, err := tx.Exec(ctx, `UPDATE tenants SET epoch = epoch + 1`)
-		n = c.RowsAffected()
-		return err
-	})
-	return n, err
-}
-
 // Domain is a host name of a tenant. It is used only after its owner has proved control in DNS.
 type Domain struct {
 	Host       string     `json:"host"`

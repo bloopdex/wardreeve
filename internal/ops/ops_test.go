@@ -455,3 +455,38 @@ func TestAddOwner(t *testing.T) {
 		t.Error("the first owner's link is lost")
 	}
 }
+
+// T39: what a backup would bring back to life does not come back.
+func TestRestored(t *testing.T) {
+	f := setup(t)
+	a, b := f.tenant("acme", "olga@acme.test"), f.tenant("other", "olga@other.test") // both owners have an invitation
+	_, sid := f.fill(a)
+	was := map[uuid.UUID]string{}
+	for _, x := range []CreatedTenant{a, b} {
+		f.in(x.ID, func(tx *db.Tx) (err error) { was[x.ID], err = authz.Revisions(f.ctx, tx); return err })
+	}
+	n, err := Restored(f.ctx, f.d)
+	f.ok(err)
+	if n != 2 {
+		t.Error("tenants:", n)
+	}
+	for _, x := range []CreatedTenant{a, b} {
+		f.in(x.ID, func(tx *db.Tx) error {
+			var rows int
+			if err := tx.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM sessions WHERE tenant_id = $1) + (SELECT count(*) FROM one_time_tokens WHERE tenant_id = $1) + (SELECT count(*) FROM outbox WHERE tenant_id = $1 AND kind = 'email')`, tx.Tenant).Scan(&rows); err != nil || rows != 0 {
+				t.Error(x.Slug, "still has", rows, err)
+			}
+			now, err := authz.Revisions(f.ctx, tx)
+			if err != nil || authz.AtLeast(now, was[x.ID]) {
+				t.Error("an old consistency token is accepted:", was[x.ID], now, err)
+			}
+			return nil
+		})
+	}
+	f.in(a.ID, func(tx *db.Tx) error {
+		if _, err := session.Get(f.ctx, tx, sid); err != db.ErrNotFound {
+			t.Error("a session from the backup works:", err)
+		}
+		return nil
+	})
+}

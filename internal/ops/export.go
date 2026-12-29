@@ -14,6 +14,7 @@ import (
 	"github.com/bloopdex/aegis/internal/audit"
 	"github.com/bloopdex/aegis/internal/db"
 	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/aegis/internal/tenant"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -249,4 +250,30 @@ func reseal(ctx context.Context, tx *db.Tx, box *secret.Box, onlyCheck bool) (n 
 		}
 	}
 	return n, nil
+}
+
+// Restored must run after a restore from backup. Revisions repeat, so old consistency tokens and remote
+// copies must stop being accepted; and the backup holds sessions, tokens and links that were ended or
+// used after it was made. People sign in again, as after a move.
+func Restored(ctx context.Context, d *db.DB) (int, error) {
+	ts, err := tenant.List(ctx, d)
+	for _, t := range ts {
+		if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) error {
+			for _, q := range []string{
+				`UPDATE tenants SET epoch = epoch + 1 WHERE id = $1`,
+				`DELETE FROM access_tokens WHERE tenant_id = $1`, `DELETE FROM refresh_tokens WHERE tenant_id = $1`, `DELETE FROM auth_codes WHERE tenant_id = $1`,
+				`DELETE FROM device_codes WHERE tenant_id = $1`, `DELETE FROM pushed_requests WHERE tenant_id = $1`, `DELETE FROM login_flows WHERE tenant_id = $1`,
+				`DELETE FROM grants WHERE tenant_id = $1`, `DELETE FROM sessions WHERE tenant_id = $1`, `DELETE FROM one_time_tokens WHERE tenant_id = $1`,
+				`DELETE FROM outbox WHERE tenant_id = $1 AND kind IN ('email', 'sms') AND done_at IS NULL`, // the links in them are gone
+			} {
+				if _, err := tx.Exec(ctx, q, tx.Tenant); err != nil {
+					return err
+				}
+			}
+			return audit.Record(ctx, tx, audit.Event{Type: "tenant.restored", Target: "tenant:" + tx.Tenant.String()})
+		}); err != nil {
+			return 0, fmt.Errorf("tenant %s: %w", t.Slug, err)
+		}
+	}
+	return len(ts), err
 }

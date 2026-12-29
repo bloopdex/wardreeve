@@ -69,7 +69,7 @@ func init() {
 		"config":      {"", "List every setting", printSettings},
 		"genkey":      {"", "Make a master key", func(context.Context, []string) error { fmt.Println(secret.NewKey()); return nil }},
 		"rekey":       {"", "Encrypt all secrets under the first master key", rekey},
-		"restored":    {"", "Must run after restoring a backup: makes older consistency tokens and copies invalid", restored},
+		"restored":    {"", "Must run after restoring a backup: ends sessions, tokens, links and remote copies from before it", restored},
 		"tenant":      {"list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | export SLUG [--secrets] | import", "Manage tenants on this server", tenants},
 		"audit":       {"verify SLUG [--checkpoint FILE]", "Prove that nobody changed the audit log", verifyAudit},
 		"version":     {"", "Print the version", func(context.Context, []string) error { fmt.Println(versionText()); return nil }},
@@ -413,9 +413,9 @@ func restored(ctx context.Context, args []string) error {
 		return err
 	}
 	defer a.Close()
-	n, err := tenant.NewEpoch(ctx, a.DB)
+	n, err := ops.Restored(system(ctx), a.DB)
 	if err == nil {
-		fmt.Printf("%d tenants: consistency tokens and remote copies from before the backup are no longer accepted.\n", n)
+		fmt.Printf("%d tenants: sessions, tokens, links and remote copies from before the backup are no longer accepted. People sign in again.\n", n)
 	}
 	return err
 }
