@@ -181,6 +181,7 @@ func (s *screen) clean(where string) {
 
 func (s *screen) accessible(where string) {
 	s.Helper()
+	s.js("scrolled to the top", `scrollTo({ top: 0, behavior: 'instant' }); return scrollY === 0;`) // elsewhere the bar covers what is about to leave
 	found, err := chromedp.Run(s.ctx, chromedp.Evaluate[string](s.axe+`;Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))).then(() => axe.run({runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']}).then(r => r.violations.map(v => v.id + ': ' + v.help + '\n' + v.nodes.slice(0, 3).map(n => '    ' + n.html.slice(0, 200) + '\n      ' + n.failureSummary).join('\n')).join('\n')))`, chromedp.EvalAwaitPromise))
 	if err != nil {
 		s.Fatal(where, err)
@@ -515,6 +516,9 @@ func TestConsoleTrouble(t *testing.T) {
 	b.sees("The answer changes from allow to deny")
 	b.js("the notices are gone", `return !document.querySelector('#toast p');`) // they may cover a button for five seconds
 	b.clean("a version tried")
+	b.js("the focus is not under the bar", `const e = [...document.querySelectorAll('button')].find(x => x.textContent === 'Try a question');
+		scrollBy({ top: e.getBoundingClientRect().top - 5, behavior: 'instant' }); e.focus();
+		return e.getBoundingClientRect().top >= document.querySelector('#top').getBoundingClientRect().bottom;`)
 	b.open("apps/docs/policies/2")
 	b.click("Discard")
 	b.click("Remove")
