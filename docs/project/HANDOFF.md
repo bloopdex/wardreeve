@@ -68,4 +68,4 @@ They are `internal` on purpose: copy them, or move them to a module of their own
 
 | Version | Date | What | Checked |
 |---|---|---|---|
-| 1.0.0-beta.1 | 2026-12-29 | First release, on the private repository | See the release's pipeline |
+| 1.0.0-beta.1 | 2026-12-29 | First release, on the private repository | All tests on Linux, Windows and macOS, Keycloak, the conformance suite (240 passed, 16 for review, 12 skipped, 4 warnings), Compose and Kubernetes; then downloaded and tried on four systems, and the image: [run 52538162080](https://github.com/bloopdex/aegis/actions/runs/52538162080) |
