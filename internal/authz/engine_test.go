@@ -136,7 +136,7 @@ func TestCompileFindsMistakes(t *testing.T) {
 		"unguarded optional": {`forbid(principal, action, resource is document) when { resource.locked };`, "locked"},
 		"unknown action":     {`permit(principal, action == Action::"burn", resource);`, ""},
 		"unknown obligation": {`@obligation("maskfields x") permit(principal, action, resource);`, "maskfields"},
-		"obligation number":  {`@obligation("require_aal 9") permit(principal, action, resource);`, "between 1 and 3"},
+		"obligation number":  {`@obligation("require_aal 9") permit(principal, action, resource);`, "between 1 and 2"},
 		"unknown annotation": {`@obligations("audit") permit(principal, action, resource);`, "@obligations"},
 		"duplicate":          {`@id("a") permit(principal, action, resource); @id("a") permit(principal, action, resource);`, "twice"},
 		"reserved":           {`@id("sys.grant") permit(principal, action, resource);`, "sys."},
@@ -188,9 +188,9 @@ func TestFailingForbidRefuses(t *testing.T) {
 }
 
 func TestCombineObligationsIsOrderFree(t *testing.T) {
-	pool := []string{"mask_fields a,b", "mask_fields c", "limit_fields a,b,c", "limit_fields b,c,d", "require_aal 1", "require_aal 3", "reauthenticate 60", "reauthenticate 600",
+	pool := []string{"mask_fields a,b", "mask_fields c", "limit_fields a,b,c", "limit_fields b,c,d", "require_aal 1", "require_aal 2", "reauthenticate 60", "reauthenticate 600",
 		"rate 5/60", "rate 100/3600", "expires_in 60", "expires_in 5", "no_export", "x_watermark blue", "x_watermark red"}
-	want := "expires_in 5|limit_fields b,c|mask_fields a,b,c|no_export|rate 100/3600|rate 5/60|reauthenticate 60|require_aal 3|x_watermark blue|x_watermark red"
+	want := "expires_in 5|limit_fields b,c|mask_fields a,b,c|no_export|rate 100/3600|rate 5/60|reauthenticate 60|require_aal 2|x_watermark blue|x_watermark red"
 	for range 200 {
 		rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
 		all, err := parseObligations(strings.Join(append(pool, pool[:3]...), "; "))

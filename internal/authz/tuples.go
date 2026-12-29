@@ -140,7 +140,7 @@ func (e *Engine) Write(ctx context.Context, tx *db.Tx, app string, add, remove [
 		// Joining a group gives its roles; so does making someone its manager.
 		for _, t := range slices.Concat(add, remove) {
 			if t.Object.Type == "group" {
-				if err := e.mayPass(ctx, tx, Node{t.Object, t.Relation}, t.ExpiresAt); err != nil {
+				if err := e.MayPass(ctx, tx, Node{t.Object, t.Relation}, t.ExpiresAt); err != nil {
 					return err
 				}
 			}
@@ -190,7 +190,7 @@ func (e *Engine) exists(ctx context.Context, tx *db.Tx, t Tuple) error {
 		var err error
 		switch r.Type {
 		case "user":
-			err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND id = $2::uuid AND status <> 'deleted')`, tx.Tenant, r.ID).Scan(&ok)
+			err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND id = $2::uuid)`, tx.Tenant, r.ID).Scan(&ok)
 		case "group":
 			err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM groups WHERE tenant_id = $1 AND id = $2::uuid)`, tx.Tenant, r.ID).Scan(&ok)
 		case "application":

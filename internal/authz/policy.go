@@ -56,7 +56,7 @@ func parseObligations(s string) ([]Obligation, error) {
 		var err error
 		switch {
 		case kind == "require_aal":
-			err = number(3)
+			err = number(2)
 		case kind == "require_approval":
 			err = number(10)
 		case kind == "reauthenticate", kind == "expires_in":

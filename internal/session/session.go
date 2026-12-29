@@ -1,0 +1,142 @@
+// Package session keeps sign-in sessions on the server. A cookie holds only a random token.
+package session
+
+import (
+	"context"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/google/uuid"
+)
+
+type Session struct {
+	ID         uuid.UUID  `json:"id"`
+	UserID     uuid.UUID  `json:"user_id"`
+	AMR        []string   `json:"amr"`
+	AAL        int        `json:"aal"`
+	Risk       int        `json:"risk"`
+	AuthTime   time.Time  `json:"auth_time"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastSeenAt time.Time  `json:"last_seen_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	IP         string     `json:"ip"`
+	UserAgent  string     `json:"user_agent"`
+	Connection *uuid.UUID `json:"connection_id,omitempty"`
+}
+
+const columns = `s.id, s.user_id, s.amr, s.aal, s.risk, s.auth_time, s.created_at, s.last_seen_at, s.expires_at, s.ip, s.user_agent, s.connection_id AS connection`
+
+// Valid is the condition under which a session counts. Every reader uses it.
+const Valid = `s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(secs => s.idle_seconds) AND u.status = 'active'`
+
+// New describes a finished sign-in.
+type New struct {
+	UserID     uuid.UUID
+	AMR        []string
+	AAL        int
+	Risk       int
+	Idle, Max  time.Duration
+	Concurrent int // 0: no limit
+	Connection *uuid.UUID
+}
+
+// Create starts a session and returns its token. Every sign-in and step-up makes a new token, so
+// one planted before is worthless (SE-01).
+func Create(ctx context.Context, tx *db.Tx, n New) (Session, string, error) {
+	token := secret.Token()
+	s, err := db.One[Session](ctx, tx, `INSERT INTO sessions AS s (tenant_id, hash, user_id, amr, aal, risk, idle_seconds, expires_at, ip, user_agent, connection_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+columns, tx.Tenant, secret.Hash(token), n.UserID, n.AMR, n.AAL, n.Risk, int(n.Idle/time.Second),
+		time.Now().Add(n.Max), audit.IP(ctx), truncate(audit.Agent(ctx), 300), n.Connection)
+	if err != nil {
+		return s, "", err
+	}
+	if n.Concurrent > 0 {
+		old, err := db.Column[uuid.UUID](ctx, tx, `SELECT s.id FROM sessions s JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
+			WHERE s.tenant_id = $1 AND s.user_id = $2 AND `+Valid+` ORDER BY s.created_at DESC, s.id DESC OFFSET $3`, tx.Tenant, n.UserID, n.Concurrent)
+		if err != nil {
+			return s, "", err
+		}
+		if err := End(ctx, tx, "limit", old...); err != nil {
+			return s, "", err
+		}
+	}
+	return s, token, nil
+}
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// Get returns the session of a token, or db.ErrNotFound. It moves the idle limit, at most once a minute.
+func Get(ctx context.Context, tx *db.Tx, token string) (Session, error) {
+	s, err := db.One[Session](ctx, tx, `SELECT `+columns+` FROM sessions s JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
+		WHERE s.tenant_id = $1 AND s.hash = $2 AND `+Valid, tx.Tenant, secret.Hash(token))
+	if err == nil && time.Since(s.LastSeenAt) > time.Minute {
+		_, err = tx.Exec(ctx, `UPDATE sessions SET last_seen_at = now() WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL`, tx.Tenant, s.ID)
+	}
+	return s, err
+}
+
+// List returns a user's current sessions.
+func List(ctx context.Context, tx *db.Tx, user uuid.UUID) ([]Session, error) {
+	return db.All[Session](ctx, tx, `SELECT `+columns+` FROM sessions s JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
+		WHERE s.tenant_id = $1 AND s.user_id = $2 AND `+Valid+` ORDER BY s.last_seen_at DESC`, tx.Tenant, user)
+}
+
+// End revokes sessions with every token that came from them, and queues back-channel sign-out for
+// the clients that asked for it (OA-09). Offline grants survive an ordinary sign-out.
+func End(ctx context.Context, tx *db.Tx, why string, ids ...uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	ended, err := db.All[struct{ ID, UserID uuid.UUID }](ctx, tx, `UPDATE sessions SET revoked_at = now() WHERE tenant_id = $1 AND id = ANY($2) AND revoked_at IS NULL RETURNING id, user_id`, tx.Tenant, ids)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO outbox (tenant_id, kind, target, payload)
+		SELECT DISTINCT g.tenant_id, 'logout', g.client_id, jsonb_build_object('sub', g.user_id, 'sid', g.session_id)
+		FROM grants g JOIN clients c ON c.tenant_id = g.tenant_id AND c.id = g.client_id
+		WHERE g.tenant_id = $1 AND g.session_id = ANY($2) AND coalesce(c.settings->>'backchannel_logout_uri', '') <> ''`, tx.Tenant, ids); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND session_id = ANY($2) AND NOT offline AND revoked_at IS NULL`, tx.Tenant, ids); err != nil {
+		return err
+	}
+	for _, s := range ended {
+		if err := audit.Record(ctx, tx, audit.Event{Type: "session.ended", Target: "user:" + s.UserID.String(), Data: map[string]any{"session": s.ID, "why": why}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EndUser ends all sessions of a user except keep, and with everything also offline grants and
+// API tokens.
+func EndUser(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID, everything bool) error {
+	ids, err := db.Column[uuid.UUID](ctx, tx, `SELECT id FROM sessions WHERE tenant_id = $1 AND user_id = $2 AND id <> $3 AND revoked_at IS NULL`, tx.Tenant, user, keep)
+	if err != nil {
+		return err
+	}
+	if err := End(ctx, tx, why, ids...); err != nil || !everything {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND session_id IS DISTINCT FROM $3`, tx.Tenant, user, keep); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL`, tx.Tenant, user)
+	return err
+}
+
+// Renew gives a user's own session a new token after they signed in again or stepped up.
+func Renew(ctx context.Context, tx *db.Tx, id, user uuid.UUID, amr []string, aal, risk int) (Session, string, error) {
+	token := secret.Token()
+	s, err := db.One[Session](ctx, tx, `UPDATE sessions s SET hash = $4, amr = $5, aal = $6, risk = $7, auth_time = now(), last_seen_at = now()
+		FROM users u WHERE s.tenant_id = $1 AND s.id = $2 AND s.user_id = $3 AND u.tenant_id = s.tenant_id AND u.id = s.user_id AND `+Valid+` RETURNING `+columns,
+		tx.Tenant, id, user, secret.Hash(token), amr, aal, risk)
+	return s, token, err
+}

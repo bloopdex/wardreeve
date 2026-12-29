@@ -379,8 +379,8 @@ type Grant struct {
 	Effective []string
 }
 
-// grants lists the roles a user or a set such as group#member holds, directly and through groups.
-func grants(ctx context.Context, tx *db.Tx, n Node) ([]Grant, error) {
+// Grants lists the roles a user or a set such as group#member holds, directly and through groups.
+func Grants(ctx context.Context, tx *db.Tx, n Node) ([]Grant, error) {
 	rows, err := db.All[struct {
 		Role      string
 		Type      string
@@ -406,8 +406,9 @@ func grants(ctx context.Context, tx *db.Tx, n Node) ([]Grant, error) {
 	return out, nil
 }
 
-func (e *Engine) mayPass(ctx context.Context, tx *db.Tx, n Node, until *time.Time) error {
-	gs, err := grants(ctx, tx, n)
+// MayPass checks that the actor holds everything that joining the set, or being the user, gives.
+func (e *Engine) MayPass(ctx context.Context, tx *db.Tx, n Node, until *time.Time) error {
+	gs, err := Grants(ctx, tx, n)
 	if err != nil {
 		return err
 	}
@@ -425,7 +426,7 @@ func (e *Engine) MayControl(ctx context.Context, tx *db.Tx, user uuid.UUID) erro
 	if audit.Actor(ctx) == "user:"+user.String() {
 		return nil
 	}
-	return e.mayPass(ctx, tx, Node{Ref{"user", user.String()}, ""}, nil)
+	return e.MayPass(ctx, tx, Node{Ref{"user", user.String()}, ""}, nil)
 }
 
 // SoDRule limits how many of the listed roles one person may hold, on any scope.

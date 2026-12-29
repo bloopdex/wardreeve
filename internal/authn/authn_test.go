@@ -1,0 +1,695 @@
+package authn
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/directory"
+	"github.com/bloopdex/aegis/internal/keys"
+	"github.com/bloopdex/aegis/internal/mail"
+	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/aegis/internal/session"
+	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/aegis/internal/testkit"
+	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	testkit.DropTemplate()
+	os.Exit(code)
+}
+
+const goodPassword = "correct horse battery staple"
+
+type fixture struct {
+	*testing.T
+	*Service
+	t    uuid.UUID
+	ctx  context.Context
+	site Site
+}
+
+func setup(t *testing.T, change func(*tenant.Settings)) *fixture {
+	d := testkit.Open(t)
+	box, err := secret.NewBox("dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3Q=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := authz.AsSystem(audit.WithOrigin(context.Background(), "", "192.0.2.7", "Test Browser"))
+	ten, err := tenant.Create(ctx, d, &keys.Service{Box: box}, "acme", "Acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{t, &Service{DB: d, Box: box, Dir: &directory.Directory{Authz: authz.NewEngine(d)}, Hash: NewHasher(4)}, ten.ID, ctx, Site{"https://id.test", "https://id.test/t/acme", "id.test", "Acme"}}
+	if change != nil {
+		change(&ten.Settings)
+		f.do(func(tx *db.Tx) error { return tenant.Update(ctx, tx, "Acme", ten.Settings) })
+	}
+	return f
+}
+
+func (f *fixture) do(fn func(*db.Tx) error) {
+	f.Helper()
+	if err := f.DB.InTenant(f.ctx, f.t, fn); err != nil {
+		f.Fatal(err)
+	}
+}
+
+func (f *fixture) user(name, password string) (u directory.User) {
+	f.Helper()
+	email := name + "@example.com"
+	f.do(func(tx *db.Tx) (err error) {
+		if u, err = f.Dir.CreateUser(f.ctx, tx, directory.User{Username: name, Email: &email, EmailVerified: true}); err == nil && password != "" {
+			err = f.SetPassword(f.ctx, tx, u, password, false)
+		}
+		return err
+	})
+	return u
+}
+
+func (f *fixture) begin(fl Flow) (token string) {
+	f.Helper()
+	if fl.Kind == "" {
+		fl.Kind = "login"
+	}
+	f.do(func(tx *db.Tx) (err error) { token, err = f.Begin(f.ctx, tx, fl); return err })
+	return token
+}
+
+func (f *fixture) step(token string) (st Step) {
+	f.Helper()
+	f.do(func(tx *db.Tx) (err error) { st, err = f.Next(f.ctx, tx, token); return err })
+	return st
+}
+
+func (f *fixture) want(token, step string) Step {
+	f.Helper()
+	st := f.step(token)
+	if st.Name != step {
+		f.Fatalf("next step is %s, want %s (%+v)", st.Name, step, st.Flow)
+	}
+	return st
+}
+
+func (f *fixture) ok(err error) {
+	f.Helper()
+	if err != nil {
+		f.Fatal(err)
+	}
+}
+
+// inbox opens all queued messages, oldest first.
+func (f *fixture) inbox() (out []mail.Message) {
+	f.Helper()
+	f.do(func(tx *db.Tx) error {
+		rows, err := db.All[struct {
+			ID      uuid.UUID
+			Payload []byte
+		}](f.ctx, tx, `SELECT id, payload FROM outbox WHERE tenant_id = $1 AND kind IN ('email','sms') ORDER BY created_at`, f.t)
+		for _, r := range rows {
+			if strings.Contains(string(r.Payload), "@") {
+				f.Error("a queued message is readable in the database")
+			}
+			m, err := mail.Unseal(f.ctx, f.Box, f.t, r.ID, r.Payload)
+			if err != nil {
+				return err
+			}
+			out = append(out, m)
+		}
+		return err
+	})
+	return out
+}
+
+func (f *fixture) lastLink() string {
+	f.Helper()
+	all := f.inbox()
+	m := regexp.MustCompile(`token=(\S+)`).FindStringSubmatch(all[len(all)-1].Body)
+	if m == nil {
+		f.Fatal("no link in ", all[len(all)-1])
+	}
+	return m[1]
+}
+
+func (f *fixture) totp(u directory.User) (next func() string) {
+	f.Helper()
+	var key string
+	f.do(func(tx *db.Tx) (err error) { _, key, _, err = f.BeginTOTP(f.ctx, tx, u, "Acme"); return err })
+	raw, _ := b32.DecodeString(key)
+	f.do(func(tx *db.Tx) error {
+		return f.ConfirmTOTP(f.ctx, tx, u, "phone", totpCode(raw, time.Now().Unix()/30-1))
+	})
+	n := time.Now().Unix()/30 - 1
+	return func() string { n++; return totpCode(raw, n) }
+}
+
+func TestPasswordRules(t *testing.T) {
+	for pw, ok := range map[string]bool{
+		"short":                            false,
+		"correct horse battery staple":     true,
+		"aaaaaaaaaaaaaaaaaaaaaa":           false,
+		"abababababababababab":             false,
+		"acme corporation 1":               false, // the service's name with little else
+		"acme corporation is my employer!": true,
+		"пароль из нескольких слов":        true,
+		strings.Repeat("abcdefgh", 8):      true, // 64 characters are accepted
+		strings.Repeat("abcdefgh", 200):    false,
+	} {
+		if err := CheckPassword(pw, 15, "acme corporation"); (err == nil) != ok {
+			t.Errorf("%.40q: %v", pw, err)
+		}
+	}
+	if CheckPassword("Password123", 8) == nil {
+		t.Error("a common password was accepted")
+	}
+	if len(common()) < 30000 {
+		t.Error("the blocklist is missing")
+	}
+}
+
+func TestHashes(t *testing.T) {
+	h := NewHasher(2)
+	ctx := context.Background()
+	a, err := h.Hash(ctx, "étude pathétique")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, up, _ := h.Verify(ctx, a, "étude pathétique"); !ok || up {
+		t.Error("the same password in another Unicode form does not match")
+	}
+	if ok, _, _ := h.Verify(ctx, a, "etude pathétique"); ok {
+		t.Error("a wrong password matches")
+	}
+	// Known answer from the Argon2 reference implementation, and an old bcrypt hash.
+	if ok, up, err := h.Verify(ctx, "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "password"); !ok || !up || err != nil {
+		t.Errorf("argon2id reference vector: %v %v %v", ok, up, err)
+	}
+	old, _ := bcrypt.GenerateFromPassword([]byte("imported"), 10)
+	if ok, up, err := h.Verify(ctx, string(old), "imported"); !ok || !up || err != nil || CheckHash(string(old)) != nil {
+		t.Errorf("bcrypt: %v %v %v", ok, up, err)
+	}
+	if ok, _, _ := h.Verify(ctx, string(old), "Imported"); ok {
+		t.Error("bcrypt: a wrong password matches")
+	}
+	for _, bad := range []string{"", "x", "$argon2id$v=19$m=9999999,t=1,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "$argon2i$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFh", "$2a$04$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"} {
+		if CheckHash(bad) == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if ok, _, err := h.Verify(ctx, decoy, "x"); ok || err != nil {
+		t.Error("the decoy hash cannot be checked", err)
+	}
+}
+
+// AN-03: every guess is counted, however many arrive together.
+func TestThrottleCountsParallelGuesses(t *testing.T) {
+	f := setup(t, nil)
+	var let atomic.Int64
+	var wg sync.WaitGroup
+	for range 1000 {
+		wg.Go(func() {
+			switch err := reserve(f.ctx, f.DB, f.t, "k", 5); {
+			case err == nil:
+				let.Add(1)
+			case !isThrottled(err):
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	// Five are free, the sixth starts the first one-second pause; the run may last a few seconds.
+	if n := let.Load(); n < 6 || n > 10 {
+		t.Fatalf("%d of 1000 parallel guesses were let through", n)
+	}
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE throttles SET fails = 99, blocked_until = now() WHERE tenant_id = $1`, f.t)
+		return err
+	})
+	f.ok(reserve(f.ctx, f.DB, f.t, "k", 5))
+	var th ErrThrottled
+	if err := reserve(f.ctx, f.DB, f.t, "k", 5); !errors.As(err, &th) || time.Until(th.Until) < 23*time.Hour {
+		t.Fatalf("no hard stop at 100: %v", err)
+	}
+}
+
+func TestPasswordSignIn(t *testing.T) {
+	f := setup(t, nil)
+	u := f.user("ana", goodPassword)
+	tok := f.begin(Flow{ReturnTo: "/x"})
+	if err := f.Password(f.ctx, f.t, tok, "ana", "wrong"); err != ErrWrong {
+		t.Fatal(err)
+	}
+	if err := f.Password(f.ctx, f.t, tok, "nobody", goodPassword); err != ErrWrong {
+		t.Fatal(err)
+	}
+	f.want(tok, "identify")
+	f.ok(f.Password(f.ctx, f.t, tok, "ANA@example.com", goodPassword))
+	f.want(tok, "done")
+	s, cookie, to, err := f.Finish(f.ctx, f.t, tok)
+	if err != nil || to != "/x" || s.UserID != u.ID || s.AAL != 1 || !slices.Equal(s.AMR, []string{"pwd"}) {
+		t.Fatal(s, to, err)
+	}
+	if _, _, _, err := f.Finish(f.ctx, f.t, tok); err != ErrFlow {
+		t.Fatal("one flow gave two sessions", err)
+	}
+	get := func(c string) (err error) {
+		return f.DB.InTenant(f.ctx, f.t, func(tx *db.Tx) error { _, err := session.Get(f.ctx, tx, c); return err })
+	}
+	f.ok(get(cookie))
+	// Suspension ends everything at once, and coming back does not revive it (ID-02).
+	for _, status := range []string{"suspended", "active"} {
+		u.Status = status
+		f.do(func(tx *db.Tx) error { _, err := f.Dir.UpdateUser(f.ctx, tx, u); return err })
+		if get(cookie) != db.ErrNotFound {
+			t.Fatal("the session survived while the user is", status)
+		}
+	}
+}
+
+func TestOneFlowOneSession(t *testing.T) {
+	f := setup(t, nil)
+	f.user("ana", goodPassword)
+	for range 10 {
+		tok := f.begin(Flow{})
+		f.ok(f.Password(f.ctx, f.t, tok, "ana", goodPassword))
+		var n atomic.Int64
+		var wg sync.WaitGroup
+		for range 16 {
+			wg.Go(func() {
+				if _, _, _, err := f.Finish(f.ctx, f.t, tok); err == nil {
+					n.Add(1)
+				} else if err != ErrFlow {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		if n.Load() != 1 {
+			t.Fatalf("%d sessions from one sign-in", n.Load())
+		}
+	}
+}
+
+// AN-05: one code, many simultaneous uses, one success.
+func TestSecondFactorCodesWorkOnce(t *testing.T) {
+	f := setup(t, nil)
+	u := f.user("ana", goodPassword)
+	next := f.totp(u)
+	var codes []string
+	f.do(func(tx *db.Tx) (err error) { codes, err = f.NewRecoveryCodes(f.ctx, tx, u); return err })
+	for kind, code := range map[string]string{"totp": next(), "recovery": strings.ToLower(codes[0])} {
+		var toks []string
+		for range 5 { // within the free attempts, so that only the code itself decides
+			tok := f.begin(Flow{})
+			f.ok(f.Password(f.ctx, f.t, tok, "ana", goodPassword))
+			f.want(tok, "second")
+			toks = append(toks, tok)
+		}
+		var n atomic.Int64
+		var wg sync.WaitGroup
+		for _, tok := range toks {
+			wg.Go(func() {
+				if err := f.Code(f.ctx, f.t, tok, kind, code); err == nil {
+					n.Add(1)
+					if s := f.step(tok); s.Name != "done" || s.Flow.AAL != 2 {
+						t.Errorf("%+v", s.Flow)
+					}
+				} else if err != ErrWrong {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		if n.Load() != 1 {
+			t.Fatalf("%s: %d successes with one code", kind, n.Load())
+		}
+		f.do(func(tx *db.Tx) error { return clear(f.ctx, tx, "code:"+u.ID.String()) })
+	}
+	tok := f.begin(Flow{})
+	if err := f.Code(f.ctx, f.t, tok, "totp", next()); err != ErrWrong {
+		t.Fatal("a second factor was accepted as the first", err)
+	}
+}
+
+func TestPasskeys(t *testing.T) {
+	f := setup(t, nil)
+	ana, bob := f.user("ana", goodPassword), f.user("bob", "")
+	reg := func(u directory.User, a *testkit.Authenticator) error {
+		return f.DB.InTenant(f.ctx, f.t, func(tx *db.Tx) error {
+			opt, sess, err := f.BeginPasskey(f.ctx, tx, f.site, u)
+			if err != nil {
+				return err
+			}
+			_, err = f.FinishPasskey(f.ctx, tx, f.site, u, sess, "key", a.Register(opt))
+			return err
+		})
+	}
+	dev := &testkit.Authenticator{Origin: "https://id.test", RPID: "id.test", UV: true, Synced: true}
+	f.ok(reg(bob, dev))
+	in := func(a *testkit.Authenticator, fl Flow) (string, error) {
+		tok := f.begin(fl)
+		opt, err := f.PasskeyOptions(f.ctx, f.t, tok, f.site)
+		if err != nil {
+			return tok, err
+		}
+		return tok, f.Passkey(f.ctx, f.t, tok, f.site, a.Sign(opt))
+	}
+	tok, err := in(dev, Flow{})
+	f.ok(err)
+	if st := f.want(tok, "done"); st.User.ID != bob.ID || st.Flow.AAL != 2 || !slices.Contains(st.Flow.AMR, "swk") {
+		t.Fatalf("%+v", st.Flow)
+	}
+	// Used once.
+	opt, _ := f.PasskeyOptions(f.ctx, f.t, tok, f.site)
+	ans := dev.Sign(opt)
+	f.ok(f.Passkey(f.ctx, f.t, tok, f.site, ans))
+	if err := f.Passkey(f.ctx, f.t, tok, f.site, ans); err != ErrWrong {
+		t.Fatal("an answer was accepted twice", err)
+	}
+	// AN-04: each check fails closed.
+	bad := *dev
+	for name, change := range map[string]func(){
+		"another origin":        func() { bad.Origin = "https://id.test.evil.example" },
+		"another relying party": func() { bad.RPID = "evil.example" },
+	} {
+		bad = *dev
+		change()
+		if _, err := in(&bad, Flow{}); err != ErrWrong {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := in(dev, Flow{User: ana.ID, Fixed: true}); err == nil {
+		t.Error("bob's passkey worked for ana")
+	}
+	evil := &testkit.Authenticator{Origin: "https://evil.example", RPID: "id.test", UV: true}
+	if err := reg(ana, evil); err != ErrWrong {
+		t.Error("registration from another origin", err)
+	}
+	// Without user verification it is one factor, also when used twice; after a password it is two.
+	plain := &testkit.Authenticator{Origin: "https://id.test", RPID: "id.test"}
+	f.ok(reg(ana, plain))
+	tok, err = in(plain, Flow{})
+	f.ok(err)
+	f.want(tok, "second")
+	opt, _ = f.PasskeyOptions(f.ctx, f.t, tok, f.site)
+	f.ok(f.Passkey(f.ctx, f.t, tok, f.site, plain.Sign(opt)))
+	f.want(tok, "second")
+	f.ok(f.Password(f.ctx, f.t, tok, "ana", goodPassword))
+	f.want(tok, "done")
+	// A counter that goes back means a copied key.
+	counting := &testkit.Authenticator{Origin: "https://id.test", RPID: "id.test", UV: true, Count: 10}
+	f.ok(reg(ana, counting))
+	counting.Count = 5
+	if _, err := in(counting, Flow{}); err != ErrWrong {
+		t.Error("a cloned key was accepted", err)
+	}
+}
+
+func TestPolicyRequiresSecondFactor(t *testing.T) {
+	for _, c := range []struct {
+		mfa   string
+		admin bool
+		min   int
+		want  string
+	}{{"optional", false, 0, "done"}, {"optional", true, 0, "done"}, {"", false, 0, "done"}, {"", true, 0, "enroll"}, {"all", false, 0, "enroll"}, {"optional", false, 2, "enroll"}} {
+		t.Run(fmt.Sprintf("%+v", c), func(t *testing.T) {
+			f := setup(t, func(s *tenant.Settings) { s.Login.MFA = c.mfa })
+			u := f.user("ana", goodPassword)
+			if c.admin {
+				f.do(func(tx *db.Tx) error {
+					return f.Dir.Authz.Assign(f.ctx, tx, authz.Assignment{Role: "auditor", Scope: authz.Ref{Type: "tenant", ID: f.t.String()}, Subject: authz.Node{Ref: authz.Ref{Type: "user", ID: u.ID.String()}}})
+				})
+			}
+			tok := f.begin(Flow{MinAAL: c.min})
+			f.ok(f.Password(f.ctx, f.t, tok, "ana", goodPassword))
+			f.want(tok, c.want)
+			if c.want != "enroll" {
+				return
+			}
+			key, _, err := f.EnrollTOTP(f.ctx, f.t, tok, f.site)
+			f.ok(err)
+			raw, _ := b32.DecodeString(key)
+			codes, err := f.EnrollTOTPFinish(f.ctx, f.t, tok, totpCode(raw, time.Now().Unix()/30))
+			f.ok(err)
+			if len(codes) != 10 {
+				t.Error("no recovery codes")
+			}
+			f.want(tok, "done")
+			// Someone who has a second factor must use it, and cannot enroll another instead (AN-07).
+			tok = f.begin(Flow{MinAAL: c.min})
+			f.ok(f.Password(f.ctx, f.t, tok, "ana", goodPassword))
+			f.want(tok, "second")
+			if _, _, err := f.EnrollTOTP(f.ctx, f.t, tok, f.site); err != ErrFlow {
+				t.Error("a new factor was added without the old one", err)
+			}
+			if _, _, _, err := f.Finish(f.ctx, f.t, tok); err != ErrFlow {
+				t.Error("signed in without the second factor", err)
+			}
+		})
+	}
+}
+
+// AN-06: recovery with a second factor needs that factor, ends all sessions and works once.
+func TestRecovery(t *testing.T) {
+	f := setup(t, nil)
+	u := f.user("ana", goodPassword)
+	next := f.totp(u)
+	tok := f.begin(Flow{})
+	f.ok(f.Password(f.ctx, f.t, tok, "ana", goodPassword))
+	f.ok(f.Code(f.ctx, f.t, tok, "totp", next()))
+	_, cookie, _, err := f.Finish(f.ctx, f.t, tok)
+	f.ok(err)
+
+	before := len(f.inbox())
+	f.ok(f.Recover(f.ctx, f.t, f.site, "nobody@example.com"))
+	if len(f.inbox()) != before {
+		t.Fatal("mail to an unknown address")
+	}
+	f.ok(f.Recover(f.ctx, f.t, f.site, "ana@example.com"))
+	link := f.lastLink()
+	flow, _, err := f.OpenLink(f.ctx, f.t, link, "")
+	f.ok(err)
+	if _, _, err := f.OpenLink(f.ctx, f.t, link, ""); err == nil {
+		t.Fatal("a recovery link worked twice")
+	}
+	f.want(flow, "second")
+	const fresh = "another long pass phrase 42"
+	if _, err := f.ChangePassword(f.ctx, f.t, flow, fresh); err != ErrFlow {
+		t.Fatal("password changed without the second factor", err)
+	}
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE totps SET last_step = 0 WHERE tenant_id = $1`, f.t)
+		return err
+	})
+	f.ok(f.Code(f.ctx, f.t, flow, "totp", next()))
+	f.want(flow, "password")
+	if _, _, _, err := f.Finish(f.ctx, f.t, flow); err != ErrFlow {
+		t.Fatal("recovery gave a session", err)
+	}
+	if _, err := f.ChangePassword(f.ctx, f.t, flow, goodPassword); err == nil {
+		t.Fatal("the old password was accepted as new")
+	}
+	fin, err := f.ChangePassword(f.ctx, f.t, flow, fresh)
+	if err != nil || !fin {
+		t.Fatal(err)
+	}
+	f.want(flow, "identify") // from here an ordinary sign-in
+	if err := f.DB.InTenant(f.ctx, f.t, func(tx *db.Tx) error { _, err := session.Get(f.ctx, tx, cookie); return err }); err != db.ErrNotFound {
+		t.Fatal("an old session survived recovery", err)
+	}
+	all := f.inbox()
+	if !strings.Contains(all[len(all)-1].Body, "password of your account was changed") {
+		t.Error("no notice", all[len(all)-1])
+	}
+}
+
+func TestLinksWorkOnceInParallel(t *testing.T) {
+	f := setup(t, nil)
+	f.user("ana", goodPassword)
+	f.ok(f.Recover(f.ctx, f.t, f.site, "ana"))
+	link := f.lastLink()
+	var n atomic.Int64
+	var wg sync.WaitGroup
+	for range 32 {
+		wg.Go(func() {
+			if _, _, err := f.OpenLink(f.ctx, f.t, link, ""); err == nil {
+				n.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if n.Load() != 1 {
+		t.Fatalf("%d redemptions", n.Load())
+	}
+}
+
+func TestInviteAndSignUp(t *testing.T) {
+	f := setup(t, func(s *tenant.Settings) { s.Login.SignUp = true })
+	email := "new@example.com"
+	var u directory.User
+	f.do(func(tx *db.Tx) (err error) {
+		if u, err = f.Dir.CreateUser(f.ctx, tx, directory.User{Username: "new", Email: &email, Status: "invited"}); err != nil {
+			return err
+		}
+		_, err = f.Invite(f.ctx, tx, f.site, u)
+		return err
+	})
+	flow, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), "")
+	f.ok(err)
+	f.want(flow, "password")
+	if _, err := f.ChangePassword(f.ctx, f.t, flow, goodPassword); err != nil {
+		t.Fatal(err)
+	}
+	f.do(func(tx *db.Tx) (err error) { u, err = directory.GetUser(f.ctx, tx, u.ID); return err })
+	if u.Status != "active" || !u.EmailVerified {
+		t.Fatalf("%+v", u)
+	}
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed", "zed@example.com", "Zed", goodPassword))
+	_, done, err := f.OpenLink(f.ctx, f.t, f.lastLink(), "")
+	if err != nil || done == "" {
+		t.Fatal(err)
+	}
+	tok := f.begin(Flow{})
+	f.ok(f.Password(f.ctx, f.t, tok, "zed", goodPassword))
+	// A known address gives the same answer and tells only its owner.
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed2", "new@example.com", "", goodPassword))
+	all := f.inbox()
+	if !strings.Contains(all[len(all)-1].Subject, "already have an account") {
+		t.Error(all[len(all)-1])
+	}
+}
+
+func TestEmailCodes(t *testing.T) {
+	f := setup(t, func(s *tenant.Settings) { s.Login.EmailCode = true })
+	u := f.user("ana", "")
+	code := func() string {
+		all := f.inbox()
+		return regexp.MustCompile(`[0-9]{8}`).FindString(all[len(all)-1].Subject)
+	}
+	tok := f.begin(Flow{})
+	f.ok(f.SendCode(f.ctx, f.t, tok, "email", "nobody"))
+	if len(f.inbox()) != 0 {
+		t.Fatal("mail for nobody")
+	}
+	f.ok(f.SendCode(f.ctx, f.t, tok, "email", "ana"))
+	other := f.begin(Flow{})
+	if err := f.Code(f.ctx, f.t, other, "email", code()); err != ErrWrong {
+		t.Fatal("a code worked in another sign-in", err)
+	}
+	if err := f.Code(f.ctx, f.t, tok, "email", "00000000"); err != ErrWrong {
+		t.Fatal(err)
+	}
+	f.ok(f.Code(f.ctx, f.t, tok, "email", code()))
+	if st := f.want(tok, "done"); st.Flow.AAL != 1 {
+		t.Fatal("email counted as a second factor")
+	}
+	if err := f.Code(f.ctx, f.t, tok, "email", code()); err != ErrWrong {
+		t.Fatal("a code worked twice", err)
+	}
+	f.totp(u)
+	tok = f.begin(Flow{})
+	f.ok(f.SendCode(f.ctx, f.t, tok, "email", "ana"))
+	f.ok(f.Code(f.ctx, f.t, tok, "email", code()))
+	f.want(tok, "second")
+}
+
+func TestRiskAsksForMore(t *testing.T) {
+	f := setup(t, func(s *tenant.Settings) { s.Login.Risk = "step_up" })
+	f.user("ana", goodPassword)
+	in := func(device, ip string) string {
+		ctx := audit.WithOrigin(f.ctx, "", ip, "Browser "+device)
+		tok := f.begin(Flow{Device: fmt.Sprintf("%064s", device)})
+		f.ok(f.Password(ctx, f.t, tok, "ana", goodPassword))
+		if f.step(tok).Name == "done" {
+			_, _, _, err := f.Finish(ctx, f.t, tok)
+			f.ok(err)
+			return "done"
+		}
+		return tok
+	}
+	if r := in("a1", "192.0.2.7"); r != "done" {
+		t.Fatal("the first sign-in ever")
+	}
+	if r := in("a1", "198.51.100.1"); r != "done" {
+		t.Fatal("known device, new network")
+	}
+	tok := in("b2", "203.0.113.5")
+	f.want(tok, "confirm_email")
+	f.ok(f.SendCode(f.ctx, f.t, tok, "email", ""))
+	all := f.inbox()
+	f.ok(f.Code(f.ctx, f.t, tok, "email", regexp.MustCompile(`[0-9]{8}`).FindString(all[len(all)-1].Subject)))
+	f.want(tok, "done")
+	_, _, _, err := f.Finish(f.ctx, f.t, tok)
+	f.ok(err)
+	all = f.inbox()
+	if !strings.Contains(all[len(all)-1].Body, "new device") {
+		t.Error("no notice about the new device")
+	}
+}
+
+// An outsider who keeps guessing cannot lock out the browser the owner has used before.
+func TestStrangerCannotLockOut(t *testing.T) {
+	f := setup(t, nil)
+	f.user("ana", goodPassword)
+	dev := fmt.Sprintf("%064s", "aa")
+	tok := f.begin(Flow{Device: dev})
+	f.ok(f.Password(f.ctx, f.t, tok, "ana", goodPassword))
+	_, _, _, err := f.Finish(f.ctx, f.t, tok)
+	f.ok(err)
+	evil := audit.WithOrigin(f.ctx, "", "203.0.113.9", "x")
+	var last error
+	for range 8 {
+		last = f.Password(evil, f.t, f.begin(Flow{}), "ana", "guess")
+	}
+	if !isThrottled(last) {
+		t.Fatal("guessing was not slowed down", last)
+	}
+	f.ok(f.Password(f.ctx, f.t, f.begin(Flow{Device: dev}), "ana", goodPassword))
+}
+
+func TestSessionLimits(t *testing.T) {
+	f := setup(t, func(s *tenant.Settings) { s.Session.MaxConcurrent = 2 })
+	u := f.user("ana", "")
+	var cookies []string
+	for range 3 {
+		f.do(func(tx *db.Tx) error {
+			_, c, err := session.Create(f.ctx, tx, session.New{UserID: u.ID, AMR: []string{"pwd"}, AAL: 1, Idle: time.Hour, Max: time.Hour, Concurrent: 2})
+			cookies = append(cookies, c)
+			return err
+		})
+	}
+	alive := func(c string) (ok bool) {
+		f.do(func(tx *db.Tx) error {
+			_, err := session.Get(f.ctx, tx, c)
+			if ok = err == nil; err == db.ErrNotFound {
+				err = nil
+			}
+			return err
+		})
+		return ok
+	}
+	if alive(cookies[0]) || !alive(cookies[1]) || !alive(cookies[2]) {
+		t.Fatal("the oldest of three sessions should have ended")
+	}
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE sessions SET last_seen_at = now() - interval '61 minutes' WHERE tenant_id = $1 AND hash = $2`, f.t, secret.Hash(cookies[1]))
+		return err
+	})
+	if alive(cookies[1]) {
+		t.Fatal("idle limit ignored")
+	}
+}

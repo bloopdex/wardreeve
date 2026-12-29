@@ -38,7 +38,7 @@ CREATE TABLE users (
   phone          text,
   phone_verified boolean NOT NULL DEFAULT false,
   name           text NOT NULL DEFAULT '',
-  status         text NOT NULL DEFAULT 'active' CHECK (status IN ('invited','active','suspended','deleted')),
+  status         text NOT NULL DEFAULT 'active' CHECK (status IN ('invited','active','suspended')),
   attributes     jsonb NOT NULL DEFAULT '{}',
   external_id    text,
   created_at     timestamptz NOT NULL DEFAULT now(),

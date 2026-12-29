@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bloopdex/aegis/internal/db"
@@ -27,7 +28,7 @@ type Event struct {
 	Outcome  string // default "ok"
 	Data     map[string]any
 	Personal map[string]any
-	User     uuid.UUID // whose personal data this is
+	User     uuid.UUID // whose personal data this is; default: the actor or target
 }
 
 type origin struct{ actor, ip, agent string }
@@ -87,8 +88,12 @@ func Record(ctx context.Context, tx *db.Tx, e Event) error {
 		}
 		commitment = commit(salt, raw)
 		var user *uuid.UUID
-		if e.User != uuid.Nil {
-			user = &e.User
+		for _, who := range []string{"user:" + e.User.String(), e.Actor, e.Target} {
+			if id, ok := strings.CutPrefix(who, "user:"); ok && user == nil {
+				if u, err := uuid.Parse(id); err == nil && u != uuid.Nil {
+					user = &u
+				}
+			}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO audit_personal (tenant_id, event_id, user_id, salt, data) VALUES ($1,$2,$3,$4,$5)`, tx.Tenant, id, user, salt, e.Personal); err != nil {
 			return err
