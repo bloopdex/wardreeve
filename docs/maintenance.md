@@ -36,5 +36,5 @@ A published version is never changed. A bad one gets a successor and a note.
 ## Changing stored data
 
 Migrations are in `internal/db/migrations`, numbered, never changed after a release, and only add within a major version. `TestTenantInEveryKey`,
-`TestRowSecurity` and `TestEveryTableIsAccountedFor` check new tables. From the second release on, the pipeline has to update a database of every
-earlier release. There has been none yet.
+`TestRowSecurity` and `TestEveryTableIsAccountedFor` check new tables. `TestUpgrade` updates a database of every
+earlier release: after a release, add its version to `.github/setup-test-tools.sh`.

@@ -148,7 +148,10 @@ func upgrade(t *testing.T, before, after string) {
 	}
 
 	// The old version is set up and used.
-	const oldPrefix = "AEGIS_"
+	oldPrefix, had := "WARDREEVE_", regexp.MustCompile(`was [1-9]`)
+	if strings.TrimSuffix(filepath.Base(before), ".exe") == "1.0.0-beta.1" { // it had another name
+		oldPrefix, had = "AEGIS_", regexp.MustCompile(`(?s)was 1.*rename these settings|rename these settings.*was 1`)
+	}
 	invitation := ""
 	for _, l := range links.FindAllString(do(before, oldPrefix, "setup", "--owner", "olga", "--tenant", "acme"), -1) {
 		if strings.Contains(l, "/t/acme/") && strings.Contains(l, "token=") {
@@ -187,8 +190,9 @@ func upgrade(t *testing.T, before, after string) {
 	works("before")
 
 	// The tables are brought up while the old server runs, with the settings under their old names.
-	if out := do(after, oldPrefix, "migrate"); !strings.Contains(out, "was 1") || !strings.Contains(out, "rename these settings") {
-		t.Error(out)
+	migrated := do(after, oldPrefix, "migrate")
+	if !had.MatchString(migrated) {
+		t.Error(migrated)
 	}
 	works("old server, new tables")
 	stop()
@@ -205,7 +209,8 @@ func upgrade(t *testing.T, before, after string) {
 	for _, args := range [][]string{{"doctor"}, {"audit", "verify", "acme"}, {"rekey"}} {
 		do(after, "WARDREEVE_", args...)
 	}
-	if out, err := command(before, oldPrefix, "doctor").CombinedOutput(); err == nil {
-		t.Errorf("the old version started on tables that it does not know: %s", out)
+	same := regexp.MustCompile(`version (\d+), was (\d+)`).FindStringSubmatch(migrated)
+	if out, err := command(before, oldPrefix, "doctor").CombinedOutput(); (err == nil) != (same != nil && same[1] == same[2]) {
+		t.Errorf("the old version on the new tables, which it must refuse unless they are its own: %v %s", err, out)
 	}
 }
