@@ -205,7 +205,8 @@ func TestHashes(t *testing.T) {
 	if ok, _, _ := h.Verify(ctx, string(old), "Imported"); ok {
 		t.Error("bcrypt: a wrong password matches")
 	}
-	for _, bad := range []string{"", "x", "$argon2id$v=19$m=9999999,t=1,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "$argon2i$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFh", "$2a$04$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"} {
+	for _, bad := range []string{"", "x", "$argon2id$v=19$m=9999999,t=1,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "$argon2i$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFh", "$2a$04$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy",
+		"$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXP", "$argon2id$v=19$m=65536,t=2,p=1$c29t$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc"} {
 		if CheckHash(bad) == nil {
 			t.Errorf("%q accepted", bad)
 		}
@@ -724,6 +725,20 @@ func TestSessionLimits(t *testing.T) {
 	if alive(cookies[0]) || !alive(cookies[1]) || !alive(cookies[2]) {
 		t.Fatal("the oldest of three sessions should have ended")
 	}
+	seen := func(ago string) {
+		f.do(func(tx *db.Tx) error {
+			_, err := tx.Exec(f.ctx, `UPDATE sessions SET last_seen_at = now() - $3::text::interval WHERE tenant_id = $1 AND hash = $2`, f.t, secret.Hash(cookies[2]), ago)
+			return err
+		})
+	}
+	seen("59 minutes")
+	alive(cookies[2]) // being used moves the limit
+	f.do(func(tx *db.Tx) error {
+		if s, err := session.Get(f.ctx, tx, cookies[2]); err != nil || time.Since(s.LastSeenAt) > time.Minute {
+			t.Error("use does not keep a session:", s.LastSeenAt, err)
+		}
+		return nil
+	})
 	f.do(func(tx *db.Tx) error {
 		_, err := tx.Exec(f.ctx, `UPDATE sessions SET last_seen_at = now() - interval '61 minutes' WHERE tenant_id = $1 AND hash = $2`, f.t, secret.Hash(cookies[1]))
 		return err

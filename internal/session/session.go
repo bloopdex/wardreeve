@@ -48,7 +48,7 @@ func Create(ctx context.Context, tx *db.Tx, n New) (Session, string, error) {
 	token := secret.Token()
 	s, err := db.One[Session](ctx, tx, `INSERT INTO sessions AS s (tenant_id, hash, user_id, amr, aal, risk, idle_seconds, expires_at, ip, user_agent, connection_id)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+columns, tx.Tenant, secret.Hash(token), n.UserID, n.AMR, n.AAL, n.Risk, int(n.Idle/time.Second),
-		time.Now().Add(n.Max), audit.IP(ctx), truncate(audit.Agent(ctx), 300), n.Connection)
+		time.Now().Add(n.Max), audit.IP(ctx), audit.Agent(ctx), n.Connection)
 	if err != nil {
 		return s, "", err
 	}
@@ -63,13 +63,6 @@ func Create(ctx context.Context, tx *db.Tx, n New) (Session, string, error) {
 		}
 	}
 	return s, token, nil
-}
-
-func truncate(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
 }
 
 // Get returns the session of a token, or db.ErrNotFound. It moves the idle limit, at most once a minute.

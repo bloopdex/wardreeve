@@ -798,12 +798,8 @@ func (s *Service) remember(ctx context.Context, tx *db.Tx, user directory.User, 
 	if err != nil || len(hash) == 0 {
 		return nil
 	}
-	agent := audit.Agent(ctx)
-	if len(agent) > 200 {
-		agent = agent[:200]
-	}
 	if _, err := tx.Exec(ctx, `INSERT INTO devices (tenant_id, user_id, hash, label, network) VALUES ($1,$2,$3,$4,$5)
-		ON CONFLICT (tenant_id, user_id, hash) DO UPDATE SET last_seen = now(), network = $5, label = $4`, tx.Tenant, user.ID, hash, agent, network(audit.IP(ctx))); err != nil {
+		ON CONFLICT (tenant_id, user_id, hash) DO UPDATE SET last_seen = now(), network = $5, label = $4`, tx.Tenant, user.ID, hash, audit.Agent(ctx), network(audit.IP(ctx))); err != nil {
 		return err
 	}
 	if slices.Contains(f.Signals, "new_device") {

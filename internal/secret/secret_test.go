@@ -36,10 +36,17 @@ func TestBoxBinding(t *testing.T) {
 			x[len(x)-1] ^= 1
 			return b.Open(ctx, "totp", t1, "id", x)
 		},
-		"short": func() ([]byte, error) { return b.Open(ctx, "totp", t1, "id", s[:20]) },
+		"short":   func() ([]byte, error) { return b.Open(ctx, "totp", t1, "id", s[:20]) },
+		"nothing": func() ([]byte, error) { return b.Open(ctx, "totp", t1, "id", nil) },
+		"format":  func() ([]byte, error) { return b.Open(ctx, "totp", t1, "id", append([]byte{2}, s[1:]...)) },
 	} {
 		if _, err := try(); err == nil {
 			t.Errorf("wrong %s accepted", name)
+		}
+	}
+	for name, k := range map[string][]string{"short": {base64.StdEncoding.EncodeToString([]byte("only sixteen byt"))}, "unreadable": {"x"}, "missing": nil, "empty": {" "}} {
+		if _, err := NewBox(k...); err == nil {
+			t.Errorf("a master key that is %s was accepted", name)
 		}
 	}
 	// Replacing the master key: the new one encrypts, the old one still decrypts, and must be configured.

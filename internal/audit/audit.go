@@ -39,7 +39,8 @@ func WithOrigin(ctx context.Context, actor, ip, agent string) context.Context {
 	if o, ok := ctx.Value(originKey{}).(origin); ok && ip == "" {
 		ip, agent = o.ip, o.agent
 	}
-	return context.WithValue(ctx, originKey{}, origin{actor, ip, agent})
+	// Any bytes may arrive as a User-Agent, but the database takes only text.
+	return context.WithValue(ctx, originKey{}, origin{actor, ip, strings.ToValidUTF8(agent[:min(len(agent), 300)], "")})
 }
 
 // Actor returns the actor set by WithOrigin.

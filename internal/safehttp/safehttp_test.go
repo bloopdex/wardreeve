@@ -2,12 +2,17 @@ package safehttp
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
 )
 
 func TestAddresses(t *testing.T) {
@@ -63,4 +68,38 @@ func TestNoRedirectsAndSizeLimit(t *testing.T) {
 	if _, err := c.Keys(context.Background(), s.URL+"/go", "x"); err == nil {
 		t.Error("a redirect was taken for a key set")
 	}
+}
+
+// A partner's keys are kept for a while, looked up again when a new one is named, and survive a
+// short outage of the partner, but not a day.
+func TestKeySetsAreKept(t *testing.T) {
+	kid, status, asked := "one", 200, 0
+	key, _, _ := ed25519.GenerateKey(nil)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		w.WriteHeader(status)
+		json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: key, KeyID: kid}}})
+	}))
+	defer s.Close()
+	c := New([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, true)
+	get := func(want string, found bool, times int) {
+		t.Helper()
+		set, err := c.Keys(context.Background(), s.URL, want)
+		if ok := err == nil && len(set.Key(want)) == 1; ok != found || asked != times {
+			t.Errorf("found %v, want %v; asked %d times, want %d (%v)", ok, found, asked, times, err)
+		}
+	}
+	get("one", true, 1)
+	get("one", true, 1)
+	kid = "two"
+	get("two", false, 1) // a stranger who invents key names cannot make us ask without end
+	e := c.jwks[s.URL]
+	e.at = e.at.Add(-31 * time.Second)
+	get("two", true, 2)
+	status = 503
+	e.at, e.good = e.at.Add(-time.Hour), e.good.Add(-time.Hour)
+	get("two", true, 3)
+	e.at, e.good = e.at.Add(-time.Hour), e.good.Add(-24*time.Hour)
+	get("two", false, 4)
+	get("two", false, 4)
 }
