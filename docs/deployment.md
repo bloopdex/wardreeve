@@ -44,6 +44,9 @@ kubectl exec deploy/aegis -- /aegis tenant create system --owner olga
 kubectl exec deploy/aegis -- /aegis tenant create acme --owner olga --name "Acme"
 ```
 
+Keep `enableServiceLinks: false` in manifests of your own: Kubernetes otherwise adds variables such as `AEGIS_PORT` for a service named
+`aegis`, and Aegis refuses to start with settings it does not know.
+
 `scripts/kubernetes-test.sh` applies the file to a real cluster in the weekly pipeline.
 
 ## By hand

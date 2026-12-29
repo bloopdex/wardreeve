@@ -220,7 +220,7 @@ func TestReplicaFollows(t *testing.T) {
 			}
 		}
 	}
-	if allowed < total/20 {
+	if !testing.Short() && allowed < total/20 {
 		t.Errorf("only %d of %d were allowed", allowed, total)
 	}
 

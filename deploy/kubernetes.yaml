@@ -30,6 +30,7 @@ spec:
     spec:
       restartPolicy: OnFailure
       automountServiceAccountToken: false
+      enableServiceLinks: false # else the service puts AEGIS_PORT and others here, which are no settings
       securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: migrate
@@ -57,6 +58,7 @@ spec:
       labels: { app: aegis }
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false # else the service puts AEGIS_PORT and others here, which are no settings
       terminationGracePeriodSeconds: 40
       securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
       topologySpreadConstraints:
