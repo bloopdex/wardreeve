@@ -89,7 +89,7 @@ func (s *Server) access() []Route {
 			if err != nil {
 				return Page[AssignmentRow]{}, err
 			}
-			names, err := c.names(ts)
+			names, err := c.names(ends(ts))
 			if err != nil {
 				return Page[AssignmentRow]{}, err
 			}
@@ -150,7 +150,7 @@ func (s *Server) access() []Route {
 				ts[i] = e.Tuple
 			}
 			out.Edges, out.Complete = edges, !more
-			out.Names, err = c.names(ts)
+			out.Names, err = c.names(ends(ts))
 			return out, err
 		}),
 		route("GET", "/api/v1/analysis", "tenant:access.read", "Unused, redundant, conflicting and risky access", func(c *Call, _ none) (Page[governance.Finding], error) {
@@ -255,13 +255,19 @@ type Graph struct {
 }
 
 // names finds the readable names of the users and groups in tuples.
-func (c *Call) names(ts []authz.Tuple) (map[string]string, error) {
-	ids := map[string][]uuid.UUID{}
+// ends are the objects and subjects of relationships.
+func ends(ts []authz.Tuple) (out []authz.Ref) {
 	for _, t := range ts {
-		for _, r := range []authz.Ref{t.Object, t.Subject.Ref} {
-			if id, err := uuid.Parse(r.ID); err == nil && (r.Type == "user" || r.Type == "group") {
-				ids[r.Type] = append(ids[r.Type], id)
-			}
+		out = append(out, t.Object, t.Subject.Ref)
+	}
+	return out
+}
+
+func (c *Call) names(refs []authz.Ref) (map[string]string, error) {
+	ids := map[string][]uuid.UUID{}
+	for _, r := range refs {
+		if id, err := uuid.Parse(r.ID); err == nil && (r.Type == "user" || r.Type == "group") {
+			ids[r.Type] = append(ids[r.Type], id)
 		}
 	}
 	rows, err := db.All[struct {

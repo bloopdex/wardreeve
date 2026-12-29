@@ -18,3 +18,4 @@ while IFS='|' read -r name dir; do
   [ -n "$found" ] || { echo "no license found for $name" >&2; exit 1; }
 done < "$tmp"
 rm "$tmp"
+cat "$(dirname "$0")/../internal/web/licenses.txt"

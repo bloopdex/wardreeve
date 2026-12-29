@@ -30,7 +30,12 @@ type Session struct {
 const Columns = `s.id, s.user_id, s.amr, s.aal, s.risk, s.auth_time, s.created_at, s.last_seen_at, s.expires_at, s.ip, s.user_agent, s.connection_id AS connection`
 
 // Valid is the condition under which a session counts. Every reader uses it.
-const Valid = `s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(secs => s.idle_seconds) AND u.status = 'active'`
+const Valid = current + ` AND u.status = 'active'`
+
+const current = `s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(secs => s.idle_seconds)`
+
+// Count is the number of current sessions, as SQL. It asks for no users: suspending somebody ends theirs.
+const Count = `(SELECT count(*) FROM sessions s WHERE s.tenant_id = $1 AND ` + current + `)`
 
 // New describes a finished sign-in.
 type New struct {

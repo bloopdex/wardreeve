@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
@@ -43,10 +45,43 @@ func TestSimulate(t *testing.T) {
 	if a := f.ok(sp, o, "POST", "/api/v1/simulate", m{"requests": []any{question}, "add": []any{tuple("docs.document:1", "owner", "user:"+ulf)}, "who": m{"action": "write", "resource": question["resource"]}}); strings.Join(names(a.body["gained"]), ",") != "ulf" {
 		t.Error("a new owner:", a.raw)
 	}
+	// A way in that ends says when, also if it is only a part of the way.
+	until := time.Now().Add(time.Hour).Truncate(time.Second)
+	passing := tuple("docs.document:1", "viewer", "user:"+ulf)
+	passing["expires_at"] = until.UTC()
+	f.ok(sp, o, "POST", "/api/v1/applications/docs/relations", m{"add": []any{passing}})
+	a = f.ok(sp, o, "POST", "/api/v1/simulate", m{"requests": []any{question}})
+	var ends, stays int
+	for _, r := range a.body["before"].([]any)[0].(m)["explanation"].(m)["relations"].([]any) {
+		if s, ok := r.(m)["until"].(string); !ok {
+			stays++
+		} else if x, err := time.Parse(time.RFC3339, s); err == nil && x.Equal(until) {
+			ends++
+		}
+	}
+	if ends != 1 || stays != 1 {
+		t.Error("until when:", ends, stays, a.raw)
+	}
+	f.ok(sp, o, "POST", "/api/v1/applications/docs/relations", m{"remove": []any{direct}})
 	// Another version decides.
 	n := f.ok(sp, o, "POST", "/api/v1/applications/docs/versions", m{"model": parsed(model), "policies": `@id("no") forbid (principal, action, resource);`}).body["version"]
 	if a := f.ok(sp, o, "POST", "/api/v1/simulate", m{"requests": []any{question}, "versions": m{"docs": n}}); result(a, "before") != "allow" || result(a, "after") != "deny" {
 		t.Error("a draft:", a.raw)
+	}
+	// Who keeps a way in that depends on the case has lost the certain one.
+	f.ok(sp, o, "POST", "/api/v1/applications/docs/versions/2/submit", nil)
+	n = f.ok(sp, o, "POST", "/api/v1/applications/docs/versions", m{"model": parsed(model), "policies": `@id("open") permit (principal, action == Action::"read", resource) when { resource has class && resource.class == "open" };`}).body["version"]
+	at := fmt.Sprintf("/api/v1/applications/docs/versions/%v/", n)
+	f.ok(sp, o, "POST", at+"submit", nil)
+	f.ok(sp, o, "POST", at+"activate", nil)
+	f.assign(sp, sp.user, "auditor", sp.tenant())
+	a = f.ok(sp, o, "POST", "/api/v1/simulate", m{"remove": []any{member}, "who": who})
+	if l := a.body["lost"].([]any); len(l) != 1 || l[0].(m)["username"] != "ulf" || l[0].(m)["conditional"] != true {
+		t.Error("from certain to conditional:", a.raw)
+	}
+	a = f.ok(sp, o, "POST", "/api/v1/simulate", m{"remove": []any{member}, "add": []any{direct}, "who": who})
+	if len(a.body["lost"].([]any))+len(a.body["gained"].([]any)) != 0 {
+		t.Error("one way in for another:", a.raw)
 	}
 	if after := f.state(sp); after == before {
 		t.Error("the draft is not there") // state sees versions, so the comparison below means something
@@ -96,11 +131,24 @@ func TestOverviewAndStatus(t *testing.T) {
 	if p := a.body["people"].(m); p["active"] != 2.0 || p["groups"] != 1.0 || p["sessions"] != 2.0 || p["strong"] != 0.0 {
 		t.Error("people:", a.raw)
 	}
+	if a := f.ok(sp, o, "GET", "/api/v1/audit?type=login.failed", nil); a.body["names"].(m)[sp.user.ID.String()] != "ulf" {
+		t.Error("names in the audit log:", a.raw)
+	}
 	if len(a.body["sign_ins"].([]any)) != 14 || last("sign_ins")["failed"] != 1.0 || last("decisions")["deny"] != 1.0 || a.body["applications"].(m)["with_policy"] != 1.0 {
 		t.Error("numbers:", a.raw)
 	}
 	if !strings.Contains(a.raw, "single_owner") {
 		t.Error("one owner is one too few:", a.raw)
+	}
+
+	// An application that never asks needs no policies; one that can does.
+	if strings.Contains(a.raw, "applications_without_policy") {
+		t.Error("nothing asks for decisions:", a.raw)
+	}
+	f.ok(sp, o, "POST", "/api/v1/applications", m{"slug": "wiki", "name": "Wiki"})
+	f.service(sp, "wiki", "authz.check")
+	if a := f.ok(sp, o, "GET", "/api/v1/overview", nil); !strings.Contains(a.raw, "applications_without_policy") {
+		t.Error("the wiki has no policies:", a.raw)
 	}
 
 	// Someone with fewer rights sees fewer parts, not zeros.

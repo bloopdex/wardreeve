@@ -84,6 +84,12 @@ type Status struct {
 	Platform   *Platform     `json:"platform,omitempty"`
 }
 
+// AuditPage also names the people and groups in the events, as far as they still exist.
+type AuditPage struct {
+	Page[audit.Row]
+	Names map[string]string `json:"names"` // of users and groups, by ID
+}
+
 type Backup struct {
 	At    time.Time `json:"at"`
 	Bytes int64     `json:"bytes"`
@@ -98,6 +104,7 @@ type Queue struct {
 
 type AuditStatus struct {
 	Events   int        `json:"unsealed"`
+	Late     int        `json:"late"` // of these, the ones that have waited more than 15 minutes
 	SealedAt *time.Time `json:"sealed_at"`
 	Seals    int64      `json:"seals"`
 }
@@ -153,8 +160,8 @@ type Configured struct {
 type Simulation struct {
 	Before []authz.Decision     `json:"before"`
 	After  []authz.Decision     `json:"after"`
-	Lost   []authz.SubjectEntry `json:"lost"`   // who could no longer do what "who" asks about
-	Gained []authz.SubjectEntry `json:"gained"` // and who could then
+	Lost   []authz.SubjectEntry `json:"lost"`   // who could no longer do what "who" asks about; conditional: could only in some cases
+	Gained []authz.SubjectEntry `json:"gained"` // and who could then; conditional: in some cases
 	Whole  bool                 `json:"complete"`
 }
 
@@ -205,7 +212,7 @@ func (c *Call) overview() (out Overview, err error) {
 			count(*) FILTER (WHERE kind = 'service')::int AS services, (SELECT count(*) FROM groups WHERE tenant_id = $1)::int AS groups,
 			count(*) FILTER (WHERE kind = 'human' AND status = 'active' AND (EXISTS (SELECT 1 FROM passkeys k WHERE k.tenant_id = u.tenant_id AND k.user_id = u.id)
 				OR EXISTS (SELECT 1 FROM totps o WHERE o.tenant_id = u.tenant_id AND o.user_id = u.id AND o.confirmed_at IS NOT NULL)))::int AS strong,
-			(SELECT count(*) FROM sessions s JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id WHERE s.tenant_id = $1 AND `+session.Valid+`)::int AS sessions
+			`+session.Count+`::int AS sessions
 			FROM users u WHERE tenant_id = $1`, t)
 		if err != nil {
 			return out, err
@@ -222,7 +229,8 @@ func (c *Call) overview() (out Overview, err error) {
 			LEFT JOIN audit_events e ON e.tenant_id = $1 AND e.type IN ('login.succeeded', 'login.failed') AND e.at >= d AND e.at < d + interval '1 day' GROUP BY d ORDER BY d`, t); err != nil {
 			return out, err
 		}
-		if out.Methods, err = db.All[Count](c, c.Tx, `SELECT m AS name, count(*)::int AS count FROM sessions, unnest(amr) m WHERE tenant_id = $1 AND created_at > now() - interval '30 days' GROUP BY m ORDER BY count(*) DESC, m`, t); err != nil {
+		if out.Methods, err = db.All[Count](c, c.Tx, `SELECT m AS name, sum(n)::int AS count FROM (SELECT amr, count(*) AS n FROM sessions
+			WHERE tenant_id = $1 AND created_at > now() - interval '30 days' GROUP BY amr) x, unnest(amr) m GROUP BY m ORDER BY sum(n) DESC, m`, t); err != nil {
 			return out, err
 		}
 		notices = append(notices, `SELECT 'audit_unsealed', count(*)::int FROM audit_events WHERE tenant_id = $1 AND seal IS NULL AND at < now() - interval '15 minutes'`,
@@ -243,7 +251,7 @@ func (c *Call) overview() (out Overview, err error) {
 		notices = append(notices, `SELECT 'deliveries_failing', count(*)::int FROM outbox WHERE tenant_id = $1 AND (done_at IS NULL AND attempts > 1 OR done_at > now() - interval '7 days' AND error <> '')`)
 	}
 	notices = append(notices, `SELECT 'agents_silent' AS kind, count(*)::int AS count FROM agents WHERE tenant_id = $1 AND seen_at < now() - interval '2 minutes'`,
-		`SELECT 'applications_without_policy', count(*)::int FROM applications WHERE tenant_id = $1 AND active_version IS NULL`,
+		`SELECT 'applications_without_policy', count(*)::int FROM applications a WHERE tenant_id = $1 AND active_version IS NULL AND EXISTS (SELECT FROM clients c WHERE c.tenant_id = a.tenant_id AND c.app_id = a.id AND c.settings->'scopes' ? 'authz.check')`,
 		`SELECT 'policies_in_review', count(*)::int FROM policy_versions WHERE tenant_id = $1 AND state = 'review'`,
 		`SELECT 'domains_unverified', count(*)::int FROM tenant_domains WHERE tenant_id = $1 AND verified_at IS NULL`)
 	out.Attention, err = db.All[Notice](c, c.Tx, `SELECT kind, count FROM (`+strings.Join(notices, " UNION ALL ")+`) x WHERE count > 0`, t)
@@ -282,7 +290,7 @@ func (c *Call) status() (out Status, err error) {
 	if out.Deliveries, err = db.All[Count](c, c.Tx, `SELECT kind AS name, count(*)::int AS count FROM outbox WHERE tenant_id = $1 AND done_at IS NULL GROUP BY kind ORDER BY kind`, t); err != nil {
 		return out, err
 	}
-	if out.Audit, err = db.One[AuditStatus](c, c.Tx, `SELECT (SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND seal IS NULL)::int AS events, max(at) AS sealed_at, coalesce(max(n), 0) AS seals FROM audit_seals WHERE tenant_id = $1`, t); err != nil {
+	if out.Audit, err = db.One[AuditStatus](c, c.Tx, `SELECT (SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND seal IS NULL)::int AS events, (SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND seal IS NULL AND at < now() - interval '15 minutes')::int AS late, max(at) AS sealed_at, coalesce(max(n), 0) AS seals FROM audit_seals WHERE tenant_id = $1`, t); err != nil {
 		return out, err
 	}
 	if out.Agents, err = db.All[AgentStatus](c, c.Tx, `SELECT a.slug AS application, g.client_id, g.instance, g.version, g.started_at, g.seen_at, g.revision,
@@ -487,12 +495,13 @@ func (s *Server) insight() []Route {
 				}
 				out.After, out.Whole = append(out.After, after...), whole && w
 				for id, u := range had {
-					if _, ok := have[id]; !ok {
+					if now, ok := have[id]; !ok || now.Conditional && !u.Conditional {
+						u.Conditional = ok
 						out.Lost = append(out.Lost, u)
 					}
 				}
 				for id, u := range have {
-					if _, ok := had[id]; !ok {
+					if then, ok := had[id]; !ok || then.Conditional && !u.Conditional {
 						out.Gained = append(out.Gained, u)
 					}
 				}

@@ -60,6 +60,12 @@ var environment = os.Environ()
 
 func install(t *testing.T, cert ...tls.Certificate) *installation {
 	t.Helper()
+	return installOn(t, testkit.Database(t), cert...)
+}
+
+// installOn uses the database at an address, whose tables are up to date.
+func installOn(t *testing.T, database string, cert ...tls.Certificate) *installation {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +78,7 @@ func install(t *testing.T, cert ...tls.Certificate) *installation {
 	}
 	home := t.TempDir()
 	for k, v := range map[string]string{
-		"WARDREEVE_DATABASE_URL": testkit.Database(t), "WARDREEVE_MASTER_KEYS": secret.NewKey(), "WARDREEVE_PUBLIC_URL": i.origin, "WARDREEVE_DEV": "true",
+		"WARDREEVE_DATABASE_URL": database, "WARDREEVE_MASTER_KEYS": secret.NewKey(), "WARDREEVE_PUBLIC_URL": i.origin, "WARDREEVE_DEV": "true",
 		"WARDREEVE_SMTP_URL": "dir:" + i.mail, "WARDREEVE_MAIL_FROM": "wardreeve@example.com", "WARDREEVE_HASH_PARALLEL": "4", "WARDREEVE_LOG_LEVEL": "warn", "WARDREEVE_DATABASE_CONNECTIONS": "8",
 		"AppData": home, "XDG_CONFIG_HOME": home, "HOME": home, "WARDREEVE_ISSUER": "", "WARDREEVE_API_TOKEN": "",
 	} {
@@ -369,7 +375,12 @@ func (p *person) do(tenant, method, path string, in, out any) {
 // started is an installation with a tenant acme and its signed-in owner olga.
 func started(t *testing.T, cert ...tls.Certificate) (*installation, *person) {
 	t.Helper()
-	i := install(t, cert...)
+	return install(t, cert...).started()
+}
+
+func (i *installation) started() (*installation, *person) {
+	t := i.T
+	t.Helper()
 	out := i.must("setup", "--owner", "olga", "--tenant", "acme", "--name", "Acme")
 	invitations := slices.DeleteFunc(links.FindAllString(out, -1), func(s string) bool { return !strings.Contains(s, "token=") })
 	if len(invitations) != 2 {

@@ -302,8 +302,35 @@
     ],
     "type": "object"
    },
+   "AuditPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Row"
+      },
+      "type": "array"
+     },
+     "names": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "names"
+    ],
+    "type": "object"
+   },
    "AuditStatus": {
     "properties": {
+     "late": {
+      "type": "integer"
+     },
      "sealed_at": {
       "anyOf": [
        {
@@ -324,6 +351,7 @@
     },
     "required": [
      "unsealed",
+     "late",
      "sealed_at",
      "seals"
     ],
@@ -695,9 +723,15 @@
    },
    "Connections": {
     "properties": {
-     "busy": {},
-     "max": {},
-     "open": {}
+     "busy": {
+      "type": "integer"
+     },
+     "max": {
+      "type": "integer"
+     },
+     "open": {
+      "type": "integer"
+     }
     },
     "required": [
      "open",
@@ -2328,6 +2362,10 @@
      "relation": {
       "type": "string"
      },
+     "until": {
+      "format": "date-time",
+      "type": "string"
+     },
      "via": {
       "items": {
        "type": "string"
@@ -2877,8 +2915,12 @@
      "area": {
       "type": "string"
      },
-     "count": {},
-     "failed": {},
+     "count": {
+      "type": "integer"
+     },
+     "failed": {
+      "type": "integer"
+     },
      "mean_ms": {
       "type": "number"
      },
@@ -7330,7 +7372,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/RowPage"
+         "$ref": "#/components/schemas/AuditPage"
         }
        }
       },

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/federation"
 	"github.com/bloopdex/wardreeve/internal/keys"
@@ -183,10 +184,23 @@ func (s *Server) administration() []Route {
 			Request string    `query:"request"` // ID of a request, as in X-Request-Id and the server's log
 			After   uuid.UUID `query:"after"`
 			Limit   int       `query:"limit"`
-		}) (Page[audit.Row], error) {
+		}) (AuditPage, error) {
 			n := limited(in.Limit)
 			rows, err := audit.List(c, c.Tx, audit.Filter{Type: in.Type, Actor: in.Actor, Target: in.Target, Since: in.Since, Until: in.Until, Request: in.Request, Before: in.After, Limit: n, Personal: true})
-			return page(rows, n, func(r audit.Row) string { return r.ID.String() }), err
+			if err != nil {
+				return AuditPage{}, err
+			}
+			var refs []authz.Ref
+			for _, r := range rows {
+				for _, s := range []string{r.Actor, r.Target} {
+					if typ, id, ok := strings.Cut(s, ":"); ok {
+						refs = append(refs, authz.Ref{Type: typ, ID: id})
+					}
+				}
+			}
+			out := AuditPage{Page: page(rows, n, func(r audit.Row) string { return r.ID.String() })}
+			out.Names, err = c.names(refs)
+			return out, err
 		}),
 		route("GET", "/api/v1/audit/checkpoint", "tenant:audit.read", "The end of the sealed chain; keep it outside Wardreeve", func(c *Call, _ none) (audit.Checkpoint, error) {
 			return audit.Head(c, c.Tx)

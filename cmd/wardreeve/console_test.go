@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/log"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/webauthn"
@@ -138,12 +140,15 @@ func (s *screen) sees(texts ...string) {
 	}
 }
 
+// React replaces the value of a field with its own accessor; typing goes past it.
+const typing = `const write = (e, v) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };`
+
 // fill types into the field with a label.
 func (s *screen) fill(label, value string) {
 	s.Helper()
-	s.js("fill "+label, visible+`const l = [...document.querySelectorAll('label')].find(l => seen(l) && l.textContent.trim() === a); const e = l?.control; if (!e) return false;
+	s.js("fill "+label, visible+typing+`const l = [...document.querySelectorAll('label')].find(l => seen(l) && l.textContent.trim() === a); const e = l?.control; if (!e) return false;
 		if (e.type === 'checkbox') { if (e.checked !== (b === 'on')) e.click(); return true; }
-		e.focus(); e.value = b; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true;`, label, value)
+		e.focus(); write(e, b); return true;`, label, value)
 }
 
 func (s *screen) open(hash string) {
@@ -152,21 +157,36 @@ func (s *screen) open(hash string) {
 	s.js("open "+hash, `return !document.querySelector('[aria-busy=true]') && !!document.querySelector('main h1');`)
 }
 
-// clean checks the page against WCAG 2.2 A and AA, and that nothing went wrong behind it.
+// clean checks the page against WCAG 2.2 A and AA in light and in dark, and that nothing went wrong
+// behind it. WARDREEVE_TEST_SHOTS names a directory for pictures of what was checked.
 func (s *screen) clean(where string) {
 	s.Helper()
-	found, err := chromedp.Run(s.ctx, chromedp.Evaluate[string](s.axe+`;axe.run({runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']}).then(r => r.violations.map(v => v.id + ': ' + v.help + '\n' + v.nodes.slice(0, 3).map(n => '    ' + n.html.slice(0, 200) + '\n      ' + n.failureSummary).join('\n')).join('\n'))`, chromedp.EvalAwaitPromise))
-	if err != nil {
-		s.Fatal(where, err)
-	}
-	if found != "" {
-		s.Errorf("%s is not accessible:\n%s", where, found)
+	for _, theme := range []string{"light", "dark"} {
+		if _, err := chromedp.Call(s.ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: theme}, {Name: "prefers-reduced-motion", Value: "reduce"}}}); err != nil {
+			s.Fatal(where, err)
+		}
+		if dir := os.Getenv("WARDREEVE_TEST_SHOTS"); dir != "" {
+			png, _ := chromedp.Run(s.ctx, chromedp.FullScreenshot(85))
+			os.WriteFile(filepath.Join(dir, strings.NewReplacer("/", "-", " ", "-").Replace(where)+"-"+theme+".jpg"), png, 0o600)
+		}
+		s.accessible(where + " in " + theme)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.errors) > 0 {
 		s.Errorf("%s: errors in the browser:\n%s", where, strings.Join(s.errors, "\n"))
 		s.errors = nil
+	}
+}
+
+func (s *screen) accessible(where string) {
+	s.Helper()
+	found, err := chromedp.Run(s.ctx, chromedp.Evaluate[string](s.axe+`;Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))).then(() => axe.run({runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']}).then(r => r.violations.map(v => v.id + ': ' + v.help + '\n' + v.nodes.slice(0, 3).map(n => '    ' + n.html.slice(0, 200) + '\n      ' + n.failureSummary).join('\n')).join('\n')))`, chromedp.EvalAwaitPromise))
+	if err != nil {
+		s.Fatal(where, err)
+	}
+	if found != "" {
+		s.Errorf("%s is not accessible:\n%s", where, found)
 	}
 }
 
@@ -196,11 +216,11 @@ func TestConsole(t *testing.T) {
 	b.clean("sign-in")
 	touch(true)
 	b.js("sign in", `const e = [...document.querySelectorAll('button')].find(e => e.textContent === 'Use a passkey'); if (e && !e.disabled) e.click(); return !!document.getElementById('nav')?.children.length;`)
-	b.sees("My account", "olga")
-	b.clean("account")
+	b.sees("Needs attention", "Only one person owns this organization", "Active people")
+	b.clean("overview")
 
 	// Every page of the console.
-	for _, hash := range []string{"account/signin", "account/sessions", "account/access", "account/applications", "account/tokens", "account/activity", "users", "groups", "services", "apps", "explorer", "roles", "assignments", "requests", "requests/unchecked", "reviews", "analysis", "organization", "connections", "webhooks", "keys", "audit", "nonsense"} {
+	for _, hash := range []string{"overview", "status", "authentication", "sessions", "developers", "developers/libraries", "developers/cli", "developers/api", "developers/tokens", "developers/webhooks", "developers/errors", "explorer/whatif", "account", "account/signin", "account/sessions", "account/access", "account/applications", "account/tokens", "account/activity", "users", "groups", "services", "apps", "explorer", "roles", "assignments", "requests", "requests/unchecked", "reviews", "analysis", "organization", "connections", "webhooks", "keys", "audit", "nonsense"} {
 		b.open(hash)
 		b.clean(hash)
 	}
@@ -246,11 +266,11 @@ func TestConsole(t *testing.T) {
 	b.clean("client")
 	b.open("apps/docs/policies")
 	b.click("Write the first version")
-	b.sees("This version is sound. 2 of 2 scenarios pass.")
+	b.sees("This version is sound. 3 of 3 scenarios pass.")
 	b.clean("studio")
-	b.js("break the policy", `const e = document.querySelector('.editor textarea'); e.value += '\npermit (principal'; e.dispatchEvent(new Event('input', { bubbles: true })); return true;`)
+	b.js("break the policy", typing+`const e = document.querySelector('.editor textarea'); write(e, e.value + '\npermit (principal'); return true;`)
 	b.sees("cannot be submitted yet")
-	b.js("mend the policy", `const e = document.querySelector('.editor textarea'); e.value = e.value.slice(0, e.value.lastIndexOf('\npermit')); e.dispatchEvent(new Event('input', { bubbles: true })); return true;`)
+	b.js("mend the policy", typing+`const e = document.querySelector('.editor textarea'); write(e, e.value.slice(0, e.value.lastIndexOf('\npermit'))); return true;`)
 	b.sees("This version is sound")
 	b.fill("What changed and why", "First version")
 	b.click("Submit for review")
@@ -351,4 +371,207 @@ func TestConsole(t *testing.T) {
 	}
 	b.do(chromedp.Navigate("http://" + i.host + "/t/acme/console/#users"))
 	b.sees("Sign in")
+}
+
+// join takes an invitation: a passkey, recovery codes, and the first sign-in.
+func (s *screen) join(invitation string) {
+	s.Helper()
+	s.do(chromedp.Navigate(invitation))
+	s.click("Continue")
+	s.click("Create a passkey")
+	s.click("I have kept them")
+	s.js("signed in", `return !!document.getElementById('who');`) // the page offers the passkey by itself
+}
+
+// forget drops errors in the browser's log that were provoked.
+func (s *screen) forget() { s.mu.Lock(); s.errors = nil; s.mu.Unlock() }
+
+// fails makes requests of the console fail: status 0 is a network that is down, 1 one that never answers.
+func (s *screen) fails(path string, status int) {
+	s.Helper()
+	s.js("break "+path, `window.whole ??= window.fetch; window.fetch = (u, o) => !b.path || !u.includes(b.path) ? whole(u, o) : b.status === 1 ? new Promise(() => {}) : b.status ? Promise.resolve(new Response(JSON.stringify({ title: 'Trouble', status: b.status, detail: 'The database is resting.' }), { status: b.status })) : Promise.reject(new TypeError('Failed to fetch')); return true;`, 0, map[string]any{"path": path, "status": status})
+}
+
+func TestConsoleTrouble(t *testing.T) {
+	i := install(t)
+	b := i.screen()
+	invitations := slices.DeleteFunc(links.FindAllString(i.must("setup", "--owner", "olga", "--tenant", "acme", "--name", "Acme"), -1), func(s string) bool { return !strings.Contains(s, "token=") })
+	b.join(invitations[1])
+	b.sees("Needs attention")
+
+	// While something loads there is a place for it; when it fails, the reason and another try.
+	b.fails("/roles", 1)
+	b.do(chromedp.Evaluate[chromedp.Void](`location.hash = 'roles'`))
+	b.js("loading", `return !!document.querySelector('main .skeleton');`)
+	b.fails("/roles", 0)
+	b.open("roles")
+	b.sees("The server cannot be reached")
+	b.clean("without a network")
+	b.fails("/roles", 500)
+	b.click("Try again")
+	b.sees("The database is resting")
+	b.fails("", 0)
+	b.click("Try again")
+	b.sees("Separation of duties", "auditor")
+
+	// What is wrong in a dialog is said there, and what was typed stays.
+	b.open("users")
+	b.click("New user")
+	b.fill("Username", "olga")
+	b.click("Create")
+	b.js("the reason is in the dialog", `return !!document.querySelector('dialog[open] [role=alert]') && document.querySelector('dialog[open] input[name=username]').value === 'olga';`)
+	b.forget() // the refusal
+	b.clean("dialog with a problem")
+	b.fails("/users", 0)
+	b.fill("Username", "ada")
+	b.click("Create")
+	b.sees("The server cannot be reached")
+	b.fails("", 0)
+	b.click("Create")
+	b.sees("The invitation")
+	b.js("read the invitation", `return !!document.querySelector('dialog[open] pre')`)
+	ada, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`document.querySelector('dialog[open] pre').innerText`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.click("Close")
+	b.sees("invited")
+
+	// Something dangerous asks first, and can be called off.
+	b.click("Delete")
+	b.click("Cancel")
+	b.click("Suspend")
+	b.click("Suspend")
+	b.click("Activate")
+	b.sees("The account is active")
+	b.open("users")
+	b.sees("ada")
+
+	// Roles can be created, given for a while, and simulated away.
+	b.open("roles")
+	b.click("New role")
+	b.fill("Name", "greeter")
+	b.click("Save")
+	b.sees("between 1 and 1000 permissions")
+	b.forget()
+	b.fill("Over your applications’ objects", "docs.document:greet")
+	b.click("Save")
+	b.sees("greeter")
+	b.open("assignments")
+	b.click("Assign to a person")
+	b.fill("Username or email", "ada")
+	b.fill("Role", "greeter")
+	b.click("Assign")
+	b.sees("ada", "greeter")
+
+	// An application with the policies one starts from.
+	b.open("apps")
+	b.click("New application")
+	b.fill("Short name", "docs")
+	b.fill("Name", "Documents")
+	b.click("Create")
+	b.sees("No clients")
+	b.open("apps/docs/policies/new")
+	b.sees("This version is sound")
+	b.js("change the policy", typing+`const e = document.querySelector('.editor textarea'); write(e, e.value + '\n// a thought'); return true;`)
+	b.do(chromedp.Evaluate[chromedp.Void](`location.hash = 'users'`))
+	b.sees("Leave without saving?")
+	b.click("Cancel")
+	b.js("the text is still there", `return document.querySelector('.editor textarea').value.endsWith('// a thought');`)
+	b.js("suggestions", typing+`const e = document.querySelector('.editor textarea'); e.focus(); write(e, e.value + '\npermit (principal, action == Action::"'); return true;`)
+	b.js("offers the actions of the model", `return [...document.querySelectorAll('.offer li')].some(x => x.textContent.includes('write'));`)
+	b.js("mend it", typing+`const e = document.querySelector('.editor textarea'); write(e, e.value.slice(0, e.value.lastIndexOf('\npermit'))); return true;`)
+	b.sees("This version is sound")
+	b.click("Save the draft")
+	b.sees("Version 1 draft")
+	b.click("Submit for review")
+	b.click("Publish")
+	b.click("Publish")
+	b.sees("Version 1 active")
+
+	// The second version is compared with the first and tried before it answers.
+	b.open("apps/docs/relations")
+	b.click("New relationship")
+	b.fill("Type of object", "docs.document")
+	b.fill("Its ID", "7")
+	b.fill("Relation", "viewer")
+	b.fill("Person", "ada")
+	b.click("Add")
+	b.sees("docs.document:7#viewer@user:")
+	tuple, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`[...document.querySelectorAll('main td code')].map(x => x.textContent).find(x => x.includes('#viewer@user:'))`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.open("apps/docs/policies/new")
+	b.js("forbid everything", typing+`const e = document.querySelector('.editor textarea'); write(e, e.value + '\n@id("closed") forbid (principal, action, resource);'); return true;`)
+	b.sees("cannot be submitted yet", "fail") // the scenario of the owner no longer passes
+	b.click("Save the draft")
+	b.sees("Version 2 draft")
+	b.click("Try a question")
+	b.fill("Who", "ada")
+	b.fill("ID of the object", "7")
+	b.fill("Wants to", "read")
+	b.click("Ask both")
+	b.sees("The answer changes from allow to deny")
+	b.js("the notices are gone", `return !document.querySelector('#toast p');`) // they may cover a button for five seconds
+	b.clean("a version tried")
+	b.open("apps/docs/policies/2")
+	b.click("Discard")
+	b.click("Remove")
+	b.js("the draft is gone", `return location.hash === '#apps/docs/policies' && !document.querySelector('main table').innerText.includes('Version 2');`)
+
+	// What if a relationship went away.
+	b.open("explorer/whatif")
+	b.fill("Without these relationships", tuple)
+	b.fill("Who (optional)", "ada")
+	b.fill("ID of the object", "7")
+	b.fill("Wants to", "read")
+	b.click("Compare")
+	b.sees("The answer changes from allow to deny", "Who loses it")
+	b.clean("what if")
+	b.open("explorer/check")
+	b.fill("Who", "ada")
+	b.fill("ID of the object", "7")
+	b.fill("Wants to", "read")
+	b.click("Ask")
+	b.sees("allow", "this allows it", "direct") // nothing has changed
+
+	// A token is looked into, never kept.
+	b.open("developers/tokens")
+	b.fill("Token", "agt_nonsense")
+	b.click("Look")
+	b.sees("This token is not valid here")
+
+	// Finding a page or a person from anywhere.
+	b.click("Search or go toCtrl K")
+	b.js("find ada", typing+`const e = document.querySelector('.finder input'); if (!e) return false; if (e.value !== 'ada') write(e, 'ada'); return [...document.querySelectorAll('.finder li')].some(x => x.textContent.includes('ada'));`)
+	b.clean("finder")
+	b.do(chromedp.KeyEvent("\r"))
+	b.sees("Temporary password")
+
+	// The choice of colors stays.
+	b.js("dark", `const e = document.querySelector('.theme select'); e.value = 'dark'; e.dispatchEvent(new Event('change', { bubbles: true })); return document.documentElement.dataset.theme === 'dark';`)
+	b.do(chromedp.Reload())
+	b.js("still dark", `return document.documentElement.dataset.theme === 'dark' && getComputedStyle(document.body).backgroundColor === 'rgb(15, 19, 23)';`)
+	kept, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage), document.cookie])`))
+	if err != nil || kept != `[[["theme","dark"]],[],""]` {
+		t.Error("the browser keeps more than the colors:", kept, err)
+	}
+
+	// Someone without rights sees their own account, and nothing by its address.
+	b.do(chromedp.Navigate("about:blank"))
+	if _, err := chromedp.Call(b.ctx, webauthn.ClearCredentials, webauthn.ClearCredentialsParams{AuthenticatorID: b.key}); err != nil { // another person's device
+		t.Fatal(err)
+	}
+	if _, err := chromedp.Call(b.ctx, network.ClearBrowserCookies, cdp.Empty{}); err != nil {
+		t.Fatal(err)
+	}
+	b.join(strings.TrimSpace(ada))
+	b.sees("My account", "ada")
+	b.js("no sections", `return document.querySelectorAll('#nav a').length === 0;`)
+	b.open("users")
+	b.sees("There is no such page, or you may not see it")
+	b.clean("without rights")
+	b.click("ada")
+	b.sees("You are signed in as ada")
 }
