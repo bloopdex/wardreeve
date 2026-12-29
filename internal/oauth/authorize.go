@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"html/template"
 	"net/http"
@@ -97,6 +98,16 @@ func (s *Server) parse(ctx context.Context, tx *db.Tx, site Site, c Client, to s
 	}
 	switch {
 	case q.Has("request"):
+		// The object itself is refused, but this client may only listen to the mode that is named in it.
+		var asked struct {
+			Mode string `json:"response_mode"`
+		}
+		if p := strings.Split(q.Get("request"), "."); len(p) == 3 {
+			raw, _ := base64.RawURLEncoding.DecodeString(p[1])
+			if json.Unmarshal(raw, &asked); asked.Mode == "form_post" {
+				r.Mode = asked.Mode
+			}
+		}
 		return r, fail("request_not_supported", "Use a pushed authorization request.")
 	case q.Has("request_uri"):
 		return r, fail("request_uri_not_supported", "Only request_uri values from the pushed authorization endpoint work.")
@@ -486,7 +497,7 @@ const submitScript = `document.forms[0].submit()`
 
 var submitPolicy = func() string {
 	h := sha256.Sum256([]byte(submitScript))
-	return "default-src 'none'; frame-ancestors 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(h[:]) + "'"
+	return "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(h[:]) + "'"
 }()
 
 var postPage = template.Must(template.New("").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Continue</title><body><form method="post" action="{{.To}}">

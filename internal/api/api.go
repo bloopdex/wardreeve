@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"reflect"
 	"slices"
@@ -62,6 +63,7 @@ type Route struct {
 	NoTx    bool // the handler talks to the network, or to other tenants, and opens transactions itself
 	Created bool // answers 201
 	Snap    bool // everything is read from one snapshot, for decisions
+	AuthZEN bool // follows that standard: unknown fields are ignored, other content types refused
 
 	in, out reflect.Type
 	run     func(*Call, any) (any, error)
@@ -105,6 +107,7 @@ func fresh(r *Route)              { r.Fresh = true }
 func noTx(r *Route)               { r.NoTx = true }
 func created(r *Route)            { r.Created = true }
 func snap(r *Route)               { r.Snap = true }
+func authzen(r *Route)            { r.Snap, r.AuthZEN, r.Scope = true, true, oauth.ScopeCheck }
 
 type none struct{}
 
@@ -169,6 +172,8 @@ func problemOf(err error) Problem {
 	switch {
 	case errors.As(err, &p):
 		return p
+	case errors.As(err, new(errType)):
+		return problem(400, "invalid", err.Error())
 	case errors.Is(err, directory.ErrTaken):
 		return problem(409, "taken", err.Error())
 	case errors.As(err, &rej):
@@ -350,7 +355,7 @@ func (c *Call) allowed(rt *Route) error {
 
 // Handler builds the API. Its paths start at the tenant's base address.
 func (s *Server) Handler() func(http.ResponseWriter, *http.Request, oauth.Site) {
-	s.routes = slices.Concat(s.me(), s.directory(), s.access(), s.applications(), s.decisions(), s.agents(), s.administration())
+	s.routes = slices.Concat(s.me(), s.directory(), s.access(), s.applications(), s.decisions(), s.authzen(), s.agents(), s.administration())
 	s.mux = http.NewServeMux()
 	doc := s.openapi()
 	for i := range s.routes {
@@ -363,7 +368,18 @@ func (s *Server) Handler() func(http.ResponseWriter, *http.Request, oauth.Site) 
 	})
 	s.mux.HandleFunc("GET /api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) { reply(w, "application/json", 200, doc) })
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		s.fail(w, r, problem(404, "not_found", "There is no such endpoint, or not with this method."))
+		var others []string
+		for _, m := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+			if _, p := s.mux.Handler(&http.Request{Method: m, URL: r.URL, Host: r.Host}); p != "/" && p != "" {
+				others = append(others, m)
+			}
+		}
+		if others != nil {
+			w.Header().Set("Allow", strings.Join(others, ", "))
+			s.fail(w, r, problem(405, "method_not_allowed", "This endpoint does not know the method "+r.Method+"."))
+			return
+		}
+		s.fail(w, r, problem(404, "not_found", "There is no such endpoint."))
 	})
 	return func(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 		// Callers with a token may live on any origin. The session cookie does not come along then.
@@ -390,7 +406,7 @@ const maxBody = 4 << 20
 func (s *Server) serve(rt *Route, w http.ResponseWriter, r *http.Request) {
 	in := reflect.New(rt.in).Interface()
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-	unread := decode(r, in) // before the transaction, which must not wait for a slow sender
+	unread := decode(r, in, rt.AuthZEN) // before the transaction, which must not wait for a slow sender
 	var out any
 	var revision string
 	begin := s.OAuth.DB.InTenant
@@ -511,10 +527,13 @@ func findApp(ctx context.Context, tx *db.Tx, v string) (authz.App, error) {
 // ---------------------------------------------------------------- input
 
 // decode fills in from the body, then the fields tagged path and query from the address.
-func decode(r *http.Request, in any) error {
+func decode(r *http.Request, in any, authzen bool) error {
+	if typ, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); authzen && typ != "application/json" {
+		return problem(415, "unsupported_media_type", "Send the request as application/json.")
+	}
 	v := reflect.ValueOf(in).Elem()
 	if hasBody(v.Type()) {
-		if err := strict(r.Body, in); err != nil {
+		if err := read(r.Body, in, authzen); err != nil {
 			return err
 		}
 	}
@@ -545,9 +564,13 @@ func decode(r *http.Request, in any) error {
 }
 
 // strict reads one JSON value and refuses unknown fields: a misspelled setting must not pass silently.
-func strict(r io.Reader, v any) error {
+func strict(r io.Reader, v any) error { return read(r, v, false) }
+
+func read(r io.Reader, v any, unknown bool) error {
 	d := json.NewDecoder(r)
-	d.DisallowUnknownFields()
+	if !unknown {
+		d.DisallowUnknownFields()
+	}
 	d.UseNumber() // whole numbers beyond 2^53 stay exact
 	err := d.Decode(v)
 	if err == nil {

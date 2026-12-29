@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -29,13 +30,14 @@ func TestMain(m *testing.M) { defer testkit.DropTemplate(); m.Run() }
 // installation is a whole server on a real port, set up and used through the command line.
 type installation struct {
 	*testing.T
-	app  *server.App
-	mail string // directory
-	host string // host:port
-	ctx  context.Context
+	app    *server.App
+	mail   string // directory
+	host   string // host:port
+	origin string // http:// or https:// and the host
+	ctx    context.Context
 }
 
-func install(t *testing.T) *installation {
+func install(t *testing.T, cert ...tls.Certificate) *installation {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -43,9 +45,13 @@ func install(t *testing.T) *installation {
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	i := &installation{T: t, mail: t.TempDir(), host: fmt.Sprintf("localhost:%d", port), ctx: t.Context()}
+	if i.origin = "http://" + i.host; len(cert) > 0 {
+		i.origin = "https://" + i.host
+		ln = tls.NewListener(ln, &tls.Config{Certificates: cert})
+	}
 	home := t.TempDir()
 	for k, v := range map[string]string{
-		"AEGIS_DATABASE_URL": testkit.Database(t), "AEGIS_MASTER_KEYS": secret.NewKey(), "AEGIS_PUBLIC_URL": "http://" + i.host, "AEGIS_DEV": "true",
+		"AEGIS_DATABASE_URL": testkit.Database(t), "AEGIS_MASTER_KEYS": secret.NewKey(), "AEGIS_PUBLIC_URL": i.origin, "AEGIS_DEV": "true",
 		"AEGIS_SMTP_URL": "dir:" + i.mail, "AEGIS_MAIL_FROM": "aegis@example.com", "AEGIS_HASH_PARALLEL": "4", "AEGIS_LOG_LEVEL": "warn", "AEGIS_DATABASE_CONNECTIONS": "8",
 		"AppData": home, "XDG_CONFIG_HOME": home, "HOME": home, "AEGIS_ISSUER": "", "AEGIS_API_TOKEN": "",
 	} {
@@ -90,7 +96,7 @@ func (i *installation) must(args ...string) string {
 	return out
 }
 
-var links = regexp.MustCompile(`http://localhost:\d+/\S+`)
+var links = regexp.MustCompile(`https?://localhost:\d+/\S+`)
 
 // letter waits for a message and returns its text.
 func (i *installation) letter(about string) string {
@@ -123,7 +129,8 @@ type person struct {
 
 func (i *installation) person() *person {
 	jar, _ := cookiejar.New(nil)
-	return &person{installation: i, http: &http.Client{Jar: jar, Timeout: 30 * time.Second}, key: &testkit.Authenticator{Origin: "http://" + i.host, RPID: "localhost", UV: true}}
+	insecure := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} // the certificates of tests
+	return &person{installation: i, http: &http.Client{Jar: jar, Timeout: 30 * time.Second, Transport: insecure}, key: &testkit.Authenticator{Origin: i.origin, RPID: "localhost", UV: true}}
 }
 
 func (p *person) send(r *http.Request) *person {
@@ -145,6 +152,9 @@ func (p *person) send(r *http.Request) *person {
 func (p *person) decent() {
 	p.Helper()
 	csp := p.head.Get("Content-Security-Policy")
+	if strings.Contains(csp, "'sha256-") && strings.Contains(csp, "default-src 'none'; frame-ancestors 'none'; base-uri 'none'") {
+		return // the page of response_mode=form_post
+	}
 	for _, want := range []string{"default-src 'none'", "script-src 'self';", "style-src 'self';", "frame-ancestors 'none'", "base-uri 'none'"} {
 		if !strings.Contains(csp, want) {
 			p.Errorf("%s: the policy lacks %s: %s", p.at, want, csp)
@@ -170,7 +180,7 @@ func (p *person) decent() {
 func (p *person) open(address string) *person {
 	p.Helper()
 	if strings.HasPrefix(address, "/") {
-		address = "http://" + p.host + address
+		address = p.origin + address
 	}
 	r, err := http.NewRequest("GET", address, nil)
 	if err != nil {
@@ -183,7 +193,7 @@ func (p *person) post(address string, form url.Values) *person {
 	p.Helper()
 	r, _ := http.NewRequest("POST", address, strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.Header.Set("Origin", "http://"+p.host)
+	r.Header.Set("Origin", p.origin)
 	return p.send(r)
 }
 
@@ -278,7 +288,7 @@ func (p *person) call(tenant, method, path string, in, out any) int {
 	if in == nil {
 		b = nil
 	}
-	r, _ := http.NewRequest(method, "http://"+p.host+"/t/"+tenant+path, bytes.NewReader(b))
+	r, _ := http.NewRequest(method, p.origin+"/t/"+tenant+path, bytes.NewReader(b))
 	r.Header.Set("X-Requested-With", "fetch")
 	r.Header.Set("Content-Type", "application/json")
 	a, err := p.http.Do(r)
@@ -305,9 +315,9 @@ func (p *person) do(tenant, method, path string, in, out any) {
 }
 
 // started is an installation with a tenant acme and its signed-in owner olga.
-func started(t *testing.T) (*installation, *person) {
+func started(t *testing.T, cert ...tls.Certificate) (*installation, *person) {
 	t.Helper()
-	i := install(t)
+	i := install(t, cert...)
 	out := i.must("setup", "--owner", "olga", "--tenant", "acme", "--name", "Acme")
 	invitations := slices.DeleteFunc(links.FindAllString(out, -1), func(s string) bool { return !strings.Contains(s, "token=") })
 	if len(invitations) != 2 {

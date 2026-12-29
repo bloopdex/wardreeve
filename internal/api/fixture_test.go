@@ -185,6 +185,7 @@ func (f *fix) call(sp *space, cred, method, path string, body any) answer {
 		rd = strings.NewReader(string(raw))
 	}
 	r := httptest.NewRequestWithContext(audit.WithOrigin(context.Background(), "", "192.0.2.9", "Test"), method, path, rd)
+	r.Header.Set("Content-Type", "application/json")
 	if h, ok := strings.CutPrefix(cred, "auth "); ok {
 		r.Header.Set("Authorization", h)
 	} else if cred != "" {

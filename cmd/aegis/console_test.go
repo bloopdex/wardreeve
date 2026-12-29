@@ -185,9 +185,16 @@ func TestConsole(t *testing.T) {
 	b.click("Create a passkey")
 	b.sees("Keep your recovery codes")
 	b.clean("recovery codes")
+	touch := func(on bool) {
+		if _, err := chromedp.Call(b.ctx, webauthn.SetAutomaticPresenceSimulation, webauthn.SetAutomaticPresenceSimulationParams{AuthenticatorID: b.key, Enabled: on}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	touch(false) // the page offers the passkey by itself, and would be gone before it is checked
 	b.click("I have kept them")
 	b.sees("Use a passkey")
 	b.clean("sign-in")
+	touch(true)
 	b.js("sign in", `const e = [...document.querySelectorAll('button')].find(e => e.textContent === 'Use a passkey'); if (e && !e.disabled) e.click(); return !!document.getElementById('nav')?.children.length;`)
 	b.sees("My account", "olga")
 	b.clean("account")

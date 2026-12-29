@@ -144,11 +144,34 @@ func TestAuthZEN(t *testing.T) {
 	if n("execute_all") != 3 || n("deny_on_first_deny") != 2 || n("permit_on_first_permit") != 1 {
 		t.Error("the semantics of a batch")
 	}
+	batch["later"] = m{"unknown": "fields are ignored"}
+	n("execute_all")
 	batch["options"] = m{"evaluations_semantic": "x"}
 	f.no(sp, svc, "POST", "/access/v1/evaluations", batch, 400, "")
 	claims := z("read", "9")
 	claims["subject"].(m)["properties"] = m{"role": "admin"}
-	f.no(sp, svc, "POST", "/access/v1/evaluation", claims, 400, "")
+	if a := f.ok(sp, svc, "POST", "/access/v1/evaluation", claims); a.body["decision"] != false || !strings.Contains(a.raw, `"ignored":["subject.properties"]`) {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, svc, "POST", "/access/v1/evaluations", z("read", "1")); a.body["decision"] != true || a.body["evaluations"] != nil {
+		t.Error(a.raw)
+	}
+	robot := z("read", "1")
+	robot["subject"] = m{"type": "robot", "id": ulf}
+	if a := f.ok(sp, svc, "POST", "/access/v1/evaluation", robot); a.body["decision"] != false {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, svc, "POST", "/access/v1/search/action", z("", "1")); len(a.body["results"].([]any)) != 1 || !strings.Contains(a.raw, `{"name":"read"}`) {
+		t.Error(a.raw)
+	}
+	ship := z("read", "1")
+	ship["resource"] = m{"type": "spaceship", "id": "1"}
+	for _, what := range []string{"action", "resource", "subject"} {
+		if a := f.ok(sp, svc, "POST", "/access/v1/search/"+what, ship); len(a.body["results"].([]any)) != 0 {
+			t.Error(a.raw)
+		}
+		f.no(sp, svc, "POST", "/access/v1/search/"+what, m{"subject": m{"type": "user", "id": ulf}}, 400, "")
+	}
 	res := z("read", "")
 	if a := f.ok(sp, svc, "POST", "/access/v1/search/resource", res); len(a.body["results"].([]any)) != 1 || a.body["context"].(m)["complete"] != true {
 		t.Error(a.raw)

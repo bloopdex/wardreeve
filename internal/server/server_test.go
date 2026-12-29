@@ -185,6 +185,9 @@ func TestHeadersOfEveryAnswer(t *testing.T) {
 			t.Errorf("%s: %q", k, got)
 		}
 	}
+	if id := get(a, "http://localhost:8080/t/acme/access/v1/evaluation", func(r *http.Request) { r.Header.Set("X-Request-Id", "theirs") }).Header().Get("X-Request-Id"); id != "theirs" {
+		t.Errorf("AuthZEN: the caller's request ID came back as %q", id)
+	}
 	proxy := func(id string) func(*http.Request) {
 		return func(r *http.Request) { r.RemoteAddr = "10.1.2.3:5"; r.Header["X-Request-Id"] = []string{id} }
 	}

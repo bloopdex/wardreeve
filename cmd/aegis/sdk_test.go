@@ -110,7 +110,7 @@ func TestExamples(t *testing.T) {
 			}
 
 			p := *person
-			p.installation = &installation{T: t, app: i.app, mail: i.mail, host: i.host, ctx: i.ctx}
+			p.installation = &installation{T: t, app: i.app, mail: i.mail, host: i.host, origin: i.origin, ctx: i.ctx}
 			get := func(path string, status int, text string) {
 				t.Helper()
 				if p.open(address + path); p.code != status || !strings.Contains(p.page, text) {

@@ -294,21 +294,29 @@ func (a *App) outer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		ip, proxied := a.origin(r)
-		id := r.Header.Get("X-Request-Id")
-		if !proxied || len(id) == 0 || len(id) > 100 || strings.ContainsFunc(id, func(c rune) bool { return c <= ' ' || c > '~' }) {
+		theirs := r.Header.Get("X-Request-Id")
+		if len(theirs) > 100 || strings.ContainsFunc(theirs, func(c rune) bool { return c <= ' ' || c > '~' }) {
+			theirs = ""
+		}
+		id := theirs
+		if !proxied || id == "" {
 			b := make([]byte, 12)
 			rand.Read(b)
 			id = hex.EncodeToString(b)
 		}
 		h := w.Header()
 		h.Set("X-Request-Id", id)
+		notes := []any{"id", id, "method", r.Method, "path", r.URL.Path, "ip", ip}       // never the query: it can hold codes
+		if theirs != "" && theirs != id && strings.Contains(r.URL.Path, "/access/v1/") { // AuthZEN wants its own back
+			h.Set("X-Request-Id", theirs)
+			notes = append(notes, "client_id_of_request", theirs)
+		}
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Referrer-Policy", "no-referrer") // the pages choose their own
 		if hsts {
 			h.Set("Strict-Transport-Security", "max-age=63072000")
 		}
-		notes := []any{"id", id, "method", r.Method, "path", r.URL.Path, "ip", ip} // never the query: it can hold codes
 		ctx := context.WithValue(r.Context(), notesKey{}, &notes)
 		ctx = audit.WithOrigin(ctx, "", ip, r.UserAgent())
 		if c := a.certificate(r, proxied); c != nil {

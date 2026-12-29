@@ -3614,6 +3614,39 @@
     ],
     "type": "object"
    },
+   "ZenAction": {
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "properties": {
+      "additionalProperties": {},
+      "type": "object"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
+   "ZenActionzenResults": {
+    "properties": {
+     "context": {
+      "additionalProperties": {},
+      "type": "object"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/ZenAction"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "results"
+    ],
+    "type": "object"
+   },
    "ZenDecision": {
     "properties": {
      "context": {
@@ -3643,42 +3676,11 @@
      }
     },
     "required": [
-     "type",
-     "id"
+     "type"
     ],
     "type": "object"
    },
-   "ZenRequest": {
-    "properties": {
-     "action": {
-      "properties": {
-       "name": {
-        "type": "string"
-       },
-       "properties": {
-        "additionalProperties": {},
-        "type": "object"
-       }
-      },
-      "required": [
-       "name"
-      ],
-      "type": "object"
-     },
-     "context": {
-      "additionalProperties": {},
-      "type": "object"
-     },
-     "resource": {
-      "$ref": "#/components/schemas/ZenEntity"
-     },
-     "subject": {
-      "$ref": "#/components/schemas/ZenEntity"
-     }
-    },
-    "type": "object"
-   },
-   "ZenResults": {
+   "ZenEntityzenResults": {
     "properties": {
      "context": {
       "additionalProperties": {},
@@ -3694,6 +3696,24 @@
     "required": [
      "results"
     ],
+    "type": "object"
+   },
+   "ZenRequest": {
+    "properties": {
+     "action": {
+      "$ref": "#/components/schemas/ZenAction"
+     },
+     "context": {
+      "additionalProperties": {},
+      "type": "object"
+     },
+     "resource": {
+      "$ref": "#/components/schemas/ZenEntity"
+     },
+     "subject": {
+      "$ref": "#/components/schemas/ZenEntity"
+     }
+    },
     "type": "object"
    }
   },
@@ -3727,19 +3747,7 @@
        "schema": {
         "properties": {
          "action": {
-          "properties": {
-           "name": {
-            "type": "string"
-           },
-           "properties": {
-            "additionalProperties": {},
-            "type": "object"
-           }
-          },
-          "required": [
-           "name"
-          ],
-          "type": "object"
+          "$ref": "#/components/schemas/ZenAction"
          },
          "context": {
           "additionalProperties": {},
@@ -3806,19 +3814,7 @@
        "schema": {
         "properties": {
          "action": {
-          "properties": {
-           "name": {
-            "type": "string"
-           },
-           "properties": {
-            "additionalProperties": {},
-            "type": "object"
-           }
-          },
-          "required": [
-           "name"
-          ],
-          "type": "object"
+          "$ref": "#/components/schemas/ZenAction"
          },
          "context": {
           "additionalProperties": {},
@@ -3857,6 +3853,13 @@
        "application/json": {
         "schema": {
          "properties": {
+          "context": {
+           "additionalProperties": {},
+           "type": "object"
+          },
+          "decision": {
+           "type": "boolean"
+          },
           "evaluations": {
            "items": {
             "$ref": "#/components/schemas/ZenDecision"
@@ -3864,9 +3867,6 @@
            "type": "array"
           }
          },
-         "required": [
-          "evaluations"
-         ],
          "type": "object"
         }
        }
@@ -3894,35 +3894,23 @@
       "session": []
      }
     ],
-    "summary": "AuthZEN access evaluations",
+    "summary": "AuthZEN access evaluations. Without evaluations, the answer is that of a single evaluation",
     "tags": [
      "authzen"
     ],
     "x-permission": "depends on the objects named in the request"
    }
   },
-  "/access/v1/search/resource": {
+  "/access/v1/search/action": {
    "post": {
-    "operationId": "post_access_v1_search_resource",
+    "operationId": "post_access_v1_search_action",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
         "properties": {
          "action": {
-          "properties": {
-           "name": {
-            "type": "string"
-           },
-           "properties": {
-            "additionalProperties": {},
-            "type": "object"
-           }
-          },
-          "required": [
-           "name"
-          ],
-          "type": "object"
+          "$ref": "#/components/schemas/ZenAction"
          },
          "context": {
           "additionalProperties": {},
@@ -3946,7 +3934,74 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/ZenResults"
+         "$ref": "#/components/schemas/ZenActionzenResults"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "authz.check"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "AuthZEN action search",
+    "tags": [
+     "authzen"
+    ],
+    "x-permission": "depends on the objects named in the request"
+   }
+  },
+  "/access/v1/search/resource": {
+   "post": {
+    "operationId": "post_access_v1_search_resource",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "action": {
+          "$ref": "#/components/schemas/ZenAction"
+         },
+         "context": {
+          "additionalProperties": {},
+          "type": "object"
+         },
+         "resource": {
+          "$ref": "#/components/schemas/ZenEntity"
+         },
+         "subject": {
+          "$ref": "#/components/schemas/ZenEntity"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ZenEntityzenResults"
         }
        }
       },
@@ -3989,19 +4044,7 @@
        "schema": {
         "properties": {
          "action": {
-          "properties": {
-           "name": {
-            "type": "string"
-           },
-           "properties": {
-            "additionalProperties": {},
-            "type": "object"
-           }
-          },
-          "required": [
-           "name"
-          ],
-          "type": "object"
+          "$ref": "#/components/schemas/ZenAction"
          },
          "context": {
           "additionalProperties": {},
@@ -4025,7 +4068,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/ZenResults"
+         "$ref": "#/components/schemas/ZenEntityzenResults"
         }
        }
       },
