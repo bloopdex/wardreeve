@@ -91,3 +91,36 @@ func TestApplicationNames(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Two questions share their lookups. When one of them has so many ancestors that the lookup is cut
+// off, the denial of the other may be what is missing.
+func TestCutOffLookupHidesNoDenial(t *testing.T) {
+	f := setup(t, "")
+	u := f.user("u")
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.sys, `INSERT INTO tuples (tenant_id, object_type, object_id, relation, subject_type, subject_id)
+			SELECT $1::uuid, 'app.folder', 'wide', 'parent', 'app.folder', 'w' || n FROM generate_series(1, 300) n
+			UNION ALL SELECT $1, 'app.folder', 'd' || n, 'parent', 'app.folder', 'd' || (n - 1) FROM generate_series(1, 50) n`, tx.Tenant)
+		return err
+	})
+	f.write(tup("app.folder:d50#viewer@user:%s", u), tup("app.folder:d0#denied@user:%s", u))
+	ask := func(ids ...string) (out []Decision) {
+		var reqs []Request
+		for _, id := range ids {
+			reqs = append(reqs, Request{Principal: u, Action: "read", Resource: Resource{Ref: Ref{"app.folder", id}}})
+		}
+		out, err := f.e.Check(f.sys, f.tenant, reqs, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if d := ask("d50")[0]; d.Allowed || d.Reason != ReasonForbidden {
+		t.Fatalf("%+v", d)
+	}
+	for _, d := range ask("wide", "d50") {
+		if d.Allowed {
+			t.Errorf("%+v", d)
+		}
+	}
+}
