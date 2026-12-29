@@ -16,7 +16,7 @@ skipped, unless `WARDREEVE_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 | `WARDREEVE_TEST_SHOTS` | A directory for a picture of every page that `TestConsole` checks, light and dark |
 | `WARDREEVE_TEST_KEYCLOAK` | A directory with Keycloak, for `TestKeycloak` |
 | `WARDREEVE_TEST_CONFORMANCE` | The address of the OpenID conformance suite, for `TestConformance` ([how](security/conformance.md)) |
-| `WARDREEVE_TEST_LOAD` | `TestLoad`, about ten minutes ([performance](performance.md)) |
+| `WARDREEVE_TEST_LOAD` | `TestLoad`, about ten minutes ([performance](performance.md)). `WARDREEVE_TEST_LOAD_CHECKS` is how many checks a second, 1000 unless set |
 | `WARDREEVE_TEST_FAILOVER` | `TestFailover`, about three minutes ([reliability](reliability.md)). Needs the programs of a PostgreSQL 18 server in the `PATH`, and for one of its cases Linux with `sudo iptables` |
 
 ## What is tested how

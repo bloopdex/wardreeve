@@ -2,8 +2,10 @@ package db_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/testkit"
@@ -35,6 +37,24 @@ func TestTenantInEveryKey(t *testing.T) {
 		  AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = ANY(i.indkey) AND a.attname = 'tenant_id')`)
 	if err != nil || len(bad) > 0 {
 		t.Fatalf("%v %v", err, bad)
+	}
+}
+
+// With more work than connections, what waits too long is refused, and the rest goes on.
+func TestTooMuchWork(t *testing.T) {
+	d := testkit.Open(t)
+	a := testkit.Tenant(t, d, "aa")
+	for range d.Pool.Config().MaxConns {
+		c, err := d.Pool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Release()
+	}
+	nothing := func(*db.Tx) error { return nil }
+	start := time.Now()
+	if err := d.InTenant(ctx, a, nothing); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 7*time.Second {
+		t.Fatalf("%v after %s", err, time.Since(start))
 	}
 }
 

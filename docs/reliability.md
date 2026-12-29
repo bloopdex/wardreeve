@@ -12,6 +12,7 @@ What happens when something breaks, how that was tested, how long it takes to be
 | One of several servers dies | The others answer | The same; nobody is signed out, since servers keep nothing | Start it again | `scripts/multi-service-test.sh` |
 | A server is told to stop | It finishes what it has begun, 20 seconds at most, then ends | The same | | `TestRun` |
 | PostgreSQL restarts, or a standby takes over | 503 meanwhile | 503; what was confirmed is kept | By itself, [in seconds](#measured) | `TestFailover` |
+| There is more work than can be done | What gets no connection to PostgreSQL within 5 seconds gets 503; the rest is answered | The same. The client libraries try again | By itself | `TestTooMuchWork`, `TestLoad` |
 | PostgreSQL is slow | Slow, and right | The same; after 45 seconds 503 | By itself | `TestSlowDatabase` |
 | PostgreSQL falls silent | None within 3 to 10 seconds, then 503. `/readyz` says 503 after 2 | The same | By itself | `TestSlowDatabase` |
 | The server is out of reach of an [agent](deployment/agent.md) | From its copy until the maximum age, then refused | Not possible | By itself | `TestAgent` |
@@ -22,7 +23,7 @@ What happens when something breaks, how that was tested, how long it takes to be
 | Stored data was changed by hand | A bundle, key or token that does not verify is refused; a changed audit log is found | | [Restore](administration/operations.md#restoring) | `TestAgent`, `TestChain` |
 
 Requests are limited in size, in time (45 seconds) and per address; password hashing is limited to what the processors can do, so that sign-ins queue
-and checks do not suffer; connections to the database are limited, and the rest waits.
+and checks do not suffer; connections to the database are limited, the rest waits 5 seconds at most and gets 503.
 
 There is no circuit breaker: the only dependency of a decision is PostgreSQL, and an answer without it would be a guess.
 
@@ -47,8 +48,9 @@ answers, lost changes, and time. Weekly, and before each release.
 | Its process dies, one address that moves | 0.1 s | None after | 0 | 0 of 2242 |
 | Its process dies, two addresses | 0.1 s | None after | 0 | 0 of about 2000 |
 | The connection falls silent, as when a machine loses power | 2.8 s | 4.7 s (callers that gave up after 10 s) | 0 | 0 of 2045 |
+| The machine is gone from the network, on Linux | 2.7 s | 4.7 s | 0 | 0 of 1661 |
 
-Windows 11, all on one machine, 29 December 2026. **How long until the standby is promoted depends on your tool**, usually ten to thirty seconds, and
+Windows 11, and Linux on a runner of GitHub, each all on one machine, 29 December 2026. **How long until the standby is promoted depends on your tool**, usually ten to thirty seconds, and
 comes on top.
 
 | Restoring from a file | |

@@ -8,6 +8,7 @@ import (
 const (
 	patience = 3 * time.Second  // for the start of a transaction, which is no work for a database that is there
 	connect  = 5 * time.Second  // for each address of the database
+	turn     = 5 * time.Second  // for a free connection. With more work than can be done, some of it is refused soon instead of all of it too late
 	silence  = 10 * time.Second // after which the network counts a machine as gone
 )
 

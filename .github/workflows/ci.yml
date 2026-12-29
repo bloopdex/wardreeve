@@ -166,6 +166,7 @@ jobs:
     env:
       WARDREEVE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
       WARDREEVE_TEST_LOAD: 1
+      WARDREEVE_TEST_LOAD_CHECKS: 200
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }

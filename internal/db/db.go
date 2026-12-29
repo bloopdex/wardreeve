@@ -236,11 +236,13 @@ func (d *DB) InPlatform(ctx context.Context, fn func(pgx.Tx) error) error {
 // not even start a transaction, because the database has moved to another machine, the next one is tried.
 func (d *DB) transaction(ctx context.Context, begin string, fn func(pgx.Tx) error) error {
 	for attempt := 0; ; attempt++ {
-		c, err := d.Pool.Acquire(ctx)
+		soon, cancel := context.WithTimeout(ctx, turn)
+		c, err := d.Pool.Acquire(soon)
+		cancel()
 		if err != nil {
-			return err
+			return fmt.Errorf("no connection to the database was free: %w", err)
 		}
-		soon, cancel := context.WithTimeout(ctx, patience)
+		soon, cancel = context.WithTimeout(ctx, patience)
 		tx, err := c.BeginTx(soon, pgx.TxOptions{BeginQuery: begin})
 		cancel()
 		if err != nil {

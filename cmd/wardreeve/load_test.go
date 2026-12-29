@@ -172,13 +172,17 @@ func TestLoad(t *testing.T) {
 		}
 		return err
 	}
+	checks := 1000 // a second. Less, where a small machine does everything
+	if v, err := strconv.Atoi(os.Getenv("WARDREEVE_TEST_LOAD_CHECKS")); err == nil {
+		checks = v
+	}
 	ops := []struct {
 		name string
 		rate int
 		run  func(context.Context) error
 	}{
-		{"check", 1000, check},
-		{"check, ten in one request", 100, func(ctx context.Context) error {
+		{"check", checks, check},
+		{"check, ten in one request", checks / 10, func(ctx context.Context) error {
 			qs := make([]client.Question, 10)
 			for n := range qs {
 				qs[n] = question()
@@ -221,7 +225,7 @@ func TestLoad(t *testing.T) {
 	if permits.Load() == 0 {
 		t.Error("no check was ever permitted")
 	}
-	full := func(name string, workers int, run func(context.Context) error) {
+	full := func(name string, workers int, run func(context.Context) error) float64 {
 		ctx, stop := context.WithTimeout(t.Context(), time.Duration(seconds)*time.Second)
 		defer stop()
 		var wg sync.WaitGroup
@@ -239,9 +243,18 @@ func TestLoad(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		t.Logf("| %s, %d at a time | %.0f | | | | %d |", name, workers, float64(n.Load())/time.Since(start).Seconds(), bad.Load())
+		most := float64(n.Load()) / time.Since(start).Seconds()
+		t.Logf("| %s, %d at a time | %.0f | | | | %d |", name, workers, most, bad.Load())
+		return most
 	}
-	full("as many checks as possible", 64, check)
+	most := full("as many checks as possible", 64, check)
+	// Twice as much as that: what cannot be done is refused, and the rest still answered before its caller gives up.
+	took, refused := constant(t.Context(), int(2*most), time.Duration(seconds)*time.Second, check)
+	answered := float64(len(took)-refused) / float64(seconds)
+	t.Logf("| twice as many checks as possible | %.0f | %s | %s | %s | %d, %.0f answered a second |", 2*most, at(took, 50), at(took, 95), at(took, 99), refused, answered)
+	if answered < most/2 {
+		t.Errorf("under too much load only %.0f of %.0f checks a second are answered", answered, most)
+	}
 
 	// Sign-in with a password: page, form, session. Fifty people with the same password.
 	const password = "seven quiet harbours"
