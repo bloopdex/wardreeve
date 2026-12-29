@@ -114,10 +114,10 @@ func (s *Service) Analyze(ctx context.Context, tx *db.Tx, staleDays int) ([]Find
 	if err != nil {
 		return nil, err
 	}
-	all = slices.DeleteFunc(all, func(t authz.Tuple) bool { return t.ExpiresAt != nil && t.ExpiresAt.Before(time.Now()) })
 	if len(all) == 100000 {
 		out = append(out, Finding{Kind: "incomplete", Level: "warning", Detail: "More than 100000 role assignments: this analysis looked at a part of them."})
 	}
+	all = slices.DeleteFunc(all, func(t authz.Tuple) bool { return t.ExpiresAt != nil && t.ExpiresAt.Before(time.Now()) })
 
 	// What each person holds, with the way it came.
 	type holding struct {

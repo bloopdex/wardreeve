@@ -398,7 +398,21 @@ func TestJobs(t *testing.T) {
 		_, err := tx.Exec(f.ctx, `UPDATE sessions SET expires_at = now() - interval '31 days', created_at = now() - interval '40 days', auth_time = now() - interval '40 days', last_seen_at = now() - interval '40 days' WHERE tenant_id = $1`, tx.Tenant)
 		return err
 	})
-	// Two instances at once: one works, the other leaves it to the first.
+	// Several instances at once: one works, the others leave it to the first.
+	busy, err := f.OAuth.DB.Pool.Acquire(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := busy.Exec(f.ctx, `SELECT pg_advisory_lock($1)`, jobLock); err != nil {
+		t.Fatal(err)
+	}
+	if did, err := f.Jobs(f.ctx, true); did || err != nil || f.LastJobs.Load() != 0 {
+		t.Error("worked although another instance does:", did, err)
+	}
+	if _, err := busy.Exec(f.ctx, `SELECT pg_advisory_unlock($1)`, jobLock); err != nil {
+		t.Fatal(err)
+	}
+	busy.Release()
 	var ran int
 	var mu sync.Mutex
 	var wg sync.WaitGroup
