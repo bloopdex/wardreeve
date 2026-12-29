@@ -27,6 +27,9 @@ func TestSCIM(t *testing.T) {
 	if a := f.ok(sp, tok, "GET", find("Users", `userName eq "kim@acme.test"`), nil); a.body["totalResults"] != 0.0 || a.head.Get("Content-Type") != "application/scim+json" {
 		t.Error(a.raw)
 	}
+	if a := f.call(sp, tok, "GET", find("Users", "userName eq \"a\x00b\""), nil); a.status != 400 {
+		t.Error("NUL in a filter:", a.status, a.raw)
+	}
 	kim := m{"schemas": []string{scimUser, "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"}, "externalId": "ext-1", "userName": "Kim@acme.test", "active": true, "displayName": "Kim K",
 		"emails": []any{m{"primary": true, "type": "work", "value": "kim@acme.test"}}, "name": m{"givenName": "Kim", "familyName": "Kelly"}, "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User": m{"department": "x"}}
 	a := f.ok(sp, tok, "POST", "/scim/v2/Users", kim)

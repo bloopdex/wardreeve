@@ -85,6 +85,9 @@ func open(w http.ResponseWriter, r *http.Request) (preflight bool) {
 
 func (s *Server) sendError(w http.ResponseWriter, r *http.Request, site Site, err error) {
 	var e *Error
+	if db.BadText(err) {
+		err = &Error{Code: "invalid_request", Desc: "A parameter contains characters that are not allowed.", Status: http.StatusBadRequest}
+	}
 	if errors.As(err, &e) {
 		if e.Code == "invalid_client" && r.Header.Get("Authorization") != "" {
 			w.Header().Set("WWW-Authenticate", `Basic realm="`+site.Issuer()+`"`)

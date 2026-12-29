@@ -110,7 +110,7 @@ type patch interface{ of() reflect.Type }
 // Request bodies name no required fields: absent ones have their zero value, and the operation says
 // what is missing.
 func (g *schemas) body(t reflect.Type) map[string]any {
-	o := map[string]any{}
+	var o map[string]any
 	if p, ok := reflect.Zero(t).Interface().(patch); ok {
 		o = g.object(p.of())
 		o["description"] = "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes."

@@ -295,6 +295,8 @@ func explain(r *http.Request, err error) (int, string) {
 		return http.StatusBadRequest, bad.Error()
 	case errors.As(err, &o):
 		return http.StatusBadRequest, o.Desc
+	case db.BadText(err):
+		return http.StatusBadRequest, "The text contains characters that are not allowed."
 	case errors.Is(err, db.ErrNotFound):
 		return http.StatusNotFound, "That does not exist, or it is over."
 	case errors.Is(err, authn.ErrBusy):

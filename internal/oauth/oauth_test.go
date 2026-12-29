@@ -105,6 +105,21 @@ func TestAuthorizeRefusals(t *testing.T) {
 	if r := f.visit(f.site.Base + "/oauth/authorize?client_id=" + f.client.ID + "&redirect_uri=https://shop.test/cb&response_type=code&scope=openid&scope=email&code_challenge=" + challenge + "&code_challenge_method=S256"); r.Q.Get("error") != "invalid_request" {
 		t.Error("duplicate parameter accepted", r.Header())
 	}
+	// Text that the database refuses is a mistake of the caller, not an outage.
+	for _, name := range []string{"client_id", "redirect_uri", "state", "nonce", "scope", "resource", "code_challenge", "login_hint", "ui_locales", "request_uri"} {
+		for _, bad := range []string{"a\x00b", "a\xffb"} {
+			if r := f.authorize(f.client, name, bad); r.Code >= 500 {
+				t.Errorf("%s=%q: %d %s", name, bad, r.Code, r.Body)
+			}
+		}
+	}
+	for _, name := range []string{"client_id", "code", "refresh_token", "code_verifier", "scope", "device_code"} {
+		for _, grant := range []string{"authorization_code", "refresh_token", grantDevice} {
+			if r := f.post("/oauth/token", url.Values{"grant_type": {grant}, "client_id": {f.client.ID}, "client_secret": {f.secret}, "code": {"x"}, "refresh_token": {"x"}, "device_code": {"x"}, name: {"a\x00b"}}); r.Code >= 500 || r.Code < 400 {
+				t.Errorf("token %s %s: %d %s", grant, name, r.Code, r.Body)
+			}
+		}
+	}
 	f.cookie = "none"
 	if r := f.authorize(f.client, "prompt", "none"); r.Q.Get("error") != "login_required" {
 		t.Error(r.Header())

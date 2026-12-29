@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	_ "time/tzdata" // the zones of tenants, on machines that have none
 
 	"github.com/bloopdex/aegis/internal/audit"
 	"github.com/bloopdex/aegis/internal/db"

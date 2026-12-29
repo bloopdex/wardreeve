@@ -188,8 +188,6 @@ func (i *installation) fixture(olga *person) (address, key string) {
 	olga.do("acme", "POST", "/api/v1/me/tokens", m{"name": "suite", "scopes": []string{"authz.check"}, "days": 1}, &tok)
 
 	to, _ := url.Parse(i.origin + "/t/acme")
-	p := httputil.NewSingleHostReverseProxy(to)
-	p.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
 	swap := func(b *io.ReadCloser, h http.Header, pairs []string) int64 {
 		if *b == nil {
 			return 0
@@ -200,15 +198,15 @@ func (i *installation) fixture(olga *person) (address, key string) {
 		h.Del("Content-Length")
 		return int64(len(raw))
 	}
-	p.Rewrite, p.Director = func(r *httputil.ProxyRequest) {
-		r.SetURL(to)
-		r.Out.ContentLength = swap(&r.Out.Body, r.Out.Header, there)
-	}, nil
-	p.ModifyResponse = func(r *http.Response) error {
-		r.ContentLength = swap(&r.Body, r.Header, back)
-		return nil
-	}
-	gate := httptest.NewUnstartedServer(p)
+	gate := httptest.NewUnstartedServer(&httputil.ReverseProxy{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(to)
+			r.Out.ContentLength = swap(&r.Out.Body, r.Out.Header, there)
+		},
+		ModifyResponse: func(r *http.Response) error {
+			r.ContentLength = swap(&r.Body, r.Header, back)
+			return nil
+		}})
 	gate.TLS = &tls.Config{Certificates: []tls.Certificate{selfSigned(i.T)}}
 	gate.StartTLS()
 	i.Cleanup(gate.Close)

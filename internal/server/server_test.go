@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/safehttp"
 	"github.com/bloopdex/aegis/internal/secret"
 	"github.com/bloopdex/aegis/internal/tenant"
 	"github.com/bloopdex/aegis/internal/testkit"
@@ -364,5 +365,24 @@ func TestPanicIsOneFailedRequest(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	if b, _ := io.ReadAll(w.Body); w.Code != 500 || strings.Contains(string(b), "oh") {
 		t.Errorf("%d %s", w.Code, b)
+	}
+}
+
+func TestSenders(t *testing.T) {
+	c := safehttp.New(nil, false)
+	if _, _, err := senders(Config{SMTP: "http://user:hunter2@mail.test"}, c); err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Error("another protocol, or an error with the password:", err)
+	}
+	if _, _, err := senders(Config{SMSURL: "https://169.254.169.254/"}, c); err == nil {
+		t.Error("codes go to an address inside the network")
+	}
+	if e, s, err := senders(Config{}, c); e != nil || s != nil || err != nil {
+		t.Error("senders that nobody set up:", e, s, err)
+	}
+	if e, s, err := senders(Config{SMTP: "smtps://mail.test", SMSURL: "https://sms.test"}, c); e == nil || s == nil || err != nil {
+		t.Error(e, s, err)
+	}
+	if _, err := Load([]string{"AEGIS_MASTER_KEYS=x", "AEGIS_MASTER_KEYS_FILE=" + os.DevNull}); err == nil || !strings.Contains(err.Error(), "given twice") {
+		t.Error("two values for one setting:", err)
 	}
 }

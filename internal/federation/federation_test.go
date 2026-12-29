@@ -114,7 +114,6 @@ type provider struct {
 	claims     map[string]any
 	unsigned   bool
 	nonce      string
-	challenge  string
 	auth       string
 }
 

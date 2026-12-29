@@ -31,7 +31,6 @@ type fixture struct {
 	tenant uuid.UUID
 	app    uuid.UUID
 	sys    context.Context
-	n      int
 }
 
 func setup(t *testing.T, policies string) *fixture {
@@ -247,14 +246,14 @@ func TestRevokedAccessIsGoneAtOnce(t *testing.T) {
 	if testing.Short() {
 		rounds = 20
 	}
-	var revoked atomic.Bool
+	var phase atomic.Int64 // odd while the access is revoked; a number, because a slow check may outlast a whole round
 	var stale, checks, permits atomic.Int64
 	ctx, stop := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
 			for ctx.Err() == nil {
-				before := revoked.Load()
+				before := phase.Load()
 				d, err := f.e.Check(context.Background(), f.tenant, []Request{{Principal: u, Action: "read", Resource: Resource{Ref: Ref{"app.document", "1"}, Attributes: map[string]any{"class": "x"}}}}, Options{})
 				if err != nil {
 					t.Error(err)
@@ -263,8 +262,8 @@ func TestRevokedAccessIsGoneAtOnce(t *testing.T) {
 				checks.Add(1)
 				if d[0].Allowed {
 					permits.Add(1)
-					// revoked was already set when the question was asked, and still is.
-					if before && revoked.Load() {
+					// The access was already revoked when the question was asked, and has not been given back since.
+					if before%2 == 1 && phase.Load() == before {
 						stale.Add(1)
 					}
 				}
@@ -277,13 +276,13 @@ func TestRevokedAccessIsGoneAtOnce(t *testing.T) {
 			t.Fatal("granted access is not visible")
 		}
 		f.do(func(tx *db.Tx) error { return f.e.Write(f.sys, tx, "", nil, []Tuple{member}) })
-		revoked.Store(true)
+		phase.Add(1)
 		for range 5 {
 			if f.check(u, "read", "app.document:1").Allowed {
 				t.Fatal("revoked access is still permitted")
 			}
 		}
-		revoked.Store(false)
+		phase.Add(1)
 	}
 	stop()
 	wg.Wait()

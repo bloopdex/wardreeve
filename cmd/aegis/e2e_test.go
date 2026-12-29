@@ -273,6 +273,10 @@ func TestSignInPages(t *testing.T) {
 	if p.code != 401 {
 		t.Errorf("a wrong password answers %d", p.code)
 	}
+	if p.submit(`name="password"`, "login", "er\x00in", "password", "wrong wrong wrong"); p.code != 401 && p.code != 400 {
+		t.Errorf("a name with a NUL character answers %d", p.code)
+	}
+	p.open("/t/acme/login")
 	p.submit(`name="password"`, "login", "erin").sees("Enter your password")
 	p.submit(`name="password"`, "login", "erin", "password", secret)
 	if p.at.Path != "/t/acme/console/" || p.at.Host != i.host {

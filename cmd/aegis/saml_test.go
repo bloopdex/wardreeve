@@ -19,9 +19,9 @@ import (
 
 // bridge is the real program aegis-saml in its own process.
 type bridge struct {
-	t                  *testing.T
-	exe, dir, url, cfg string
-	cmd                *exec.Cmd
+	t             *testing.T
+	exe, dir, url string
+	cmd           *exec.Cmd
 }
 
 func newBridge(t *testing.T, exe string) *bridge {

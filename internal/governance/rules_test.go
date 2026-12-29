@@ -140,7 +140,10 @@ func TestReviewRules(t *testing.T) {
 	})
 	root := f.as("root")
 	begin := func(name string, fl ReviewFilter, due time.Duration) (v Review, err error) {
-		err = f.run(root, func(tx *db.Tx) (err error) { v, err = f.StartReview(root, tx, name, fl, time.Now().Add(due)); return err })
+		err = f.run(root, func(tx *db.Tx) (err error) {
+			v, err = f.StartReview(root, tx, name, fl, time.Now().Add(due))
+			return err
+		})
 		return v, err
 	}
 	for what, err := range map[string]error{

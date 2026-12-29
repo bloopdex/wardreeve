@@ -184,6 +184,8 @@ func problemOf(err error) Problem {
 		return problem(409, "separation_of_duties", err.Error())
 	case errors.As(err, &inv):
 		return problem(400, "invalid", inv.Msg)
+	case db.BadText(err):
+		return problem(400, "invalid", "The text contains characters that are not allowed.")
 	case errors.Is(err, db.ErrNotFound):
 		return problem(404, "not_found", "There is no such object.")
 	case errors.Is(err, authz.ErrEscalation):

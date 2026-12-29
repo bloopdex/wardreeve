@@ -42,7 +42,7 @@ func TestEveryQueryNamesTheTenant(t *testing.T) {
 		"SELECT count(*), coalesce(extract(epoch FROM now() - min(created_at)), 0)::float8 FROM outbox WHERE done_at IS NULL",
 	}
 	n := 0
-	filepath.WalkDir("..", func(path string, e fs.DirEntry, err error) error {
+	filepath.WalkDir("..", func(path string, _ fs.DirEntry, _ error) error {
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
