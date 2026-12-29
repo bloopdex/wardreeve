@@ -25,6 +25,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
+	"golang.org/x/crypto/argon2"
 	"rsc.io/qr"
 )
 
@@ -304,20 +305,21 @@ func (s *Service) NewRecoveryCodes(ctx context.Context, tx *db.Tx, user director
 	codes := make([]string, 10)
 	for i := range codes {
 		codes[i] = secret.RecoveryCode()
-		if _, err := tx.Exec(ctx, `INSERT INTO recovery_codes (tenant_id, user_id, hash) VALUES ($1,$2,$3)`, tx.Tenant, user.ID, recoveryHash(codes[i])); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO recovery_codes (tenant_id, user_id, hash) VALUES ($1,$2,$3)`, tx.Tenant, user.ID, recoveryHash(user.ID, codes[i])); err != nil {
 			return nil, err
 		}
 	}
 	return codes, audit.Record(ctx, tx, audit.Event{Type: "credential.recovery_codes_made", Target: "user:" + user.ID.String()})
 }
 
-// Codes are random (AN-06), so a plain hash is enough. Spaces, dashes and case do not matter.
-func recoveryHash(code string) []byte {
-	return secret.Hash(strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(code)))
+// Codes have about 50 bits, few enough to try them all against a plain hash from a stolen database.
+// The user as salt lets one hash find the row. Spaces, dashes and case do not matter.
+func recoveryHash(user uuid.UUID, code string) []byte {
+	return argon2.IDKey([]byte(strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(code))), append([]byte("recovery"), user[:]...), 1, 8<<10, 1, 32)
 }
 
 func useRecovery(ctx context.Context, tx *db.Tx, user uuid.UUID, code string) (bool, error) {
-	c, err := tx.Exec(ctx, `UPDATE recovery_codes SET consumed_at = now() WHERE tenant_id = $1 AND user_id = $2 AND hash = $3 AND consumed_at IS NULL`, tx.Tenant, user, recoveryHash(code))
+	c, err := tx.Exec(ctx, `UPDATE recovery_codes SET consumed_at = now() WHERE tenant_id = $1 AND user_id = $2 AND hash = $3 AND consumed_at IS NULL`, tx.Tenant, user, recoveryHash(user, code))
 	return err == nil && c.RowsAffected() == 1, err
 }
 

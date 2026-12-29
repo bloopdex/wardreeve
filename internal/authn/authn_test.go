@@ -330,6 +330,14 @@ func TestSecondFactorCodesWorkOnce(t *testing.T) {
 	next := f.totp(u)
 	var codes []string
 	f.do(func(tx *db.Tx) (err error) { codes, err = f.NewRecoveryCodes(f.ctx, tx, u); return err })
+	f.do(func(tx *db.Tx) error { // a fast hash of 50 bits could be undone by whoever steals the database
+		var fast bool
+		err := tx.QueryRow(f.ctx, `SELECT bool_or(hash = $2) FROM recovery_codes WHERE tenant_id = $1`, tx.Tenant, secret.Hash(strings.ToUpper(strings.ReplaceAll(codes[0], "-", "")))).Scan(&fast)
+		if fast {
+			t.Error("recovery codes are stored under a fast hash")
+		}
+		return err
+	})
 	for kind, code := range map[string]string{"totp": next(), "recovery": strings.ToLower(codes[0])} {
 		var toks []string
 		for range 5 { // within the free attempts, so that only the code itself decides

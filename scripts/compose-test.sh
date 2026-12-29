@@ -7,7 +7,7 @@ cp -r "$src/." "$work/"; cd "$work"
 rm -rf .env secrets
 export AEGIS_IMAGE
 trap 'st=$?; [ $st = 0 ] || docker compose logs --tail 60; docker compose down -v >/dev/null 2>&1; rm -rf "$work"; exit $st' EXIT
-page() { curl -sk --retry 20 --retry-all-errors --retry-delay 1 -o "${2:-/dev/null}" -w '%{http_code}' "https://localhost$1"; }
+page() { curl -skL -b '' --retry 20 --retry-all-errors --retry-delay 1 -o "${2:-/dev/null}" -w '%{http_code}' "https://localhost$1"; }
 want() { [ "$1" = "$2" ] || { echo "$3: got $1, want $2" >&2; exit 1; }; }
 
 ./init.sh localhost

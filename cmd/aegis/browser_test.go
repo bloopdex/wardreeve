@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -18,6 +19,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,6 +38,9 @@ type installation struct {
 	host   string // host:port
 	origin string // http:// or https:// and the host
 	ctx    context.Context
+
+	journal journal
+	log     *slog.Logger
 }
 
 // build makes a program for a test. install gives the test a home directory of its own, where the
@@ -85,8 +90,38 @@ func install(t *testing.T, cert ...tls.Certificate) *installation {
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { i.app.Worker.Run(ctx); close(done) }()
-	t.Cleanup(func() { s.Close(); stop(); <-done; i.app.Close() })
+	before := slog.Default()
+	i.log = slog.New(slog.NewJSONHandler(&i.journal, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	slog.SetDefault(i.log)
+	t.Cleanup(func() {
+		s.Close()
+		stop()
+		<-done
+		i.app.Close()
+		slog.SetDefault(before)
+		// OP-04: whatever the test did, no password, token, code or link of it is in the log.
+		i.journal.Lock()
+		defer i.journal.Unlock()
+		if !strings.Contains(i.journal.b.String(), `"msg":"request"`) {
+			t.Error("the log was not captured")
+		}
+		if found := regexp.MustCompile(`ag[a-z]_[\w-]{20}|eyJ[\w-]{20}|correct horse|[?&](token|code|state)=.`).FindString(i.journal.b.String()); found != "" {
+			t.Errorf("the log has a secret: %q", found)
+		}
+	})
 	return i
+}
+
+// journal is the log of a server under test.
+type journal struct {
+	sync.Mutex
+	b bytes.Buffer
+}
+
+func (j *journal) Write(p []byte) (int, error) {
+	j.Lock()
+	defer j.Unlock()
+	return j.b.Write(p)
 }
 
 // aegis runs a command and returns what it printed and its exit code.
@@ -100,6 +135,7 @@ func (i *installation) aegis(args ...string) (string, int) {
 	code := run(i.ctx, args)
 	os.Stdout, os.Stderr = out, errs
 	w.Close()
+	slog.SetDefault(i.log) // commands set their own
 	return <-text, code
 }
 
