@@ -416,7 +416,7 @@ func TestFederation(t *testing.T) {
 		again(olga, 403, x.what)
 	}
 	// The console sends her here for the second factor; coming back without it would be a circle.
-	olga.open("/t/acme/login?level=2&to=x").sees(`value="olga"`).passkey().lands("/t/acme/console/")
+	olga.open("/t/acme/login?level=2&to=").sees(`value="olga"`).passkey().lands("/t/acme/console/")
 	again(olga, 200, "after signing in again")
 
 	// An answer that nobody asked for.
