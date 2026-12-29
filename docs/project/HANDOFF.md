@@ -6,13 +6,13 @@ For whoever continues: where the project stands, what is proven and by what, wha
 
 | | |
 |---|---|
-| Version | 1.0.0-beta.1 |
+| Version | 1.0.0-beta.2 |
 | Class | **Beta, for evaluation.** Complete against its requirements; nobody outside the project has examined it |
-| Repository | `github.com/bloopdex/wardreeve`, private until a name is cleared |
+| Repository | [`bloopdex/wardreeve`](https://github.com/bloopdex/wardreeve), public. Until 1.0.0-beta.1 it was `bloopdex/aegis`, private |
 | Releases | [Record](#release-record) |
-| Size | 26,000 lines of Go and 13,000 of tests; 3,000 lines of console and client libraries; one migration |
+| Size | 26,000 lines of Go and 15,000 of tests; 2,600 lines of console; 2,200 of client libraries other than Go; three migrations |
 
-It is not 4.0.0, which the mandate allowed "if the architecture and evolution justify it". The capabilities of all four groups are built, but a version
+What was found before this version and what became of it: [assessment](evolution-assessment.md). It is not 4.0.0, which the first mandate allowed "if the architecture and evolution justify it". The capabilities of all four groups are built, but a version
 number states maturity towards users, and there are none yet ([ADR-025](../adr/025-beta-until-examined.md), [roadmap](roadmap.md)).
 
 ## What there is
@@ -21,35 +21,36 @@ number states maturity towards users, and there are none yet ([ADR-025](../adr/0
 |---|---|
 | Capabilities | [README](../../README.md), [changelog](../../CHANGELOG.md); each requirement with its state in [requirements](../requirements.md#state) |
 | Standards, providers, engines, integrations | [Compatibility matrix](../compatibility.md): what is supported, on what evidence |
-| Authorization models | RBAC, ReBAC, ABAC, PBAC, ACL, contextual, delegation, time-bound; one [decision procedure](../authorization-model.md) |
+| Authorization models | RBAC, ReBAC, ABAC, PBAC, ACL, contextual, delegation, time-bound; one [decision procedure](../authorization/README.md) |
 | Policy engines | Cedar only, and why: [ADR-005](../adr/005-cedar-policy-engine.md), [ADR-024](../adr/024-one-engine-open-edges.md) |
-| Ways to run it | Binary, container, Compose, Kubernetes, several servers, agents: [deployment](../deployment.md) |
+| Ways to run it | Binary, container, Compose, Kubernetes, several servers, agents: [deployment](../deployment/README.md) |
 | Libraries | Go, TypeScript, Python, Java: [sdk](../../sdk/README.md) |
-| Security | [Architecture](../security.md), [threat model](../threat-model.md), each threat with its test |
-| Conformance | [240 of the OpenID Foundation's tests passed, none failed; Keycloak in four roles](../conformance.md) |
+| Security | [Architecture](../security/README.md), [threat model](../security/threat-model.md), each threat with its test |
+| Conformance | [240 of the OpenID Foundation's tests passed, none failed; Keycloak in four roles](../security/conformance.md) |
 | Tests | [Testing](../testing.md): what runs, against what, what is not covered |
 | Performance | [Measured](../performance.md): 1000 checks per second, 95 % within 6 ms, on one machine |
-| Decisions | [26 records](../adr/INDEX.md) |
-| Promises between versions | [Extending](../extending.md), [ADR-026](../adr/026-exact-schema-version.md). There is no earlier version to migrate from |
-| Limits and risks | [Limitations](../limitations.md), [risk register](risk-register.md) |
-| What an operator must do | [Operations](../operations.md): checklist, backup, alarms, keys |
+| Reliability | [What happens when something breaks](../reliability.md), with measured times |
+| Decisions | [30 records](../adr/INDEX.md) |
+| Promises between versions | [Extending](../extending.md), [ADR-026](../adr/026-exact-schema-version.md), [upgrading](../deployment/upgrading.md). `TestUpgrade` starts from each published version |
+| Limits and risks | [Limitations](../limitations.md), [risk register](risk-register.md), [technical debt](technical-debt.md), [security readiness](security-readiness.md) |
+| What comes next | [Plan](feature-roadmap.md) |
+| What an operator must do | [Operations](../administration/operations.md): checklist, backup, alarms, keys |
 
-## What blocks a public 1.0.0
+## What blocks 1.0.0
 
-Only the owner can remove these. Everything that could be done without them has been.
+Only the owner can remove these.
 
-1. **A name.** "Wardreeve" is used by many products in security. Until one is cleared, the repository stays private and the libraries stay out of npm,
-   PyPI, Maven Central and the public Go proxy.
-2. **An examination of security by somebody else.** None has taken place. It costs money or needs a volunteer. Scope: sign-in, OAuth endpoints, tenant
-   isolation, the decision procedure, the agent's signed copies, the SAML bridge.
-3. **A first application** that depends on it for a month.
-4. Accounts and devices to try Entra ID, Okta, Google, GitHub, Active Directory, hardware keys and phones.
+1. **An examination of security by somebody else.** None has taken place. It costs money or needs a volunteer. [Where to begin](security-readiness.md#where-an-examiner-should-begin).
+2. **A first application** that depends on it for a month.
+3. Accounts and devices to try Entra ID, Okta, Google, GitHub, Active Directory, hardware keys and phones.
+4. Accounts at npm, PyPI and Maven Central, so that the libraries can be installed by name. Before that, a lawyer's look at the name, which was
+   [searched and not cleared](renaming-decision.md).
 
 ## Where to begin
 
 1. [Architecture](../architecture.md), then the package comments of `internal/authz`, `internal/oauth`, `internal/authn`, `internal/db`.
 2. [Contributing](../../CONTRIBUTING.md) for the tools; `go test ./...` with a PostgreSQL 18 address in `WARDREEVE_TEST_DATABASE_URL`.
-3. Rules that must not be broken: [contributing](../../CONTRIBUTING.md) and the principles in [security](../security.md#principles).
+3. Rules that must not be broken: [contributing](../../CONTRIBUTING.md) and the principles in [security](../security/README.md#principles).
 4. `git grep "shortcut:"` for what was left simple on purpose.
 
 ## What other projects can reuse

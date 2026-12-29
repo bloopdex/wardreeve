@@ -1,6 +1,6 @@
 # Risk register
 
-As of 2026-12-29. Probability and impact are judgements: L low, M medium, H high. Attacks are in the [threat model](../threat-model.md); this is about the
+As of 2026-12-29. Probability and impact are judgements: L low, M medium, H high. Attacks are in the [threat model](../security/threat-model.md); this is about the
 project. IDs are those of Phase 0; new ones follow.
 
 ## Open
@@ -13,13 +13,15 @@ project. IDs are those of Phase 0; new ones follow.
 | R6 | No outside examination | H | H | Called a beta everywhere it is offered | **Critical.** Money or a volunteer |
 | R7 | Reports of defects arrive faster than one person can answer | M | H | Private reporting; one supported version | A rehearsal |
 | R8 | `cedar-go` falls behind | L | M | Used in one package; compared with a second evaluator | |
-| R12 | PostgreSQL is a single point of failure | M | H | Documented; agents bridge decisions | The operator's standby |
+| R12 | PostgreSQL is a single point of failure | M | H | Documented; agents bridge decisions; moving to a standby is [tested weekly](../reliability.md) | The operator's standby |
 | R17 | The master key is lost, or stored with the backup | M | H | Said by `init.sh` and in the checklist; several keys can be given | People |
-| R18 | An update breaks sign-in for everybody | M | H | One transaction; exact version; compose test | Tests from earlier releases, once there are any |
+| R18 | An update breaks sign-in for everybody | M | H | One transaction; exact version; `TestUpgrade` from each published version | |
 | R22 | Other providers differ from the standard | M | M | Conformance; Keycloak | Entra, Okta, Google |
 | R24 | A dependency is compromised or abandoned | M | H | Fourteen, pinned; scans; SBOM; checksums | `crewjam/saml` has few maintainers |
 | R25 | The EU Cyber Resilience Act applies if it is sold | M | M | Known ([notes, §10](../research/notes/R3-standards-security.md)) | The owner, with legal advice |
-| R26 | The name leads to confusion or a claim | H | M | Private repository; nothing in public registries | A cleared name |
+| R26 | The name leads to confusion or a claim | L | M | A name that a search found nowhere ([decision](renaming-decision.md)) | A lawyer's look, before the registries |
+| R29 | People use the public beta for accounts that matter | M | H | Said at the top of the README, in the security policy and in each release | People |
+| R30 | The suggested policy or an example is wrong, and many copy it | M | H | Happened once, found by its own test scenario. Examples are run by tests | Eyes of others |
 | R28 | Everything was written and reviewed by the same hands | H | H | Tests against foreign implementations wherever possible | Same as R6 |
 
 ## Closed

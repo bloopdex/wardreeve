@@ -52,6 +52,6 @@ Sign-in and authorization can each be used without the other.
 | Measure | Now |
 |---|---|
 | A real application runs on it | **Not yet.** The examples do; no product does |
-| The OpenID conformance suite passes in the pipeline | Yes ([results](../conformance.md)) |
+| The OpenID conformance suite passes in the pipeline | Yes ([results](../security/conformance.md)) |
 | Somebody from outside finds no way across tenants | **Not yet examined** |
 | A restore is rehearsed | For every change |

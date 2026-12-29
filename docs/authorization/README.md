@@ -1,9 +1,9 @@
 # Authorization model
 
-How Wardreeve decides, exactly. The decision is made in [`internal/authz`](../internal/authz/engine.go); each
+How Wardreeve decides, exactly. The decision is made in [`internal/authz`](../../internal/authz/engine.go); each
 rule below names the test that fails if it stops being true. Why it is like this:
-[ADR-005](adr/005-cedar-policy-engine.md), [006](adr/006-relationships-in-sql.md),
-[007](adr/007-deny-overrides-and-indeterminate.md), [018](adr/018-obligations-aegis-can-settle.md).
+[ADR-005](../adr/005-cedar-policy-engine.md), [006](../adr/006-relationships-in-sql.md),
+[007](../adr/007-deny-overrides-and-indeterminate.md), [018](../adr/018-obligations-aegis-can-settle.md).
 
 ## One graph, one evaluation
 
@@ -104,7 +104,7 @@ the same way, for your pipeline.
 
 Relations only add up. Intersection and exclusion belong in policies, because relationship engines have had
 repeated errors where those meet caching and reverse lookup
-([notes, §6–7](research/notes/R2-authorization-engines.md)). `denied` and `role` are reserved as names of
+([notes, §6–7](../research/notes/R2-authorization-engines.md)). `denied` and `role` are reserved as names of
 relations, and `user`, `group`, `tenant` and `application` as names of types.
 
 ## The policies
@@ -165,7 +165,7 @@ tell "no" from "could not tell".
 | Most specific wins | "Specific" is undefined when a role, a relationship and an attribute all match |
 
 **This is stricter than Cedar.** Cedar skips a policy that fails, so a broken forbid can end in Allow; that
-was reproduced in [EXP-01](../experiments/README.md#exp-01-policy-engines). In Wardreeve a failing forbid refuses.
+was reproduced in [EXP-01](../../experiments/README.md#exp-01-policy-engines). In Wardreeve a failing forbid refuses.
 
 **No priorities.** An exception is written into the forbid with `unless`. Emergency access cannot beat a
 forbid that does not name it: `unless { context.sys.emergency }`.
@@ -234,7 +234,7 @@ sample and says how many questions it covered (`TestPreviewReportsChangedAnswers
 |---|---|---|
 | The server | Decided on the primary database in one snapshot. A committed change is seen by the next check (`TestRevokedAccessIsGoneAtOnce`) | None |
 | With `min_revision` | At least as new as that revision, or refused as `stale` | None |
-| The [agent](deployment.md#the-agent) | At most `WARDREEVE_AGENT_MAX_AGE` old, normally under a second; refuses beyond it (`TestReplicaFollows`, `TestAgent`) | **Access that was taken away can last until the maximum age while the server cannot be reached** |
+| The [agent](../deployment/README.md#the-agent) | At most `WARDREEVE_AGENT_MAX_AGE` old, normally under a second; refuses beyond it (`TestReplicaFollows`, `TestAgent`) | **Access that was taken away can last until the maximum age while the server cannot be reached** |
 | Roles inside an access token | A snapshot from when the token was made | **Up to the life of the token.** Off by default |
 | An access token checked by its signature | Nothing after it was issued | **A session that ended or a person who was suspended is not noticed until it expires**, 5 minutes by default. Introspection and `check` notice at once |
 

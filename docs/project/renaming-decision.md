@@ -45,7 +45,7 @@ once; says something about the product; works as a command.
 
 ## What changed, and what did not
 
-The [upgrade guide](../upgrading.md) says what an installation of beta.1 must do. In short:
+The [upgrade guide](../deployment/upgrading.md) says what an installation of beta.1 must do. In short:
 
 | Changed | Kept |
 |---|---|

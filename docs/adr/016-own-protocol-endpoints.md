@@ -17,7 +17,7 @@
 
 **Evaluation criteria.** Who guarantees single use; fit with one transaction per request; protocols covered; how the result can be checked by others.
 
-**Evidence.** [EXP-08](../../experiments/README.md#exp-08-oidc-libraries-in-go): with the libraries' sample storage one code was redeemed up to 27 times in parallel. So the hard part stays ours with either library. The endpoints pass the OpenID Foundation's suite: 60 passed, 16 for review, 0 failed for six plans ([conformance](../conformance.md)). `TestParallelRedemption` attacks codes and refresh tokens.
+**Evidence.** [EXP-08](../../experiments/README.md#exp-08-oidc-libraries-in-go): with the libraries' sample storage one code was redeemed up to 27 times in parallel. So the hard part stays ours with either library. The endpoints pass the OpenID Foundation's suite: 60 passed, 16 for review, 0 failed for six plans ([conformance](../security/conformance.md)). `TestParallelRedemption` attacks codes and refresh tokens.
 
 **Decision.** `internal/oauth` implements the endpoints. Signatures, encryption and key formats stay with `go-jose`; nothing cryptographic is written here. The conformance suite runs every week and before every release.
 

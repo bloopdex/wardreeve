@@ -2,7 +2,7 @@
 
 What could go wrong, what is done about it, and the test that fails if it is no longer done. The names of the
 tests are checked by `TestDocuments`. Real cases behind the threats:
-[notes on standards, §13](research/notes/R3-standards-security.md), [notes on storage, §2.7 and §4.5](research/notes/R5-storage-distributed.md).
+[notes on standards, §13](../research/notes/R3-standards-security.md), [notes on storage, §2.7 and §4.5](../research/notes/R5-storage-distributed.md).
 
 **Nobody outside the project has reviewed this.** A test proves that one attack fails, not that there is no other.
 
@@ -107,7 +107,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T27 | A query that forgets the tenant | Tenant in every key; the source is searched for queries without it; row-level security, forced | `TestTenantInEveryKey`, `TestEveryQueryNamesTheTenant`, `TestRowSecurity` |
 | T28 | A tenant named in a header | Address or authenticated caller only | `TestRouting`, `TestCallerAddress` |
 | T29 | A token of one tenant used in another | Own issuer and keys | `TestTwoTenants`, `TestTenantsDoNotMix` |
-| T30 | One tenant slows the others | Limits per address and question; **no quota per tenant** ([limitations](limitations.md)) | `TestLimitAndMetrics` |
+| T30 | One tenant slows the others | Limits per address and question; **no quota per tenant** ([limitations](../limitations.md)) | `TestLimitAndMetrics` |
 | T31 | Script of a tenant on a shared address | No markup from tenants; strict policy | `TestSignInPages`, `TestConsole` |
 | T53 | A host name claimed that belongs to somebody else | Proof by DNS before it works; an unproven claim keeps nobody out | `TestRouting`, `TestDomainsBelongToWhoProvesThem` |
 

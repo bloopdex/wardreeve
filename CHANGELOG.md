@@ -9,12 +9,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 **The product is now called Wardreeve.** It was Aegis, a name that many security products have ([why](docs/project/renaming-decision.md)). Your data,
 accounts, sessions and policies stay as they are; settings, programs and packages have new names.
-**Read the [upgrade guide](docs/upgrading.md) before you upgrade.**
+**Read the [upgrade guide](docs/deployment/upgrading.md) before you upgrade.**
 
 ### Changed
 
 - Settings begin with `WARDREEVE_`. Those that begin with `AEGIS_` still work, with a warning, until 1.0.0.
 - Programs, image, metrics, libraries, the Go module, the role in PostgreSQL and the DNS record for host names have the new name.
+- The console is written anew in React and TypeScript, on the same public API ([ADR-028](docs/adr/028-react-console.md)).
+- The documents are arranged by what you want to do ([start here](docs/README.md)). Old addresses of single files changed.
+- `wardreeve check` and `wardreeve relations` take a person's name or address where they took only the ID.
+
+### Added
+
+- **Console:** an overview with what needs attention, sign-ins and refusals; everybody's sessions; *What if?* for relationships, roles and policy
+  versions; a policy studio with checks while you type, comparison and a trial before publication; a portal for developers with examples that carry
+  your settings, a token inspector and the description of every operation; the state of server, queues, backups and agents; search with Ctrl K.
+- **Command line:** `init`, `app`, `client`, `user`, `role`, `permission`, `session`, `token inspect`, `audit query`, `policy validate` and `simulate`,
+  `migrate status`, `backup`, `restore`, `diagnostics`, `completion` for bash, zsh, fish and PowerShell; `--json` for lists, `--help` everywhere.
+- **API:** `GET overview`, `status`, `sessions` and `audit/export`, `POST simulate` and `tokens/inspect`; filters `request` and `until` of the audit log, and
+  the names of the people in it; the limit of a path in time in explanations.
+- **Libraries:** the ID of your own request goes along (`requestID`), an observer hears of every request, errors carry the server's request ID; TypeScript
+  takes an `AbortSignal`, Java got `withAttempts`. A short first program in each language.
+- **Docker:** a development setup with one command, an example with two servers, an application and an agent, and scripts for backup and restore. The
+  pipeline starts each of them and scans the image for known vulnerabilities.
+- The server's log holds the caller's `X-Request-Id` as `callers_id`.
+
+### Fixed
+
+- **A database machine that vanishes without closing its connections** stopped every answer until callers gave up and 15 seconds longer. Service is now
+  back within seconds of the standby ([reliability](docs/reliability.md)).
+- After a restart of PostgreSQL, the first requests failed on old connections. They now take a new one.
+- **The policy that the console suggested for a new application was wrong:** whoever signed in with two factors could read every confidential document,
+  shared with them or not. If you published it (`confidential-needs-second-factor`, a `permit` with the obligation `require_aal 2`), replace it by
+  the new one, a `forbid … unless { context.sys.aal >= 2 }`.
 
 ## [1.0.0-beta.1] - 2026-12-29
 

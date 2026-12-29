@@ -21,7 +21,7 @@ contracts that have a version and a test ([ADR-024](adr/024-one-engine-open-edge
 
 | | |
 |---|---|
-| The policy engine | The guarantees of the [model](authorization-model.md) hold for one engine. Others treat errors and missing data differently, and the difference is who gets in |
+| The policy engine | The guarantees of the [model](authorization/README.md) hold for one engine. Others treat errors and missing data differently, and the difference is who gets in |
 | The database | Isolation, row-level security and conditional updates differ between databases, and each would need the whole suite of concurrency tests |
 | The relationship store | It is the same transaction as people and groups: that is the point of the product |
 | A cache | There is nothing to cache: facts are read for each decision, compiled policies never change |

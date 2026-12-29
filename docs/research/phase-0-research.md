@@ -111,7 +111,7 @@ SCIM is the most valuable enterprise addition, but only if deactivation ends ses
 
 ### 7. Authorization models
 
-Roles, relationships, attributes, context and denials can be combined in one decision, and the theory for errors and unknown values exists (XACML's extended results, Kleene logic). Nothing new needs to be invented. NIST's NGAC is the strongest conceptual ancestor for access graphs and delegation. → [authorization model](../authorization-model.md), [R2 §11](notes/R2-authorization-engines.md)
+Roles, relationships, attributes, context and denials can be combined in one decision, and the theory for errors and unknown values exists (XACML's extended results, Kleene logic). Nothing new needs to be invented. NIST's NGAC is the strongest conceptual ancestor for access graphs and delegation. → [authorization model](../authorization/README.md), [R2 §11](notes/R2-authorization-engines.md)
 
 ### 8. Policy engine comparison
 

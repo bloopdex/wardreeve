@@ -1,10 +1,10 @@
 # Upgrading
 
-Read the [changelog](../CHANGELOG.md) first: it names every change that needs something from you. Then, for any version:
+Read the [changelog](../../CHANGELOG.md) first: it names every change that needs something from you. Then, for any version:
 
-1. Back up the database, and keep the master keys apart from it ([operations](operations.md#backup)).
-2. Run `wardreeve migrate` of the new version. All of it happens in one transaction, or nothing. Servers of the old version go on while it runs and
-   afterwards, but do not start again ([ADR-026](adr/026-exact-schema-version.md)).
+1. Back up the database with `wardreeve backup`, and keep the master keys apart from it ([operations](../administration/operations.md#backup)).
+2. Run `wardreeve migrate` of the new version; `wardreeve migrate status` shows what it would do. All of it happens in one transaction, or nothing. Servers of the old version go on while it runs and
+   afterwards, but do not start again ([ADR-026](../adr/026-exact-schema-version.md)).
 3. Replace the servers one after the other, then run `wardreeve doctor`.
 
 To go back, restore the backup with the old version. There is no way back without it.
@@ -14,7 +14,7 @@ while it runs, replaces it, and checks that sessions, passkeys, tokens, decision
 
 ## From 1.0.0-beta.1
 
-The product was called Aegis then ([why it changed](project/renaming-decision.md)). Nothing that is stored changes: people stay signed in, tokens,
+The product was called Aegis then ([why it changed](../project/renaming-decision.md)). Nothing that is stored changes: people stay signed in, tokens,
 clients, passkeys and policies go on.
 
 | What | What to do |
@@ -25,6 +25,7 @@ clients, passkeys and policies go on.
 | Role `aegis_runtime` in PostgreSQL | `wardreeve migrate` makes `wardreeve_runtime` with the same rights and gives it to the login of the server. When no old server runs any more, remove the old one in this database: `DROP OWNED BY aegis_runtime`, and `DROP ROLE aegis_runtime` if no other database uses it |
 | Metrics `aegis_…` | `wardreeve_…`. Change dashboards and alarms at the same time as the server |
 | DNS record `_aegis-challenge` | `_wardreeve-challenge`, only for host names that you add from now on. Proved ones stay proved |
+| Backups | `wardreeve backup` needs to see the rows of all tenants. As an administrator of the database: `ALTER ROLE` your owner role `BYPASSRLS`. Or go on with your own tool, and tell the server with `wardreeve backup --record BYTES` |
 | Compose | The project is now called `wardreeve`, and with it the volume. To keep your data: put `COMPOSE_PROJECT_NAME=aegis` into `deploy/.env`, and rename `AEGIS_HOST` and `AEGIS_MAIL_FROM` there |
 | Kubernetes | Objects have new names. Point the new Deployment to the same database, then delete the old one |
 | Go module | `github.com/bloopdex/wardreeve/client`. The package is still called `client` |

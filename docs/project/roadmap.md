@@ -16,14 +16,14 @@ Versions follow [ADR-025](../adr/025-beta-until-examined.md): the number says ho
 
 | # | What | Done when | Waits for |
 |---|---|---|---|
-| 1 | A cleared name | Searched and chosen; packages, image and repository renamed | **The owner** |
+| 1 | ~~A name~~ | **Done in beta.2:** [searched, chosen](renaming-decision.md), everything renamed, repository public. Not cleared by a lawyer | |
 | 2 | An outside examination of security | Report received; serious findings fixed and tested again | **The owner:** money or a volunteer |
 | 3 | A first real application | Runs for a month; what hurt is written down | **The owner** chooses it |
-| 4 | 1.0.0 | 1 to 3 done | |
-| 5 | Trials with Entra ID, Okta, Google, GitHub, Active Directory, phones and hardware keys | Each has a dated entry in [conformance](../conformance.md) | Accounts and devices |
+| 4 | 1.0.0 | 2 and 3 done | |
+| 5 | Trials with Entra ID, Okta, Google, GitHub, Active Directory, phones and hardware keys | Each has a dated entry in [conformance](../security/conformance.md) | Accounts and devices |
 | 6 | Self-certification at the OpenID Foundation | An entry in its list | The owner: a fee |
 
-After 1.0, each only when somebody needs it:
+Each with tasks and an end that can be checked: the [plan](feature-roadmap.md). After 1.0, each only when somebody needs it:
 
 - Signing keys and the master key in a KMS or HSM.
 - OpenTelemetry traces.

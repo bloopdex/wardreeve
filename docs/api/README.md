@@ -1,13 +1,13 @@
 # API
 
 REST with JSON, one API per tenant, below the tenant's address: `https://id.example.com/t/acme/api/v1/...`. The
-complete description is [openapi.json](openapi.json), which each server also serves at `/api/v1/openapi.json`. It is made from the
+complete description is [openapi.json](../openapi.json), which each server also serves at `/api/v1/openapi.json`. It is made from the
 table that serves the requests, so the two cannot differ (`TestOpenAPIDocument`). The console uses nothing else.
 
 | Group | Paths | What it covers |
 |---|---|---|
 | Decisions | `/api/v1/check`, `list-objects`, `list-subjects` | [Below](#asking-for-a-decision) |
-| Decisions by a standard | `/access/v1/evaluation`, `evaluations`, `search/...` | AuthZEN 1.0 ([conformance](conformance.md)) |
+| Decisions by a standard | `/access/v1/evaluation`, `evaluations`, `search/...` | AuthZEN 1.0 ([conformance](../security/conformance.md)) |
 | Applications | `applications`, `.../relations`, `.../versions`, `.../clients` | Relationships, models and policies, OAuth clients |
 | People | `users`, `groups`, `roles`, `assignments` | |
 | Governance | `requests`, `reviews`, `sod-rules`, `analysis`, `graph` | |
@@ -38,6 +38,7 @@ permission it needs in `x-permission`.
 - **Lists** return `items`, and `next` if there is more: send it as `after`. `limit` is 50 by default and 500 at most.
 - **`X-Authz-Revision`** in the answer to a change can be used as `min_revision` in a check.
 - `POST` is not repeated by the libraries. Adding a relationship twice is harmless; creating a user twice fails on the name.
+- **`X-Request-Id`** is in every answer: with it, the logs and the audit log are found. If you send one, the log keeps it as `callers_id`.
 - **Limits:** 4 MiB per body, 200 questions per check, 1000 relationships per change, 1 to 366 days for an API token.
 
 ## Asking for a decision
@@ -65,11 +66,11 @@ Authorization: Bearer <access token of the application>
 - `supports` lists the obligations that you carry out.
 - `explain: true` adds why; it needs the permission `application:decisions.explain`.
 - All questions of one request are answered from the same state.
-- The [authorization model](authorization-model.md) defines every result and reason.
+- The [authorization model](../authorization/README.md) defines every result and reason.
 
 ## Webhooks
 
-Under *Settings*, *Webhooks*, or `POST /api/v1/webhooks` with `url` and `events`. Every audit event can be sent; a name in
+In the console under *Webhooks*, or `POST /api/v1/webhooks` with `url` and `events`. Every audit event can be sent; a name in
 `events` matches the start, so `user.` covers `user.created` and `user.deleted`, and `*` everything.
 
 ```json

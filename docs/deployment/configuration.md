@@ -49,4 +49,4 @@ The command line for people (`wardreeve login` and the commands after it) reads 
 `WARDREEVE_API_TOKEN` if they are set, for scripts; otherwise it uses what `wardreeve login` stored.
 
 What a tenant decides for itself, such as password rules and session length, is in the console under
-Settings and in the API at `/api/v1/tenant`; see [security](security.md#what-a-tenant-decides).
+Signing in and Organization, and in the API at `/api/v1/tenant`; see [security](../security/README.md#what-a-tenant-decides).

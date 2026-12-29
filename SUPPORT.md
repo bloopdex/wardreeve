@@ -4,8 +4,8 @@ Wardreeve is a **beta** kept by a small open-source project. Nobody is on call, 
 
 | You | Go to |
 |---|---|
-| want to start | [Getting started](docs/getting-started.md) |
-| get an error | [Troubleshooting](docs/troubleshooting.md); `wardreeve doctor` finds the usual causes |
+| want to start | [Getting started](docs/getting-started/README.md) |
+| get an error | [Troubleshooting](docs/troubleshooting/README.md); `wardreeve doctor` finds the usual causes |
 | have a question, or an idea | [Discussions](https://github.com/bloopdex/wardreeve/discussions) |
 | found a mistake | [An issue](https://github.com/bloopdex/wardreeve/issues/new/choose) |
 | found a weakness | **Not in public:** [report it privately](SECURITY.md) |

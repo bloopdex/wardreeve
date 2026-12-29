@@ -23,7 +23,7 @@ do not promise anything about your machine. Measure on yours.
 Memory of each server at its peak: 24 MiB after the start, 359 MiB after everything above. Most of that is hashing passwords, 32 MiB each, at most
 one per processor (`WARDREEVE_HASH_PARALLEL`).
 
-An [agent](deployment.md#the-agent) beside the application answers without the network and the database; this table does not contain it.
+An [agent](deployment/README.md#the-agent) beside the application answers without the network and the database; this table does not contain it.
 
 ## Against the targets
 
@@ -63,10 +63,11 @@ WARDREEVE_TEST_LOAD=1 go test ./cmd/wardreeve -run 'TestLoad$' -v -timeout 30m
   limit of the container.
 - Clients that hang up were logged and counted as failures of the server.
 - With 500,000 sessions inserted at once, reads by session took seconds until PostgreSQL had new statistics. Run `ANALYZE` after a large import or a
-  restore ([operations](operations.md)).
+  restore ([operations](administration/operations.md)).
 
 ## What costs what
 
-A check is one round trip for a handful of indexed queries; evaluating the policies takes microseconds. More servers help until PostgreSQL is busy; then
+A check is one transaction of indexed queries, about a dozen short messages between server and PostgreSQL; evaluating the policies takes microseconds. So the
+distance to the database counts: each millisecond between them costs a check a dozen. Put them next to each other. More servers help until PostgreSQL is busy; then
 a larger PostgreSQL, or an agent. Several questions about one person in one request are much cheaper than one request each.
 Nothing is cached: see [ADR-009](adr/009-central-decisions-first.md).

@@ -80,7 +80,7 @@ Ordinary tables are the truth, and the audit record is written in the same trans
 - Critical SAML signature bypasses recur across libraries, so SAML is postponed and kept out of the main process.
 - A database administrator can rewrite an audit log. Aegis can make that detectable, not impossible.
 - Self-contained tokens stay valid until they expire (5 minutes proposed).
-- An **outside penetration test before 1.0 is mandatory** in this plan. [Threat model](../threat-model.md)
+- An **outside penetration test before 1.0 is mandatory** in this plan. [Threat model](../security/threat-model.md)
 
 ## 14. Major risks
 
@@ -132,8 +132,8 @@ The 15 [decision records](../adr/INDEX.md) also need approval, one by one or tog
 |---|---|
 | A Project | [overview](overview.md) |
 | B Research | [phase-0-research](../research/phase-0-research.md) and five notes |
-| C Architecture | [architecture](../architecture.md), [authorization-model](../authorization-model.md) |
-| D Security | [threat-model](../threat-model.md) |
+| C Architecture | [architecture](../architecture.md), [authorization-model](../authorization/README.md) |
+| D Security | [threat-model](../security/threat-model.md) |
 | E Requirements | [requirements](../requirements.md) |
 | F Matrix | [competitive-matrix](../research/competitive-matrix.md) |
 | G Risks | [risk-register](risk-register.md) |

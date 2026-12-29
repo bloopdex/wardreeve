@@ -1,6 +1,6 @@
 # ADR-021: The console is static JavaScript modules on the public API
 
-- Status: **Accepted.** Amends [ADR-014](014-server-rendered-pages.md): sign-in pages stay rendered by the server; the console is not.
+- Status: **Accepted, amended by [ADR-028](028-react-console.md):** the console is now built with React. Amends [ADR-014](014-server-rendered-pages.md): sign-in pages stay rendered by the server; the console is not.
 - Date: 2026-12-29
 
 **Context.** The console needs a policy editor, an access explorer and tables that are filtered and changed in place. Pages from the server would need a second set of handlers with the same permission checks as the API.

@@ -58,7 +58,7 @@ What was asked of the product in Phase 0, and [what became of it](#state). Requi
 
 | ID | Requirement and rationale | Class, release | Depends | Accepted when | Security implication | Test |
 |---|---|---|---|---|---|---|
-| AZ-01 | One check evaluates roles, relationships, attributes, context and denials together, as specified in the [model](authorization-model.md) (B) | Mandatory 1.0 | ID-03 | The brief's ten-condition example works in one call | Split decisions leave gaps | I, P |
+| AZ-01 | One check evaluates roles, relationships, attributes, context and denials together, as specified in the [model](authorization/README.md) (B) | Mandatory 1.0 | ID-03 | The brief's ten-condition example works in one call | Split decisions leave gaps | I, P |
 | AZ-02 | Errors, timeouts, limits and missing facts always refuse (E1, E5) | Mandatory 1.0 | AZ-01 | Fault injection at every step never yields a permit | Fail-open is the worst failure here | P, I |
 | AZ-03 | Identity, membership and relationship changes commit together, and the next check sees them. *This is the product's main claim* | Mandatory 1.0 | ST-01 | Revoke then check, 10,000 times in parallel load: no stale permit | Revocation gap | I, P |
 | AZ-04 | Roles scoped to tenant, organization, application or resource; nesting; expiry (B) | Mandatory 1.0 | AZ-01 | An expired assignment stops at its time without a job running | - | I |
@@ -207,7 +207,7 @@ As of 1.0.0-beta.2. *Met* means that the acceptance above is checked by the name
 | TN-01, TN-02, TN-03 | Met | `TestTenantInEveryKey`, `TestTwoTenants`, `TestRowSecurity` |
 | TN-04 | Met | `TestTenantsDoNotMix`, `TestRouting` |
 | TN-05 | Met | `TestExportAndImport` |
-| TN-06 | Met; [integration](integration.md#6-test-it) |  |
+| TN-06 | Met; [integration](integrations/README.md#6-test-it) |  |
 | ST-01 | Met | `TestOpenRefusesPrivilegedRole`; the check of the version itself has no test against an older server |
 | ST-02 | Met | `TestExamples` |
 | ST-03 | Met for one version; there is no earlier release to update from | `TestMigrateTwice` |

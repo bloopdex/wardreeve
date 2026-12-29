@@ -1,8 +1,19 @@
 # Security architecture
 
 What protects what, and what a tenant or an operator decides. Threats with their tests are in the
-[threat model](threat-model.md); what is not protected is in [limitations](limitations.md). No external
-party has examined this product ([policy](../SECURITY.md)).
+[threat model](threat-model.md); what is not protected is in [limitations](../limitations.md). No external
+party has examined this product ([policy](../../SECURITY.md)).
+
+## Who may do what where
+
+| Boundary | What crosses it |
+|---|---|
+| Browser → Wardreeve | Passwords, passkey answers, cookies. TLS ends at your proxy; Wardreeve believes only the proxies you name |
+| Application → Wardreeve | Its own credential, and the tokens of people. It is trusted for the attributes it sends, for its own objects only |
+| Wardreeve → PostgreSQL | Everything, encrypted where it is a secret. The server's role cannot change tables, turn off row-level security or edit the audit log |
+| Agent → Wardreeve | A client of its own with the scope `authz.sync`, for one application. The agent gets relationships and policies, and no secrets |
+| Tenant → outside | Addresses that its administrators chose, through one [guarded client](#outgoing-requests) |
+| Bridge → Wardreeve | An ordinary client, in a [program of its own](../adr/019-saml-in-a-separate-program.md), because XML signatures are the part most often broken |
 
 ## Principles
 
@@ -99,7 +110,7 @@ which a **checkpoint** kept elsewhere reveals: `wardreeve api GET /api/v1/audit/
 
 ## What a tenant decides
 
-Under *Settings* in the console, or `PATCH /api/v1/tenant`:
+In the console under *Signing in* and *Organization*, or `PATCH /api/v1/tenant`:
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -121,11 +132,11 @@ requested, by how many approvals, for how long, and as an emergency.
 ## What the operator decides
 
 The master key and its safe copy; TLS; the list of trusted proxies; private networks that may be called; who can run
-`wardreeve` on the server, because whoever can has every right. The [checklist](operations.md#before-going-live) names each.
+`wardreeve` on the server, because whoever can has every right. The [checklist](../administration/operations.md#before-going-live) names each.
 
 ## How security is worked on
 
-- Before each release: every test in [testing](testing.md), the conformance suite, `govulncheck`, fuzzing.
+- Before each release: every test in [testing](../testing.md), the conformance suite, `govulncheck`, fuzzing.
 - Dependencies are pinned, the build uses no network code from npm, and releases come with checksums, an SBOM and
   a signed statement of how they were built.
 - A defect gets a regression test, an entry in the changelog and, if it could be used by others, an advisory.

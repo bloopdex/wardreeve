@@ -74,10 +74,10 @@ A sign-in is a state machine kept in the database (`login_flows`), 15 minutes at
 applies the tenant's rules and the risk score, and ends in exactly one session. A half-finished sign-in is a
 different thing from a session and cannot be used as one (`TestOneFlowOneSession`). OAuth requests wait in the
 database meanwhile, so nothing about them can be changed in the browser. Pages come from the server; the console
-is a small application of plain JavaScript modules without a build step
-([ADR-021](adr/021-console-as-static-modules.md)).
+is a React application that is built into the program and uses the public API like everybody else
+([ADR-028](adr/028-react-console.md)).
 
-Details: [security](security.md), [protocols](compatibility.md).
+Details: [security](security/README.md), [protocols](compatibility.md).
 
 ## Authorization
 
@@ -88,7 +88,7 @@ check ─► one transaction, one snapshot ─► relationships, roles, attribut
                     typed Cedar entities ─► schema check ─► cedar-go ─► strict combiner ─► obligations ─► answer
 ```
 
-The exact rules are in the [authorization model](authorization-model.md). Compiled versions are kept in memory:
+The exact rules are in the [authorization model](authorization/README.md). Compiled versions are kept in memory:
 they never change, so there is nothing to invalidate. **No fact and no decision is cached.** That costs a query
 per check ([performance](performance.md)) and buys the statement that a committed change is seen by the next check.
 
@@ -101,7 +101,7 @@ application.**
 `wardreeve agent` holds a signed copy of what one application needs, follows the changes by long poll, and runs the same
 decision function as the server. `TestReplicaFollows` compares both on random worlds. It answers in microseconds
 and keeps answering while the server is away, up to a maximum age; the price is that access taken away can last that
-long during an outage ([consistency](authorization-model.md#consistency), [ADR-020](adr/020-agent-with-signed-copies.md)).
+long during an outage ([consistency](authorization/README.md#consistency), [ADR-020](adr/020-agent-with-signed-copies.md)).
 
 ## Data
 
@@ -137,7 +137,7 @@ A tenant is the boundary: own users, issuer, signing keys, policies, settings an
 of group inside a tenant, for the customers of a B2B product ([ADR-011](adr/011-tenants-and-organizations.md)). The
 issuer is `https://host/t/{slug}` or a host name of the tenant, after proof by DNS. Test and production are separate
 tenants. Whoever needs separate databases runs separate installations, and can move a tenant with
-[export and import](operations.md#moving-a-tenant).
+[export and import](administration/operations.md#moving-a-tenant).
 
 The tenant `system` administers the platform: it can create, suspend and list tenants, and cannot see into them.
 

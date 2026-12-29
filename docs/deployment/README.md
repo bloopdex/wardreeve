@@ -1,42 +1,27 @@
 # Deployment
 
-What you need: one program and PostgreSQL 18 or newer. Before going live, read the
-[checklist](operations.md#before-going-live). All settings: [configuration](configuration.md).
+What you need: one program and PostgreSQL 18 or newer. Nothing else holds data, so everything here is about these two.
 
-Nothing is published to public registries yet, because the product has no cleared name. Take the archives and the
-image from the releases of this repository, or build them: `scripts/build.sh VERSION linux/amd64` or
-`docker build -t wardreeve .`
+| You want | Use |
+|---|---|
+| To try it, or to develop against it | [Docker for development](docker.md#development), or [the program alone](../getting-started/README.md#start-a-server) |
+| One machine with HTTPS | [Docker Compose](docker.md#one-server), or [by hand](#by-hand) |
+| Several machines | [Kubernetes](#kubernetes), or by hand behind a load balancer: [several servers](#several-servers) |
 
-## Trying it on your machine
+Before going live, read the [checklist](../administration/operations.md#before-going-live). All settings: [configuration](configuration.md). Later:
+[operations](../administration/operations.md) and [upgrading](upgrading.md).
 
-```sh
-export WARDREEVE_DATABASE_URL='postgres://postgres:secret@localhost:5432/wardreeve?sslmode=disable'
-export WARDREEVE_PUBLIC_URL=http://localhost:8080 WARDREEVE_DEV=true WARDREEVE_MASTER_KEYS=$(wardreeve genkey)
-wardreeve setup --owner olga --tenant acme --name "Acme"   # prints a link for olga; it works once
-wardreeve serve
-```
+## Getting the program
 
-`WARDREEVE_DEV` permits HTTP and a database superuser, and is refused with any address but this machine. Without a
-mail server, links are printed or shown to the administrator who made them.
-
-## One machine with Docker Compose
-
-PostgreSQL, Wardreeve, and Caddy, which gets a certificate for your host name by itself.
-
-```sh
-cd deploy
-./init.sh id.example.com        # makes .env and secrets/, once
-docker compose run --rm wardreeve setup --owner olga --tenant acme --name "Acme"
-docker compose up -d
-```
-
-Open the link that `setup` printed, then `https://id.example.com/t/acme/console/`. Put the address of your mail server into
-`secrets/smtp_url` and a sender into `.env`. `scripts/compose-test.sh` does all of this in the pipeline, with a backup and
-a restore.
+- **Archives** for Linux, macOS and Windows, with `SHA256SUMS`, an SBOM and the client libraries: the
+  [releases](https://github.com/bloopdex/wardreeve/releases). Check what you downloaded with `sha256sum -c --ignore-missing SHA256SUMS`, and where it was built with
+  `gh attestation verify FILE --repo bloopdex/wardreeve`.
+- **Image**: `ghcr.io/bloopdex/wardreeve:VERSION` ([about it](docker.md#the-image)).
+- **From source**: `scripts/build.sh VERSION linux/amd64`, `docker build -t wardreeve .`, or `go install ./cmd/wardreeve` in a clone.
 
 ## Kubernetes
 
-[`deploy/kubernetes.yaml`](../deploy/kubernetes.yaml): two servers, a job for the tables, probes, limits, a disruption
+[`deploy/kubernetes.yaml`](../../deploy/kubernetes.yaml): two servers, a job for the tables, probes, limits, a disruption
 budget. You bring PostgreSQL, an ingress with TLS, and the secrets; the head of the file shows how. Afterwards:
 
 ```sh
@@ -51,13 +36,16 @@ Keep `enableServiceLinks: false` in manifests of your own: Kubernetes otherwise 
 
 ## By hand
 
-1. In PostgreSQL, two login roles and a database. The first owns the tables, the second is for the server and must own nothing:
+1. In PostgreSQL, two login roles and a database. The first owns the tables and is used for updates and backups; the second is for the server
+   and must own nothing:
 
    ```sql
-   CREATE ROLE wardreeve_owner LOGIN CREATEROLE PASSWORD '...';
+   CREATE ROLE wardreeve_owner LOGIN CREATEROLE BYPASSRLS PASSWORD '...';
    CREATE ROLE wardreeve_app LOGIN PASSWORD '...';
    CREATE DATABASE wardreeve OWNER wardreeve_owner;
    ```
+
+   `BYPASSRLS` lets `wardreeve backup` read the tables of all tenants. If your provider does not allow it, leave it out and use the provider's backups.
 
 2. Settings as environment variables, for example in the `EnvironmentFile` of a systemd unit that only root can read:
    `WARDREEVE_DATABASE_URL`, `WARDREEVE_MASTER_KEYS`, `WARDREEVE_PUBLIC_URL`, and `WARDREEVE_OWNER_DATABASE_URL` for the next step only.
@@ -86,27 +74,22 @@ A tenant can use its own host name instead of `/t/{slug}`: console, *Organizatio
 `_wardreeve-challenge.HOST`; after checking, the tenant answers there. Let your proxy get certificates for these names. **Decide before
 people make passkeys:** a passkey belongs to the host name where it was made.
 
+## Secrets
+
+| Secret | Who needs it | If it is lost, or leaks |
+|---|---|---|
+| `WARDREEVE_MASTER_KEYS` | Every server | Lost: signing keys, authenticator apps and webhook secrets cannot be read any more. Leaked: [replace it](../administration/operations.md#keys) |
+| `WARDREEVE_DATABASE_URL` | Every server | A role without rights to change tables or to step around the separation of tenants |
+| `WARDREEVE_OWNER_DATABASE_URL` | `setup`, `migrate`, `backup`, `restore` | Whoever has it has all data. Keep it away from the running server |
+| `WARDREEVE_SMTP_URL`, `WARDREEVE_SMS_TOKEN` | Every server | Mail or messages in your name |
+
+Give each as a file with `_FILE` appended, from the secret store of your platform. `wardreeve config` names all settings;
+`wardreeve doctor` says whether they fit together.
+
 ## The agent
 
-`wardreeve agent` answers an application's questions on the same machine. Use it when the round trip to the server is too long, or
-decisions must go on during a short outage. The price: access that was taken away can last until `WARDREEVE_AGENT_MAX_AGE`
-while the server cannot be reached ([details](authorization-model.md#consistency)).
-
-1. In the console, make a client of the application with the grant `client_credentials` and the scopes `authz.check` and `authz.sync`.
-2. Run it beside the application, as a service or sidecar:
-
-   ```sh
-   WARDREEVE_ISSUER=https://id.example.com/t/acme WARDREEVE_AGENT_APPLICATION=docs \
-   WARDREEVE_AGENT_CLIENT_ID=... WARDREEVE_AGENT_CLIENT_SECRET_FILE=/run/secrets/agent wardreeve agent
-   ```
-
-3. Give its address to the client library (`agent`), which falls back to nothing: a refusal is a refusal. Without a library, send
-   `POST /api/v1/check` to it exactly as to the server.
-
-It listens on `127.0.0.1:8181`. On any other address it wants `WARDREEVE_AGENT_TOKEN`, and it has no TLS: keep it on the
-machine or in the pod. `/healthz`, `/readyz` and `/metrics` are there. It answers alone what it can, and asks the
-server for explanations, capability tokens, `on_behalf_of`, objects of other applications, and policies that use approvals, risk
-or the obligation `audit`. It stores nothing on disk, so after a restart it needs the server once. The state may be up to 64 MiB.
+A program beside an application that answers its questions from a copy: faster, and through short outages, at the price of older
+answers. [What it guarantees and how to run it](agent.md).
 
 ## The SAML bridge
 

@@ -7,7 +7,7 @@
 
 **Context.** Cedar skips a failing rule. Cerbos does so by default for denials. OPA treats missing input as undefined. XACML treats a failing denial as indeterminate, so not a permit.
 
-**Options.** Deny overrides, permit overrides, priority, most specific; for errors: skip, refuse everything, or indeterminate. Consequences of each are in [authorization-model.md](../authorization-model.md#why-deny-wins).
+**Options.** Deny overrides, permit overrides, priority, most specific; for errors: skip, refuse everything, or indeterminate. Consequences of each are in [authorization-model.md](../authorization/README.md#why-deny-wins).
 
 **Proposed direction.** Deny overrides. A failing denial, incomplete facts or invalid input make the result **indeterminate**, which refuses and says why. A failing permit is recorded and otherwise ignored.
 

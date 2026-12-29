@@ -4,7 +4,7 @@ What has been checked against somebody else's test or implementation, how, and w
 
 ## OpenID conformance suite
 
-[The Foundation's own suite](https://gitlab.com/openid/conformance-suite), release 5.3.6 (revision `20a8e95`), run on 2026-12-29 against a server with TLS and a PostgreSQL 18 database. [`TestConformance`](../cmd/wardreeve/conformance_test.go) creates the tenant and the clients, starts every module of the plans below and acts as the person: it signs in with a passkey, consents, signs out.
+[The Foundation's own suite](https://gitlab.com/openid/conformance-suite), release 5.3.6 (revision `20a8e95`), run on 2026-12-29 against a server with TLS and a PostgreSQL 18 database. [`TestConformance`](../../cmd/wardreeve/conformance_test.go) creates the tenant and the clients, starts every module of the plans below and acts as the person: it signs in with a passkey, consents, signs out.
 
 | Plan | Passed | Review | Skipped | Warning | Failed |
 |---|---|---|---|---|---|
@@ -31,11 +31,11 @@ WARDREEVE_TEST_CONFORMANCE=https://localhost:8443 go test ./cmd/wardreeve -run T
 
 | With | What | Test |
 |---|---|---|
-| Keycloak 26.8.4 | signs people in to Wardreeve over OpenID Connect with PKCE; and over SAML 2.0 through `wardreeve-saml`, set up only by exchanging metadata, with signed requests, signed and encrypted assertions | [`TestKeycloak`](../cmd/wardreeve/keycloak_test.go), 2026-12-29 |
+| Keycloak 26.8.4 | signs people in to Wardreeve over OpenID Connect with PKCE; and over SAML 2.0 through `wardreeve-saml`, set up only by exchanging metadata, with signed requests, signed and encrypted assertions | [`TestKeycloak`](../../cmd/wardreeve/keycloak_test.go), 2026-12-29 |
 | Keycloak 26.8.4 | takes people from Wardreeve as its identity provider over OpenID Connect (set up from discovery) and over SAML 2.0 (set up from metadata) | same |
-| UnboundID LDAP SDK, in-memory server | LDAP bind, search and groups; that StartTLS is not skipped when the server lacks it. A successful TLS connection is not covered | [`internal/federation`](../internal/federation/federation_test.go), in every run |
-| Microsoft Edge (Chromium) | passkeys through the browser's own WebAuthn implementation, with a virtual authenticator | [`TestConsole`](../cmd/wardreeve/console_test.go), in every run |
-| `jose`, PyJWT, Nimbus JOSE+JWT | check the tokens of Wardreeve in the client libraries | [`TestExamples`](../cmd/wardreeve/sdk_test.go), in every run |
+| UnboundID LDAP SDK, in-memory server | LDAP bind, search and groups; that StartTLS is not skipped when the server lacks it. A successful TLS connection is not covered | [`internal/federation`](../../internal/federation/federation_test.go), in every run |
+| Microsoft Edge (Chromium) | passkeys through the browser's own WebAuthn implementation, with a virtual authenticator | [`TestConsole`](../../cmd/wardreeve/console_test.go), in every run |
+| `jose`, PyJWT, Nimbus JOSE+JWT | check the tokens of Wardreeve in the client libraries | [`TestExamples`](../../cmd/wardreeve/sdk_test.go), in every run |
 
 Never tried: Microsoft Entra ID, Okta, Google, GitHub, Active Directory, hardware security keys and a SCIM client of another vendor. The code follows their documentation; expect to adjust settings, and say so in an issue.
 
