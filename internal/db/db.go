@@ -194,6 +194,19 @@ func (t *Tx) BumpRevision(ctx context.Context) error {
 	return t.QueryRow(ctx, `UPDATE tenants SET revision = revision + 1 WHERE id = $1 RETURNING revision`, t.Tenant).Scan(&t.Revision)
 }
 
+// Savepoint runs fn so that its error undoes only what fn did.
+func (t *Tx) Savepoint(ctx context.Context, fn func(*Tx) error) error {
+	inner := *t
+	err := pgx.BeginFunc(ctx, t.Tx, func(tx pgx.Tx) error {
+		inner.Tx = tx
+		return fn(&inner)
+	})
+	if err == nil {
+		t.Revision, t.changes = inner.Revision, inner.changes
+	}
+	return err
+}
+
 // Change records one entry of the change feed under the transaction's revision.
 func (t *Tx) Change(ctx context.Context, kind string, data any) error {
 	if t.Revision == 0 {

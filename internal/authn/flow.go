@@ -182,7 +182,7 @@ func (s *Service) next(ctx context.Context, tx *db.Tx, f Flow) (st Step, err err
 		need = max(need, 2)
 	}
 	if need < 2 && (set.Login.MFA == "" || set.Login.MFA == "admins") {
-		if admin, err := administers(ctx, tx, f.User); err != nil {
+		if admin, err := Administers(ctx, tx, f.User); err != nil {
 			return st, err
 		} else if admin {
 			need = 2
@@ -204,8 +204,8 @@ func (s *Service) next(ctx context.Context, tx *db.Tx, f Flow) (st Step, err err
 	return st, nil
 }
 
-// administers reports whether the user holds any role over Aegis's own objects.
-func administers(ctx context.Context, tx *db.Tx, user uuid.UUID) (bool, error) {
+// Administers reports whether the user holds any role over Aegis's own objects.
+func Administers(ctx context.Context, tx *db.Tx, user uuid.UUID) (bool, error) {
 	gs, err := authz.Grants(ctx, tx, authz.Node{Ref: authz.Ref{Type: "user", ID: user.String()}})
 	for _, g := range gs {
 		for _, p := range g.Effective {
@@ -313,6 +313,7 @@ const decoy = "$argon2id$v=19$m=32768,t=3,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAA
 func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, password string) error {
 	var user directory.User
 	var hash, key string
+	noPassword := false
 	err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		f, _, err := load(ctx, tx, token)
 		if err != nil {
@@ -322,6 +323,7 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 		if err != nil {
 			return err
 		}
+		noPassword = set.Settings.Login.NoPassword
 		if f.Fixed {
 			user, err = directory.GetUser(ctx, tx, f.User)
 		} else {
@@ -345,7 +347,7 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 			if err != nil {
 				return err
 			}
-			if len(h) > 0 && !set.Settings.Login.NoPassword {
+			if len(h) > 0 && !noPassword {
 				hash = h[0]
 			}
 		}
@@ -364,6 +366,25 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 	ok, upgrade, err := s.Hash.Verify(ctx, hash, password)
 	if err != nil {
 		return err
+	}
+	if s.Outside != nil && hash == decoy && !noPassword {
+		// No password here: a company directory may know the person.
+		if who, err := s.Outside(ctx, t, login, password); err != nil {
+			return err
+		} else if who != nil {
+			return s.With(ctx, t, token, func(tx *db.Tx, f *Flow) error {
+				if user, err = directory.GetUser(ctx, tx, who.User); err != nil {
+					return s.failed(ctx, tx, uuid.Nil, "directory")
+				}
+				if err := s.Federated(ctx, tx, f, user, who.Connection, who.Level); err != nil {
+					return err
+				}
+				if err := clear(ctx, tx, key); err != nil {
+					return err
+				}
+				return forgive(ctx, tx, from)
+			})
+		}
 	}
 	if ok && upgrade {
 		if hash2, err := s.Hash.Hash(ctx, password); err == nil {

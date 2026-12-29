@@ -1,0 +1,554 @@
+package federation
+
+import (
+	"bufio"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/authn"
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/directory"
+	"github.com/bloopdex/aegis/internal/keys"
+	"github.com/bloopdex/aegis/internal/safehttp"
+	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/aegis/internal/testkit"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-ldap/ldap/v3"
+	"github.com/google/uuid"
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	testkit.DropTemplate()
+	os.Exit(code)
+}
+
+type fix struct {
+	*testing.T
+	*Service
+	ctx  context.Context
+	t    uuid.UUID
+	site authn.Site
+}
+
+func setup(t *testing.T) *fix {
+	d := testkit.Open(t)
+	box, _ := secret.NewBox("dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3Q=")
+	ctx := authz.AsSystem(audit.WithOrigin(context.Background(), "", "192.0.2.7", "Test Browser"))
+	ten, err := tenant.Create(ctx, d, &keys.Service{Box: box}, "acme", "Acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := &directory.Directory{Authz: authz.NewEngine(d)}
+	an := &authn.Service{DB: d, Box: box, Dir: dir, Hash: authn.NewHasher(4)}
+	s := &Service{DB: d, Box: box, Dir: dir, Authn: an, Net: safehttp.New([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")}, true)}
+	an.Outside = s.Outside
+	return &fix{t, s, ctx, ten.ID, authn.Site{Origin: "https://id.test", Base: "https://id.test/t/acme", Host: "id.test", Name: "Acme"}}
+}
+
+func (f *fix) do(fn func(*db.Tx) error) {
+	f.Helper()
+	if err := f.DB.InTenant(f.ctx, f.t, fn); err != nil {
+		f.Fatal(err)
+	}
+}
+
+func (f *fix) save(c Connection, pw string) (out Connection) {
+	f.Helper()
+	c.Enabled = true
+	f.do(func(tx *db.Tx) (err error) { out, err = f.Save(f.ctx, tx, c, &pw); return err })
+	return out
+}
+
+func (f *fix) user(name string, verified bool) (u directory.User) {
+	f.Helper()
+	email := name + "@corp.test"
+	f.do(func(tx *db.Tx) (err error) {
+		u, err = f.Dir.CreateUser(f.ctx, tx, directory.User{Username: name, Email: &email, EmailVerified: verified})
+		return err
+	})
+	return u
+}
+
+func (f *fix) group(name string) (g directory.Group) {
+	f.Helper()
+	f.do(func(tx *db.Tx) (err error) {
+		g, err = f.Dir.SaveGroup(f.ctx, tx, directory.Group{Name: name})
+		return err
+	})
+	return g
+}
+
+func (f *fix) members(g uuid.UUID) (n int) {
+	f.Helper()
+	f.do(func(tx *db.Tx) error {
+		ts, err := authz.Find(f.ctx, tx, authz.Filter{Object: authz.Ref{Type: "group", ID: g.String()}})
+		n = len(ts)
+		return err
+	})
+	return n
+}
+
+// provider is an OpenID provider that can misbehave.
+type provider struct {
+	*httptest.Server
+	key, other *ecdsa.PrivateKey
+	claims     map[string]any
+	unsigned   bool
+	nonce      string
+	challenge  string
+	auth       string
+}
+
+func newProvider(t *testing.T) *provider {
+	p := &provider{claims: map[string]any{}}
+	p.key, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	p.other, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	mux := http.NewServeMux()
+	p.Server = httptest.NewServer(mux)
+	t.Cleanup(p.Close)
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"issuer": p.URL, "authorization_endpoint": p.URL + "/auth", "token_endpoint": p.URL + "/token", "jwks_uri": p.URL + "/keys", "userinfo_endpoint": p.URL + "/me"})
+	})
+	mux.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &p.key.PublicKey, KeyID: "1", Use: "sig"}}})
+	})
+	mux.HandleFunc("/me", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"sub": p.claims["userinfo_sub"], "email": "from-userinfo@corp.test", "email_verified": true})
+	})
+	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		p.auth = r.Header.Get("Authorization")
+		if len(r.FormValue("code_verifier")) < 43 {
+			t.Error("no PKCE verifier")
+		}
+		c := map[string]any{"iss": p.URL, "aud": "aegis", "sub": "s-1", "exp": time.Now().Add(time.Minute).Unix(), "iat": time.Now().Unix(), "nonce": p.nonce}
+		for k, v := range p.claims {
+			c[k] = v
+		}
+		b, _ := json.Marshal(c)
+		k := p.key
+		if p.unsigned {
+			k = p.other
+		}
+		s, _ := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: jose.JSONWebKey{Key: k, KeyID: "1"}}, nil)
+		o, _ := s.Sign(b)
+		tok, _ := o.CompactSerialize()
+		json.NewEncoder(w).Encode(map[string]any{"access_token": "x", "id_token": tok, "token_type": "Bearer"})
+	})
+	return p
+}
+
+// signIn goes through the provider and returns the signed-in user.
+func (f *fix) signIn(p *provider, kind string, user uuid.UUID, change func(url.Values)) (string, uuid.UUID, error) {
+	f.Helper()
+	var flow string
+	f.do(func(tx *db.Tx) (err error) {
+		flow, err = f.Authn.Begin(f.ctx, tx, authn.Flow{Kind: kind, User: user})
+		return err
+	})
+	to, err := f.Start(f.ctx, f.t, flow, "corp", f.site)
+	if err != nil {
+		f.Fatal(err)
+	}
+	u, _ := url.Parse(to)
+	p.nonce = u.Query().Get("nonce")
+	q := url.Values{"code": {"c"}, "state": {u.Query().Get("state")}}
+	if change != nil {
+		change(q)
+	}
+	if _, err := f.Callback(f.ctx, f.t, flow, "corp", q, f.site); err != nil {
+		return flow, uuid.Nil, err
+	}
+	var st authn.Step
+	f.do(func(tx *db.Tx) (err error) { st, err = f.Authn.Next(f.ctx, tx, flow); return err })
+	return flow, st.User.ID, nil
+}
+
+func TestOpenIDProvider(t *testing.T) {
+	f := setup(t)
+	p := newProvider(t)
+	staff := f.group("Staff")
+	c := f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: p.URL, ClientID: "aegis", Domains: []string{"corp.test"}, Groups: map[string]uuid.UUID{"staff": staff.ID}, Attributes: map[string]string{"department": "dept"}, MFA: "claim"}}, "s3cret")
+
+	// Anything wrong with the answer refuses it.
+	for name, bad := range map[string]map[string]any{
+		"issuer": {"iss": "https://evil.test"}, "audience": {"aud": "other"}, "two audiences": {"aud": []string{"aegis", "other"}}, "azp": {"azp": "other"},
+		"expired": {"exp": time.Now().Add(-time.Hour).Unix()}, "nonce": {"nonce": "x"}, "future": {"iat": time.Now().Add(time.Hour).Unix()}, "no subject": {"sub": ""}, "userinfo about another": {"userinfo_sub": "s-2"}} {
+		p.claims = bad
+		if _, u, err := f.signIn(p, "login", uuid.Nil, nil); err == nil {
+			t.Error(name, "accepted for", u)
+		}
+	}
+	p.claims, p.unsigned = map[string]any{"email": "eve@corp.test"}, true
+	if _, _, err := f.signIn(p, "login", uuid.Nil, nil); err == nil {
+		t.Error("wrong signature accepted")
+	}
+	p.unsigned = false
+	if _, _, err := f.signIn(p, "login", uuid.Nil, func(q url.Values) { q.Set("state", "x") }); err != authn.ErrFlow {
+		t.Error("wrong state:", err)
+	}
+
+	// The first sign-in creates an account, the next finds it again by subject only.
+	p.claims = map[string]any{"email": "ann@corp.test", "email_verified": true, "preferred_username": "ann", "name": "Ann", "groups": []string{"staff", "other"}, "dept": "sales", "amr": []string{"pwd", "mfa"}}
+	flow, ann, err := f.signIn(p, "login", uuid.Nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(p.auth, "Basic ") {
+		t.Error("client secret not sent")
+	}
+	s, _, _, err := f.Authn.Finish(f.ctx, f.t, flow)
+	if err != nil || s.AAL != 2 || s.Connection == nil || *s.Connection != c.ID || s.UserID != ann {
+		t.Errorf("%+v %v", s, err)
+	}
+	if f.members(staff.ID) != 1 {
+		t.Error("group not given")
+	}
+	if _, err := f.Callback(f.ctx, f.t, flow, "corp", url.Values{"code": {"c"}, "state": {"x"}}, f.site); err != authn.ErrFlow {
+		t.Error("answer counted twice:", err)
+	}
+	p.claims = map[string]any{"email": "renamed@corp.test", "preferred_username": "other", "groups": []string{}}
+	if _, again, err := f.signIn(p, "login", uuid.Nil, nil); err != nil || again != ann {
+		t.Error("another account:", again, err)
+	}
+	if f.members(staff.ID) != 0 {
+		t.Error("group not taken away")
+	}
+	f.do(func(tx *db.Tx) error {
+		u, err := directory.GetUser(f.ctx, tx, ann)
+		if u.Attributes["department"] != nil || *u.Email != "ann@corp.test" {
+			t.Error(u)
+		}
+		return err
+	})
+}
+
+// Who gets an existing account (FE-02).
+func TestLinking(t *testing.T) {
+	f := setup(t)
+	p := newProvider(t)
+	c := f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: p.URL, ClientID: "aegis", Domains: []string{"corp.test"}}}, "x")
+	come := func(sub, email string, verified bool) (uuid.UUID, error) {
+		t.Helper()
+		p.claims = map[string]any{"sub": sub, "email": email, "email_verified": verified, "preferred_username": strings.Split(email, "@")[0]}
+		_, u, err := f.signIn(p, "login", uuid.Nil, nil)
+		return u, err
+	}
+	bob := f.user("bob", true)
+	if _, err := come("b", "bob@corp.test", false); err != errExists {
+		t.Error("unverified address linked:", err)
+	}
+	if u, err := come("b", "BOB@corp.test", true); err != nil || u != bob.ID {
+		t.Error("not linked:", u, err)
+	}
+	f.user("claimed", false) // someone registered with an address that they never proved
+	if _, err := come("c", "claimed@corp.test", true); err != errExists {
+		t.Error("linked to an unproven account:", err)
+	}
+	boss := f.user("boss", true)
+	f.do(func(tx *db.Tx) error {
+		return f.Dir.Authz.Assign(f.ctx, tx, authz.Assignment{Role: "user_admin", Scope: authz.Ref{Type: "tenant", ID: f.t.String()}, Subject: authz.Node{Ref: authz.Ref{Type: "user", ID: boss.ID.String()}}})
+	})
+	if _, err := come("d", "boss@corp.test", true); err != errExists {
+		t.Error("an administrator was linked without asking:", err)
+	}
+	// Signed in, the person can connect it.
+	p.claims = map[string]any{"sub": "d"}
+	p.claims["email"] = "boss@corp.test"
+	if _, _, err := f.signIn(p, "link", boss.ID, nil); err != nil {
+		t.Error(err)
+	}
+	if u, err := come("d", "boss@corp.test", true); err != nil || u != boss.ID {
+		t.Error(u, err)
+	}
+	p.claims = map[string]any{"sub": "b", "email": "x@corp.test"}
+	if _, _, err := f.signIn(p, "link", boss.ID, nil); err == nil {
+		t.Error("an identity moved to another account")
+	}
+	// A provider speaks only for its domains.
+	mail := "zoe@elsewhere.test"
+	f.do(func(tx *db.Tx) error {
+		_, err := f.Dir.CreateUser(f.ctx, tx, directory.User{Username: "zoe", Email: &mail, EmailVerified: true})
+		return err
+	})
+	if _, err := come("e", mail, true); err != errExists {
+		t.Error("linked outside its domains:", err)
+	}
+	// Taken usernames
+	u1, err1 := come("f", "bob@second.test", true)
+	if err1 != nil || u1 == bob.ID {
+		t.Error(u1, err1)
+	}
+	f.do(func(tx *db.Tx) error {
+		if err := Unlink(f.ctx, tx, u1, c.ID); err == nil {
+			t.Error("the last way to sign in was removed")
+		}
+		c.Settings.Existing = true
+		_, err := f.Save(f.ctx, tx, c, nil)
+		return err
+	})
+	if _, err := come("g", "new@corp.test", true); err != errNoAccount {
+		t.Error("account created:", err)
+	}
+	f.do(func(tx *db.Tx) error {
+		pw, err := f.secret(f.ctx, tx, c.ID)
+		if pw != "x" {
+			t.Error("secret lost when nothing new was given")
+		}
+		return err
+	})
+}
+
+// A delegated administrator must not become someone else through a connection of their own.
+func TestConnectionAuthority(t *testing.T) {
+	f := setup(t)
+	mallory := f.user("mallory", true)
+	owners := f.group("Owners")
+	f.do(func(tx *db.Tx) error {
+		if err := f.Dir.Authz.PutRole(f.ctx, tx, authz.Role{Name: "idp_admin", Permissions: []string{"tenant:connections.write", "tenant:connections.read"}}); err != nil {
+			return err
+		}
+		for role, who := range map[string]authz.Node{"idp_admin": {Ref: authz.Ref{Type: "user", ID: mallory.ID.String()}}, "owner": {Ref: authz.Ref{Type: "group", ID: owners.ID.String()}, Rel: "member"}} {
+			if err := f.Dir.Authz.Assign(f.ctx, tx, authz.Assignment{Role: role, Scope: authz.Ref{Type: "tenant", ID: f.t.String()}, Subject: who}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	as := audit.WithOrigin(context.Background(), "user:"+mallory.ID.String(), "", "")
+	try := func(c Connection) (out Connection, err error) {
+		err = f.DB.InTenant(as, f.t, func(tx *db.Tx) (err error) { out, err = f.Save(as, tx, c, nil); return err })
+		return out, err
+	}
+	base := Settings{Issuer: "https://idp.example.com", ClientID: "x"}
+	mine, err := try(Connection{Slug: "mine", Kind: "oidc", Name: "Mine", Settings: base, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*Settings){
+		"domains":    func(s *Settings) { s.Domains = []string{"corp.test"} },
+		"attributes": func(s *Settings) { s.Attributes = map[string]string{"clearance": "x"} },
+		"groups":     func(s *Settings) { s.Groups = map[string]uuid.UUID{"x": owners.ID} },
+	} {
+		c := mine
+		change(&c.Settings)
+		if _, err := try(c); !errors.Is(err, authz.ErrEscalation) {
+			t.Error(name, err)
+		}
+	}
+	// Once accounts hang on it, its issuer cannot be swapped.
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `INSERT INTO external_identities (tenant_id, connection_id, subject, user_id) VALUES ($1,$2,'1',$3)`, tx.Tenant, mine.ID, mallory.ID)
+		return err
+	})
+	mine.Settings.Issuer = "https://evil.example.com"
+	if _, err := try(mine); !errors.Is(err, authz.ErrEscalation) {
+		t.Error("issuer changed:", err)
+	}
+}
+
+func TestGitHub(t *testing.T) {
+	f := setup(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("client_secret") != "gs" {
+			t.Error("no secret in the body")
+		}
+		w.Write([]byte(`{"access_token":"t"}`))
+	})
+	mux.HandleFunc("/api/v3/user", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"id":42,"login":"octo","name":"Octo Cat"}`))
+	})
+	mux.HandleFunc("/api/v3/user/emails", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"email":"spare@x.test","verified":true},{"email":"octo@x.test","primary":true,"verified":true}]`))
+	})
+	hub := httptest.NewServer(mux)
+	defer hub.Close()
+	f.save(Connection{Slug: "corp", Kind: "github", Name: "GitHub", Settings: Settings{Issuer: hub.URL, ClientID: "gh"}}, "gs")
+	_, u, err := f.signIn(&provider{}, "login", uuid.Nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.do(func(tx *db.Tx) error {
+		x, err := directory.GetUser(f.ctx, tx, u)
+		if x.Username != "octo" || *x.Email != "octo@x.test" || !x.EmailVerified {
+			t.Errorf("%+v", x)
+		}
+		return err
+	})
+}
+
+// ldapServer runs the UnboundID in-memory directory server, a real LDAP implementation.
+func ldapServer(t *testing.T) string {
+	jar := os.Getenv("AEGIS_TEST_LDAP_JAR")
+	if jar == "" {
+		if os.Getenv("AEGIS_REQUIRE_LDAP") != "" {
+			t.Fatal("AEGIS_TEST_LDAP_JAR is not set")
+		}
+		t.Skip("AEGIS_TEST_LDAP_JAR is not set")
+	}
+	ldif := filepath.Join(t.TempDir(), "d.ldif")
+	os.WriteFile(ldif, []byte(`dn: dc=corp,dc=test
+objectClass: domain
+dc: corp
+
+dn: ou=people,dc=corp,dc=test
+objectClass: organizationalUnit
+ou: people
+
+dn: uid=ann,ou=people,dc=corp,dc=test
+objectClass: inetOrgPerson
+uid: ann
+cn: Ann Archer
+sn: Archer
+mail: ann@corp.test
+departmentNumber: 7
+userPassword: ann-directory-password
+
+dn: uid=ben*,ou=people,dc=corp,dc=test
+objectClass: inetOrgPerson
+uid: ben*
+cn: Ben
+sn: B
+mail: ben@corp.test
+userPassword: ben-directory-password
+
+dn: cn=staff,dc=corp,dc=test
+objectClass: groupOfNames
+cn: staff
+member: uid=ann,ou=people,dc=corp,dc=test
+`), 0o600)
+	java := "java"
+	if h := os.Getenv("JAVA_HOME"); h != "" {
+		java = filepath.Join(h, "bin", "java")
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	l.Close()
+	cmd := exec.Command(java, "-jar", jar, "in-memory-directory-server", "--baseDN", "dc=corp,dc=test", "--port", port, "--ldifFile", ldif,
+		"--additionalBindDN", "cn=reader", "--additionalBindPassword", "reader-password")
+	out, _ := cmd.StdoutPipe()
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	ready := make(chan bool, 1)
+	go func() {
+		sc := bufio.NewScanner(out)
+		for sc.Scan() {
+			if strings.Contains(sc.Text(), "istening") {
+				ready <- true
+			}
+		}
+	}()
+	select {
+	case <-ready:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the directory server did not start")
+	}
+	return "ldap://127.0.0.1:" + port
+}
+
+func TestLDAP(t *testing.T) {
+	f := setup(t)
+	at := ldapServer(t)
+	staff := f.group("Staff")
+	c := f.save(Connection{Slug: "corp", Kind: "ldap", Name: "Corp directory", Settings: Settings{Groups: map[string]uuid.UUID{"staff": staff.ID}, Attributes: map[string]string{"department": "departmentNumber"},
+		LDAP: &LDAP{URL: at, BindDN: "cn=reader", BaseDN: "dc=corp,dc=test", GroupBase: "dc=corp,dc=test"}}}, "reader-password")
+	in := func(login, pw string) (uuid.UUID, error) {
+		t.Helper()
+		f.do(func(tx *db.Tx) error {
+			_, err := tx.Exec(f.ctx, `DELETE FROM throttles WHERE tenant_id = $1`, tx.Tenant)
+			return err
+		})
+		var flow string
+		f.do(func(tx *db.Tx) (err error) {
+			flow, err = f.Authn.Begin(f.ctx, tx, authn.Flow{Kind: "login"})
+			return err
+		})
+		if err := f.Authn.Password(f.ctx, f.t, flow, login, pw); err != nil {
+			return uuid.Nil, err
+		}
+		s, _, _, err := f.Authn.Finish(f.ctx, f.t, flow)
+		return s.UserID, err
+	}
+	for name, x := range map[string][2]string{"wrong password": {"ann", "x"}, "empty password": {"ann", ""}, "blank": {"ann", " "}, "wildcard": {"an*", "ann-directory-password"}, "injection": {"x)(|(uid=ann)", "ann-directory-password"},
+		"other's password": {"ann", "ben-directory-password"}, "unknown": {"nobody", "ann-directory-password"}} {
+		if u, err := in(x[0], x[1]); err != authn.ErrWrong {
+			t.Error(name, u, err)
+		}
+	}
+	ann, err := in("ann", "ann-directory-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := in("ANN", "ann-directory-password"); err != nil || again != ann {
+		t.Error("another account:", again, err)
+	}
+	if _, err := in("ben*", "ben-directory-password"); err != nil { // a real star in a name still works
+		t.Error(err)
+	}
+	if f.members(staff.ID) != 1 {
+		t.Error("group not given")
+	}
+	f.do(func(tx *db.Tx) error {
+		u, err := directory.GetUser(f.ctx, tx, ann)
+		if u.Attributes["department"] != "7" || u.Name != "Ann Archer" || *u.Email != "ann@corp.test" {
+			t.Errorf("%+v", u)
+		}
+		return err
+	})
+	if id, err := f.Test(f.ctx, f.t, c.ID, "ann"); err != nil || id == nil || id.Username != "ann" {
+		t.Error(id, err)
+	}
+	// Someone who leaves the directory loses access here.
+	conn, err := f.search(c.Settings.LDAP, "reader-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := f.Sweep(f.ctx, f.t); err != nil || f.members(staff.ID) != 1 {
+		t.Error("sweep changed something:", err)
+	}
+	if err := conn.Del(&ldap.DelRequest{DN: "uid=ann,ou=people,dc=corp,dc=test"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Sweep(f.ctx, f.t); err != nil {
+		t.Fatal(err)
+	}
+	f.do(func(tx *db.Tx) error {
+		u, err := directory.GetUser(f.ctx, tx, ann)
+		if u.Status != "suspended" {
+			t.Error("still", u.Status)
+		}
+		return err
+	})
+	// A broken directory is not taken as everyone having left.
+	bad := c
+	bad.Settings.LDAP = &LDAP{URL: at, BindDN: "cn=reader", BaseDN: "ou=people,dc=corp,dc=test", Filter: "(uid={login})", ID: "entryUUID", Username: "uid", StartTLS: true}
+	if _, err := f.search(bad.Settings.LDAP, "reader-password"); err == nil {
+		t.Error("StartTLS was skipped by a server that does not offer it")
+	}
+}

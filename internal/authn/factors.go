@@ -26,8 +26,18 @@ import (
 	"github.com/google/uuid"
 )
 
+// Proven is a person whom something outside Aegis has authenticated.
+type Proven struct {
+	User, Connection uuid.UUID
+	Level            int
+}
+
 // Service performs authentication for all tenants.
 type Service struct {
+	// Outside checks a password that Aegis does not hold, against the tenant's LDAP directories.
+	// It returns nil if none of them accepts it.
+	Outside func(ctx context.Context, tenant uuid.UUID, login, password string) (*Proven, error)
+
 	DB   *db.DB
 	Box  *secret.Box
 	Dir  *directory.Directory

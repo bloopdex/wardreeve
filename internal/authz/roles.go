@@ -374,6 +374,12 @@ func (e *Engine) mayGive(ctx context.Context, tx *db.Tx, perms []string, scope R
 	return nil
 }
 
+// MayOwn checks that the actor could do anything in the tenant. Whoever decides which outside
+// provider speaks for existing accounts could otherwise take them over.
+func (e *Engine) MayOwn(ctx context.Context, tx *db.Tx) error {
+	return e.mayGive(ctx, tx, []string{"*:*"}, Ref{"tenant", tx.Tenant.String()}, nil)
+}
+
 // Grant is a role that something holds, and where.
 type Grant struct {
 	Role      string

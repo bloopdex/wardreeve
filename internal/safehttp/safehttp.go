@@ -169,3 +169,6 @@ func (c *Client) Keys(ctx context.Context, address, kid string) (jose.JSONWebKey
 	}
 	return e.keys, nil
 }
+
+// Plain reports whether unencrypted connections are permitted.
+func (c *Client) Plain() bool { return c.plain }

@@ -1,0 +1,400 @@
+package federation
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/netip"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/authn"
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/directory"
+	"github.com/bloopdex/aegis/internal/safehttp"
+	"github.com/go-ldap/ldap/v3"
+	"github.com/google/uuid"
+)
+
+// LDAP describes a directory server. Active Directory works with
+// filter (sAMAccountName={login}), id objectGUID, username sAMAccountName and nested true.
+type LDAP struct {
+	URL       string `json:"url"`                 // ldaps://host, or ldap://host with start_tls
+	StartTLS  bool   `json:"start_tls,omitempty"` //
+	CA        string `json:"ca,omitempty"`        // PEM, for a private certificate authority
+	BindDN    string `json:"bind_dn"`             // account for searching; its password is the connection's secret
+	BaseDN    string `json:"base_dn"`
+	Filter    string `json:"filter,omitempty"`     // default (uid={login})
+	ID        string `json:"id,omitempty"`         // attribute that never changes: default entryUUID
+	Username  string `json:"username,omitempty"`   // default uid
+	GroupBase string `json:"group_base,omitempty"` // search groups here by member instead of reading memberOf
+	Nested    bool   `json:"nested,omitempty"`     // Active Directory: include groups within groups
+}
+
+func (l *LDAP) check(n *safehttp.Client) error {
+	u, err := url.Parse(l.URL)
+	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.Scheme != "ldaps" && !(u.Scheme == "ldap" && (l.StartTLS || n.Plain())) {
+		return invalid("ldap.url must be ldaps://host[:port], or ldap:// with start_tls")
+	}
+	if _, err := ldap.ParseDN(l.BaseDN); err != nil || l.BaseDN == "" {
+		return invalid("ldap.base_dn is not a distinguished name")
+	}
+	if _, err := ldap.ParseDN(l.BindDN); err != nil || l.BindDN == "" {
+		return invalid("ldap.bind_dn is not a distinguished name")
+	}
+	for _, d := range []struct {
+		field *string
+		value string
+	}{{&l.Filter, "(uid={login})"}, {&l.ID, "entryUUID"}, {&l.Username, "uid"}} {
+		if *d.field == "" {
+			*d.field = d.value
+		}
+	}
+	if _, err := ldap.CompileFilter(strings.ReplaceAll(l.Filter, "{login}", "x")); err != nil || !strings.Contains(l.Filter, "{login}") {
+		return invalid("ldap.filter must be a search filter that contains {login}")
+	}
+	if l.CA != "" && !x509.NewCertPool().AppendCertsFromPEM([]byte(l.CA)) {
+		return invalid("ldap.ca holds no PEM certificate")
+	}
+	return nil
+}
+
+// dial connects and proves the server's identity.
+func (s *Service) dial(l *LDAP) (*ldap.Conn, error) {
+	u, err := url.Parse(l.URL)
+	if err != nil {
+		return nil, err
+	}
+	cfg := &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12}
+	if l.CA != "" {
+		cfg.RootCAs = x509.NewCertPool()
+		cfg.RootCAs.AppendCertsFromPEM([]byte(l.CA))
+	}
+	d := &net.Dialer{Timeout: 5 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+		a, err := netip.ParseAddrPort(address)
+		if err == nil && !s.Net.Allowed(a.Addr()) {
+			err = safehttp.ErrBlocked
+		}
+		return err
+	}}
+	c, err := ldap.DialURL(l.URL, ldap.DialWithDialer(d), ldap.DialWithTLSConfig(cfg))
+	if err != nil {
+		return nil, err
+	}
+	c.SetTimeout(5 * time.Second)
+	if l.StartTLS {
+		if err := c.StartTLS(cfg); err != nil {
+			c.Close()
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+// session is a connection bound as the search account.
+func (s *Service) search(l *LDAP, password string) (*ldap.Conn, error) {
+	if password == "" {
+		return nil, errors.New("the password of the search account is missing")
+	}
+	c, err := s.dial(l)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Bind(l.BindDN, password); err != nil {
+		c.Close()
+		return nil, fmt.Errorf("search account: %w", err)
+	}
+	return c, nil
+}
+
+func (c Connection) wanted() []string {
+	l := c.Settings.LDAP
+	out := []string{l.ID, l.Username, "mail", "cn", "displayName", "memberOf", "userAccountControl"}
+	for _, a := range c.Settings.Attributes {
+		out = append(out, a)
+	}
+	return out
+}
+
+// entry finds exactly one person.
+func entry(conn *ldap.Conn, c Connection, filter string) (*ldap.Entry, error) {
+	r, err := conn.Search(ldap.NewSearchRequest(c.Settings.LDAP.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, 5, false, filter, c.wanted(), nil))
+	if ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
+		return nil, errors.New("more than one entry matches")
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch len(r.Entries) {
+	case 0:
+		return nil, nil
+	case 1:
+		return r.Entries[0], nil
+	}
+	return nil, errors.New("more than one entry matches")
+}
+
+func disabled(e *ldap.Entry) bool {
+	n, _ := strconv.ParseInt(e.GetAttributeValue("userAccountControl"), 10, 64)
+	return n&2 != 0
+}
+
+// describe turns an entry into an identity.
+func describe(conn *ldap.Conn, c Connection, e *ldap.Entry) (Identity, error) {
+	l := c.Settings.LDAP
+	raw := e.GetRawAttributeValue(l.ID)
+	if len(raw) == 0 {
+		return Identity{}, fmt.Errorf("the entry has no %s", l.ID)
+	}
+	id := Identity{Subject: subject(l.ID, raw), Username: e.GetAttributeValue(l.Username), Email: e.GetAttributeValue("mail"), Name: e.GetAttributeValue("displayName"), Groups: e.GetAttributeValues("memberOf"), Attributes: map[string]any{}}
+	if id.Name == "" {
+		id.Name = e.GetAttributeValue("cn")
+	}
+	for name, from := range c.Settings.Attributes {
+		if v := e.GetAttributeValues(from); len(v) == 1 {
+			id.Attributes[name] = v[0]
+		} else if len(v) > 1 {
+			id.Attributes[name] = v
+		}
+	}
+	if l.GroupBase != "" || l.Nested {
+		dn, base, filter := ldap.EscapeFilter(e.DN), l.GroupBase, ""
+		if filter = "(|(member=" + dn + ")(uniqueMember=" + dn + "))"; l.Nested {
+			filter = "(member:1.2.840.113556.1.4.1941:=" + dn + ")"
+		}
+		if base == "" {
+			base = l.BaseDN
+		}
+		r, err := conn.Search(ldap.NewSearchRequest(base, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 1000, 5, false, filter, []string{"cn"}, nil))
+		if err != nil {
+			return id, err
+		}
+		for _, g := range r.Entries {
+			id.Groups = append(id.Groups, g.DN, g.GetAttributeValue("cn"))
+		}
+	}
+	return id, nil
+}
+
+// subject keeps binary IDs such as objectGUID readable.
+func subject(attribute string, raw []byte) string {
+	if strings.EqualFold(attribute, "objectGUID") || slices.ContainsFunc(raw, func(b byte) bool { return b < ' ' || b > '~' }) {
+		return "b64:" + base64.RawStdEncoding.EncodeToString(raw)
+	}
+	return string(raw)
+}
+
+func filterValue(l *LDAP, sub string) string {
+	if raw, err := base64.RawStdEncoding.DecodeString(strings.TrimPrefix(sub, "b64:")); err == nil && strings.HasPrefix(sub, "b64:") {
+		return ldap.EscapeFilter(string(raw))
+	}
+	return ldap.EscapeFilter(sub)
+}
+
+func (s *Service) directories(ctx context.Context, t uuid.UUID) (cs []Connection, secrets []string, err error) {
+	err = s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
+		cs, secrets = nil, nil
+		all, err := List(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, c := range all {
+			if c.Enabled && c.Kind == "ldap" {
+				p, err := s.secret(ctx, tx, c.ID)
+				if err != nil {
+					return err
+				}
+				cs, secrets = append(cs, c), append(secrets, p)
+			}
+		}
+		return nil
+	})
+	return cs, secrets, err
+}
+
+// Outside checks a password against the tenant's directories; it is authn.Service.Outside.
+func (s *Service) Outside(ctx context.Context, t uuid.UUID, login, password string) (*authn.Proven, error) {
+	// An empty password would make a bind anonymous, and an anonymous bind succeeds (RFC 4513 §5.1.2).
+	if login = strings.TrimSpace(login); login == "" || password == "" || len(login) > 256 {
+		return nil, nil
+	}
+	cs, secrets, err := s.directories(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	_, domain, mail := strings.Cut(strings.ToLower(login), "@")
+	for i, c := range cs {
+		if mail && len(c.Settings.Domains) > 0 && !slices.Contains(c.Settings.Domains, domain) {
+			continue
+		}
+		id, err := s.bind(c, secrets[i], login, password)
+		if err != nil { // one unreachable directory must not stop people from the others
+			slog.WarnContext(ctx, "directory not usable", "connection", c.ID, "error", err)
+			s.trouble(ctx, t, c, "directory", err)
+			continue
+		}
+		if id == nil {
+			continue
+		}
+		out := &authn.Proven{Connection: c.ID, Level: level(c, *id)}
+		err = s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
+			u, err := s.resolve(ctx, tx, c, *id, uuid.Nil)
+			out.User = u.ID
+			return err
+		})
+		return out, err
+	}
+	return nil, nil
+}
+
+func (s *Service) bind(c Connection, secret, login, password string) (*Identity, error) {
+	l := c.Settings.LDAP
+	conn, err := s.search(l, secret)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	e, err := entry(conn, c, strings.ReplaceAll(l.Filter, "{login}", ldap.EscapeFilter(login)))
+	if err != nil || e == nil || disabled(e) {
+		return nil, err
+	}
+	user, err := s.dial(l) // its own connection, so the search account stays bound for the group search
+	if err != nil {
+		return nil, err
+	}
+	defer user.Close()
+	if err := user.Bind(e.DN, password); ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) || ldap.IsErrorWithCode(err, ldap.LDAPResultUnwillingToPerform) || ldap.IsErrorWithCode(err, ldap.LDAPResultInappropriateAuthentication) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	id, err := describe(conn, c, e)
+	return &id, err
+}
+
+// Test checks a directory's settings and returns what it says about a login, without a password.
+func (s *Service) Test(ctx context.Context, t, id uuid.UUID, login string) (*Identity, error) {
+	cs, secrets, err := s.directories(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	for i, c := range cs {
+		if c.ID != id {
+			continue
+		}
+		conn, err := s.search(c.Settings.LDAP, secrets[i])
+		if err != nil {
+			return nil, authz.Invalid{Msg: err.Error()}
+		}
+		defer conn.Close()
+		e, err := entry(conn, c, strings.ReplaceAll(c.Settings.LDAP.Filter, "{login}", ldap.EscapeFilter(login)))
+		if err != nil {
+			return nil, authz.Invalid{Msg: err.Error()}
+		}
+		if e == nil {
+			return nil, nil
+		}
+		out, err := describe(conn, c, e)
+		if err != nil {
+			return nil, authz.Invalid{Msg: err.Error()}
+		}
+		return &out, nil
+	}
+	return nil, db.ErrNotFound
+}
+
+// Sweep brings the people of all directories up to date: those who left or are disabled there are
+// suspended here, and groups and attributes follow. It runs periodically.
+func (s *Service) Sweep(ctx context.Context, t uuid.UUID) error {
+	cs, secrets, err := s.directories(ctx, t)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for i, c := range cs {
+		if err := s.sweep(ctx, t, c, secrets[i]); err != nil {
+			s.trouble(ctx, t, c, "sync", err)
+			errs = append(errs, fmt.Errorf("%s: %w", c.Slug, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret string) error {
+	type linked struct {
+		Subject string
+		UserID  uuid.UUID
+	}
+	var people []linked
+	if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) (err error) {
+		people, err = db.All[linked](ctx, tx, `SELECT e.subject, e.user_id FROM external_identities e JOIN users u ON u.tenant_id = e.tenant_id AND u.id = e.user_id
+			WHERE e.tenant_id = $1 AND e.connection_id = $2 AND u.status = 'active'`, tx.Tenant, c.ID)
+		return err
+	}); err != nil || len(people) == 0 {
+		return err
+	}
+	conn, err := s.search(c.Settings.LDAP, secret)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	var gone []uuid.UUID
+	here := map[uuid.UUID]Identity{}
+	for _, p := range people {
+		e, err := entry(conn, c, "("+c.Settings.LDAP.ID+"="+filterValue(c.Settings.LDAP, p.Subject)+")")
+		if err != nil {
+			return err
+		}
+		if e == nil || disabled(e) {
+			gone = append(gone, p.UserID)
+			continue
+		}
+		if here[p.UserID], err = describe(conn, c, e); err != nil {
+			return err
+		}
+	}
+	// A wrong base DN or a half-restored directory must not lock everyone out.
+	if len(gone) > 5 && len(gone)*5 > len(people) {
+		return fmt.Errorf("%d of %d people are missing; nothing was changed", len(gone), len(people))
+	}
+	ctx = authz.AsSystem(audit.WithOrigin(ctx, "connection:"+c.ID.String(), "", ""))
+	for _, id := range gone {
+		if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
+			u, err := directory.GetUser(ctx, tx, id)
+			if err != nil || u.Status != "active" {
+				return nil
+			}
+			u.Status = "suspended"
+			_, err = s.Dir.UpdateUser(ctx, tx, u)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	for user, id := range here {
+		if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
+			u, err := directory.GetUser(ctx, tx, user)
+			if err != nil {
+				return err
+			}
+			if _, err := s.attributes(ctx, tx, c, id, u); err != nil {
+				return err
+			}
+			return s.groups(ctx, tx, c, id, user)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
