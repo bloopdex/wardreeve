@@ -848,7 +848,9 @@ func TestIDsHaveOneSpelling(t *testing.T) {
 		if id == u {
 			continue
 		}
-		if err := f.try(func(tx *db.Tx) error { return f.e.Write(f.sys, tx, "app", []Tuple{tup("app.document:2#denied@user:%s", id)}, nil) }); err == nil {
+		if err := f.try(func(tx *db.Tx) error {
+			return f.e.Write(f.sys, tx, "app", []Tuple{tup("app.document:2#denied@user:%s", id)}, nil)
+		}); err == nil {
 			t.Errorf("a denial for %s was stored and would never apply", id)
 		}
 	}

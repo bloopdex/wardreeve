@@ -636,8 +636,8 @@ func TestIntrospectionRevocationExchange(t *testing.T) {
 	ex(backAuth, "scope", "admin").want(t, 400, "invalid_scope")                      // the person never gave that
 	ex(backAuth, "scope", "orders.write").want(t, 400, "invalid_scope")               // nor that
 	ex(backAuth, "scope", "orders.read").want(t, 200, "")
-	ex(f.auth(), "scope", "openid").want(t, 400, "unauthorized_client")               // grant type not allowed
-	f.post("/oauth/revoke", vals("token", at), backAuth...).want(t, 200, "")          // someone else's token
+	ex(f.auth(), "scope", "openid").want(t, 400, "unauthorized_client")      // grant type not allowed
+	f.post("/oauth/revoke", vals("token", at), backAuth...).want(t, 200, "") // someone else's token
 	if look(at, backAuth) != true {
 		t.Error("another client revoked the token")
 	}
