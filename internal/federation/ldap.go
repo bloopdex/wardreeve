@@ -365,7 +365,7 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 		}
 	}
 	// A wrong base DN or a half-restored directory must not lock everyone out.
-	if len(gone) > 5 && len(gone)*5 > len(people) {
+	if n := len(gone); n > 1 && n == len(people) || n > 5 && n*5 > len(people) {
 		return fmt.Errorf("%d of %d people are missing; nothing was changed", len(gone), len(people))
 	}
 	ctx = authz.AsSystem(audit.WithOrigin(ctx, "connection:"+c.ID.String(), "", ""))

@@ -535,6 +535,32 @@ func TestLDAP(t *testing.T) {
 	if err := f.Sweep(f.ctx, f.t); err != nil || f.members(staff.ID) != 1 {
 		t.Error("sweep changed something:", err)
 	}
+	// Settings under which nobody is found any more are a mistake, not everybody's farewell.
+	wrong := c
+	l := *c.Settings.LDAP
+	l.ID, wrong.Settings.LDAP = "uid", &l
+	f.save(wrong, "reader-password")
+	if err := f.Sweep(f.ctx, f.t); err == nil {
+		t.Error("nobody was found, and nobody hears of it")
+	}
+	f.do(func(tx *db.Tx) error {
+		if u, err := directory.GetUser(f.ctx, tx, ann); err != nil || u.Status != "active" {
+			t.Error(u.Status, err)
+		}
+		return nil
+	})
+	// A filter that finds two people signs in neither.
+	l.ID, l.Filter = "", "(|(uid={login})(sn={login}))"
+	f.save(wrong, "reader-password")
+	if err := conn.Add(&ldap.AddRequest{DN: "uid=zed,ou=people,dc=corp,dc=test", Attributes: []ldap.Attribute{{Type: "objectClass", Vals: []string{"inetOrgPerson"}}, {Type: "cn", Vals: []string{"Z"}}, {Type: "sn", Vals: []string{"ann"}}, {Type: "userPassword", Vals: []string{"zed-directory-password"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, pw := range []string{"ann-directory-password", "zed-directory-password"} {
+		if u, err := in("ann", pw); err == nil {
+			t.Error("two entries match, and one of them was taken:", u)
+		}
+	}
+	f.save(c, "reader-password")
 	if err := conn.Del(&ldap.DelRequest{DN: "uid=ann,ou=people,dc=corp,dc=test"}); err != nil {
 		t.Fatal(err)
 	}
