@@ -9,6 +9,7 @@ public class WardreeveException extends RuntimeException {
 	private final int status;
 	private final String code;
 	private final transient List<Obligation> required;
+	private final String requestId;
 
 	WardreeveException(String message) { this(message, null); }
 
@@ -17,12 +18,14 @@ public class WardreeveException extends RuntimeException {
 		status = 0;
 		code = "";
 		required = List.of();
+		requestId = "";
 	}
 
 	/** A refusal by the server (RFC 9457). */
-	WardreeveException(int status, Map<String, Object> body) {
+	WardreeveException(int status, Map<String, Object> body, String requestId) {
 		super("wardreeve: " + body.getOrDefault("detail", "the server answered with an error") + " (" + body.getOrDefault("code", "http") + ", " + status + ")");
 		this.status = status;
+		this.requestId = requestId;
 		code = String.valueOf(body.getOrDefault("code", "http"));
 		required = Obligation.list(body.get("required"));
 	}
@@ -30,6 +33,9 @@ public class WardreeveException extends RuntimeException {
 	public int status() { return status; }
 
 	public String code() { return code; }
+
+	/** Under which the server's log has the request, or empty. */
+	public String requestId() { return requestId; }
 
 	/** What the person would have to do. */
 	public List<Obligation> required() { return required == null ? List.of() : required; }

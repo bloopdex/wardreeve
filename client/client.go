@@ -35,6 +35,18 @@ type Options struct {
 	Attempts               int                                   // for requests that are safe to repeat; default 3
 	Agent                  string                                // address of an agent beside the application, such as http://127.0.0.1:8181: Check and CheckAll ask it
 	AgentToken             string                                // WARDREEVE_AGENT_TOKEN of the agent, if it has one
+	RequestID              func(context.Context) string          // the ID of the request that the application is answering: goes along, and into the server's log
+	Observe                func(context.Context, Exchange)       // hears of every request to the API, for logs, metrics and traces. It must be quick
+}
+
+// Exchange is one request to the API and what came back. It holds no token and no body.
+type Exchange struct {
+	Method, Path string
+	Attempt      int    // 1 for the first
+	Status       int    // 0 without an answer
+	RequestID    string // under which the server's log and audit log have it
+	Duration     time.Duration
+	Err          error // of the connection
 }
 
 // Client is safe for concurrent use. Make one and keep it.
@@ -74,7 +86,7 @@ func New(issuer string, o Options) (*Client, error) {
 	c := &Client{issuer: strings.TrimRight(issuer, "/"), o: o}
 	c.keys.fetch = c.fetchKeys
 	if o.Agent != "" {
-		c.agent = &Client{issuer: strings.TrimRight(o.Agent, "/"), o: Options{HTTP: o.HTTP, Attempts: o.Attempts, Source: func(context.Context) (string, error) { return o.AgentToken, nil }}}
+		c.agent = &Client{issuer: strings.TrimRight(o.Agent, "/"), o: Options{HTTP: o.HTTP, Attempts: o.Attempts, RequestID: o.RequestID, Observe: o.Observe, Source: func(context.Context) (string, error) { return o.AgentToken, nil }}}
 	}
 	return c, nil
 }
@@ -86,6 +98,8 @@ type Error struct {
 	Detail   string          `json:"detail"`
 	Required []Obligation    `json:"required,omitempty"` // what the person would have to do
 	Findings json.RawMessage `json:"findings,omitempty"`
+
+	RequestID string `json:"-"` // under which the server's log has the request
 }
 
 func (e *Error) Error() string {
@@ -260,7 +274,16 @@ func (c *Client) send(ctx context.Context, again bool, method, path string, in, 
 		if in != nil {
 			r.Header.Set("Content-Type", "application/json")
 		}
+		if c.o.RequestID != nil {
+			if id := c.o.RequestID(ctx); id != "" {
+				r.Header.Set("X-Request-Id", id)
+			}
+		}
+		start := time.Now()
 		status, head, raw, err := c.roundTrip(r)
+		if c.o.Observe != nil {
+			c.o.Observe(ctx, Exchange{method, path, n, status, head.Get("X-Request-Id"), time.Since(start), err})
+		}
 		if err == nil && status < 300 {
 			if out != nil && len(raw) > 0 {
 				err = json.Unmarshal(raw, out)
@@ -270,7 +293,7 @@ func (c *Client) send(ctx context.Context, again bool, method, path string, in, 
 		if err == nil {
 			e := &Error{Status: status, Code: "http", Detail: http.StatusText(status)}
 			json.Unmarshal(raw, e)
-			e.Status, err = status, e
+			e.Status, e.RequestID, err = status, head.Get("X-Request-Id"), e
 			if status == http.StatusUnauthorized && !renewed && c.forget(token) {
 				renewed = true // revoked or expired early: one more try with a new token
 				continue

@@ -6,6 +6,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -30,8 +31,10 @@ class ContractTest {
 		return Json.list(CASES.get(kind)).stream().map(x -> DynamicTest.dynamicTest(kind + ": " + x.get("name"), () -> test.accept(x)));
 	}
 
-	static Wardreeve connect(Map<String, Object> x) {
-		var o = Wardreeve.Options.client((String) CASES.get("client_id"), (String) CASES.get("client_secret")).withAudience((String) CASES.get("audience"));
+	static Wardreeve connect(Map<String, Object> x) { return connect(x, e -> {}); }
+
+	static Wardreeve connect(Map<String, Object> x, Consumer<Wardreeve.Exchange> observer) {
+		var o = Wardreeve.Options.client((String) CASES.get("client_id"), (String) CASES.get("client_secret")).withAudience((String) CASES.get("audience")).withRequestId(() -> "caller-1").withObserver(observer);
 		var agent = Json.text(x, "agent");
 		return new Wardreeve((String) x.get("issuer"), agent.isEmpty() ? o : o.withAgent(agent, "agent-token"));
 	}
@@ -77,19 +80,22 @@ class ContractTest {
 
 	@TestFactory Stream<DynamicTest> calls() {
 		return each("calls", x -> {
+			var heard = new ArrayList<Wardreeve.Exchange>();
 			var q = Question.by("p", "read", new Resource("docs.document", "1"));
 			Runnable run = switch ((String) x.get("do")) {
-				case "check" -> () -> assertTrue(connect(x).checkAll(List.of(q, q), null).stream().allMatch(Decision::allowed));
-				case "post" -> () -> connect(x).call("POST", "/api/v1/things", Map.of());
-				default -> () -> connect(x).call("DELETE", "/api/v1/things/1", null);
+				case "check" -> () -> assertTrue(connect(x, heard::add).checkAll(List.of(q, q), null).stream().allMatch(Decision::allowed));
+				case "post" -> () -> connect(x, heard::add).call("POST", "/api/v1/things", Map.of());
+				default -> () -> connect(x, heard::add).call("DELETE", "/api/v1/things/1", null);
 			};
 			if (ok(x)) run.run();
 			else {
 				var e = assertThrows(WardreeveException.class, run::run);
 				assertEquals(((Number) x.get("status")).intValue(), e.status());
 				if (!"".equals(x.get("code"))) assertEquals(x.get("code"), e.code());
+				if (e.status() != 0) assertEquals(heard.get(heard.size() - 1).requestId(), e.requestId());
 			}
 			assertEquals(String.valueOf(((Number) x.get("requests")).intValue()), get(x.get("issuer") + "/count"));
+			assertEquals(((Number) x.get("events")).intValue(), heard.size());
 		});
 	}
 

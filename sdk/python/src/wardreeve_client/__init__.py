@@ -19,7 +19,7 @@ import random
 import secrets
 import threading
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit
@@ -27,7 +27,7 @@ from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit
 import httpx
 import jwt
 
-__all__ = ["WardreeveError", "Client", "Decision", "Identity", "Login", "OAuthError", "Obligation", "Objects", "Question", "Ref", "Resource", "Subject", "TokenError", "Tuple"]
+__all__ = ["WardreeveError", "Client", "Decision", "Exchange", "Identity", "Login", "OAuthError", "Obligation", "Objects", "Question", "Ref", "Resource", "Subject", "TokenError", "Tuple"]
 
 _SKEW = 30  # seconds that clocks may differ
 
@@ -35,12 +35,26 @@ _SKEW = 30  # seconds that clocks may differ
 class WardreeveError(Exception):
     """A refusal by the server (RFC 9457)."""
 
-    def __init__(self, status: int, body: Mapping[str, Any]) -> None:
+    def __init__(self, status: int, body: Mapping[str, Any], request_id: str = "") -> None:
         self.status = status
+        self.request_id = request_id  # under which the server's log has the request
         self.code = str(body.get("code", "http"))
         self.required = [Obligation(**o) for o in body.get("required") or []]
         self.findings = body.get("findings")
         super().__init__(f"wardreeve: {body.get('detail', 'the server answered with an error')} ({self.code}, {status})")
+
+
+@dataclass(frozen=True)
+class Exchange:
+    """One request to the API and what came back. It holds no token and no body."""
+
+    method: str
+    path: str
+    attempt: int  # 1 for the first
+    status: int  # 0 without an answer
+    request_id: str  # under which the server's log and audit log have it
+    seconds: float
+    error: Exception | None = None  # of the connection
 
 
 class OAuthError(Exception):
@@ -218,13 +232,15 @@ class Client:
         agent_token: str = "",
         timeout: float = 10,
         attempts: int = 3,  # for requests that are safe to repeat
+        request_id: Callable[[], str] | None = None,  # the ID of the request that the application is answering: goes along, and into the server's log. Use a ContextVar
+        observe: Callable[[Exchange], None] | None = None,  # hears of every request to the API, for logs, metrics and traces
     ) -> None:
         self.issuer = _address(issuer)
         self.audience = audience
         self._agent = _address(agent) if agent else ""
         self._agent_token, self._api_token = agent_token, api_token
         self._id, self._secret, self._scopes = client_id, client_secret, " ".join(scopes)
-        self._attempts = attempts
+        self._attempts, self._request_id, self._observe = attempts, request_id, observe
         self._http = httpx.Client(timeout=timeout, follow_redirects=False)
         self._lock = threading.Lock()
         self._token, self._until = "", 0.0
@@ -280,14 +296,23 @@ class Client:
             token = self._agent_token if agent else self._access()
             wait = ""
             failure: Exception
+            headers = {"Authorization": f"Bearer {token}"}
+            if self._request_id and (caller := self._request_id()):
+                headers["X-Request-Id"] = caller
+            start = time.monotonic()
             try:
-                r = self._http.request(method, (agent or self.issuer) + path, headers={"Authorization": f"Bearer {token}"}, **({} if body is None else {"json": body}))
+                r = self._http.request(method, (agent or self.issuer) + path, headers=headers, **({} if body is None else {"json": body}))
             except httpx.TransportError as e:
                 failure = e
+                if self._observe:
+                    self._observe(Exchange(method, path, n, 0, "", time.monotonic() - start, e))
             else:
+                answered = r.headers.get("X-Request-Id", "")
+                if self._observe:
+                    self._observe(Exchange(method, path, n, r.status_code, answered, time.monotonic() - start))
                 if r.status_code < 300:
                     return (r.json() if r.content else None), r.headers.get("X-Authz-Revision", "")
-                failure, wait = WardreeveError(r.status_code, _object(r.text)), r.headers.get("Retry-After", "")
+                failure, wait = WardreeveError(r.status_code, _object(r.text), answered), r.headers.get("Retry-After", "")
                 if r.status_code == 401 and not (renewed or agent or self._api_token):
                     renewed = True  # revoked or expired early: one more try
                     with self._lock:

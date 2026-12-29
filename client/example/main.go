@@ -38,7 +38,8 @@ type app struct {
 func main() {
 	a := &app{address: os.Getenv("APP_ADDRESS"), sessions: map[string]session{}, documents: map[string]document{}}
 	var err error
-	a.Client, err = client.New(os.Getenv("WARDREEVE_ISSUER"), client.Options{ClientID: os.Getenv("WARDREEVE_CLIENT_ID"), ClientSecret: os.Getenv("WARDREEVE_CLIENT_SECRET"), Audience: os.Getenv("WARDREEVE_AUDIENCE")})
+	a.Client, err = client.New(os.Getenv("WARDREEVE_ISSUER"), client.Options{ClientID: os.Getenv("WARDREEVE_CLIENT_ID"), ClientSecret: os.Getenv("WARDREEVE_CLIENT_SECRET"), Audience: os.Getenv("WARDREEVE_AUDIENCE"),
+		Agent: os.Getenv("WARDREEVE_AGENT")})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func main() {
 	// The same for programs that bring an access token.
 	http.Handle("GET /api/documents/{id}", a.Authenticate(a.Authorize("read", func(r *http.Request) (client.Resource, error) { return resource(r.PathValue("id")), nil }, http.HandlerFunc(a.show))))
 	u, _ := url.Parse(a.address)
-	log.Fatal(http.ListenAndServe(u.Host, nil))
+	log.Fatal(http.ListenAndServe(cmp.Or(os.Getenv("APP_LISTEN"), u.Host), nil)) // behind a proxy they differ
 }
 
 func resource(id string) client.Resource { return client.Resource{Type: "docs.document", ID: id} }

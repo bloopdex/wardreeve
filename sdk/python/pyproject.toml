@@ -6,7 +6,7 @@ license = "Apache-2.0"
 requires-python = ">=3.10"
 readme = "README.md"
 dependencies = ["httpx>=0.28,<1", "pyjwt[crypto]>=2.10,<3"]
-classifiers = ["Private :: Do Not Upload"]  # until the product has a cleared name
+classifiers = ["Private :: Do Not Upload"]  # until the project has an account at PyPI
 
 [project.optional-dependencies]
 fastapi = ["fastapi>=0.115"]

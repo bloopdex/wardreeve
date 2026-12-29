@@ -1,12 +1,12 @@
 // The cases that every client library must pass. Run: go run ./sdk/contract sdk/typescript npm test
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { WardreeveError, Client, OAuthError, TokenError } from '../src/index.ts';
+import { WardreeveError, Client, OAuthError, TokenError, type Exchange } from '../src/index.ts';
 
 const base = process.env['WARDREEVE_CONTRACT'];
 if (!base) throw new Error('WARDREEVE_CONTRACT is not set; see the first line of this file');
 const cases: any = await (await fetch(base + '/cases')).json();
-const connect = (issuer: string, agent?: string) => new Client(issuer, { clientID: cases.client_id, clientSecret: cases.client_secret, audience: cases.audience, agentToken: 'agent-token', ...(agent && { agent }) });
+const connect = (issuer: string, agent?: string, observe?: (e: Exchange) => void) => new Client(issuer, { clientID: cases.client_id, clientSecret: cases.client_secret, audience: cases.audience, agentToken: 'agent-token', requestID: () => 'caller-1', ...(agent && { agent }), ...(observe && { observe }) });
 
 for (const x of cases.verify) test('verify: ' + x.name, async () => {
   const p = connect(x.issuer).verify(x.token);
@@ -31,12 +31,21 @@ for (const x of cases.finish) test('finish: ' + x.name, async () => {
 });
 
 for (const x of cases.calls) test('call: ' + x.name, async () => {
-  const c = connect(x.issuer, x.agent);
+  const heard: Exchange[] = [];
+  const c = connect(x.issuer, x.agent, e => heard.push(e));
   const q = { principal: 'p', action: 'read', resource: { type: 'docs.document', id: '1' } };
   const p: Promise<unknown> = x.do === 'check' ? c.checkAll([q, q]) : x.do === 'post' ? c.do('POST', '/api/v1/things', {}) : c.do('DELETE', '/api/v1/things/1');
   if (x.ok) await p;
-  else await assert.rejects(p, e => (e instanceof WardreeveError ? e.status : 0) === x.status && (!x.code || (e as WardreeveError).code === x.code));
+  else await assert.rejects(p, e => (!x.status || (e as WardreeveError).requestID !== '' && heard.at(-1)?.requestID === (e as WardreeveError).requestID) && (e instanceof WardreeveError ? e.status : 0) === x.status && (!x.code || (e as WardreeveError).code === x.code));
   assert.equal(await (await fetch(x.issuer + '/count')).text(), String(x.requests));
+  assert.deepEqual(heard.map(e => e.attempt), Array.from({ length: x.events }, (_, n) => n + 1));
+});
+
+test('a caller who hangs up', async () => {
+  const x = cases.calls.find((x: { name: string }) => x.name === 'away'), heard: Exchange[] = [];
+  await assert.rejects(connect(x.issuer, '', e => heard.push(e)).check({ principal: 'p', action: 'read', resource: { type: 'docs.document', id: '1' } }, AbortSignal.timeout(60)));
+  assert.ok(heard.length < 3);
+  await assert.rejects(connect(x.issuer).check({ principal: 'p', action: 'read', resource: { type: 'docs.document', id: '1' } }, AbortSignal.abort()));
 });
 
 test('addresses', () => {

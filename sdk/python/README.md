@@ -1,5 +1,9 @@
 # wardreeve-client for Python
 
+```sh
+pip install https://github.com/bloopdex/wardreeve/releases/download/v1.0.0-beta.2/wardreeve_client-1.0.0b2-py3-none-any.whl
+```
+
 ```python
 from wardreeve_client import Client, Question, Resource
 

@@ -25,6 +25,23 @@ export interface Options {
   timeout?: number;
   /** for requests that are safe to repeat; default 3 */
   attempts?: number;
+  /** the ID of the request that the application is answering: goes along, and into the server's log. Use an AsyncLocalStorage */
+  requestID?: () => string | undefined;
+  /** hears of every request to the API, for logs, metrics and traces */
+  observe?: (exchange: Exchange) => void;
+}
+/** One request to the API and what came back. It holds no token and no body. */
+export interface Exchange {
+  method: string; path: string;
+  /** 1 for the first */
+  attempt: number;
+  /** 0 without an answer */
+  status: number;
+  /** under which the server's log and audit log have it */
+  requestID: string;
+  milliseconds: number;
+  /** of the connection */
+  error?: unknown;
 }
 
 export interface Ref { type: string; id: string }
@@ -96,10 +113,12 @@ export interface Login { state: string; nonce: string; verifier: string; redirec
 /** A refusal by the server (RFC 9457). */
 export class WardreeveError extends Error {
   status: number; code: string; required: Obligation[]; findings: unknown;
-  constructor(status: number, body: { code?: string; detail?: string; required?: Obligation[]; findings?: unknown }) {
+  /** under which the server's log has the request */
+  requestID: string;
+  constructor(status: number, body: { code?: string; detail?: string; required?: Obligation[]; findings?: unknown }, requestID = '') {
     super(`wardreeve: ${body.detail ?? 'the server answered with an error'} (${body.code ?? 'http'}, ${status})`);
     this.name = 'WardreeveError';
-    this.status = status; this.code = body.code ?? 'http'; this.required = body.required ?? []; this.findings = body.findings;
+    this.status = status; this.code = body.code ?? 'http'; this.required = body.required ?? []; this.findings = body.findings; this.requestID = requestID;
   }
 }
 /** A refusal by the token or authorization endpoint. */
@@ -144,24 +163,25 @@ export class Client {
 
   // ---------------------------------------------------------------- decisions
 
-  async check(question: Question): Promise<Decision> { return (await this.checkAll([question]))[0]!; }
+  /** Every method with a signal ends when it does. */
+  async check(question: Question, signal?: AbortSignal): Promise<Decision> { return (await this.checkAll([question], undefined, signal))[0]!; }
 
   /** Up to 200 questions, answered from the same state. With a revision that a change returned, older data refuses. */
-  async checkAll(questions: Question[], minRevision?: string): Promise<Decision[]> {
-    const { body } = await this.#send(true, 'POST', '/api/v1/check', { requests: questions, min_revision: minRevision }, this.#agent);
+  async checkAll(questions: Question[], minRevision?: string, signal?: AbortSignal): Promise<Decision[]> {
+    const { body } = await this.#send(true, 'POST', '/api/v1/check', { requests: questions, min_revision: minRevision }, signal, this.#agent);
     const ds = (body as { decisions?: Decision[] } | undefined)?.decisions;
     if (!Array.isArray(ds) || ds.length !== questions.length) throw new Error('wardreeve: the server did not answer every question');
     return ds;
   }
 
   /** Which objects of a type may somebody act on? */
-  async listObjects(question: Omit<Question, 'resource'> & { resource: { type: string } }): Promise<Objects> {
-    return (await this.#send(true, 'POST', '/api/v1/list-objects', { ...question, resource: { ...question.resource, id: '*' } })).body as Objects;
+  async listObjects(question: Omit<Question, 'resource'> & { resource: { type: string } }, signal?: AbortSignal): Promise<Objects> {
+    return (await this.#send(true, 'POST', '/api/v1/list-objects', { ...question, resource: { ...question.resource, id: '*' } }, signal)).body as Objects;
   }
 
   /** Adds and removes relationships in one step and returns the revision, for checkAll. Writing the same again changes nothing. */
-  async write(app: string, change: { add?: Tuple[]; remove?: Tuple[] }): Promise<string> {
-    return (await this.#send(true, 'POST', `/api/v1/applications/${encodeURIComponent(app)}/relations`, change)).revision;
+  async write(app: string, change: { add?: Tuple[]; remove?: Tuple[] }, signal?: AbortSignal): Promise<string> {
+    return (await this.#send(true, 'POST', `/api/v1/applications/${encodeURIComponent(app)}/relations`, change, signal)).revision;
   }
 
   /** Removes every relationship of a deleted object. The type is without the application's name. */
@@ -170,26 +190,33 @@ export class Client {
   }
 
   /** Any request of the API, described in its OpenAPI document. POST and PATCH are not repeated. */
-  do(method: string, path: string, body?: unknown): Promise<{ body: unknown; revision: string }> {
-    return this.#send(method !== 'POST' && method !== 'PATCH', method, path, body);
+  do(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<{ body: unknown; revision: string }> {
+    return this.#send(method !== 'POST' && method !== 'PATCH', method, path, body, signal);
   }
 
   // ---------------------------------------------------------------- transport
 
-  async #fetch(url: string, init: RequestInit): Promise<{ status: number; headers: Headers; text: string }> {
-    const r = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(this.#o.timeout ?? 10_000) });
+  async #fetch(url: string, init: RequestInit, signal?: AbortSignal): Promise<{ status: number; headers: Headers; text: string }> {
+    const late = AbortSignal.timeout(this.#o.timeout ?? 10_000);
+    const r = await fetch(url, { ...init, redirect: 'error', signal: signal ? AbortSignal.any([signal, late]) : late });
     return { status: r.status, headers: r.headers, text: await r.text() };
   }
 
-  async #send(again: boolean, method: string, path: string, body?: unknown, agent?: string) {
+  async #send(again: boolean, method: string, path: string, body?: unknown, signal?: AbortSignal, agent?: string) {
     let renewed = false;
     for (let n = 1; ; n++) {
       const token = agent ? this.#o.agentToken ?? '' : await this.#access();
       let failure: unknown, wait: string | null = null;
+      const caller = this.#o.requestID?.(), start = performance.now();
+      const observe = (status: number, requestID: string, error?: unknown) => this.#o.observe?.({ method, path, attempt: n, status, requestID, milliseconds: performance.now() - start, error });
+      let answered = '';
       try {
-        const r = await this.#fetch((agent ?? this.issuer) + path, { method, headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { 'content-type': 'application/json' }) }, ...(body !== undefined && { body: JSON.stringify(body) }) });
+        const r = await this.#fetch((agent ?? this.issuer) + path, {
+          method, headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { 'content-type': 'application/json' }), ...(caller && { 'x-request-id': caller }) }, ...(body !== undefined && { body: JSON.stringify(body) }),
+        }, signal).catch((e: unknown) => { observe(0, '', e); throw e; });
+        observe(r.status, answered = r.headers.get('x-request-id') ?? '');
         if (r.status < 300) return { body: r.text ? JSON.parse(r.text) as unknown : undefined, revision: r.headers.get('x-authz-revision') ?? '' };
-        failure = new WardreeveError(r.status, object(r.text) ?? {});
+        failure = new WardreeveError(r.status, object(r.text) ?? {}, answered);
         wait = r.headers.get('retry-after');
         if (r.status === 401 && !renewed && !agent && !this.#o.apiToken) { // revoked or expired early: one more try
           renewed = true;
@@ -198,12 +225,12 @@ export class Client {
         }
         if (![429, 502, 503, 504].includes(r.status)) throw failure;
       } catch (e) {
-        if (e === failure || e instanceof SyntaxError) throw e;
+        if (e === failure || e instanceof SyntaxError || signal?.aborted) throw e;
         failure = e; // the connection
       }
       if (!again || n >= (this.#o.attempts ?? 3)) throw failure;
       const seconds = Number(wait);
-      await new Promise(done => setTimeout(done, wait !== null && seconds >= 0 && seconds <= 30 ? seconds * 1000 : 100 * 2 ** n * (0.5 + Math.random() / 2)));
+      await new Promise((done, stop) => { signal?.addEventListener('abort', () => stop(signal.reason as Error), { once: true }); setTimeout(done, wait !== null && seconds >= 0 && seconds <= 30 ? seconds * 1000 : 100 * 2 ** n * (0.5 + Math.random() / 2)); });
     }
   }
 

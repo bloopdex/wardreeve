@@ -37,6 +37,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -64,24 +66,45 @@ public final class Wardreeve {
 	 * @param audience what tokens for this application must name; needed by verify
 	 * @param agent address of an agent beside the application, such as http://127.0.0.1:8181: check and checkAll ask it
 	 * @param attempts for requests that are safe to repeat
+	 * @param requestId see withRequestId
+	 * @param observer see withObserver
 	 */
-	public record Options(String clientId, String clientSecret, String apiToken, String scopes, String audience, String agent, String agentToken, Duration timeout, int attempts) {
+	public record Options(String clientId, String clientSecret, String apiToken, String scopes, String audience, String agent, String agentToken, Duration timeout, int attempts, Supplier<String> requestId, Consumer<Exchange> observer) {
 		private static final String DEFAULT_SCOPES = "authz.check authz.write";
 
-		public static Options client(String id, String secret) { return new Options(id, secret, null, DEFAULT_SCOPES, null, null, "", Duration.ofSeconds(10), 3); }
+		public static Options client(String id, String secret) { return new Options(id, secret, null, DEFAULT_SCOPES, null, null, "", Duration.ofSeconds(10), 3, null, null); }
 
-		public static Options apiToken(String token) { return new Options("", null, token, DEFAULT_SCOPES, null, null, "", Duration.ofSeconds(10), 3); }
+		public static Options apiToken(String token) { return new Options("", null, token, DEFAULT_SCOPES, null, null, "", Duration.ofSeconds(10), 3, null, null); }
 
-		public Options withScopes(String scopes) { return new Options(clientId, clientSecret, apiToken, scopes, audience, agent, agentToken, timeout, attempts); }
+		public Options withScopes(String scopes) { return new Options(clientId, clientSecret, apiToken, scopes, audience, agent, agentToken, timeout, attempts, requestId, observer); }
 
-		public Options withAudience(String audience) { return new Options(clientId, clientSecret, apiToken, scopes, audience, agent, agentToken, timeout, attempts); }
+		public Options withAudience(String audience) { return new Options(clientId, clientSecret, apiToken, scopes, audience, agent, agentToken, timeout, attempts, requestId, observer); }
 
-		public Options withAgent(String agent, String token) { return new Options(clientId, clientSecret, apiToken, scopes, audience, agent, token, timeout, attempts); }
+		public Options withAgent(String agent, String token) { return new Options(clientId, clientSecret, apiToken, scopes, audience, agent, token, timeout, attempts, requestId, observer); }
 
-		public Options withTimeout(Duration timeout) { return new Options(clientId, clientSecret, apiToken, scopes, audience, agent, agentToken, timeout, attempts); }
+		/** For requests that are safe to repeat; at least 1. */
+		public Options withAttempts(int attempts) { return new Options(clientId, clientSecret, apiToken, scopes, audience, agent, agentToken, timeout, attempts, requestId, observer); }
+
+		public Options withTimeout(Duration timeout) { return new Options(clientId, clientSecret, apiToken, scopes, audience, agent, agentToken, timeout, attempts, requestId, observer); }
+
+		/** The ID of the request that the application is answering: it goes along, and into the server's log. For example MDC::get. */
+		public Options withRequestId(Supplier<String> requestId) { return new Options(clientId, clientSecret, apiToken, scopes, audience, agent, agentToken, timeout, attempts, requestId, observer); }
+
+		/** Hears of every request to the API, for logs, metrics and traces. */
+		public Options withObserver(Consumer<Exchange> observer) { return new Options(clientId, clientSecret, apiToken, scopes, audience, agent, agentToken, timeout, attempts, requestId, observer); }
 
 		@Override public String toString() { return "Options[" + clientId + "]"; } // secrets do not belong in a log
 	}
+
+	/**
+	 * One request to the API and what came back. It holds no token and no body.
+	 *
+	 * @param attempt 1 for the first
+	 * @param status 0 without an answer
+	 * @param requestId under which the server's log and audit log have it
+	 * @param error of the connection, or null
+	 */
+	public record Exchange(String method, String path, int attempt, int status, String requestId, Duration duration, Exception error) {}
 
 	/** What the API answered. body is a JSON object, or null. */
 	public record Answer(Map<String, Object> body, String revision) {}
@@ -176,23 +199,32 @@ public final class Wardreeve {
 		}
 	}
 
+	private void observe(Exchange e) {
+		if (o.observer != null) o.observer.accept(e);
+	}
+
 	private Answer send(boolean again, String method, String path, Map<String, Object> body, String agent) {
 		boolean renewed = false;
 		for (int n = 1;; n++) {
 			var token = agent == null ? access() : o.agentToken;
 			WardreeveException failure;
 			var wait = "";
+			long start = System.nanoTime();
 			try {
 				var r = HttpRequest.newBuilder(URI.create((agent == null ? issuer : agent) + path)).header("Authorization", "Bearer " + token);
 				if (body != null) r.header("Content-Type", "application/json");
+				var caller = o.requestId == null ? null : o.requestId.get();
+				if (caller != null && !caller.isEmpty()) r.header("X-Request-Id", caller);
 				var a = fetch(r.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(JSONObjectUtils.toJSONString(body))));
 				int status = a.statusCode();
+				var answered = a.headers().firstValue("X-Request-Id").orElse("");
+				observe(new Exchange(method, path, n, status, answered, Duration.ofNanos(System.nanoTime() - start), null));
 				var json = Json.parse(a.body());
 				if (status < 300) {
 					if (json == null && !a.body().isBlank()) throw new WardreeveException("the answer is not a JSON object");
 					return new Answer(json, a.headers().firstValue("X-Authz-Revision").orElse(""));
 				}
-				failure = new WardreeveException(status, json == null ? Map.of() : json);
+				failure = new WardreeveException(status, json == null ? Map.of() : json, answered);
 				wait = a.headers().firstValue("Retry-After").orElse("");
 				if (status == 401 && !renewed && agent == null && o.apiToken == null) { // revoked or expired early: one more try
 					renewed = true;
@@ -204,6 +236,7 @@ public final class Wardreeve {
 				if (status != 429 && status != 502 && status != 503 && status != 504) throw failure;
 			} catch (IOException e) {
 				failure = new WardreeveException("the server cannot be reached", e);
+				observe(new Exchange(method, path, n, 0, "", Duration.ofNanos(System.nanoTime() - start), e));
 			}
 			if (!again || n >= o.attempts) throw failure;
 			pause(wait.matches("[0-2]?\\d|30") ? 1000 * Integer.parseInt(wait) : 100 * (1 << n) * ThreadLocalRandom.current().nextDouble(0.5, 1));
@@ -232,7 +265,7 @@ public final class Wardreeve {
 			var body = Json.parse(a.body());
 			if (a.statusCode() == 200 && body != null && body.get("access_token") instanceof String) return body;
 			if (body != null && body.get("error") instanceof String e) throw new WardreeveException.OAuth(e, Json.text(body, "error_description"));
-			throw new WardreeveException(a.statusCode(), Map.of("detail", "the token endpoint gave no token"));
+			throw new WardreeveException(a.statusCode(), Map.of("detail", "the token endpoint gave no token"), a.headers().firstValue("X-Request-Id").orElse(""));
 		} catch (IOException e) {
 			throw new WardreeveException("the server cannot be reached", e);
 		}
