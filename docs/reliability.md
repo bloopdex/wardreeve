@@ -48,14 +48,14 @@ answers, lost changes, and time. Weekly, and before each release.
 | Its process dies, one address that moves | 0.1 s | None after | 0 | 0 of 2242 |
 | Its process dies, two addresses | 0.1 s | None after | 0 | 0 of about 2000 |
 | The connection falls silent, as when a machine loses power | 2.8 s | 4.7 s (callers that gave up after 10 s) | 0 | 0 of 2045 |
-| The machine is gone from the network, on Linux | 2.7 s | 4.7 s | 0 | 0 of 1661 |
+| The machine is gone from the network, on Linux | 2.7 s | 4.7 s | 0 | 0 of 1718 |
 
 Windows 11, and Linux on a runner of GitHub, each all on one machine, 29 December 2026. **How long until the standby is promoted depends on your tool**, usually ten to thirty seconds, and
 comes on top.
 
 | Restoring from a file | |
 |---|---|
-| 100,000 people, 920,000 relationships, 500,000 sessions | Backup 5 s, 35 MiB; `wardreeve restore` until a server may start: 37 s |
+| 100,000 people, 920,000 relationships, 500,000 sessions | Backup 5 s, 35 MiB; `wardreeve restore` until a server may start: 37 s; on a runner with two processors 23 s |
 
 Add the time to notice, to decide and to make a new machine. What happened since the backup is lost; [archiving](administration/operations.md#backup) makes that
 minutes or less.
