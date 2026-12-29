@@ -51,28 +51,12 @@ func (c *Client) Verify(ctx context.Context, token string) (Claims, error) {
 	if c.o.Audience == "" {
 		return cl, errors.New("aegis: Options.Audience is needed to verify tokens")
 	}
-	j, err := jose.ParseSignedCompact(token, algorithms)
-	if err != nil || len(token) > 16<<10 {
-		return cl, ErrToken
-	}
-	h := j.Signatures[0].Protected
-	if typ, _ := h.ExtraHeaders[jose.HeaderType].(string); !strings.EqualFold(strings.TrimPrefix(strings.ToLower(typ), "application/"), "at+jwt") {
-		return cl, ErrToken // an ID token is not an access token
-	}
-	key, err := c.keys.find(ctx, h.KeyID)
+	raw, err := c.open(ctx, token, "at+jwt") // an ID token is not an access token
 	if err != nil {
 		return cl, err
 	}
-	if key == nil || key.Algorithm != h.Algorithm {
-		return cl, ErrToken
-	}
-	raw, err := j.Verify(key)
-	if err != nil || json.Unmarshal(raw, &cl) != nil {
-		return Claims{}, ErrToken
-	}
 	now := time.Now().Unix()
-	const skew = 30
-	if cl.Issuer != c.issuer || cl.Audience != c.o.Audience || cl.Subject == "" || now > cl.Expires+skew || cl.Issued > now+skew || cl.Confirm != nil {
+	if json.Unmarshal(raw, &cl) != nil || cl.Issuer != c.issuer || cl.Audience != c.o.Audience || cl.Subject == "" || now > cl.Expires+skew || cl.Issued > now+skew || cl.Confirm != nil {
 		return Claims{}, ErrToken
 	}
 	return cl, nil

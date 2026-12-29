@@ -135,7 +135,7 @@ func (p *person) send(r *http.Request) *person {
 	defer a.Body.Close()
 	b, _ := io.ReadAll(a.Body)
 	p.at, p.page, p.head, p.code = a.Request.URL, string(b), a.Header, a.StatusCode
-	if strings.HasPrefix(a.Header.Get("Content-Type"), "text/html") {
+	if strings.HasPrefix(a.Header.Get("Content-Type"), "text/html") && p.at.Host == p.host {
 		p.decent()
 	}
 	return p
