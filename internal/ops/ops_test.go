@@ -85,7 +85,7 @@ func setup(t *testing.T, masterKeys ...string) *fix {
 	out := &outbox{}
 	return &fix{T: t, d: d, mail: out, ctx: authz.AsSystem(audit.WithOrigin(context.Background(), "", "192.0.2.7", "")), Worker: &Worker{
 		OAuth: &oauth.Server{DB: d, Keys: &keys.Service{Box: box}, Authz: eng, Authn: an, Net: net},
-		Fed:   &federation.Service{DB: d, Box: box, Dir: dir, Net: net, Authn: an}, Gov: &governance.Service{Authz: eng, Authn: an}, Box: box, Net: net, Email: out, Site: site}}
+		Fed:   &federation.Service{DB: d, Box: box, Dir: dir, Net: net, Authn: an}, Gov: &governance.Service{Authz: eng, Authn: an}, Box: box, Net: net, Email: out}}
 }
 
 func (f *fix) ok(err error) {

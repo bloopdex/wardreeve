@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,7 +42,6 @@ type Worker struct {
 	Net   *safehttp.Client
 	Email mail.Sender // nil: messages wait
 	SMS   mail.Sender
-	Site  func(tenant.Tenant) oauth.Site
 
 	Delivered, Failed, GaveUp atomic.Int64
 	LastJobs                  atomic.Int64 // unix time of the last complete round
@@ -56,7 +56,8 @@ func (w *Worker) Run(ctx context.Context) {
 		last := time.Time{}
 		every(ctx, time.Minute, func() {
 			hourly := time.Since(last) >= time.Hour
-			ran, err := w.Jobs(ctx, hourly)
+			ran := false
+			err := guard(func() (err error) { ran, err = w.Jobs(ctx, hourly); return err })
 			w.report(ctx, "jobs", err)
 			if ran && hourly {
 				last = time.Now()
@@ -64,6 +65,17 @@ func (w *Worker) Run(ctx context.Context) {
 		})
 	})
 	wg.Wait()
+}
+
+// guard turns a panic into an error: one bad message must not stop the server again and again.
+func guard(fn func() error) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("panic: %v", v)
+			slog.Error("panic in background work", "value", fmt.Sprint(v), "stack", string(debug.Stack()))
+		}
+	}()
+	return fn()
 }
 
 func (w *Worker) report(ctx context.Context, what string, err error) {
@@ -234,7 +246,7 @@ func (w *Worker) one(ctx context.Context, t uuid.UUID) (more bool, err error) {
 	}
 	m := q[0]
 	sendCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
-	sendErr := w.send(sendCtx, t, m)
+	sendErr := guard(func() error { return w.send(sendCtx, t, m) })
 	cancel()
 	if ctx.Err() != nil {
 		return false, ctx.Err() // stopped, not refused
@@ -280,17 +292,13 @@ func (w *Worker) send(ctx context.Context, t uuid.UUID, m queued) error {
 		}
 		return sender.Send(ctx, msg)
 	case "logout":
-		var p struct{ Sub, Sid string }
+		var p struct{ Sub, Sid, Iss string }
 		if err := json.Unmarshal(m.Payload, &p); err != nil {
 			return err
 		}
 		var address, token string
-		if err := w.OAuth.DB.InTenant(ctx, t, func(tx *db.Tx) error {
-			ten, err := tenant.Get(ctx, tx)
-			if err != nil {
-				return err
-			}
-			address, token, err = w.OAuth.LogoutToken(ctx, tx, w.Site(ten).Issuer(), m.Target, p.Sub, p.Sid)
+		if err := w.OAuth.DB.InTenant(ctx, t, func(tx *db.Tx) (err error) {
+			address, token, err = w.OAuth.LogoutToken(ctx, tx, p.Iss, m.Target, p.Sub, p.Sid)
 			return err
 		}); err != nil || address == "" {
 			return err

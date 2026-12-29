@@ -99,7 +99,7 @@ func End(ctx context.Context, tx *db.Tx, why string, ids ...uuid.UUID) error {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO outbox (tenant_id, kind, target, payload)
-		SELECT DISTINCT g.tenant_id, 'logout', g.client_id, jsonb_build_object('sub', g.user_id, 'sid', g.session_id)
+		SELECT DISTINCT g.tenant_id, 'logout', g.client_id, jsonb_build_object('sub', g.user_id, 'sid', g.session_id, 'iss', g.data->>'iss')
 		FROM grants g JOIN clients c ON c.tenant_id = g.tenant_id AND c.id = g.client_id
 		WHERE g.tenant_id = $1 AND g.session_id = ANY($2) AND coalesce(c.settings->>'backchannel_logout_uri', '') <> ''`, tx.Tenant, ids); err != nil {
 		return err

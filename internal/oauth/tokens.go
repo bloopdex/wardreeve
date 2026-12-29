@@ -85,6 +85,7 @@ type grant struct {
 type grantData struct {
 	JKT  string `json:"jkt,omitempty"`  // refresh tokens of public clients are bound to this key
 	Cert string `json:"cert,omitempty"` // or to this certificate
+	Iss  string `json:"iss,omitempty"`  // under which address the client got its tokens, for the sign-out message
 }
 
 const grantColumns = `g.id, g.client_id, g.user_id, g.session_id, g.scopes, g.audience, g.offline, g.auth_time, g.aal, g.amr, g.data, g.expires_at`

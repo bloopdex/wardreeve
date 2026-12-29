@@ -1,0 +1,340 @@
+// Package client is the Go library for applications that use Aegis: it checks the access tokens
+// that people bring, asks for decisions, and maintains relationships.
+//
+//	c, err := client.New("https://id.example.com/t/acme", client.Options{ClientID: "...", ClientSecret: "...", Audience: "https://docs.example.com"})
+//	http.Handle("/documents/", c.Authenticate(documents))
+//	...
+//	d, err := c.Check(ctx, client.Question{Token: client.Token(ctx), Action: "read", Resource: client.Resource{Type: "docs.document", ID: id}})
+//	if err != nil || !d.Allowed { // an error is never a permit
+package client
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Options say who the application is. Give a client ID and secret, or an API token, or Source.
+type Options struct {
+	ClientID, ClientSecret string
+	APIToken               string                                // agt_..., for scripts
+	Source                 func(context.Context) (string, error) // makes access tokens, instead of the above
+	Scopes                 []string                              // for the client's own tokens; default authz.check and authz.write
+	Audience               string                                // what tokens for this application must name; needed by Verify
+	HTTP                   *http.Client                          // default: a client with a timeout of 10 seconds
+	Attempts               int                                   // for requests that are safe to repeat; default 3
+}
+
+// Client is safe for concurrent use. Make one and keep it.
+type Client struct {
+	issuer string
+	o      Options
+
+	mu      sync.Mutex
+	token   string
+	expires time.Time
+
+	keys keySet
+}
+
+// New makes a client. issuer is the address of the tenant, as in its tokens.
+func New(issuer string, o Options) (*Client, error) {
+	u, err := url.Parse(issuer)
+	if err != nil || u.Host == "" || u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")) {
+		return nil, fmt.Errorf("aegis: %q is not an https address", issuer)
+	}
+	if o.HTTP == nil {
+		o.HTTP = &http.Client{Timeout: 10 * time.Second}
+	}
+	if o.Attempts == 0 {
+		o.Attempts = 3
+	}
+	if o.Scopes == nil {
+		o.Scopes = []string{"authz.check", "authz.write"}
+	}
+	c := &Client{issuer: strings.TrimRight(issuer, "/"), o: o}
+	c.keys.fetch = c.fetchKeys
+	return c, nil
+}
+
+// Error is a refusal by the server (RFC 9457).
+type Error struct {
+	Status   int             `json:"status"`
+	Code     string          `json:"code"`
+	Detail   string          `json:"detail"`
+	Required []Obligation    `json:"required,omitempty"` // what the person would have to do
+	Findings json.RawMessage `json:"findings,omitempty"`
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("aegis: %s (%s, %d)", e.Detail, e.Code, e.Status) }
+
+// ---------------------------------------------------------------- decisions
+
+// Resource is what somebody wants to act on.
+type Resource struct {
+	Type       string         `json:"type"` // application.type, such as docs.document
+	ID         string         `json:"id"`
+	Attributes map[string]any `json:"attributes,omitempty"`
+	Parents    []Ref          `json:"parents,omitempty"`
+}
+
+// Ref names an object.
+type Ref struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+// Question asks whether somebody may do something.
+type Question struct {
+	Token      string         `json:"token,omitempty"`     // the person's access token: identity and sign-in are taken from it
+	Principal  string         `json:"principal,omitempty"` // or the ID of a user or service
+	Action     string         `json:"action"`
+	Resource   Resource       `json:"resource"`
+	Context    map[string]any `json:"context,omitempty"`
+	Supports   []string       `json:"supports,omitempty"` // kinds of obligations this application carries out
+	Capability string         `json:"capability,omitempty"`
+	OnBehalfOf string         `json:"on_behalf_of,omitempty"`
+	Explain    bool           `json:"explain,omitempty"`
+}
+
+// Obligation is a condition of a permit.
+type Obligation struct {
+	Kind string   `json:"kind"`
+	Args []string `json:"args,omitempty"`
+}
+
+// Decision is the answer. Only Allowed permits anything, together with its obligations.
+type Decision struct {
+	Allowed     bool            `json:"allowed"`
+	Result      string          `json:"result"` // allow, deny or indeterminate
+	Reason      string          `json:"reason"`
+	Message     string          `json:"message,omitempty"`
+	Required    []Obligation    `json:"required,omitempty"`    // what would turn a refusal into a permit
+	Obligations []Obligation    `json:"obligations,omitempty"` // what must be done with a permit
+	Revision    string          `json:"revision,omitempty"`
+	Version     int             `json:"policy_version,omitempty"`
+	Explanation json.RawMessage `json:"explanation,omitempty"`
+}
+
+// Obligation returns the arguments of an obligation, and whether there is one of this kind.
+func (d Decision) Obligation(kind string) ([]string, bool) {
+	for _, o := range d.Obligations {
+		if o.Kind == kind {
+			return o.Args, true
+		}
+	}
+	return nil, false
+}
+
+// Check asks one question.
+func (c *Client) Check(ctx context.Context, q Question) (Decision, error) {
+	ds, err := c.CheckAll(ctx, "", q)
+	if err != nil {
+		return Decision{}, err
+	}
+	return ds[0], nil
+}
+
+// CheckAll asks up to 200 questions, all answered from the same state. With a revision that a
+// change returned, older data refuses.
+func (c *Client) CheckAll(ctx context.Context, minRevision string, qs ...Question) ([]Decision, error) {
+	var out struct{ Decisions []Decision }
+	in := map[string]any{"requests": qs}
+	if minRevision != "" {
+		in["min_revision"] = minRevision
+	}
+	if _, err := c.send(ctx, true, http.MethodPost, "/api/v1/check", in, &out); err != nil {
+		return nil, err
+	}
+	if len(out.Decisions) != len(qs) {
+		return nil, errors.New("aegis: the server did not answer every question")
+	}
+	return out.Decisions, nil
+}
+
+// Objects tells which objects of a type somebody may act on. It doubles as a filter for the
+// application's own query: All, or inside one of Under, or one of IDs; without Except. Check
+// objects in the conditional lists one by one.
+type Objects struct {
+	All         bool     `json:"all"`
+	AllIf       bool     `json:"all_conditional"`
+	IDs         []string `json:"ids"`
+	Conditional []string `json:"conditional_ids"`
+	Under       []Ref    `json:"under"`
+	UnderIf     []Ref    `json:"under_conditional"`
+	Except      []Ref    `json:"except"`
+	Complete    bool     `json:"complete"`
+	Revision    string   `json:"revision"`
+}
+
+// ListObjects answers "which objects may they act on?" The ID in the resource is ignored.
+func (c *Client) ListObjects(ctx context.Context, q Question) (out Objects, err error) {
+	_, err = c.send(ctx, true, http.MethodPost, "/api/v1/list-objects", q, &out)
+	return out, err
+}
+
+// ---------------------------------------------------------------- relationships
+
+// Tuple says that a subject has a relation to an object.
+type Tuple struct {
+	Object    Ref        `json:"object"`
+	Relation  string     `json:"relation"`
+	Subject   Subject    `json:"subject"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
+// Subject is a user, a group's members (type group, relation member), or another object.
+type Subject struct {
+	Type     string `json:"type"`
+	ID       string `json:"id"`
+	Relation string `json:"relation,omitempty"`
+}
+
+// Write adds and removes relationships of an application in one step and returns the revision, to
+// be given to CheckAll by whoever must see the change. Writing the same again changes nothing.
+func (c *Client) Write(ctx context.Context, app string, add, remove []Tuple) (revision string, err error) {
+	return c.send(ctx, true, http.MethodPost, "/api/v1/applications/"+url.PathEscape(app)+"/relations", map[string]any{"add": add, "remove": remove}, nil)
+}
+
+// Forget removes every relationship of a deleted object. The type is without the application's name.
+func (c *Client) Forget(ctx context.Context, app, typ, id string) error {
+	_, err := c.Do(ctx, http.MethodDelete, "/api/v1/applications/"+url.PathEscape(app)+"/objects/"+url.PathEscape(typ)+"/"+url.PathEscape(id), nil, nil)
+	return err
+}
+
+// ---------------------------------------------------------------- transport
+
+// Do sends any request of the API, described in its OpenAPI document. in and out are JSON values or
+// nil. Requests that change something are not repeated, except PUT and DELETE.
+func (c *Client) Do(ctx context.Context, method, path string, in, out any) (revision string, err error) {
+	return c.send(ctx, method != http.MethodPost && method != http.MethodPatch, method, path, in, out)
+}
+
+func (c *Client) send(ctx context.Context, again bool, method, path string, in, out any) (string, error) {
+	var body []byte
+	if in != nil {
+		var err error
+		if body, err = json.Marshal(in); err != nil {
+			return "", err
+		}
+	}
+	renewed := false
+	for n := 1; ; n++ {
+		token, err := c.access(ctx)
+		if err != nil {
+			return "", err
+		}
+		r, err := http.NewRequestWithContext(ctx, method, c.issuer+path, bytes.NewReader(body))
+		if err != nil {
+			return "", err
+		}
+		r.Header.Set("Authorization", "Bearer "+token)
+		if in != nil {
+			r.Header.Set("Content-Type", "application/json")
+		}
+		status, head, raw, err := c.roundTrip(r)
+		if err == nil && status < 300 {
+			if out != nil && len(raw) > 0 {
+				err = json.Unmarshal(raw, out)
+			}
+			return head.Get("X-Authz-Revision"), err
+		}
+		if err == nil {
+			e := &Error{Status: status, Code: "http", Detail: http.StatusText(status)}
+			json.Unmarshal(raw, e)
+			e.Status, err = status, e
+			if status == http.StatusUnauthorized && !renewed && c.forget(token) {
+				renewed = true // revoked or expired early: one more try with a new token
+				continue
+			}
+			if status != http.StatusTooManyRequests && status != http.StatusBadGateway && status != http.StatusServiceUnavailable && status != http.StatusGatewayTimeout {
+				return "", err
+			}
+		}
+		if !again || n >= c.o.Attempts || ctx.Err() != nil {
+			return "", err
+		}
+		pause := time.Duration(100<<n) * time.Millisecond
+		pause = pause/2 + rand.N(pause/2)
+		if s, e := strconv.Atoi(head.Get("Retry-After")); e == nil && s <= 30 {
+			pause = time.Duration(s) * time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(pause):
+		}
+	}
+}
+
+func (c *Client) roundTrip(r *http.Request) (int, http.Header, []byte, error) {
+	a, err := c.o.HTTP.Do(r)
+	if err != nil {
+		return 0, http.Header{}, nil, err
+	}
+	defer a.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(a.Body, 64<<20))
+	return a.StatusCode, a.Header, raw, err
+}
+
+// access returns a token for the API, the same one until shortly before it expires.
+func (c *Client) access(ctx context.Context) (string, error) {
+	switch {
+	case c.o.Source != nil:
+		return c.o.Source(ctx)
+	case c.o.APIToken != "":
+		return c.o.APIToken, nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if time.Now().Before(c.expires) {
+		return c.token, nil
+	}
+	t, err := c.Grant(ctx, url.Values{"grant_type": {"client_credentials"}, "scope": {strings.Join(c.o.Scopes, " ")}, "resource": {c.issuer + "/api"}})
+	if err != nil {
+		return "", err
+	}
+	life := time.Duration(t.ExpiresIn) * time.Second
+	c.token, c.expires = t.AccessToken, time.Now().Add(life-min(life/5, 30*time.Second))
+	return c.token, nil
+}
+
+// forget drops a token that the server refused, and reports whether a new one can be had.
+func (c *Client) forget(token string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if token != c.token {
+		return c.token != ""
+	}
+	c.expires = time.Time{}
+	return true
+}
+
+// Tokens is an answer of the token endpoint.
+type Tokens struct {
+	AccessToken  string `json:"access_token"`
+	TokenType    string `json:"token_type"`
+	ExpiresIn    int    `json:"expires_in"`
+	Scope        string `json:"scope"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+	IDToken      string `json:"id_token,omitempty"`
+}
+
+// OAuthError is a refusal by the token endpoint.
+type OAuthError struct {
+	Status int    `json:"-"`
+	Code   string `json:"error"`
+	Detail string `json:"error_description"`
+}
+
+func (e *OAuthError) Error() string { return "aegis: " + e.Detail + " (" + e.Code + ")" }

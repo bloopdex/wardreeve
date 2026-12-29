@@ -1,0 +1,145 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/netip"
+	"runtime"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The Prometheus text format is a few lines; a client library would bring twenty packages.
+
+var buckets = []float64{0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 10}
+
+type series struct {
+	counts []uint64
+	sum    float64
+	status map[int]uint64
+}
+
+type metrics struct {
+	mu sync.Mutex
+	by map[string]*series
+}
+
+func (m *metrics) request(area string, status int, took time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.by == nil {
+		m.by = map[string]*series{}
+	}
+	s := m.by[area]
+	if s == nil {
+		s = &series{counts: make([]uint64, len(buckets)+1), status: map[int]uint64{}}
+		m.by[area] = s
+	}
+	i, _ := slices.BinarySearch(buckets, took.Seconds())
+	s.counts[i]++
+	s.sum += took.Seconds()
+	s.status[status]++
+}
+
+func (a *App) serveMetrics(w http.ResponseWriter, r *http.Request) {
+	var b strings.Builder
+	head := func(name, typ, help string) { fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s %s\n", name, help, name, typ) }
+	one := func(name, typ, help string, v any) { head(name, typ, help); fmt.Fprintf(&b, "%s %v\n", name, v) }
+
+	a.metrics.mu.Lock()
+	areas := slices.Sorted(maps.Keys(a.metrics.by))
+	head("aegis_http_requests_total", "counter", "Answered requests.")
+	for _, x := range areas {
+		for _, st := range slices.Sorted(maps.Keys(a.metrics.by[x].status)) {
+			fmt.Fprintf(&b, "aegis_http_requests_total{area=%q,status=\"%d\"} %d\n", x, st, a.metrics.by[x].status[st])
+		}
+	}
+	head("aegis_http_request_seconds", "histogram", "Time to answer.")
+	for _, x := range areas {
+		s, n := a.metrics.by[x], uint64(0)
+		for i, le := range buckets {
+			n += s.counts[i]
+			fmt.Fprintf(&b, "aegis_http_request_seconds_bucket{area=%q,le=\"%v\"} %d\n", x, le, n)
+		}
+		n += s.counts[len(buckets)]
+		fmt.Fprintf(&b, "aegis_http_request_seconds_bucket{area=%q,le=\"+Inf\"} %d\naegis_http_request_seconds_sum{area=%q} %v\naegis_http_request_seconds_count{area=%q} %d\n", x, n, x, s.sum, x, n)
+	}
+	a.metrics.mu.Unlock()
+
+	p := a.DB.Pool.Stat()
+	one("aegis_db_connections", "gauge", "Open connections to the database.", p.TotalConns())
+	one("aegis_db_connections_busy", "gauge", "Connections in use.", p.AcquiredConns())
+	one("aegis_db_connections_max", "gauge", "Size of the pool.", p.MaxConns())
+	one("aegis_db_wait_seconds_total", "counter", "Time spent waiting for a connection.", p.EmptyAcquireWaitTime().Seconds())
+	one("aegis_deliveries_total", "counter", "Messages delivered by this instance.", a.Worker.Delivered.Load())
+	one("aegis_delivery_failures_total", "counter", "Attempts that failed and are repeated.", a.Worker.Failed.Load())
+	one("aegis_deliveries_given_up_total", "counter", "Messages given up.", a.Worker.GaveUp.Load())
+	one("aegis_jobs_last_success_timestamp_seconds", "gauge", "When this instance last completed the background jobs.", a.Worker.LastJobs.Load())
+	one("aegis_decision_log_dropped_total", "counter", "Decisions that could not be logged because the buffer was full.", a.OAuth.Authz.Dropped.Load())
+	var waiting, oldest float64
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	err := a.DB.InPlatform(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*), coalesce(extract(epoch FROM now() - min(created_at)), 0)::float8 FROM outbox WHERE done_at IS NULL`).Scan(&waiting, &oldest)
+	})
+	up := 0
+	if err == nil {
+		up = 1
+		one("aegis_outbox_waiting", "gauge", "Messages waiting for delivery.", waiting)
+		one("aegis_outbox_oldest_seconds", "gauge", "Age of the oldest of them.", oldest)
+	}
+	one("aegis_db_up", "gauge", "Whether the database answered.", up)
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	one("go_goroutines", "gauge", "Goroutines.", runtime.NumGoroutine())
+	one("go_memstats_alloc_bytes", "gauge", "Memory in use.", mem.Alloc)
+	version := a.API.Version
+	if i, ok := debug.ReadBuildInfo(); ok {
+		version += " " + i.GoVersion
+	}
+	head("aegis_build_info", "gauge", "Version.")
+	fmt.Fprintf(&b, "aegis_build_info{version=%q} 1\n", version)
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	w.Write([]byte(b.String()))
+}
+
+// limiter counts requests per address and minute. It protects one instance from being kept busy;
+// guesses at secrets are counted in the database, for all instances together.
+type limiter struct {
+	max int
+
+	mu     sync.Mutex
+	minute int64
+	seen   map[netip.Prefix]int
+}
+
+func newLimiter(max int) *limiter { return &limiter{max: max} }
+
+func (l *limiter) allow(ip string) bool {
+	if l.max == 0 {
+		return true
+	}
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return true
+	}
+	bits := 32
+	if addr.Is6() {
+		bits = 64 // one customer
+	}
+	key, _ := addr.Prefix(bits)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if now := time.Now().Unix() / 60; now != l.minute || len(l.seen) > 1<<20 {
+		l.minute, l.seen = now, map[netip.Prefix]int{}
+	}
+	l.seen[key]++
+	return l.seen[key] <= l.max
+}

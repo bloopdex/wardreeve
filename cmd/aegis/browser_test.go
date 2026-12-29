@@ -1,0 +1,321 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"html"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/aegis/internal/server"
+	"github.com/bloopdex/aegis/internal/testkit"
+)
+
+func TestMain(m *testing.M) { defer testkit.DropTemplate(); m.Run() }
+
+// installation is a whole server on a real port, set up and used through the command line.
+type installation struct {
+	*testing.T
+	app  *server.App
+	mail string // directory
+	host string // host:port
+	ctx  context.Context
+}
+
+func install(t *testing.T) *installation {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	i := &installation{T: t, mail: t.TempDir(), host: fmt.Sprintf("localhost:%d", port), ctx: t.Context()}
+	home := t.TempDir()
+	for k, v := range map[string]string{
+		"AEGIS_DATABASE_URL": testkit.Database(t), "AEGIS_MASTER_KEYS": secret.NewKey(), "AEGIS_PUBLIC_URL": "http://" + i.host, "AEGIS_DEV": "true",
+		"AEGIS_SMTP_URL": "dir:" + i.mail, "AEGIS_MAIL_FROM": "aegis@example.com", "AEGIS_HASH_PARALLEL": "4", "AEGIS_LOG_LEVEL": "warn", "AEGIS_DATABASE_CONNECTIONS": "8",
+		"AppData": home, "XDG_CONFIG_HOME": home, "HOME": home, "AEGIS_ISSUER": "", "AEGIS_API_TOKEN": "",
+	} {
+		t.Setenv(k, v)
+	}
+	c, err := server.Load(os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i.app, err = server.Open(t.Context(), c, "test"); err != nil {
+		t.Fatal(err)
+	}
+	s := &http.Server{Handler: i.app.Handler()}
+	go s.Serve(ln)
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { i.app.Worker.Run(ctx); close(done) }()
+	t.Cleanup(func() { s.Close(); stop(); <-done; i.app.Close() })
+	return i
+}
+
+// aegis runs a command and returns what it printed and its exit code.
+func (i *installation) aegis(args ...string) (string, int) {
+	i.Helper()
+	r, w, _ := os.Pipe()
+	out, errs := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = w, w
+	text := make(chan string)
+	go func() { b, _ := io.ReadAll(r); text <- string(b) }()
+	code := run(i.ctx, args)
+	os.Stdout, os.Stderr = out, errs
+	w.Close()
+	return <-text, code
+}
+
+func (i *installation) must(args ...string) string {
+	i.Helper()
+	out, code := i.aegis(args...)
+	if code != 0 {
+		i.Fatalf("aegis %s: exit code %d\n%s", strings.Join(args, " "), code, out)
+	}
+	return out
+}
+
+var links = regexp.MustCompile(`http://localhost:\d+/\S+`)
+
+// letter waits for a message and returns its text.
+func (i *installation) letter(about string) string {
+	i.Helper()
+	for range 200 {
+		files, _ := filepath.Glob(filepath.Join(i.mail, "*.txt"))
+		for _, f := range files {
+			if b, _ := os.ReadFile(f); strings.Contains(string(b), about) {
+				os.Remove(f)
+				// Quoted-printable, as far as these messages need it.
+				return strings.ReplaceAll(strings.ReplaceAll(string(b), "=\r\n", ""), "=3D", "=")
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	i.Fatalf("no message about %q arrived", about)
+	return ""
+}
+
+// person is somebody with a browser and a passkey.
+type person struct {
+	*installation
+	http *http.Client
+	key  *testkit.Authenticator
+	at   *url.URL // address of the present page
+	page string
+	head http.Header
+	code int
+}
+
+func (i *installation) person() *person {
+	jar, _ := cookiejar.New(nil)
+	return &person{installation: i, http: &http.Client{Jar: jar, Timeout: 30 * time.Second}, key: &testkit.Authenticator{Origin: "http://" + i.host, RPID: "localhost", UV: true}}
+}
+
+func (p *person) send(r *http.Request) *person {
+	p.Helper()
+	a, err := p.http.Do(r)
+	if err != nil {
+		p.Fatal(err)
+	}
+	defer a.Body.Close()
+	b, _ := io.ReadAll(a.Body)
+	p.at, p.page, p.head, p.code = a.Request.URL, string(b), a.Header, a.StatusCode
+	if strings.HasPrefix(a.Header.Get("Content-Type"), "text/html") {
+		p.decent()
+	}
+	return p
+}
+
+// decent checks what must be true of every page.
+func (p *person) decent() {
+	p.Helper()
+	csp := p.head.Get("Content-Security-Policy")
+	for _, want := range []string{"default-src 'none'", "script-src 'self';", "style-src 'self';", "frame-ancestors 'none'", "base-uri 'none'"} {
+		if !strings.Contains(csp, want) {
+			p.Errorf("%s: the policy lacks %s: %s", p.at, want, csp)
+		}
+	}
+	if p.head.Get("Cache-Control") != "no-store" || p.head.Get("X-Content-Type-Options") != "nosniff" || p.head.Get("X-Frame-Options") != "DENY" {
+		p.Errorf("%s: headers are missing: %v", p.at, p.head)
+	}
+	if regexp.MustCompile(`(?i)<script[^>]*>[^<]|\son\w+=|\sstyle=|javascript:`).MatchString(p.page) {
+		p.Errorf("%s: the page contains code or styles that its policy forbids", p.at)
+	}
+	if n := strings.Count(p.page, "<h1>"); n > 1 || !strings.Contains(p.page, `<html lang="en">`) || !strings.Contains(p.page, "<title>") {
+		p.Errorf("%s: the page lacks its language, title or has %d headings", p.at, n)
+	}
+	for _, m := range regexp.MustCompile(`<input[^>]*>`).FindAllString(p.page, -1) {
+		id := regexp.MustCompile(` id="([^"]+)"`).FindStringSubmatch(m)
+		if !strings.Contains(m, "hidden") && (id == nil || !strings.Contains(p.page, `<label for="`+id[1]+`"`)) {
+			p.Errorf("%s: a field has no label: %s", p.at, m)
+		}
+	}
+}
+
+func (p *person) open(address string) *person {
+	p.Helper()
+	if strings.HasPrefix(address, "/") {
+		address = "http://" + p.host + address
+	}
+	r, err := http.NewRequest("GET", address, nil)
+	if err != nil {
+		p.Fatal(err)
+	}
+	return p.send(r)
+}
+
+func (p *person) post(address string, form url.Values) *person {
+	p.Helper()
+	r, _ := http.NewRequest("POST", address, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Origin", "http://"+p.host)
+	return p.send(r)
+}
+
+var forms = regexp.MustCompile(`(?s)<form.*?</form>`)
+var attr = func(tag, name string) string {
+	if m := regexp.MustCompile(`[ <]` + name + `="([^"]*)"`).FindStringSubmatch(tag); m != nil {
+		return html.UnescapeString(m[1])
+	}
+	return ""
+}
+
+// form finds the form on the page that contains a text, and its hidden values.
+func (p *person) form(with string) (action string, values url.Values, all string) {
+	p.Helper()
+	for _, f := range forms.FindAllString(p.page, -1) {
+		if !strings.Contains(f, with) {
+			continue
+		}
+		values = url.Values{}
+		for _, in := range regexp.MustCompile(`<input[^>]*>`).FindAllString(f, -1) {
+			if n := attr(in, "name"); n != "" {
+				values.Add(n, attr(in, "value"))
+			}
+		}
+		u, _ := p.at.Parse(attr(f, "action"))
+		return u.String(), values, f
+	}
+	p.Fatalf("%s has no form with %q:\n%s", p.at, with, p.page)
+	return
+}
+
+// submit fills in the form that contains a text, and sends it. Values are name, value, ...
+func (p *person) submit(with string, fill ...string) *person {
+	p.Helper()
+	action, v, _ := p.form(with)
+	for n := 0; n < len(fill); n += 2 {
+		v.Set(fill[n], fill[n+1])
+	}
+	return p.post(action, v)
+}
+
+// passkey does what passkey.js does.
+func (p *person) passkey() *person {
+	p.Helper()
+	action, v, f := p.form("data-passkey")
+	keep := *p
+	raw := p.post(attr(f, "data-options"), url.Values{}).page
+	if p.code != 200 {
+		p.Fatalf("no options: %s", raw)
+	}
+	p.at, p.page = keep.at, keep.page
+	var opt any
+	json.Unmarshal([]byte(raw), &opt)
+	if attr(f, "data-passkey") == "create" {
+		v.Set("response", string(p.key.Register(opt)))
+	} else {
+		p.key.Count++
+		v.Set("response", string(p.key.Sign(opt)))
+	}
+	return p.post(action, v)
+}
+
+func (p *person) sees(texts ...string) *person {
+	p.Helper()
+	for _, s := range texts {
+		if !strings.Contains(html.UnescapeString(p.page), s) {
+			p.Fatalf("%s (%d) does not show %q:\n%s", p.at, p.code, s, p.page)
+		}
+	}
+	return p
+}
+
+func (p *person) lands(path string) *person {
+	p.Helper()
+	if at := p.at.String(); !strings.HasSuffix(at, path) {
+		p.Fatalf("at %s (%d), not %s:\n%s", at, p.code, path, p.page)
+	}
+	return p
+}
+
+// accept follows an invitation and makes a passkey.
+func (p *person) accept(link string) *person {
+	p.Helper()
+	p.open(link).sees("Continue")
+	return p.submit("token").passkey()
+}
+
+// call uses the API the way the console does.
+func (p *person) call(tenant, method, path string, in, out any) int {
+	p.Helper()
+	b, _ := json.Marshal(in)
+	if in == nil {
+		b = nil
+	}
+	r, _ := http.NewRequest(method, "http://"+p.host+"/t/"+tenant+path, bytes.NewReader(b))
+	r.Header.Set("X-Requested-With", "fetch")
+	r.Header.Set("Content-Type", "application/json")
+	a, err := p.http.Do(r)
+	if err != nil {
+		p.Fatal(err)
+	}
+	defer a.Body.Close()
+	raw, _ := io.ReadAll(a.Body)
+	if a.StatusCode >= 300 {
+		p.Logf("%s %s: %d %s", method, path, a.StatusCode, raw)
+	} else if out != nil {
+		if err := json.Unmarshal(raw, out); err != nil {
+			p.Fatal(err)
+		}
+	}
+	return a.StatusCode
+}
+
+func (p *person) do(tenant, method, path string, in, out any) {
+	p.Helper()
+	if s := p.call(tenant, method, path, in, out); s >= 300 {
+		p.Fatalf("%s %s: %d", method, path, s)
+	}
+}
+
+// started is an installation with a tenant acme and its signed-in owner olga.
+func started(t *testing.T) (*installation, *person) {
+	t.Helper()
+	i := install(t)
+	out := i.must("setup", "--owner", "olga", "--tenant", "acme", "--name", "Acme")
+	invitations := slices.DeleteFunc(links.FindAllString(out, -1), func(s string) bool { return !strings.Contains(s, "token=") })
+	if len(invitations) != 2 {
+		t.Fatal(out)
+	}
+	olga := i.person()
+	olga.accept(invitations[1]).sees("Keep your recovery codes")
+	olga.open(attr(regexp.MustCompile(`<a class="button[^>]*>`).FindString(olga.page), "href")).sees("Now sign in with it")
+	olga.passkey().lands("/t/acme/console/")
+	return i, olga
+}

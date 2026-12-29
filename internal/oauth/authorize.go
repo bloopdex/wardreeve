@@ -396,7 +396,7 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 			return outcome{}, fail("invalid_request", "This request was already answered.")
 		}
 	}
-	g, err := s.grantFor(ctx, tx, c, *sess, req.Scopes, req.Audience)
+	g, err := s.grantFor(ctx, tx, c, *sess, req.Scopes, req.Audience, site.Issuer())
 	if err != nil {
 		return outcome{}, err
 	}
@@ -407,8 +407,8 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 }
 
 // grantFor records that the person of a session authorized a client.
-func (s *Server) grantFor(ctx context.Context, tx *db.Tx, c Client, sess session.Session, scopes []string, aud string) (grant, error) {
-	g, err := s.newGrant(ctx, tx, c, grant{UserID: sess.UserID, SessionID: ptr(sess.ID), Scopes: scopes, Audience: []string{aud}, Offline: slices.Contains(scopes, ScopeOffline), AuthTime: sess.AuthTime, AAL: sess.AAL, AMR: sess.AMR})
+func (s *Server) grantFor(ctx context.Context, tx *db.Tx, c Client, sess session.Session, scopes []string, aud, iss string) (grant, error) {
+	g, err := s.newGrant(ctx, tx, c, grant{UserID: sess.UserID, SessionID: ptr(sess.ID), Scopes: scopes, Audience: []string{aud}, Offline: slices.Contains(scopes, ScopeOffline), AuthTime: sess.AuthTime, AAL: sess.AAL, AMR: sess.AMR, Data: grantData{Iss: iss}})
 	if err != nil {
 		return g, err
 	}

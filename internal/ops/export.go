@@ -200,6 +200,11 @@ func Rekey(ctx context.Context, d *db.DB, box *secret.Box, tenant uuid.UUID) (n 
 	return n, err
 }
 
+// CheckSecrets reports whether everything encrypted for a tenant can be opened.
+func CheckSecrets(ctx context.Context, d *db.DB, box *secret.Box, tenant uuid.UUID) error {
+	return d.InTenant(ctx, tenant, func(tx *db.Tx) error { _, err := reseal(ctx, tx, box, true); return err })
+}
+
 func reseal(ctx context.Context, tx *db.Tx, box *secret.Box, onlyCheck bool) (n int, err error) {
 	for _, table := range slices.Sorted(maps.Keys(sealed)) {
 		col, purpose := sealed[table][0], sealed[table][1]

@@ -1,0 +1,546 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/api"
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/authn"
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/directory"
+	"github.com/bloopdex/aegis/internal/federation"
+	"github.com/bloopdex/aegis/internal/governance"
+	"github.com/bloopdex/aegis/internal/keys"
+	"github.com/bloopdex/aegis/internal/mail"
+	"github.com/bloopdex/aegis/internal/oauth"
+	"github.com/bloopdex/aegis/internal/ops"
+	"github.com/bloopdex/aegis/internal/safehttp"
+	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/aegis/internal/web"
+)
+
+// App is a running installation: all services on one database.
+type App struct {
+	Config Config
+	DB     *db.DB
+	Box    *secret.Box
+	OAuth  *oauth.Server
+	Fed    *federation.Service
+	Gov    *governance.Service
+	Worker *ops.Worker
+	API    *api.Server
+
+	pages   *web.Pages
+	api     func(http.ResponseWriter, *http.Request, oauth.Site)
+	limit   *limiter
+	metrics metrics
+}
+
+// Open connects and assembles everything. The version is what the build was tagged with.
+func Open(ctx context.Context, c Config, version string) (*App, error) {
+	box, err := secret.NewBox(c.MasterKeys...)
+	if err != nil {
+		return nil, fmt.Errorf("AEGIS_MASTER_KEYS: %w", err)
+	}
+	address := c.DatabaseURL
+	if c.Connections == 0 {
+		c.Connections = 4 * runtime.NumCPU()
+	}
+	if u, err := url.Parse(address); err == nil && !u.Query().Has("pool_max_conns") {
+		q := u.Query()
+		q.Set("pool_max_conns", fmt.Sprint(c.Connections))
+		u.RawQuery = q.Encode()
+		address = u.String()
+	}
+	d, err := db.Open(ctx, address, c.Dev)
+	if err != nil {
+		return nil, err
+	}
+	if c.HashParallel == 0 {
+		c.HashParallel = runtime.NumCPU()
+	}
+	client := safehttp.New(c.Outbound, c.Dev)
+	eng := authz.NewEngine(d)
+	dir := &directory.Directory{Authz: eng}
+	an := &authn.Service{DB: d, Box: box, Dir: dir, Hash: authn.NewHasher(c.HashParallel), SMS: c.SMSURL != ""}
+	a := &App{Config: c, DB: d, Box: box, limit: newLimiter(c.RateLimit)}
+	a.Fed = &federation.Service{DB: d, Box: box, Dir: dir, Net: client, Authn: an}
+	an.Outside = a.Fed.Outside
+	a.Gov = &governance.Service{Authz: eng, Authn: an}
+	a.OAuth = &oauth.Server{DB: d, Keys: &keys.Service{Box: box}, Authn: an, Authz: eng, Net: client, ClientCAs: c.ClientCAs}
+	a.pages = web.New(a.OAuth, a.Fed)
+	a.OAuth.UI = a.pages
+	a.Worker = &ops.Worker{OAuth: a.OAuth, Fed: a.Fed, Gov: a.Gov, Box: box, Net: client}
+	if a.Worker.Email, a.Worker.SMS, err = senders(c, client); err != nil {
+		d.Pool.Close()
+		return nil, err
+	}
+	a.API = &api.Server{OAuth: a.OAuth, Fed: a.Fed, Gov: a.Gov, Box: box, Net: client, LookupTXT: net.DefaultResolver.LookupTXT, SiteOf: a.Site, Version: version}
+	a.api = a.API.Handler()
+	return a, nil
+}
+
+// Close ends the connections.
+func (a *App) Close() { a.DB.Pool.Close() }
+
+func senders(c Config, client *safehttp.Client) (email, sms mail.Sender, err error) {
+	if dir, ok := strings.CutPrefix(c.SMTP, "dir:"); ok {
+		email = mail.Dir(dir)
+	} else if c.SMTP != "" {
+		u, err := url.Parse(c.SMTP)
+		if err != nil || u.Scheme != "smtp" && u.Scheme != "smtps" {
+			return nil, nil, errors.New("AEGIS_SMTP_URL: must begin with smtps:// or smtp://") // without the value, which has a password
+		}
+		email = mail.SMTP{URL: u, From: c.MailFrom}
+	}
+	if c.SMSURL != "" {
+		if err := client.CheckURL(c.SMSURL); err != nil {
+			return nil, nil, fmt.Errorf("AEGIS_SMS_URL: %w", err)
+		}
+		sms = mail.Gateway{URL: c.SMSURL, Token: c.SMSToken, Do: client.Do}
+	}
+	return email, sms, nil
+}
+
+// Site is a tenant at its address on this server.
+func (a *App) Site(t tenant.Tenant) oauth.Site {
+	return a.at(t, a.Config.Public.String(), "/t/"+t.Slug)
+}
+
+func (a *App) at(t tenant.Tenant, origin, prefix string) oauth.Site {
+	host := strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://")
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	s := oauth.Site{Site: authn.Site{Origin: origin, Base: origin + prefix, Host: host, Name: t.Name}, Tenant: t}
+	if a.Config.MTLSURL != "" {
+		s.MTLS = a.Config.MTLSURL + "/t/" + t.Slug
+	}
+	return s
+}
+
+// ---------------------------------------------------------------- requests
+
+// Handler serves the public address.
+func (a *App) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", a.alive)
+	mux.HandleFunc("GET /readyz", a.ready)
+	mux.HandleFunc("/", a.route)
+	return a.outer(mux)
+}
+
+func (a *App) alive(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) }
+
+func (a *App) ready(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := a.DB.Pool.Ping(ctx); err != nil {
+		slog.WarnContext(ctx, "not ready", "error", err)
+		http.Error(w, "the database does not answer", http.StatusServiceUnavailable)
+		return
+	}
+	w.Write([]byte("ok\n"))
+}
+
+// route finds the tenant of a request: by the path on the public host, else by the host itself.
+func (a *App) route(w http.ResponseWriter, r *http.Request) {
+	host, path := strings.ToLower(r.Host), r.URL.Path
+	own := host == a.Config.Public.Host || a.Config.MTLSURL != "" && "https://"+host == a.Config.MTLSURL
+	var t tenant.Tenant
+	var err error
+	origin, prefix := a.Config.Public.String(), ""
+	if own {
+		// RFC 8414 puts the well-known part before the path of the issuer.
+		if name, rest, ok := strings.Cut(strings.TrimPrefix(path, "/.well-known/"), "/t/"); ok && strings.HasPrefix(path, "/.well-known/") && !strings.Contains(rest, "/") {
+			path = "/t/" + rest + "/.well-known/" + name
+		}
+		rest, ok := strings.CutPrefix(path, "/t/")
+		slug, tail, slash := strings.Cut(rest, "/")
+		if !ok || slug == "" {
+			notHere(w)
+			return
+		}
+		if !slash {
+			http.Redirect(w, r, origin+"/t/"+url.PathEscape(slug)+"/", http.StatusPermanentRedirect)
+			return
+		}
+		prefix, path = "/t/"+slug, "/"+tail
+		t, err = tenant.BySlug(r.Context(), a.DB, slug)
+	} else {
+		name := host
+		if h, _, e := net.SplitHostPort(host); e == nil {
+			name = h
+		}
+		origin = a.Config.Public.Scheme + "://" + host
+		t, err = tenant.ByHost(r.Context(), a.DB, name)
+	}
+	if errors.Is(err, db.ErrNotFound) || err == nil && t.Status != "active" {
+		notHere(w)
+		return
+	} else if err != nil {
+		slog.ErrorContext(r.Context(), "tenant lookup failed", "error", err)
+		http.Error(w, "Please try again.", http.StatusServiceUnavailable)
+		return
+	}
+	note(r, "tenant", t.Slug)
+	site := a.at(t, origin, prefix)
+	u := *r.URL
+	u.Path, u.RawPath = path, "" // from here on, paths begin at the tenant
+	r2 := web.For(r, site)
+	r2.URL = &u
+	a.tenant(w, r2, site)
+}
+
+func notHere(w http.ResponseWriter) {
+	http.Error(w, "There is nothing at this address.", http.StatusNotFound)
+}
+
+// tenant hands a request to the part of the server that answers it.
+func (a *App) tenant(w http.ResponseWriter, r *http.Request, site oauth.Site) {
+	p := r.URL.Path
+	if name, ok := strings.CutPrefix(p, "/oauth/"); ok {
+		h, methods := map[string]struct {
+			fn      func(http.ResponseWriter, *http.Request, oauth.Site)
+			methods string
+		}{
+			"authorize": {a.OAuth.Authorize, "GET POST"}, "logout": {a.OAuth.Logout, "GET POST"}, "userinfo": {a.OAuth.UserInfo, "GET POST OPTIONS"}, "jwks": {a.OAuth.JWKS, "GET OPTIONS"},
+			"token": {a.OAuth.Token, "POST OPTIONS"}, "par": {a.OAuth.PAR, "POST OPTIONS"}, "introspect": {a.OAuth.Introspect, "POST OPTIONS"}, "revoke": {a.OAuth.Revoke, "POST OPTIONS"}, "device": {a.OAuth.Device, "POST OPTIONS"},
+		}[name], r.Method
+		if methods == http.MethodHead {
+			methods = http.MethodGet
+		}
+		switch {
+		case h.fn == nil:
+			http.Error(w, "There is no such endpoint.", http.StatusNotFound)
+		case !strings.Contains(h.methods, methods):
+			w.Header().Set("Allow", strings.ReplaceAll(h.methods, " ", ", "))
+			http.Error(w, "Use "+strings.ReplaceAll(h.methods, " ", " or ")+".", http.StatusMethodNotAllowed)
+		default:
+			h.fn(w, r, site)
+		}
+		return
+	}
+	switch {
+	case p == "/.well-known/openid-configuration", p == "/.well-known/oauth-authorization-server":
+		a.OAuth.Metadata(w, r, site)
+	case strings.HasPrefix(p, "/api/"), strings.HasPrefix(p, "/scim/"), strings.HasPrefix(p, "/access/"), strings.HasPrefix(p, "/.well-known/"):
+		a.api(w, r, site)
+	default:
+		if (r.Method == http.MethodPost || p == "/device") && !a.limit.allow(audit.IP(r.Context())) {
+			w.Header().Set("Retry-After", "60")
+			a.pages.Problem(w, r, site, http.StatusTooManyRequests, "Too many requests came from your network. Please wait a minute.")
+			return
+		}
+		a.pages.ServeHTTP(w, r)
+	}
+}
+
+type notesKey struct{}
+
+// note adds a value to the log line of a request.
+func note(r *http.Request, k string, v any) {
+	if n, ok := r.Context().Value(notesKey{}).(*[]any); ok {
+		*n = append(*n, k, v)
+	}
+}
+
+type recorder struct {
+	http.ResponseWriter
+	status int
+	bytes  int64
+}
+
+func (r *recorder) WriteHeader(s int) {
+	if r.status == 0 {
+		r.status = s
+	}
+	r.ResponseWriter.WriteHeader(s)
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	n, err := r.ResponseWriter.Write(b)
+	r.bytes += int64(n)
+	return n, err
+}
+
+func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// outer is around everything: who is asking, limits, headers, the log line and the metrics.
+func (a *App) outer(next http.Handler) http.Handler {
+	hsts := a.Config.Public.Scheme == "https"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		ip, proxied := a.origin(r)
+		id := r.Header.Get("X-Request-Id")
+		if !proxied || len(id) == 0 || len(id) > 100 || strings.ContainsFunc(id, func(c rune) bool { return c <= ' ' || c > '~' }) {
+			b := make([]byte, 12)
+			rand.Read(b)
+			id = hex.EncodeToString(b)
+		}
+		h := w.Header()
+		h.Set("X-Request-Id", id)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Referrer-Policy", "no-referrer") // the pages choose their own
+		if hsts {
+			h.Set("Strict-Transport-Security", "max-age=63072000")
+		}
+		notes := []any{"id", id, "method", r.Method, "path", r.URL.Path, "ip", ip} // never the query: it can hold codes
+		ctx := context.WithValue(r.Context(), notesKey{}, &notes)
+		ctx = audit.WithOrigin(ctx, "", ip, r.UserAgent())
+		if c := a.certificate(r, proxied); c != nil {
+			ctx = oauth.WithClientCert(ctx, c)
+		}
+		if !strings.HasSuffix(r.URL.Path, "/export") {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, 45*time.Second)
+			defer cancel()
+		} else {
+			http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Hour))
+		}
+		rec := &recorder{ResponseWriter: w}
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				buf := make([]byte, 16<<10)
+				slog.ErrorContext(ctx, "panic", "id", id, "value", fmt.Sprint(v), "stack", string(buf[:runtime.Stack(buf, false)]))
+				if rec.status == 0 {
+					http.Error(rec, "Something went wrong here.", http.StatusInternalServerError)
+				}
+			}
+			took := time.Since(start)
+			a.metrics.request(area(r.URL.Path), rec.status, took)
+			slog.InfoContext(ctx, "request", append(notes, "status", rec.status, "bytes", rec.bytes, "ms", took.Milliseconds())...)
+		}()
+		next.ServeHTTP(rec, r.WithContext(ctx))
+	})
+}
+
+// area groups paths for the metrics, without letting callers invent new series.
+func area(p string) string {
+	if rest, ok := strings.CutPrefix(p, "/t/"); ok {
+		_, p, _ = strings.Cut(rest, "/")
+		p = "/" + p
+	}
+	for _, x := range []string{"/oauth/authorize", "/oauth/token", "/oauth/", "/api/v1/check", "/api/v1/list-", "/api/", "/access/", "/scim/", "/login", "/console", "/assets", "/.well-known/"} {
+		if strings.HasPrefix(p, x) {
+			return strings.Trim(x, "/-")
+		}
+	}
+	return "other"
+}
+
+// origin returns the caller's address. Behind trusted proxies it is the last address in
+// X-Forwarded-For that is not one of them; anything before it could be invented.
+func (a *App) origin(r *http.Request) (ip string, proxied bool) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return "", false
+	}
+	addr = addr.Unmap().WithZone("")
+	if !a.trusted(addr) {
+		return addr.String(), false
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			break
+		}
+		if addr = hop.Unmap().WithZone(""); !a.trusted(addr) {
+			break
+		}
+	}
+	return addr.String(), true
+}
+
+func (a *App) trusted(ip netip.Addr) bool {
+	for _, p := range a.Config.Proxies {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// certificate is the client's certificate from the TLS connection, or from a trusted proxy in the
+// header of RFC 9440.
+func (a *App) certificate(r *http.Request, proxied bool) *x509.Certificate {
+	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+		return r.TLS.PeerCertificates[0]
+	}
+	if v := r.Header.Get("Client-Cert"); proxied && len(v) > 2 && len(v) < 16<<10 {
+		if raw, err := base64.StdEncoding.DecodeString(strings.Trim(v, ":")); err == nil {
+			if c, err := x509.ParseCertificate(raw); err == nil {
+				return c
+			}
+		}
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- listening
+
+// Run serves until ctx ends, then lets running requests finish.
+func (a *App) Run(ctx context.Context) error {
+	c := a.Config
+	type listener struct {
+		name, address string
+		handler       http.Handler
+		tls           *tls.Config
+	}
+	ls := []listener{{"public", c.Listen, a.Handler(), nil}}
+	if len(c.TLSCert) > 0 {
+		certs := &certificates{cert: c.TLSCert, key: c.TLSKey}
+		if _, err := certs.get(nil); err != nil {
+			return err
+		}
+		ls[0].tls = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.get, NextProtos: []string{"h2", "http/1.1"}}
+		if c.MTLSListen != "" {
+			// The certificate is only asked for here: browsers would bother people with it. Who signed
+			// it is checked where it is used, because self-signed ones have their place too.
+			t := ls[0].tls.Clone()
+			t.ClientAuth = tls.RequestClientCert
+			ls = append(ls, listener{"mtls", c.MTLSListen, a.Handler(), t})
+		}
+	}
+	if c.Metrics != "" {
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /healthz", a.alive)
+		mux.HandleFunc("GET /readyz", a.ready)
+		mux.HandleFunc("GET /metrics", a.serveMetrics)
+		ls = append(ls, listener{"metrics", c.Metrics, mux, nil})
+	}
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	var wg sync.WaitGroup
+	if c.Jobs {
+		wg.Go(func() { a.Worker.Run(ctx) })
+	} else {
+		wg.Go(func() { a.OAuth.Authz.RunLog(ctx) })
+	}
+	var servers []*http.Server
+	for _, l := range ls {
+		ln, err := net.Listen("tcp", l.address)
+		if err != nil {
+			stop(err)
+			break
+		}
+		if l.tls != nil {
+			ln = tls.NewListener(ln, l.tls)
+		}
+		s := &http.Server{Handler: l.handler, TLSConfig: l.tls, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10,
+			ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug)}
+		servers = append(servers, s)
+		slog.Info("listening", "for", l.name, "address", ln.Addr().String(), "tls", l.tls != nil)
+		wg.Go(func() {
+			if err := s.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+				stop(err)
+			}
+		})
+	}
+	<-ctx.Done()
+	slog.Info("stopping")
+	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	for _, s := range servers {
+		if s.Shutdown(end) != nil {
+			s.Close()
+		}
+	}
+	wg.Wait()
+	a.OAuth.Authz.FlushLog(end)
+	if err := context.Cause(ctx); !errors.Is(err, context.Canceled) {
+		return err
+	}
+	return nil
+}
+
+// certificates reads certificate files again when they change, so that renewal needs no restart.
+type certificates struct {
+	cert, key []string
+
+	mu      sync.Mutex
+	checked time.Time
+	changed []time.Time
+	loaded  []tls.Certificate
+}
+
+func (c *certificates) get(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if time.Since(c.checked) > time.Minute {
+		c.checked = time.Now()
+		if err := c.reload(); err != nil {
+			if c.loaded == nil {
+				return nil, err
+			}
+			slog.Error("the new certificate cannot be used; the old one stays", "error", err)
+		}
+	}
+	if hello != nil {
+		for i := range c.loaded {
+			if hello.SupportsCertificate(&c.loaded[i]) == nil {
+				return &c.loaded[i], nil
+			}
+		}
+	}
+	return &c.loaded[0], nil
+}
+
+func (c *certificates) reload() error {
+	var when []time.Time
+	for _, f := range append(append([]string{}, c.cert...), c.key...) {
+		s, err := os.Stat(f)
+		if err != nil {
+			return err
+		}
+		when = append(when, s.ModTime())
+	}
+	same := len(when) == len(c.changed)
+	for i := range when {
+		same = same && when[i].Equal(c.changed[i])
+	}
+	if same {
+		return nil
+	}
+	var out []tls.Certificate
+	for i := range c.cert {
+		x, err := tls.LoadX509KeyPair(c.cert[i], c.key[i])
+		if err != nil {
+			return fmt.Errorf("%s: %w", c.cert[i], err)
+		}
+		out = append(out, x)
+	}
+	c.loaded, c.changed = out, when
+	return nil
+}

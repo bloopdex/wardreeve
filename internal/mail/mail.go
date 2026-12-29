@@ -178,9 +178,10 @@ func (s SMTP) Send(ctx context.Context, m Message) error {
 
 // Format renders the message as RFC 5322 text.
 func (s SMTP) Format(m Message) []byte {
+	_, host, _ := strings.Cut(strings.TrimSuffix(s.From, ">"), "@")
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\nAuto-Submitted: auto-generated\r\n\r\n",
-		s.From, m.To, mime.QEncoding.Encode("utf-8", m.Subject), time.Now().Format(time.RFC1123Z), uuid.NewString(), s.URL.Hostname())
+		s.From, m.To, mime.QEncoding.Encode("utf-8", m.Subject), time.Now().Format(time.RFC1123Z), uuid.NewString(), host)
 	q := quotedprintable.NewWriter(&b)
 	q.Write([]byte(strings.ReplaceAll(m.Body, "\n", "\r\n")))
 	q.Close()

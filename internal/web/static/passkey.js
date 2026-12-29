@@ -1,0 +1,63 @@
+// Passkeys: fetches the options from the server, asks the browser, and posts the answer as a form.
+
+const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const text = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+/** Asks for a credential. options is what the server sent: {publicKey: ...}. */
+export async function ask(kind, options, more = {}) {
+  const pk = options.publicKey;
+  pk.challenge = bytes(pk.challenge);
+  if (pk.user) pk.user.id = bytes(pk.user.id);
+  for (const list of [pk.allowCredentials, pk.excludeCredentials]) for (const c of list ?? []) c.id = bytes(c.id);
+  const c = await navigator.credentials[kind]({ publicKey: pk, ...more });
+  const r = c.response;
+  const response = { clientDataJSON: text(r.clientDataJSON) };
+  for (const k of ['attestationObject', 'authenticatorData', 'signature', 'userHandle']) if (r[k]) response[k] = text(r[k]);
+  if (r.getTransports) response.transports = r.getTransports();
+  return { id: c.id, rawId: text(c.rawId), type: c.type, authenticatorAttachment: c.authenticatorAttachment ?? undefined, clientExtensionResults: c.getClientExtensionResults(), response };
+}
+
+/** Says what went wrong, or nothing if the person only closed the window. */
+export function reason(e) {
+  if (e.name === 'NotAllowedError' || e.name === 'AbortError') return 'That was cancelled or took too long. Try again.';
+  if (e.name === 'InvalidStateError') return 'This device already has a passkey for the account.';
+  return e.message || 'The passkey did not work.';
+}
+
+async function options(form) {
+  const r = await fetch(form.dataset.options, { method: 'POST' });
+  const v = await r.json();
+  if (!r.ok) throw new Error(v.detail);
+  return v;
+}
+
+for (const form of document.querySelectorAll('form[data-passkey]')) {
+  if (!window.PublicKeyCredential) break;
+  form.hidden = false;
+  const kind = form.dataset.passkey;
+  const problem = form.querySelector('[role=alert]');
+  let waiting = new AbortController();
+  const run = async more => {
+    const c = await ask(kind, await options(form), more);
+    form.elements.response.value = JSON.stringify(c);
+    form.submit();
+  };
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    waiting.abort();
+    problem.hidden = true;
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      await run({});
+    } catch (e) {
+      problem.textContent = reason(e);
+      problem.hidden = false;
+      button.disabled = false;
+    }
+  });
+  // Offers passkeys in the list of saved usernames, where the browser can.
+  if (kind === 'get' && document.querySelector('[autocomplete~=webauthn]') && await PublicKeyCredential.isConditionalMediationAvailable?.()) {
+    run({ mediation: 'conditional', signal: waiting.signal }).catch(() => {});
+  }
+}

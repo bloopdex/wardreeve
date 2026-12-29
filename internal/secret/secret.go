@@ -136,3 +136,6 @@ func (b *Box) Reseal(ctx context.Context, purpose string, tenant uuid.UUID, id s
 	out, err = b.Seal(ctx, purpose, tenant, id, plain)
 	return out, true, err
 }
+
+// NewKey makes a master key.
+func NewKey() string { return base64.StdEncoding.EncodeToString(random(32)) }

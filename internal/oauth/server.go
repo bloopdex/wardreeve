@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/bloopdex/aegis/internal/audit"
 	"github.com/bloopdex/aegis/internal/authn"
@@ -24,6 +25,7 @@ import (
 type Site struct {
 	authn.Site
 	Tenant tenant.Tenant
+	MTLS   string // the same tenant where clients can present a certificate, if that is another address
 }
 
 // Issuer identifies the tenant in every token.
@@ -159,10 +161,10 @@ func (s *Server) Metadata(w http.ResponseWriter, r *http.Request, site Site) {
 	algs := []string{"ES256", "ES384", "EdDSA", "RS256", "PS256"}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "public, max-age=300")
-	json.NewEncoder(w).Encode(map[string]any{
+	m := map[string]any{
 		"issuer": b, "authorization_endpoint": b + "/oauth/authorize", "token_endpoint": b + "/oauth/token", "jwks_uri": b + "/oauth/jwks", "userinfo_endpoint": b + "/oauth/userinfo",
 		"introspection_endpoint": b + "/oauth/introspect", "revocation_endpoint": b + "/oauth/revoke", "device_authorization_endpoint": b + "/oauth/device",
-		"pushed_authorization_request_endpoint": b + "/oauth/par", "end_session_endpoint": b + "/oauth/logout", "registration_endpoint": b + "/oauth/register",
+		"pushed_authorization_request_endpoint": b + "/oauth/par", "end_session_endpoint": b + "/oauth/logout",
 		"response_types_supported": []string{"code"}, "response_modes_supported": []string{"query", "form_post"}, "grant_types_supported": allGrants,
 		"subject_types_supported": []string{"public"}, "id_token_signing_alg_values_supported": []string{"RS256", "ES256", "EdDSA"},
 		"token_endpoint_auth_methods_supported": auth, "token_endpoint_auth_signing_alg_values_supported": algs,
@@ -173,7 +175,15 @@ func (s *Server) Metadata(w http.ResponseWriter, r *http.Request, site Site) {
 		"acr_values_supported": []string{"aal1", "aal2"}, "prompt_values_supported": []string{"none", "login", "consent", "select_account"},
 		"claims_parameter_supported": false, "request_parameter_supported": false, "request_uri_parameter_supported": false,
 		"backchannel_logout_supported": true, "backchannel_logout_session_supported": true, "frontchannel_logout_supported": true, "frontchannel_logout_session_supported": true,
-	})
+	}
+	if site.MTLS != "" {
+		alias := map[string]any{}
+		for _, k := range []string{"token_endpoint", "introspection_endpoint", "revocation_endpoint", "device_authorization_endpoint", "pushed_authorization_request_endpoint", "userinfo_endpoint"} {
+			alias[k] = site.MTLS + strings.TrimPrefix(m[k].(string), b)
+		}
+		m["mtls_endpoint_aliases"] = alias // RFC 8705 §5
+	}
+	json.NewEncoder(w).Encode(m)
 }
 
 // JWKS publishes the verification keys.

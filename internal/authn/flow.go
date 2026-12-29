@@ -88,6 +88,11 @@ func (s *Service) With(ctx context.Context, t uuid.UUID, token string, fn func(*
 	var answer error
 	err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		answer = nil
+		// Steps of one flow wait for each other: the page may fetch passkey options while the person
+		// already sends a password.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM login_flows WHERE tenant_id = $1 AND hash = $2 FOR UPDATE`, tx.Tenant, secret.Hash(token)); err != nil {
+			return err
+		}
 		f, version, err := load(ctx, tx, token)
 		if err != nil {
 			return err
@@ -666,20 +671,20 @@ func (s *Service) settled(ctx context.Context, tx *db.Tx, f *Flow, user director
 // EnrollTOTP and the functions after it add the first second factor during sign-in, when a rule
 // requires one and the account has none.
 func (s *Service) EnrollTOTP(ctx context.Context, t uuid.UUID, token string, site Site) (key, uri string, err error) {
-	err = s.enroll(ctx, t, token, func(tx *db.Tx, f *Flow, u directory.User) error {
+	err = s.enroll(ctx, t, token, false, func(tx *db.Tx, f *Flow, u directory.User) error {
 		_, key, uri, err = s.BeginTOTP(ctx, tx, u, site.Name)
 		return err
 	})
 	return key, uri, err
 }
 
-func (s *Service) enroll(ctx context.Context, t uuid.UUID, token string, fn func(*db.Tx, *Flow, directory.User) error) error {
+func (s *Service) enroll(ctx context.Context, t uuid.UUID, token string, passkey bool, fn func(*db.Tx, *Flow, directory.User) error) error {
 	return s.With(ctx, t, token, func(tx *db.Tx, f *Flow) error {
 		st, err := s.next(ctx, tx, *f)
 		if err != nil {
 			return err
 		}
-		if st.Name != "enroll" {
+		if st.Name != "enroll" && !(passkey && st.Name == "password" && f.Kind != "login") { // new and recovered accounts may choose a passkey instead of a password
 			return ErrFlow
 		}
 		return fn(tx, f, st.User)
@@ -687,7 +692,7 @@ func (s *Service) enroll(ctx context.Context, t uuid.UUID, token string, fn func
 }
 
 func (s *Service) EnrollTOTPFinish(ctx context.Context, t uuid.UUID, token, code string) (codes []string, err error) {
-	err = s.enroll(ctx, t, token, func(tx *db.Tx, f *Flow, u directory.User) error {
+	err = s.enroll(ctx, t, token, false, func(tx *db.Tx, f *Flow, u directory.User) error {
 		if err := s.ConfirmTOTP(ctx, tx, u, "", code); err != nil {
 			return err
 		}
@@ -699,7 +704,7 @@ func (s *Service) EnrollTOTPFinish(ctx context.Context, t uuid.UUID, token, code
 }
 
 func (s *Service) EnrollPasskey(ctx context.Context, t uuid.UUID, token string, site Site) (opt any, err error) {
-	err = s.enroll(ctx, t, token, func(tx *db.Tx, f *Flow, u directory.User) error {
+	err = s.enroll(ctx, t, token, true, func(tx *db.Tx, f *Flow, u directory.User) error {
 		opt, f.Challenge, err = s.BeginPasskey(ctx, tx, site, u)
 		return err
 	})
@@ -707,7 +712,7 @@ func (s *Service) EnrollPasskey(ctx context.Context, t uuid.UUID, token string, 
 }
 
 func (s *Service) EnrollPasskeyFinish(ctx context.Context, t uuid.UUID, token string, site Site, name string, response []byte) (codes []string, finished bool, err error) {
-	err = s.enroll(ctx, t, token, func(tx *db.Tx, f *Flow, u directory.User) error {
+	err = s.enroll(ctx, t, token, true, func(tx *db.Tx, f *Flow, u directory.User) error {
 		challenge := f.Challenge
 		f.Challenge = nil
 		if challenge == nil {
@@ -721,6 +726,13 @@ func (s *Service) EnrollPasskeyFinish(ctx context.Context, t uuid.UUID, token st
 		}
 		if f.Kind != "login" {
 			finished = true
+			have, err := GetFactors(ctx, tx, u.ID)
+			if err == nil && have.Password { // it is forgotten, or known to someone else
+				err = s.RemovePassword(ctx, tx, u)
+			}
+			if err != nil {
+				return err
+			}
 			return s.settled(ctx, tx, f, u)
 		}
 		f.add(2, "hwk")

@@ -20,6 +20,7 @@ const deviceLife = 10 * time.Minute
 type deviceData struct {
 	Scopes   []string `json:"scopes"`
 	Audience string   `json:"audience"`
+	Issuer   string   `json:"iss"`
 	JKT      string   `json:"jkt,omitempty"`
 	IP       string   `json:"ip"`
 	Agent    string   `json:"agent"`
@@ -41,7 +42,7 @@ func (s *Server) Device(w http.ResponseWriter, r *http.Request, site Site) {
 		if !c.may(grantDevice) {
 			return nil, fail("unauthorized_client", "The client may not use the device flow.")
 		}
-		d := deviceData{IP: audit.IP(ctx), Agent: printable(r.UserAgent())}
+		d := deviceData{Issuer: site.Issuer(), IP: audit.IP(ctx), Agent: printable(r.UserAgent())}
 		for _, x := range strings.Fields(r.PostForm.Get("scope")) {
 			if slices.Contains(c.Settings.Scopes, x) && !slices.Contains(d.Scopes, x) {
 				d.Scopes = append(d.Scopes, x)
@@ -127,7 +128,7 @@ func (s *Server) AnswerDevice(ctx context.Context, tx *db.Tx, sess session.Sessi
 	if err := s.assigned(ctx, tx, c, sess); err != nil {
 		return err
 	}
-	g, err := s.grantFor(ctx, tx, c, sess, d.Data.Scopes, d.Data.Audience)
+	g, err := s.grantFor(ctx, tx, c, sess, d.Data.Scopes, d.Data.Audience, d.Data.Issuer)
 	if err != nil {
 		return err
 	}

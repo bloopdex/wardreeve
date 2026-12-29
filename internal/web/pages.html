@@ -1,0 +1,265 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{if .Error}}Problem: {{end}}{{.Title}} – {{.Tenant}}</title>
+<link rel="icon" href="{{.Assets}}/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{.Assets}}/app.css">
+<link rel="stylesheet" href="{{.Base}}/brand.css">
+</head>
+<body class="card-page">
+<main class="card">
+<p class="tenant">{{if .Logo}}<img src="{{.Logo}}" alt="{{.Tenant}}" height="40">{{else}}{{.Tenant}}{{end}}</p>
+<h1>{{.Title}}</h1>
+{{if .Error}}<p class="error" role="alert" id="problem">{{.Error}}</p>{{end}}
+{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+{{end}}
+
+{{define "foot"}}{{if .Support}}<p class="small">Need help? {{.Support}}</p>{{end}}
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "fid"}}<input type="hidden" name="fid" value="{{.FID}}">{{end}}
+
+{{define "restart"}}<form method="post" action="{{.Base}}/login/restart">{{template "fid" .}}<button class="link">Use another account</button></form>{{end}}
+
+{{define "passkey"}}<form method="post" data-passkey="get" data-options="{{.Base}}/login/passkey/options" action="{{.Base}}/login/passkey" hidden>
+{{template "fid" .}}<input type="hidden" name="response">
+<button class="wide">Use a passkey</button>
+<p class="error" role="alert" hidden></p>
+</form>
+<script type="module" src="{{.Assets}}/passkey.js"></script>{{end}}
+
+{{define "identify"}}{{template "head" .}}
+{{$fixed := .Step.Flow.Fixed}}
+{{if .Step.Flow.App}}<p>to continue to <strong>{{.Step.Flow.App}}</strong></p>{{end}}
+{{if $fixed}}<p>Signed in as <strong>{{.Login}}</strong>. This needs a fresh sign-in.</p>{{end}}
+{{if .Asked}}
+<form method="post" action="{{.Base}}/login/code">
+{{template "fid" .}}<input type="hidden" name="kind" value="email"><input type="hidden" name="login" value="{{.Login}}">
+<label for="code">Code from the email</label>
+<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus>
+<button class="primary wide">Sign in</button>
+</form>
+{{else}}
+<form method="post" action="{{.Base}}/login/password">
+{{template "fid" .}}
+{{if $fixed}}<input type="hidden" name="login" value="{{.Login}}"><input type="text" autocomplete="username" value="{{.Login}}" hidden>
+{{else}}<label for="login">Username or email</label>
+<input id="login" name="login" value="{{.Login}}" autocomplete="username webauthn" autocapitalize="none" spellcheck="false" maxlength="320" required {{if not .Login}}autofocus{{end}}>{{end}}
+{{if not .Step.Tenant.Settings.Login.NoPassword}}<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" {{if .Error}}aria-describedby="problem"{{end}} {{if .Login}}autofocus{{end}}>{{end}}
+<button class="primary wide">{{if .Step.Tenant.Settings.Login.NoPassword}}Continue{{else}}Sign in{{end}}</button>
+{{if .Step.EmailCode}}<button class="wide" formaction="{{.Base}}/login/send" formnovalidate>Email me a code instead</button>{{end}}
+</form>
+{{end}}
+{{template "passkey" .}}
+{{if .Buttons}}<div class="or">or</div>{{end}}
+{{range .Buttons}}<form method="post" action="{{$.Base}}/login/with/{{.Slug}}">{{template "fid" $}}<button class="wide">Continue with {{.Name}}</button></form>{{end}}
+<nav class="below">
+{{if $fixed}}{{template "restart" .}}{{end}}
+{{if not .Step.Tenant.Settings.Login.NoPassword}}<a href="{{.Base}}/recover">Forgot your password?</a>{{else}}<a href="{{.Base}}/recover">Lost your passkey?</a>{{end}}
+{{if .SignUp}}<a href="{{.Base}}/signup">Create an account</a>{{end}}
+</nav>
+{{template "foot" .}}{{end}}
+
+{{define "second"}}{{template "head" .}}
+<p>Signed in as <strong>{{.Step.User.Username}}</strong>. One more step.</p>
+{{if .Step.Factors.Passkeys}}{{template "passkey" .}}{{end}}
+{{if .Step.Factors.TOTPs}}<form method="post" action="{{.Base}}/login/code">
+{{template "fid" .}}<input type="hidden" name="kind" value="totp">
+<label for="code">Code from your authenticator app</label>
+<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus {{if .Error}}aria-describedby="problem"{{end}}>
+<button class="primary wide">Continue</button>
+</form>{{end}}
+{{if .Step.SMSCode}}{{if .Asked}}<form method="post" action="{{.Base}}/login/code">
+{{template "fid" .}}<input type="hidden" name="kind" value="sms">
+<label for="sms">Code from the text message</label>
+<input id="sms" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus>
+<button class="primary wide">Continue</button>
+</form>{{end}}
+<form method="post" action="{{.Base}}/login/send">{{template "fid" .}}<input type="hidden" name="kind" value="sms"><button class="wide">Send {{if .Asked}}another{{else}}a{{end}} code to my phone</button></form>{{end}}
+{{if .Step.Factors.RecoveryLeft}}<details><summary>Use a recovery code</summary>
+<form method="post" action="{{.Base}}/login/code">
+{{template "fid" .}}<input type="hidden" name="kind" value="recovery">
+<label for="recovery">Recovery code</label>
+<input id="recovery" name="code" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" required>
+<button class="wide">Continue</button>
+</form></details>{{end}}
+<nav class="below">{{template "restart" .}}</nav>
+{{template "foot" .}}{{end}}
+
+{{define "confirm_email"}}{{template "head" .}}
+<p>This sign-in as <strong>{{.Step.User.Username}}</strong> looks different from the usual ones, so a code from your mailbox is needed.</p>
+{{if .Asked}}<form method="post" action="{{.Base}}/login/code">
+{{template "fid" .}}<input type="hidden" name="kind" value="email">
+<label for="code">Code from the email</label>
+<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus>
+<button class="primary wide">Continue</button>
+</form>{{end}}
+<form method="post" action="{{.Base}}/login/send">{{template "fid" .}}<input type="hidden" name="kind" value="email"><button class="wide{{if not .Asked}} primary{{end}}">Send {{if .Asked}}another{{else}}me a{{end}} code</button></form>
+<nav class="below">{{template "restart" .}}</nav>
+{{template "foot" .}}{{end}}
+
+{{define "create"}}<form method="post" data-passkey="create" data-options="{{.Base}}/login/enroll/options" action="{{.Base}}/login/enroll/passkey" hidden>
+{{template "fid" .}}<input type="hidden" name="response">
+<button class="primary wide">Create a passkey</button>
+<p class="small">Your fingerprint, face, screen lock or a security key. There is nothing to remember and nothing to steal.</p>
+<p class="error" role="alert" hidden></p>
+</form>
+<script type="module" src="{{.Assets}}/passkey.js"></script>{{end}}
+
+{{define "enroll"}}{{template "head" .}}
+{{$login := and (eq .Step.Flow.Kind "login") (not .Step.Tenant.Settings.Login.NoPassword)}}
+<p>{{if $login}}Your account needs a second way to prove that it is you.{{else}}A passkey replaces your password. It lives on your device or in your password manager.{{end}}</p>
+{{template "create" .}}
+{{if $login}}<form method="post" action="{{.Base}}/login/enroll/app">{{template "fid" .}}<button class="wide">Use an authenticator app</button></form>{{end}}
+<nav class="below">{{template "restart" .}}</nav>
+{{template "foot" .}}{{end}}
+
+{{define "app"}}{{template "head" .}}
+{{if .Key}}<ol><li>Scan this code with an authenticator app.</li><li>Enter the six digits it shows.</li></ol>
+{{if .QR}}<img class="qr" src="{{.QR}}" alt="Code to scan. The key below it says the same.">{{end}}
+<p class="small">Or type this key into the app: <code class="key">{{.Key}}</code></p>{{end}}
+<form method="post" action="{{.Base}}/login/enroll/code">
+{{template "fid" .}}
+<label for="code">Six digits from the app</label>
+<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus {{if .Error}}aria-describedby="problem"{{end}}>
+<button class="primary wide">Confirm</button>
+</form>
+<nav class="below"><a href="{{.Base}}/login">Back</a></nav>
+{{template "foot" .}}{{end}}
+
+{{define "codes"}}{{template "head" .}}
+<p>Each of these codes signs you in once if you lose your device. Print them or keep them in a safe place. They are not shown again.</p>
+<ul class="codes">{{range .Codes}}<li><code>{{.}}</code></li>{{end}}</ul>
+<p><a class="button primary wide" href="{{.Next}}">I have kept them</a></p>
+{{template "foot" .}}{{end}}
+
+{{define "password"}}{{template "head" .}}
+{{if eq .Step.Flow.Kind "login"}}<p>You have to choose a new password before you go on.</p>
+{{else}}{{template "create" .}}<div class="or">or</div>{{end}}
+<form method="post" action="{{.Base}}/login/new-password">
+{{template "fid" .}}
+<input type="text" autocomplete="username" value="{{.Step.User.Username}}" hidden>
+<label for="password">New password for {{.Step.User.Username}}</label>
+<input id="password" name="password" type="password" autocomplete="new-password" minlength="{{.Step.MinPassword}}" maxlength="1024" required autofocus aria-describedby="rule{{if .Error}} problem{{end}}">
+<p class="small" id="rule">At least {{.Step.MinPassword}} characters. Several words are easier to remember than signs and digits.</p>
+<button class="primary wide">Set the password</button>
+</form>
+{{template "foot" .}}{{end}}
+
+{{define "blocked"}}{{template "head" .}}
+<p>It looks unlike anything we have seen from <strong>{{.Step.User.Username}}</strong>, and this organization does not allow that. Use a device or place you have signed in from before, or ask your administrator.</p>
+<nav class="below">{{template "restart" .}}</nav>
+{{template "foot" .}}{{end}}
+
+{{define "link"}}{{template "head" .}}
+<p>{{if eq .Link "invite"}}An account is waiting for you. Choose how you want to sign in to it.
+{{else if eq .Link "recover"}}You will choose a new way to sign in. All sessions of the account end.
+{{else if eq .Link "signup"}}Your account is created when you go on.
+{{else}}Confirm that this mailbox is yours.{{end}}</p>
+<form method="post" action="{{.Base}}/link"><input type="hidden" name="token" value="{{.Token}}"><button class="primary wide">Continue</button></form>
+{{template "foot" .}}{{end}}
+
+{{define "recover"}}{{template "head" .}}
+<p>We send a link to the confirmed address of your account.</p>
+<form method="post" action="{{.Base}}/recover">
+<label for="login">Username or email</label>
+<input id="login" name="login" value="{{.Login}}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="320" required autofocus>
+<button class="primary wide">Send the link</button>
+</form>
+<nav class="below"><a href="{{.Base}}/login">Back to sign-in</a></nav>
+{{template "foot" .}}{{end}}
+
+{{define "signup"}}{{template "head" .}}
+<form method="post" action="{{.Base}}/signup">
+<label for="email">Email</label>
+<input id="email" name="email" type="email" value="{{.Email}}" autocomplete="email" maxlength="320" required autofocus>
+<label for="username">Username</label>
+<input id="username" name="username" value="{{.Login}}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="128" required>
+<label for="name">Name <span class="small">(optional)</span></label>
+<input id="name" name="name" value="{{.Name}}" autocomplete="name" maxlength="200">
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="new-password" maxlength="1024" required aria-describedby="rule">
+<p class="small" id="rule">Long is what counts. Several words are easier to remember than signs and digits.</p>
+<button class="primary wide">Create the account</button>
+</form>
+<nav class="below"><a href="{{.Base}}/login">I have an account</a></nav>
+{{template "foot" .}}{{end}}
+
+{{define "scopes"}}<ul class="scopes">{{range .}}<li>{{with scope .}}{{.}}{{else}}Use <code>{{.}}</code>{{end}}</li>{{end}}</ul>{{end}}
+
+{{define "consent"}}{{template "head" .}}
+{{with .Consent}}
+<p><strong>{{.Client.Settings.Name}}</strong> wants to act for <strong>{{$.User.Username}}</strong>:</p>
+{{template "scopes" .Scopes}}
+<p class="small">You return to <strong>{{.Host}}</strong>. You can withdraw this under “My account”.</p>
+<form method="post" action="{{$.Base}}/oauth/authorize" class="answer">
+<input type="hidden" name="rid" value="{{.ID}}"><input type="hidden" name="user" value="{{$.User.ID}}">
+<button name="answer" value="deny">Refuse</button>
+<button name="answer" value="allow" class="primary">Allow</button>
+</form>{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "device"}}{{template "head" .}}
+<p>Enter the code that your device or command line shows.</p>
+<form action="{{.Base}}/device">
+<label for="user_code">Code</label>
+<input id="user_code" name="user_code" class="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX" required autofocus>
+<button class="primary wide">Continue</button>
+</form>
+{{template "foot" .}}{{end}}
+
+{{define "allow"}}{{template "head" .}}
+{{with .Device}}
+<p><strong>{{.Client.Settings.Name}}</strong> on another device wants to act for <strong>{{$.User.Username}}</strong>:</p>
+{{template "scopes" .Scopes}}
+<dl><dt>Code</dt><dd><code>{{.Code}}</code></dd><dt>Asked from</dt><dd>{{.IP}}</dd><dt>Program</dt><dd>{{.Agent}}</dd></dl>
+<p class="warning">Only allow this if you started it yourself a moment ago and see the same code there. Nobody from support will ever send you such a code.</p>
+<form method="post" action="{{$.Base}}/device" class="answer">
+<input type="hidden" name="code" value="{{.Code}}"><input type="hidden" name="user" value="{{$.User.ID}}">
+<button name="answer" value="deny">Refuse</button>
+<button name="answer" value="allow" class="primary">Allow</button>
+</form>{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "signout"}}{{template "head" .}}
+{{if .SignOut.Ask}}<p>This ends your session here and in the applications that you used with it.</p>
+<form method="post" action="{{.Base}}/oauth/logout">
+{{range $k, $v := .SignOut.Ask}}{{range $v}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}
+<button name="answer" value="yes" class="primary wide">Sign out</button>
+</form>
+{{else}}<p>{{if .Next}}<a id="next" href="{{.Next}}">Continue to the application</a>{{else}}<a href="{{.Base}}/login">Sign in again</a>{{end}}</p>
+{{range .SignOut.Frames}}<iframe src="{{.}}" title="Signing out of an application" hidden></iframe>{{end}}
+{{if .SignOut.Frames}}<script type="module" src="{{.Assets}}/signout.js"></script>{{end}}{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "message"}}{{template "head" .}}{{if .Next}}<p><a class="button primary wide" href="{{.Next}}">Continue</a></p>{{end}}{{template "foot" .}}{{end}}
+
+{{define "problem"}}{{template "head" .}}<nav class="below"><a href="{{.Base}}/login?to=account">Start again</a></nav>{{template "foot" .}}{{end}}
+
+{{define "console"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<link rel="icon" href="{{.Assets}}/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{.Assets}}/app.css">
+<link rel="stylesheet" href="{{.Base}}/brand.css">
+<script type="module" src="{{.Assets}}/console.js"></script>
+</head>
+<body data-base="{{.Base}}" data-tenant="{{.Title}}">
+<a class="skip" href="#main">Skip to the content</a>
+<header id="top"><strong>{{.Title}}</strong><button id="menu" aria-expanded="false" aria-controls="nav">Menu</button><span id="who"></span></header>
+<nav id="nav" aria-label="Sections"></nav>
+<main id="main" tabindex="-1"><noscript>The console needs JavaScript. Signing in does not.</noscript></main>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
+{{end}}

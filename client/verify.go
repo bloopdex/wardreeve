@@ -1,0 +1,223 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+)
+
+// Claims are what an access token says about the person and the application that brought it.
+type Claims struct {
+	Issuer   string   `json:"iss"`
+	Subject  string   `json:"sub"` // the user's or service's ID; the only stable name
+	Audience string   `json:"aud"`
+	Client   string   `json:"client_id"`
+	Scope    string   `json:"scope"`
+	Expires  int64    `json:"exp"`
+	Issued   int64    `json:"iat"`
+	Session  string   `json:"sid,omitempty"`
+	AuthTime int64    `json:"auth_time,omitempty"`
+	ACR      string   `json:"acr,omitempty"`
+	AMR      []string `json:"amr,omitempty"`
+	Roles    []string `json:"roles,omitempty"` // if the client is set up so; may be some minutes old
+	Confirm  *struct {
+		JKT  string `json:"jkt,omitempty"`
+		Cert string `json:"x5t#S256,omitempty"`
+	} `json:"cnf,omitempty"`
+}
+
+// Has reports whether the token carries a scope.
+func (c Claims) Has(scope string) bool { return slices.Contains(strings.Fields(c.Scope), scope) }
+
+// ErrToken means that a token is not good, for whatever reason.
+var ErrToken = errors.New("aegis: the access token is not valid")
+
+var algorithms = []jose.SignatureAlgorithm{jose.ES256, jose.RS256, jose.EdDSA}
+
+// Verify checks an access token (RFC 9068) without asking the server: signature, issuer, audience
+// and expiry. A token stays good until it expires, five minutes by default, even if the session has
+// ended since; Check knows at once. Tokens bound to a key or certificate are refused here, because
+// this method cannot see the proof.
+func (c *Client) Verify(ctx context.Context, token string) (Claims, error) {
+	var cl Claims
+	if c.o.Audience == "" {
+		return cl, errors.New("aegis: Options.Audience is needed to verify tokens")
+	}
+	j, err := jose.ParseSignedCompact(token, algorithms)
+	if err != nil || len(token) > 16<<10 {
+		return cl, ErrToken
+	}
+	h := j.Signatures[0].Protected
+	if typ, _ := h.ExtraHeaders[jose.HeaderType].(string); !strings.EqualFold(strings.TrimPrefix(strings.ToLower(typ), "application/"), "at+jwt") {
+		return cl, ErrToken // an ID token is not an access token
+	}
+	key, err := c.keys.find(ctx, h.KeyID)
+	if err != nil {
+		return cl, err
+	}
+	if key == nil || key.Algorithm != h.Algorithm {
+		return cl, ErrToken
+	}
+	raw, err := j.Verify(key)
+	if err != nil || json.Unmarshal(raw, &cl) != nil {
+		return Claims{}, ErrToken
+	}
+	now := time.Now().Unix()
+	const skew = 30
+	if cl.Issuer != c.issuer || cl.Audience != c.o.Audience || cl.Subject == "" || now > cl.Expires+skew || cl.Issued > now+skew || cl.Confirm != nil {
+		return Claims{}, ErrToken
+	}
+	return cl, nil
+}
+
+// keySet remembers the server's keys. An unknown key ID fetches them again, at most every 30
+// seconds, so that invented IDs cannot be used to keep the application busy.
+type keySet struct {
+	fetch func(context.Context) (*jose.JSONWebKeySet, error)
+
+	mu   sync.Mutex
+	set  *jose.JSONWebKeySet
+	at   time.Time // last success
+	last time.Time // last attempt
+}
+
+func (k *keySet) find(ctx context.Context, id string) (*jose.JSONWebKey, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	get := func() *jose.JSONWebKey {
+		if k.set != nil {
+			if ks := k.set.Key(id); len(ks) > 0 {
+				return &ks[0]
+			}
+		}
+		return nil
+	}
+	key := get()
+	stale := time.Since(k.at) > 10*time.Minute // so that a withdrawn key stops working
+	if (key != nil && !stale) || time.Since(k.last) < 30*time.Second && k.set != nil {
+		return key, nil
+	}
+	k.last = time.Now()
+	set, err := k.fetch(ctx)
+	if err != nil {
+		if key != nil && time.Since(k.at) < time.Hour { // the server is away: the known keys do for a while
+			return key, nil
+		}
+		return nil, fmt.Errorf("aegis: the signing keys cannot be fetched: %w", err)
+	}
+	k.set, k.at = set, k.last
+	return get(), nil
+}
+
+func (c *Client) fetchKeys(ctx context.Context) (*jose.JSONWebKeySet, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, c.issuer+"/oauth/jwks", nil)
+	if err != nil {
+		return nil, err
+	}
+	status, _, raw, err := c.roundTrip(r)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("status %d", status)
+	}
+	set := new(jose.JSONWebKeySet)
+	return set, json.Unmarshal(raw, set)
+}
+
+// ---------------------------------------------------------------- net/http
+
+type caller struct {
+	token  string
+	claims Claims
+}
+
+type callerKey struct{}
+
+// Token returns the access token of the request that Authenticate let through.
+func Token(ctx context.Context) string {
+	c, _ := ctx.Value(callerKey{}).(caller)
+	return c.token
+}
+
+// From returns the claims of the request that Authenticate let through.
+func From(ctx context.Context) (Claims, bool) {
+	c, ok := ctx.Value(callerKey{}).(caller)
+	return c.claims, ok
+}
+
+// Authenticate lets requests through that bring a good access token, and answers others with 401.
+func (c *Client) Authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+		if !strings.EqualFold(scheme, "Bearer") || token == "" {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			http.Error(w, "An access token is needed.", http.StatusUnauthorized)
+			return
+		}
+		cl, err := c.Verify(r.Context(), token)
+		if errors.Is(err, ErrToken) {
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+			http.Error(w, "The access token is not valid.", http.StatusUnauthorized)
+			return
+		} else if err != nil {
+			http.Error(w, "Access tokens cannot be checked right now.", http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, caller{token, cl})))
+	})
+}
+
+// Authorize lets a request through if the person may do action on the resource that of finds in it.
+// It belongs inside Authenticate. supports names the obligations that next carries out; it finds
+// them with DecisionFrom.
+func (c *Client) Authorize(action string, of func(*http.Request) (Resource, error), next http.Handler, supports ...string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		res, err := of(r)
+		if err != nil {
+			http.Error(w, "There is no such object.", http.StatusNotFound)
+			return
+		}
+		d, err := c.Check(r.Context(), Question{Token: Token(r.Context()), Action: action, Resource: res, Supports: supports})
+		if err != nil {
+			http.Error(w, "Access cannot be decided right now.", http.StatusServiceUnavailable)
+			return
+		}
+		if !d.Allowed {
+			for _, o := range d.Required { // RFC 9470: the application can ask the person to sign in again
+				if o.Kind == "require_aal" {
+					w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_user_authentication", acr_values="aal2"`)
+				} else if o.Kind == "reauthenticate" && len(o.Args) == 1 {
+					w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_user_authentication", max_age="`+o.Args[0]+`"`)
+				}
+			}
+			status := http.StatusForbidden
+			if w.Header().Get("WWW-Authenticate") != "" {
+				status = http.StatusUnauthorized
+			}
+			msg := d.Message
+			if msg == "" {
+				msg = "You may not do this."
+			}
+			http.Error(w, msg, status)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), decisionKey{}, d)))
+	})
+}
+
+type decisionKey struct{}
+
+// DecisionFrom returns the permit under which Authorize let a request through.
+func DecisionFrom(ctx context.Context) Decision {
+	d, _ := ctx.Value(decisionKey{}).(Decision)
+	return d
+}
