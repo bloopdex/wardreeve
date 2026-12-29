@@ -245,13 +245,19 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 				}
 			}
 		}
-		if err := check.Policy(id, (*xast.Policy)(p.AST())); err != nil {
-			bad("%s", strings.TrimPrefix(err.Error(), "for policy `"+id+"`, "))
+		mistyped := check.Policy(id, (*xast.Policy)(p.AST()))
+		if mistyped != nil {
+			bad("%s", strings.TrimPrefix(mistyped.Error(), "for policy `"+id+"`, "))
 		}
 		scope, err := inspect(p, &inf)
 		if err != nil {
 			bad("%v", err)
 			continue
+		}
+		for _, r := range inf.Reads {
+			if mistyped == nil && !m.declares(r) {
+				bad("%s is not in the model, so asking for it is always false", r)
+			}
 		}
 		s.info[id] = inf
 		s.policies.Add(cedar.PolicyID(id), p)

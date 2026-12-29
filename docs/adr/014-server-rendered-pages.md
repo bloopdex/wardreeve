@@ -1,6 +1,6 @@
 # ADR-014: Render sign-in and administration pages on the server
 
-- Status: **Proposed — awaiting approval.** Depends on ADR-002.
+- Status: **Accepted, amended** by [ADR-021](021-console-as-static-modules.md). Depends on ADR-002.
 - Date: 2026-12-29
 
 **Problem.** What technology for the sign-in pages and the administration dashboard?
@@ -27,3 +27,5 @@
 **Consequences.** Everything the dashboard does goes through the public API's permissions.
 
 **Revisit when** usability tests of preview or access explorer fail. Then a static React or Vue app for the dashboard **only**; the sign-in pages stay as they are.
+
+**As built (2026-12-29).** The sign-in pages are rendered by the server and work without JavaScript, except passkeys.

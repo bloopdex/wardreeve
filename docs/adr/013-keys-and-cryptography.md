@@ -1,6 +1,6 @@
 # ADR-013: Sign with ES256 by default, per-tenant keys, wrapped by a key outside the database
 
-- Status: **Proposed — awaiting approval.** Depends on ADR-002, ADR-011.
+- Status: **Accepted.** Depends on ADR-002, ADR-011.
 - Date: 2026-12-29
 
 **Problem.** Which algorithms, where do keys live, and how do they rotate?
@@ -18,3 +18,5 @@
 **Consequences.** Losing the wrapping key loses all signing keys and TOTP secrets, so its backup is part of installation. Post-quantum signatures are postponed; field sizes must allow them.
 
 **Revisit when** a customer needs a key service or FIPS operation, or common OIDC clients accept ML-DSA.
+
+**As built (2026-12-29).** Argon2id uses 32 MiB, 3 passes, 1 lane, not 64 MiB: above the floor of OWASP, and twice as many sign-ins fit into the same memory. ES256 by default, with RS256 and EdDSA; one algorithm per key. Several master keys can be given, so they can be replaced without a pause.

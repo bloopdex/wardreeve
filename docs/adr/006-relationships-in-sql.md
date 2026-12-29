@@ -1,6 +1,6 @@
 # ADR-006: Store relationships as SQL tuples and follow them with a recursive query
 
-- Status: **Proposed — awaiting approval.** Depends on ADR-004.
+- Status: **Accepted.** Depends on ADR-004.
 - Date: 2026-12-29
 
 **Problem.** Where do relationships live, and is a graph database necessary?
@@ -20,3 +20,5 @@
 **Consequences.** Limits on depth, nodes and time; exceeding one refuses. Codes and names compare byte by byte.
 
 **Revisit when** p95 misses NF-04 on a real customer model. First step then: precompute group nesting only, updated in the same transaction. A graph database stays last.
+
+**As built (2026-12-29).** One recursive query loads groups, roles and ancestors. Measured in [performance](../performance.md).

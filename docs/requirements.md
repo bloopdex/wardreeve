@@ -1,6 +1,6 @@
 # Requirements specification
 
-Proposed. Requirement IDs are permanent: a dropped requirement moves to "Rejected", its ID is not reused.
+What was asked of the product in Phase 0, and [what became of it](#state). Requirement IDs are permanent: a dropped requirement moves to "Rejected", its ID is not reused.
 
 **Class:** Mandatory (1.0 cannot ship without it), Important (1.0 target, may slip to 1.x with a written reason), Optional, Future, Rejected.
 **Release:** 1.0, 1.x, 2.0, later.
@@ -147,3 +147,92 @@ These are **starting targets**, not measurements. Reference deployment (RD): two
 | NF-12 Availability and recovery | 99.9% as a design objective; lose at most 5 min; recover within 1 h | The operator controls most of it; needs WAL archiving | Quarterly drill | Not measured |
 | NF-13 Memory | Under 256 MB idle, under 1 GB in the sign-in burst test | Small-server users; Rauthy reports far less | Build job | Not measured |
 | NF-14 Tenant isolation | Zero cross-tenant results in the two-tenant suite over 100% of endpoints | Not negotiable | TN-02 | Row-level security probe passed, EXP-03 |
+
+## State
+
+As of 1.0.0-beta.1. *Met* means that the acceptance above is checked by the named test in the pipeline.
+
+| ID | State | Test |
+|---|---|---|
+| ID-01 | Met | `TestSCIM`, `TestTenantInEveryKey` |
+| ID-02 | Met; with the exception of signed access tokens until they expire | `TestPermissionsAreEnforced`, `TestRefresh`, `TestLimitsAndFailuresRefuse` |
+| ID-03 | Met | `TestScenarios`, `TestDatabaseAgreesWithReference` |
+| ID-04 | Met | `TestPasswordSignIn`, `TestClientAuthentication` |
+| ID-05 | Met | `TestChain` |
+| ID-06 | Not built |  |
+| AN-01 | Met; 32 MiB, 3 passes | `TestHashes`, `TestLoad` |
+| AN-02 | Met | `TestPasswordRules` |
+| AN-03 | Met | `TestThrottleCountsParallelGuesses`, `TestStrangerCannotLockOut` |
+| AN-04 | Met in software; **no real authenticator tried** | `TestPasskeys`, `TestConsole` |
+| AN-05 | Met | `TestSecondFactorCodesWorkOnce`, `TestBoxBinding` |
+| AN-06 | Met | `TestRecovery`, `TestLinksWorkOnceInParallel` |
+| AN-07 | Met | `TestOwnAccount` |
+| AN-08 | Met | `TestLoginAndConsent`, `TestConformance` |
+| AN-09 | Met | `TestEmailCodes` |
+| AN-10 | Met | `TestLinking`, `TestOpenIDProvider`, `TestFederation` |
+| AN-11 | Rejected in Phase 0; asked for by the mandate: built, off by default (ADR-022) | `TestSecondFactorCodesWorkOnce` |
+| AN-12 | Built with signals of its own | `TestRiskAsksForMore` |
+| SE-01, SE-02 | Met | `TestSessionLimits`, `TestSignInPages` |
+| OA-01, OA-02 | Met; confidential clients can be exempted from PKCE one by one | `TestAuthorizeRefusals`, `TestCodeMisuse` |
+| OA-03, OA-04 | Met | `TestParallelRedemption`, `TestRefresh` |
+| OA-05 | Met | `TestClientAuthentication` |
+| OA-06 | Met | `TestCodeFlow`, `TestContract` |
+| OA-07 | Met | `TestConformance`, `TestIntrospectionRevocationExchange` |
+| OA-08 | Met | `TestAddresses`, `TestResolvedAddressIsChecked`, `TestNoRedirectsAndSizeLimit` |
+| OA-09 | Met | `TestLogout`, `TestConformance` |
+| OA-10 | Met | `TestLoginAndConsent` |
+| OA-11 | Met | `TestDPoP`, `TestPushedRequests` |
+| OA-12 | Not built; registration with a token exists instead | `TestRegistration` |
+| OA-13 | Met | `TestDeviceFlow` |
+| OA-14 | Met | `TestClientAuthentication` |
+| OA-15 | Token exchange and mutual TLS met; FAPI and ID-JAG not built | `TestMutualTLS`, `TestIntrospectionRevocationExchange` |
+| OA-16, OA-17 | Kept out | `TestAuthorizeRefusals`, `TestRegistration` |
+| AZ-01 | Met | `TestScenarios`, `TestEngineAgreesWithReference` |
+| AZ-02 | Met | `TestLimitsAndFailuresRefuse`, `TestFailingForbidRefuses` |
+| AZ-03 | Met | `TestRevokedAccessIsGoneAtOnce` |
+| AZ-04 | Met | `TestExpiryNeedsNoJob`, `TestScenarios` |
+| AZ-05 | Met; 100 ancestors, 10000 memberships | `TestLimitsAndFailuresRefuse` |
+| AZ-06 | Met | `TestCompileFindsMistakes` |
+| AZ-07 | Met | `TestPolicyLifecycle` |
+| AZ-08 | Met | `TestExplanationShowsThePath`, `TestDecisions` |
+| AZ-09 | Met | `TestPolicyLifecycle` |
+| AZ-10 | Met; a sample of recorded questions | `TestPreviewReportsChangedAnswers` |
+| AZ-11 | Met | `TestDatabaseAgreesWithReference` |
+| AZ-12 | Met, with more kinds | `TestCombineObligationsIsOrderFree`, `TestDecisions` |
+| AZ-13 | Met | `TestDelegation` |
+| AZ-14 | Met | `TestTemporaryAccess`, `TestEmergency`, `TestApprovedOperation` |
+| AZ-15 | Met | `TestSeparationOfDutiesUnderConcurrency` |
+| AZ-16 | Met | `TestReviewAndAnalysis`, `TestFindings` |
+| AZ-17, AZ-18 | Kept out |  |
+| TN-01, TN-02, TN-03 | Met | `TestTenantInEveryKey`, `TestTwoTenants`, `TestRowSecurity` |
+| TN-04 | Met | `TestTenantsDoNotMix`, `TestRouting` |
+| TN-05 | Met | `TestExportAndImport` |
+| TN-06 | Met; [integration](integration.md#6-test-it) |  |
+| ST-01 | Met | `TestOpenRefusesPrivilegedRole`; the check of the version itself has no test against an older server |
+| ST-02 | Met | `TestExamples` |
+| ST-03 | Met for one version; there is no earlier release to update from | `TestMigrateTwice` |
+| ST-04 | Kept out |  |
+| KY-01 | Met | `TestLifecycle`, `TestBoxBinding` |
+| KY-02 | Not built |  |
+| AU-01, AU-02 | Met | `TestChain`, `TestAppendOnly` |
+| AU-03 | Met; refusals and, if wanted, permits; no sampling | `TestDecisions` |
+| AD-01 | Met; a second factor is required, not necessarily a passkey | `TestNoEscalation`, `TestPolicyRequiresSecondFactor` |
+| AD-02 | Met; checked by axe-core, not by people who depend on it | `TestConsole` |
+| AD-03 | Not built |  |
+| API-01, API-02 | Met | `TestOpenAPIDocument`, `TestAuthZEN`, `TestConformance` |
+| API-03 | Met | `TestCommandLine` |
+| API-04 | Met | `TestDeliverWebhook`, `TestWebhookSignature` |
+| API-05 | Not built |  |
+| SDK-01 | Changed: examples in Go, TypeScript with Express, Python with FastAPI, and Java, instead of Next.js, NestJS and Spring Boot | `TestExamples` |
+| SDK-02 | Met, in four languages, written by hand | `TestContract` |
+| DA-01, DA-02 | Met | `TestAgent`, `TestReplicaFollows`, `TestRestored` |
+| SC-01 | Met | `TestSCIM`, `TestSCIMAndAdministrators` |
+| FD-01, FD-02 | Met; see the limits in [compatibility](compatibility.md) | `TestSAML`, `TestUpstreamRefuses`, `TestLDAP` |
+| OP-01, OP-02 | Met; the time of a restore was not measured | `scripts/compose-test.sh` |
+| OP-03 | Met | `TestRouting`, `TestCallerAddress` |
+| OP-04 | Met; no OpenTelemetry | `TestLimitAndMetrics`, `TestSignInPages` |
+| OP-05 | Met | `scripts/release-smoke.sh` |
+| NF-01 to NF-10, NF-13 | [Performance](performance.md) | `TestLoad` |
+| NF-11 | Met on one machine | `TestAgent` |
+| NF-12 | **Not measured.** It depends on the operator's PostgreSQL |  |
+| NF-14 | Met | `TestTwoTenants` |

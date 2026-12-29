@@ -239,6 +239,32 @@ func (m Model) CedarSchema() string {
 	return b.String()
 }
 
+// declares reports whether a path a policy names, such as "resource.class", exists. Reading an unknown
+// attribute fails the type check, but `has` on one is simply false: a prohibition with a typing error
+// would never apply. Paths of other shapes are left to the type check.
+// shortcut: an attribute of any type counts for `resource`; look at the policy's scope if that hides mistakes.
+func (m Model) declares(path string) bool {
+	on, name, _ := strings.Cut(path, ".")
+	in := func(ms ...map[string]string) bool {
+		return slices.ContainsFunc(ms, func(x map[string]string) bool { return x[name] != "" })
+	}
+	if on == "context" && strings.HasPrefix(name, "sys.") {
+		name = name[4:]
+		return in(sysContext)
+	}
+	switch {
+	case strings.Contains(name, "."):
+		return true
+	case on == "context":
+		return name == "sys" || in(m.Context)
+	case on == "principal":
+		return in(m.Principal, builtinUser)
+	case on == "resource":
+		return slices.ContainsFunc(slices.Collect(maps.Values(m.Types)), func(t Type) bool { return in(t.Attributes) })
+	}
+	return true
+}
+
 func (m Model) validator() (*validate.Validator, error) {
 	var s schema.Schema
 	if err := s.UnmarshalCedar([]byte(m.CedarSchema())); err != nil {

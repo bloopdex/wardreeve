@@ -1,6 +1,6 @@
 # ADR-002: Use Go as the only implementation language
 
-- Status: **Proposed — awaiting approval.**
+- Status: **Accepted.**
 - Date: 2026-12-29
 - Constraint from the owner, 2026-12-29: choose Rust, Go **or** Java, and do not mix two.
 
@@ -42,3 +42,5 @@
 **Consequences.** `cedar-go` updates run its corpus plus Aegis's own. Data races are treated as security defects; the race detector runs on every build.
 
 **Revisit when** `cedar-go` is abandoned or diverges from the reference; or in-process evaluation inside many languages becomes a firm requirement (then Rust); or SAML and LDAP become the main demand (then Java). **Rust is the runner-up.** Before product code exists, switching to it costs only the OIDC work named above.
+
+**As built (2026-12-29).** The server, the agent, the command line and the SAML bridge are Go. The client libraries for TypeScript, Python and Java are written in those languages, and contain no part of the server.

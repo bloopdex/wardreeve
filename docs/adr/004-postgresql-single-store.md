@@ -1,6 +1,6 @@
 # ADR-004: Use one PostgreSQL database, version 18 or newer, for everything
 
-- Status: **Proposed — awaiting approval.**
+- Status: **Accepted.**
 - Date: 2026-12-29
 
 **Problem.** Which storage for identities, credentials, sessions, clients, tokens, policies, relationships, audit and key data, and how many systems?
@@ -33,3 +33,5 @@
 **Consequences.** "Database independence" means the application's database is untouched. It does not mean Aegis runs on any database. PostgreSQL 17 and older are refused.
 
 **Revisit when** the owner requires a program with no database server. That would favour SQLite for single-host installs and must be decided **before** Phase 2.
+
+**As built (2026-12-29).** PostgreSQL 18 is required at start. Every table has the tenant in its keys; see [architecture](../architecture.md#data).

@@ -341,6 +341,9 @@ func TestOpenAPIDocument(t *testing.T) {
 			t.Error("no schema", ref[1])
 		}
 	}
+	if s := a.body["components"].(m)["schemas"].(m)["Problem"].(m)["properties"].(m); s["code"] == nil || s["status"] == nil {
+		t.Error("errors are described by the schema of something else:", s)
+	}
 }
 
 func TestOwnAccount(t *testing.T) {

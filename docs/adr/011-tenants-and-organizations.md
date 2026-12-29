@@ -1,6 +1,6 @@
 # ADR-011: Separate tenants from organizations; give each tenant its own issuer and keys
 
-- Status: **Proposed — awaiting approval.** Depends on ADR-004.
+- Status: **Accepted.** Depends on ADR-004.
 - Date: 2026-12-29
 
 **Problem.** How are customers separated, and how are groups inside a customer modelled?
@@ -18,3 +18,5 @@
 **Consequences.** The runtime role does not own tables. The tenant is set per transaction. The tenant's domain is permanent after the first passkey.
 
 **Revisit when** a customer needs physical separation: run a second installation first.
+
+**As built (2026-12-29).** Host names of tenants are built too, with proof by DNS.

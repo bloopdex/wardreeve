@@ -66,39 +66,6 @@
     },
     "type": "object"
    },
-   "ApiProblem": {
-    "properties": {
-     "code": {
-      "type": "string"
-     },
-     "detail": {
-      "type": "string"
-     },
-     "findings": {},
-     "required": {
-      "items": {
-       "$ref": "#/components/schemas/Obligation"
-      },
-      "type": "array"
-     },
-     "status": {
-      "type": "integer"
-     },
-     "title": {
-      "type": "string"
-     },
-     "type": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "type",
-     "title",
-     "status",
-     "code"
-    ],
-    "type": "object"
-   },
    "App": {
     "properties": {
      "active_version": {
@@ -315,6 +282,23 @@
      "allowed",
      "result",
      "reason"
+    ],
+    "type": "object"
+   },
+   "AuthzProblem": {
+    "properties": {
+     "line": {
+      "type": "integer"
+     },
+     "message": {
+      "type": "string"
+     },
+     "policy": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "message"
     ],
     "type": "object"
    },
@@ -1075,7 +1059,7 @@
      },
      "problems": {
       "items": {
-       "$ref": "#/components/schemas/Problem"
+       "$ref": "#/components/schemas/AuthzProblem"
       },
       "type": "array"
      },
@@ -2120,18 +2104,34 @@
    },
    "Problem": {
     "properties": {
-     "line": {
-      "type": "integer"
-     },
-     "message": {
+     "code": {
       "type": "string"
      },
-     "policy": {
+     "detail": {
+      "type": "string"
+     },
+     "findings": {},
+     "required": {
+      "items": {
+       "$ref": "#/components/schemas/Obligation"
+      },
+      "type": "array"
+     },
+     "status": {
+      "type": "integer"
+     },
+     "title": {
+      "type": "string"
+     },
+     "type": {
       "type": "string"
      }
     },
     "required": [
-     "message"
+     "type",
+     "title",
+     "status",
+     "code"
     ],
     "type": "object"
    },

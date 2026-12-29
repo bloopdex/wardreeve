@@ -1,6 +1,6 @@
 # ADR-015: Leave SAML, LDAP and SCIM out of 1.0, and SAML out of the main process for good
 
-- Status: **Proposed — awaiting approval.** Depends on ADR-001.
+- Status: **Superseded** by [ADR-017](017-complete-platform.md). Depends on ADR-001.
 - Date: 2026-12-29
 
 **Problem.** Enterprise customers ask for SAML, LDAP and SCIM. When and how?

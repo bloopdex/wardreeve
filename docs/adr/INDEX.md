@@ -1,25 +1,37 @@
 # Architecture decision records
 
-All records are **Proposed — awaiting approval.** None is in force. Approving, changing or rejecting them is the owner's decision.
+Accepted by the owner's mandate of 2026-12-29, which gives autonomy in technical decisions. Records are not
+rewritten when things change: a later one supersedes or amends them, and the earlier one says so.
 
-| # | Decision | Depends on | Evidence |
-|---|---|---|---|
-| [001](001-narrow-product-scope.md) | Narrow product | - | Survey; demand unverified |
-| [002](002-language-go.md) | Go, single language | Owner's rule | Survey, own tests |
-| [003](003-http-standard-library.md) | Standard HTTP server | 002 | Survey |
-| [004](004-postgresql-single-store.md) | One PostgreSQL 18+ | - | Survey, own tests |
-| [005](005-cedar-policy-engine.md) | Cedar; no own language | 002 | Survey, own tests |
-| [006](006-relationships-in-sql.md) | Relationships in SQL | 004 | Survey, own tests |
-| [007](007-deny-overrides-and-indeterminate.md) | Denial wins, errors refuse | - | Own tests, model |
-| [008](008-rest-and-authzen.md) | REST and AuthZEN | - | Survey |
-| [009](009-central-decisions-first.md) | Central decisions, no cache, revision token | 004 | Model, survey |
-| [010](010-outbox-without-broker.md) | Outbox, no broker | 004 | Own tests, survey |
-| [011](011-tenants-and-organizations.md) | Tenants and organizations | 004 | Survey, own tests |
-| [012](012-oidc-protocol-library.md) | OIDC library, final pick open | 002 | Own tests, incomplete |
-| [013](013-keys-and-cryptography.md) | Keys and algorithms | 002, 011 | Standards, own tests |
-| [014](014-server-rendered-pages.md) | Server-rendered pages | 002 | Survey, judgement |
-| [015](015-deferred-protocols.md) | SAML, LDAP, SCIM deferred | 001 | Survey |
+| # | Decision | Status |
+|---|---|---|
+| [001](001-narrow-product-scope.md) | Narrow product | Superseded by 017 |
+| [002](002-language-go.md) | Go, a single language | Accepted |
+| [003](003-http-standard-library.md) | Standard HTTP server | Accepted |
+| [004](004-postgresql-single-store.md) | One PostgreSQL 18+ | Accepted |
+| [005](005-cedar-policy-engine.md) | Cedar; no language of our own | Accepted |
+| [006](006-relationships-in-sql.md) | Relationships in SQL | Accepted |
+| [007](007-deny-overrides-and-indeterminate.md) | Denial wins, errors refuse | Accepted, extended by 018 |
+| [008](008-rest-and-authzen.md) | REST and AuthZEN | Accepted |
+| [009](009-central-decisions-first.md) | Central decisions, no cache, revisions | Accepted, extended by 020 |
+| [010](010-outbox-without-broker.md) | Outbox, no broker | Accepted |
+| [011](011-tenants-and-organizations.md) | Tenants and organizations | Accepted |
+| [012](012-oidc-protocol-library.md) | OpenID Connect from a library | Superseded by 016 |
+| [013](013-keys-and-cryptography.md) | Keys and algorithms | Accepted |
+| [014](014-server-rendered-pages.md) | Pages from the server | Accepted, amended by 021 |
+| [015](015-deferred-protocols.md) | SAML, LDAP, SCIM deferred | Superseded by 017 |
+| [016](016-own-protocol-endpoints.md) | Own OAuth and OpenID Connect endpoints on `go-jose` | Accepted |
+| [017](017-complete-platform.md) | The complete platform, in one model | Accepted |
+| [018](018-obligations-aegis-can-settle.md) | Aegis checks the obligations it can check | Accepted |
+| [019](019-saml-in-a-separate-program.md) | SAML in a separate program | Accepted |
+| [020](020-agent-with-signed-copies.md) | Decisions beside the application, from signed copies | Accepted |
+| [021](021-console-as-static-modules.md) | Console as static modules on the API | Accepted |
+| [022](022-sign-in-methods-and-assurance.md) | Sign-in methods and two levels of assurance | Accepted |
+| [023](023-governance-in-the-same-graph.md) | Requests, approvals and reviews in the same graph | Accepted |
+| [024](024-one-engine-open-edges.md) | One decision engine; contracts at the network | Accepted |
+| [025](025-beta-until-examined.md) | Beta until somebody else has examined it | Accepted |
+| [026](026-exact-schema-version.md) | The program runs only with its own schema | Accepted |
 
-Caching (part of 009) and policy language (part of 005) have no separate record.
-
-If 002 is rejected, 003, 005, 012, 013 and 014 must be redone. If 004 is rejected, 006, 009, 010 and 011 must be redone.
+The records of Phase 0 (001 to 015) use other headings: *Problem* and *Context* hold the context and requirements,
+*Options* the alternatives, *Why* and *Assessment* the criteria and evidence, *Proposed direction* the decision,
+*Trade-offs* the risks, *Revisit when* the conditions for looking again.

@@ -1,43 +1,42 @@
 # Risk register
 
-- Date: 2026-12-29. Probability and impact are my judgement: L low, M medium, H high.
-- Severity: Critical = H×H, High = H×M or M×H, Medium = M×M, L×H or H×L, Low = the rest.
-- Single attacks are in the [threat model](../threat-model.md). This file holds the risks to the project.
+As of 2026-12-29. Probability and impact are judgements: L low, M medium, H high. Attacks are in the [threat model](../threat-model.md); this is about the
+project. IDs are those of Phase 0; new ones follow.
 
-| ID | Kind | Risk | P | I | Severity | Mitigation | How it is validated |
-|---|---|---|---|---|---|---|---|
-| R1 | Solo feasibility | One person cannot build and keep safe an identity server beside ten released projects | H | H | **Critical** | Narrow 1.0 (ADR-001); stop points after Phases 1, 3 and 4; libraries for protocols and policies | At each stop point compare finished requirements with plan; stop if other projects' security alerts go unanswered |
-| R2 | Scope | The comprehensive vision creeps back in | H | M | **High** | Every new capability needs a requirement ID, a user and removal of something else | Requirements file is the only source of scope; reviewed at each phase end |
-| R3 | Scope | Nobody uses it, including the owner | H | M | **High** | Name a first real application before Phase 2 | That application runs sign-in in Phase 3 and decisions in Phase 4 |
-| R4 | Security | A flaw in sign-in, tokens or tenants compromises every connected application | M | H | **High** | Requirements marked Mandatory; concurrency, two-tenant and fault tests; no user data before outside review | Penetration test by someone else before 1.0 |
-| R5 | Security | Facts loaded for a decision are incomplete, so a denial does not fire | M | H | **High** | One snapshot; limits give "indeterminate"; strict combiner (ADR-007) | Naive reference evaluator compared on generated cases every build |
-| R6 | Security | No money or person for an outside review | M | H | **High** | Decide the budget at Phase 1; without a review, publish as beta and say so | Signed agreement or a recorded decision before Phase 8 |
-| R7 | Security | Vulnerability reports arrive faster than one person can answer (Zitadel: 67 advisories in 2026) | M | H | **High** | Small surface; private reporting; stated support limits; fuzzing before others do it | Practice run of an advisory in Phase 8; response times recorded |
-| R8 | Technical | `cedar-go` falls behind or is abandoned; its validator is experimental | M | M | Medium | Pinned version; corpus in every build; engine used from one package | Quarterly check of releases against the Rust reference |
-| R9 | Technical | The OIDC library does not fit tenants, early PKCE refusal or token formats | M | M | Medium | Two candidates and a fallback (ADR-012) | Conformance run in Phase 1, before any product code |
-| R10 | Technical | Code or refresh token redeemed twice under load | M | H | **High** | One conditional update; library storage samples not used | 32 parallel clients, 1,000 rounds, every build (OA-03) |
-| R11 | Technical | Data races in Go corrupt a decision | L | H | Medium | Race detector, no shared mutable state in `authz` | Race-enabled test run every build |
-| R12 | Architectural | One database is a single point of failure for sign-in and all decisions | M | H | **High** | Documented PostgreSQL failover; refusal on outage; stated plainly to users | Failover and restore drills (NF-12) |
-| R13 | Architectural | Central checks add too much delay for some applications | M | M | Medium | Batch checks; remote evaluator in 2.0 | Load test in Phase 4 against NF-04, on the reference deployment |
-| R14 | Architectural | Early choices prove expensive to undo: tenant in keys, revision token, issuer form, passkey domain | L | H | Medium | All four fixed in Phase 1 specifications | Written review of these four before Phase 2 |
-| R15 | Performance | Large groups or deep nesting exceed limits | M | M | Medium | Hard limits; precomputed group nesting as next step (ADR-006) | Shapes of EXP-02 with a real customer model |
-| R16 | Performance | Password hashing exhausts memory in a sign-in burst | M | M | Medium | Limit on concurrent hashes (AN-01) | Burst of 200 parallel sign-ins under a memory limit |
-| R17 | Operational | The wrapping key is lost, or is stored with the backup | M | H | **High** | Installer forces a separate key backup; restore instructions start with the key | Restore drill on a clean machine (OP-02) |
-| R18 | Operational | An upgrade breaks sign-in for all applications | M | H | **High** | Upgrades in one transaction; upgrade tests from every release | Interrupted-upgrade test; upgrade from released database copies |
-| R19 | Operational | PostgreSQL requirement discourages small users | M | L | Low | Compose file; honest documentation | Feedback from the first adopter |
-| R20 | Integration | Applications treat an error as permission | M | H | **High** | Clients refuse by default; `decision` always present | Test each example with Aegis stopped |
-| R21 | Integration | Applications send wrong attributes, giving wrong decisions | M | M | Medium | Typed request schema; recorded as "stated by client" | Negative tests in examples |
-| R22 | Integration | Upstream providers differ from the standard (Entra issuer template) | M | M | Medium | Fixed tenant issuer per connection; `/common` refused | Manual test with Entra and Google accounts before 1.0 |
-| R23 | Maintenance | Standards move: OAuth 2.1, AuthZEN obligations, passkeys | H | L | Medium | Build on published RFCs; drafts behind version flags | Yearly standards check, recorded in R3 |
-| R24 | Maintenance | A dependency is compromised or abandoned | M | H | **High** | Few dependencies; pinned; no code at build time in Go | Vulnerability scan every build; dependency list reviewed per release |
-| R25 | Maintenance | EU Cyber Resilience Act duties apply if Aegis is sold | M | M | Medium | Decide business form before a paid edition; get legal advice | Recorded owner decision ([R3 §10](../research/notes/R3-standards-security.md)) |
-| R26 | Scope | The name causes confusion or a legal claim | H | M | **High** | Rename before any public code | Registry, web and trademark search for the new name |
-| R27 | Solo feasibility | Learning Go for BloopLab's servers slows the start | M | M | Medium | Phase 1 test program is the learning step | Owner's judgement at the end of Phase 1; Rust is the runner-up |
+## Open
 
-## The five that decide the project
+| ID | Risk | P | I | What is done | What is left |
+|---|---|---|---|---|---|
+| R1 | One person cannot keep an identity server of this size safe | H | H | Few dependencies, one database, one engine; a pipeline that checks everything; written procedures | **Critical.** Zitadel published 67 advisories in 2026, with a company behind it. Somebody else has to know the code, or the scope must shrink |
+| R3 | Nobody uses it, the owner included | H | M | Four libraries, examples, guides | A first application |
+| R4 | A flaw in sign-in, tokens or tenants compromises every application | M | H | Conformance suite, twin evaluator, races, two tenants, fuzzing, switched-off guards | The unknown ones |
+| R6 | No outside examination | H | H | Called a beta everywhere it is offered | **Critical.** Money or a volunteer |
+| R7 | Reports of defects arrive faster than one person can answer | M | H | Private reporting; one supported version | A rehearsal |
+| R8 | `cedar-go` falls behind | L | M | Used in one package; compared with a second evaluator | |
+| R12 | PostgreSQL is a single point of failure | M | H | Documented; agents bridge decisions | The operator's standby |
+| R17 | The master key is lost, or stored with the backup | M | H | Said by `init.sh` and in the checklist; several keys can be given | People |
+| R18 | An update breaks sign-in for everybody | M | H | One transaction; exact version; compose test | Tests from earlier releases, once there are any |
+| R22 | Other providers differ from the standard | M | M | Conformance; Keycloak | Entra, Okta, Google |
+| R24 | A dependency is compromised or abandoned | M | H | Fourteen, pinned; scans; SBOM; checksums | `crewjam/saml` has few maintainers |
+| R25 | The EU Cyber Resilience Act applies if it is sold | M | M | Known ([notes, §10](../research/notes/R3-standards-security.md)) | The owner, with legal advice |
+| R26 | The name leads to confusion or a claim | H | M | Private repository; nothing in public registries | A cleared name |
+| R28 | Everything was written and reviewed by the same hands | H | H | Tests against foreign implementations wherever possible | Same as R6 |
 
-1. **R1 and R3 together.** Too much work for no user is the likeliest way this fails. Both are cheap to test early.
-2. **R4 with R6.** An identity server nobody else reviewed should not hold other people's accounts.
-3. **R5.** The core claim depends on complete facts. It gets the strongest tests.
-4. **R10.** Easy to get wrong, and this phase reproduced it with two libraries' sample storage.
-5. **R17.** One lost file locks out every application.
+## Closed
+
+| ID | Risk | How |
+|---|---|---|
+| R2 | Scope grows without a decision | The owner decided for the complete platform (ADR-017); what is left out is listed with reasons |
+| R5 | Incomplete facts let a denial fail to fire | Limits make the answer indeterminate; two evaluators compared |
+| R9 | No library fits the protocols | Own endpoints, conformance suite (ADR-016) |
+| R10 | A code is redeemed twice | Tested in parallel in every run |
+| R11 | Races in memory corrupt a decision | Race detector in every run; decisions are pure functions |
+| R13 | Central checks are too slow | Measured ([performance](../performance.md)); the agent |
+| R14 | Early choices cannot be undone | Tenant in all keys, revision, issuer, host names are built |
+| R15 | Large groups and deep nesting | Limits; measured |
+| R16 | Password hashing exhausts memory | A limit on simultaneous hashes; measured |
+| R19 | PostgreSQL discourages small users | Compose file |
+| R20 | Applications treat an error as permission | The libraries refuse; tested in 70 cases each |
+| R21 | Applications send wrong attributes | Typed model; explanation |
+| R23 | Standards move | Yearly check in [maintenance](../maintenance.md) |
+| R27 | Learning Go slows the start | Built |

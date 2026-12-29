@@ -1,6 +1,6 @@
 # ADR-012: Use an existing Go library for the OIDC protocol, chosen by a conformance test
 
-- Status: **Proposed — awaiting approval.** The final choice between two libraries is deliberately left open. Depends on ADR-002.
+- Status: **Superseded** by [ADR-016](016-own-protocol-endpoints.md). The final choice between two libraries is deliberately left open. Depends on ADR-002.
 - Date: 2026-12-29
 
 **Problem.** Write the OAuth/OIDC server, or build on a library?

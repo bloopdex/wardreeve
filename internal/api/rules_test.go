@@ -1,14 +1,20 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bloopdex/aegis/internal/authz"
 	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/oauth"
+	"github.com/bloopdex/aegis/internal/tenant"
 	"github.com/google/uuid"
 )
 
@@ -245,4 +251,91 @@ func TestSCIMRules(t *testing.T) {
 		}
 		return err
 	})
+}
+
+// Only the platform's own tenant manages tenants: an owner elsewhere holds the same permissions.
+func TestTenantsAreManagedInOnePlace(t *testing.T) {
+	f := setup(t)
+	id := f.other.site.Tenant.ID.String()
+	calls := func(sp *space) (out []int) {
+		for _, c := range [][3]any{
+			{"GET", "/api/v1/tenants", nil},
+			{"POST", "/api/v1/tenants", m{"slug": "third", "name": "Third", "owner": m{"username": "tina"}}},
+			{"PUT", "/api/v1/tenants/" + id + "/status", m{"status": "suspended"}},
+		} {
+			out = append(out, f.call(sp, sp.ownerSID, c[0].(string), c[1].(string), c[2]).status)
+		}
+		return out
+	}
+	status := func() (s string) {
+		all, err := tenant.List(f.ctx, f.OAuth.DB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range all {
+			s += x.Slug + " " + x.Status + ", "
+		}
+		return s
+	}
+	before := status()
+	if got := calls(&f.acme); !slices.Equal(got, []int{404, 404, 404}) || status() != before {
+		t.Errorf("the owner of an ordinary tenant: %v, tenants now: %s", got, status())
+	}
+	platform := f.space(tenant.System)
+	if got := calls(&platform); !slices.Equal(got, []int{200, 201, 204}) || !strings.Contains(status(), "other suspended") || !strings.Contains(status(), "third active") {
+		t.Errorf("the owner of the platform's tenant: %v, tenants now: %s", got, status())
+	}
+}
+
+// A question may carry the person's token instead of a name. What it says about the sign-in, and the
+// risk Aegis noted for the session, reach the policies.
+func TestDecisionsSeeTheSession(t *testing.T) {
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	const docs = "/api/v1/applications/docs"
+	f.ok(sp, o, "PATCH", docs, m{"audience": "https://docs.test"})
+	n := f.ok(sp, o, "POST", docs+"/versions", m{"note": "", "model": json.RawMessage(model), "policies": `@id("strong") forbid (principal, action == Action::"read", resource is document) unless { context.sys.aal >= 2 };
+@id("calm") forbid (principal, action == Action::"read", resource is document) when { context.sys.risk >= 50 };`}).body["version"].(float64)
+	f.ok(sp, o, "POST", fmt.Sprintf("%s/versions/%v/submit", docs, n), nil)
+	f.ok(sp, o, "POST", fmt.Sprintf("%s/versions/%v/activate", docs, n), nil)
+
+	cl := f.ok(sp, o, "POST", docs+"/clients", m{"client_name": "S", "grant_types": []string{"client_credentials"}, "scopes": []string{"authz.check"}}).str("client_id")
+	var who string
+	f.in(sp, func(tx *db.Tx) error {
+		return tx.QueryRow(f.ctx, `SELECT user_id::text FROM clients WHERE id = $1`, cl).Scan(&who)
+	})
+	f.ok(sp, o, "POST", docs+"/relations", m{"add": []any{tuple("docs.document:1", "viewer", "user:"+who)}})
+	ask := func(acr string, risk int) bool {
+		var tok string
+		f.in(sp, func(tx *db.Tx) (err error) {
+			var sid string
+			if err = tx.QueryRow(f.ctx, `UPDATE sessions SET risk = $1 WHERE tenant_id = $2 AND user_id = $3 RETURNING id::text`, risk, tx.Tenant, sp.user.ID).Scan(&sid); err != nil {
+				return err
+			}
+			now := time.Now().Unix()
+			tok, err = f.OAuth.Keys.Sign(f.ctx, tx, "ES256", "at+jwt", oauth.Claims{Issuer: sp.site.Issuer(), Subject: who, Audience: "https://docs.test", Client: cl, Issued: now, Expires: now + 60, ID: uuid.NewString(), Session: sid, AuthTime: now, ACR: acr})
+			return err
+		})
+		about := q("", "read", "docs.document", "1")
+		about["token"] = tok
+		a := f.ok(sp, o, "POST", "/api/v1/check", m{"requests": []any{about}})
+		return a.body["decisions"].([]any)[0].(m)["allowed"].(bool)
+	}
+	if weak, risky, good := ask("aal1", 0), ask("aal2", 50), ask("aal2", 0); weak || risky || !good {
+		t.Errorf("without a second factor %v, risky %v, neither %v", weak, risky, good)
+	}
+}
+
+func TestAssignmentsOnObjects(t *testing.T) {
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	who := m{"type": "user", "id": sp.user.ID}
+	f.ok(sp, o, "POST", "/api/v1/assignments", m{"role": "auditor", "scope": sp.tenant(), "subject": who})
+	f.ok(sp, o, "POST", "/api/v1/assignments", m{"role": "app_admin", "scope": m{"type": "application", "id": sp.app.ID}, "subject": who})
+	list := func(query string) int { return len(f.ok(sp, o, "GET", "/api/v1/assignments?"+query, nil).items()) }
+	if a, b, c := list("role=auditor"), list("subject_type=user&subject_id="+sp.user.ID.String()), list("role=nobody"); a != 1 || b != 2 || c != 0 {
+		t.Errorf("filters: by role %d, by person %d, unknown role %d", a, b, c)
+	}
+	gone := "/api/v1/groups/" + sp.group.ID.String() + "/members/user/" + sp.user.ID.String()
+	f.no(sp, o, "DELETE", gone, nil, 404, "not_found") // never a member
 }

@@ -1,6 +1,6 @@
 # ADR-009: Decide centrally first, without a decision cache, and return a revision token
 
-- Status: **Proposed — awaiting approval.** Depends on ADR-004.
+- Status: **Accepted.** Depends on ADR-004.
 - Date: 2026-12-29
 
 **Problem.** Where are decisions made, what is cached, and what freshness is promised?
@@ -22,3 +22,5 @@
 **Consequences.** Guarantees and failure behaviour are specified [per mode](../authorization-model.md#consistency). Read replicas are not used for decisions.
 
 **Revisit when** NF-04 or NF-07 is missed after query tuning, or a user needs decisions during an outage.
+
+**As built (2026-12-29).** Extended by [ADR-020](020-agent-with-signed-copies.md). Compiled versions are kept in memory; facts and decisions never are.

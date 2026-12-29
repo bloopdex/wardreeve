@@ -1,6 +1,6 @@
 # ADR-005: Embed Cedar for policies; do not write a policy language
 
-- Status: **Proposed — awaiting approval.** Depends on ADR-002.
+- Status: **Accepted.** Depends on ADR-002.
 - Date: 2026-12-29
 
 **Problem.** Integrate an engine, combine engines, or build an engine and language?
@@ -28,3 +28,5 @@
 **Consequences.** A pinned `cedar-go` version; the corpus and a naive reference evaluator in every build. Scenarios, versions and preview are Aegis features around Cedar. Because no language is proposed, the grammar and compiler questions in the brief do not arise.
 
 **Revisit when** real policies cannot be expressed; or `cedar-go` goes six months without a release while the reference changes.
+
+**As built (2026-12-29).** `cedar-go` 1.9.5 with its schema check at publication. Its verdict is not used: Aegis reads which policies applied or failed and combines them itself.

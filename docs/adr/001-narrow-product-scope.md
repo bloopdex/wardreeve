@@ -1,6 +1,6 @@
 # ADR-001: Build a narrow product, not a comprehensive platform
 
-- Status: **Proposed — awaiting approval.**
+- Status: **Superseded** by [ADR-017](017-complete-platform.md).
 - Date: 2026-12-29
 
 **Problem.** The vision lists about every identity feature. What should the first product be?

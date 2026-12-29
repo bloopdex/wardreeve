@@ -141,6 +141,10 @@ func TestCompileFindsMistakes(t *testing.T) {
 		"duplicate":          {`@id("a") permit(principal, action, resource); @id("a") permit(principal, action, resource);`, "twice"},
 		"reserved":           {`@id("sys.grant") permit(principal, action, resource);`, "sys."},
 		"duty on a forbid":   {`@obligation("no_export") forbid(principal, action, resource);`, "hint"},
+		"asks for nothing":   {`forbid(principal, action, resource) when { context has risk && context.risk > 50 };`, "context.risk is not in the model"},
+		"asks the system":    {`forbid(principal, action, resource) when { context.sys has rsk };`, "context.sys.rsk"},
+		"asks the object":    {`forbid(principal, action, resource is document) when { resource has lockd };`, "resource.lockd"},
+		"asks the person":    {`forbid(principal, action, resource) when { principal has clearence };`, "principal.clearence"},
 		"misspelled system":  {`forbid(principal, action, resource) unless { context.sys.all > 1 };`, "all"},
 	} {
 		_, problems := Compile("app", 1, m, c.policy)

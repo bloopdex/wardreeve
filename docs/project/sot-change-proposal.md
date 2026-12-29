@@ -1,32 +1,36 @@
-# Proposed changes to the BloopLab Source of Truth — Aegis
+# Proposed changes to the BloopLab Source of Truth
 
-**Status: PROPOSED, not applied.** Nothing in the Source of Truth was modified.
+**Status: proposed, not applied.** The Source of Truth itself was not modified.
 
-**Target file:** `A:\BloopLab\BloopLab-SOURCE-OF-TRUTH.md`, version 2.0.2 (checked 2026-12-29). If it has changed since, use the next free numbers.
+Target: `BloopLab-SOURCE-OF-TRUTH.md`, version 2.0.2 (checked 2026-12-29). If it has changed since, use the
+next free numbers. This replaces the proposal of phase 0, which was written before anything was built.
 
-Aegis has no code, no repository and no approval. It must **not** be added to §3 or §4 and must not change the count of ten projects.
+## Why it is not applied
 
-## Now, if the owner agrees
+The Source of Truth lists what BloopLab stands behind. Aegis is a beta in a private repository, under a name
+nobody has cleared, examined by nobody outside. The entry should be made by the owner together with the
+decision about the name, because the name goes into the entry, the repository and the packages.
 
-**§13.4 Candidate sources** — add one item:
+## The entry
 
-> - **Aegis (working name)** — self-hosted identity and authorization server. Phase 0 completed 2026-12-29 in `A:\BloopLab\Aegis`. Verdict under 13.1: **Consider, narrowed**: average 6.7, Usefulness 6, Feasibility 5; two Build gates missed. Not started; needs explicit owner authorization, a first real application and a new name. `[PLANNED]`
+- **§3 Portfolio:** new row. Aegis (working name), identity and authorization server, stage BETA, version
+  1.0.0-beta.1, private repository `bloopdex/aegis`.
+- **§4 Projects:** new entry from the [overview](overview.md), the [architecture](../architecture.md) and the
+  [limitations](../limitations.md). It must say: no external examination, no use in production.
+- **§5 Ecosystem:** no edge to another project. Aegis can sign people in to any of them by OpenID Connect,
+  but none uses it, and none needs it.
+- **Appendix C Changelog:** one line.
 
-**Appendix B Open decisions** — add one item:
+## Deviations to record
 
-> - Aegis: approve, narrow further or drop after Phase 0. The decisions are listed in `A:\BloopLab\Aegis\docs\project\phase-0-report.md`, section 18.
+| Section | Deviation | Reason |
+|---|---|---|
+| §6.1 Languages | The server, the command line and the agent are written in Go | [ADR-002](../adr/002-language-go.md) |
+| §6.4 Storage | PostgreSQL 18 as the only store, owned by the service | [ADR-004](../adr/004-postgresql-single-store.md) |
 
-**Appendix C Changelog** — one line for the next version.
+## A gap in the framework
 
-## Suggested clarification of the framework
+§13.1 has no verdict for a candidate whose average is 6.5 or more but which misses a gate for Build. Aegis was
+such a case (6.7, two gates missed). Proposed wording:
 
-§13.1 has no verdict for a candidate whose average is 6.5 or more but which misses a Build gate. Aegis is such a case (6.7, gates missed). Proposed wording:
-
-> | **Consider** | Average 5–6.5, **or** average ≥ 6.5 with a Build gate missed |
-
-## Only if Phase 1 is approved
-
-- §3 portfolio: new row at stage RESEARCH or later.
-- §4: new entry, written from the approved decision records.
-- §6.1 and §6.4: Go and PostgreSQL as an own store, marked as deviations with reasons (ADR-002, ADR-004).
-- §5: no edge to other projects. None was found that adds value today.
+> | **Consider** | Average 5–6.5, **or** average ≥ 6.5 with a gate for Build missed |

@@ -1,159 +1,260 @@
 # Authorization model
 
-Proposed. This is the formal decision model that ADR-005, ADR-006 and ADR-007 refer to. It specifies behaviour; no implementation exists.
+How Aegis decides, exactly. The decision is made in [`internal/authz`](../internal/authz/engine.go); each
+rule below names the test that fails if it stops being true. Why it is like this:
+[ADR-005](adr/005-cedar-policy-engine.md), [006](adr/006-relationships-in-sql.md),
+[007](adr/007-deny-overrides-and-indeterminate.md), [018](adr/018-obligations-aegis-can-settle.md).
 
 ## One graph, one evaluation
 
-All six models in the brief reduce to two things: **facts** (relationships and attributes) and **policies** (Cedar permit and forbid rules over those facts).
+There is one engine, not one per model. Everything reduces to **facts** (who relates to what, and
+attributes) and **policies** (Cedar rules over those facts).
 
-| Model | Representation |
+| Model | What you write |
 |---|---|
-| RBAC | A role is a graph node. Assignment and role nesting are relationships. Scope (organization, application, resource) is part of the role's identity |
-| ReBAC | Relationship tuples, followed transitively |
-| ABAC | Typed attributes of principal, resource and action, checked against a schema |
-| ACL | A direct tuple, such as `doc:1 viewer user:7`. A direct denial is a `denied` tuple read by one built-in forbid policy |
-| PBAC | Policies themselves, in immutable numbered versions |
-| Contextual | Request context: time, IP, device, sign-in strength, session age, business state |
+| RBAC | Roles with permissions such as `docs.document:read`, assigned to people or groups, on the tenant, an application or one object, with an optional end |
+| ReBAC | Relations in the model of the application, stored as relationships: `docs.document:1#viewer@group:7#member` |
+| ABAC | Typed attributes of people, objects and the request, used in policies |
+| ACL | A relationship from one person to one object. `denied` or `denied.ACTION` as the relation refuses |
+| PBAC | The policies themselves, in versions |
+| Contextual | `context` from the application, and `context.sys` from Aegis |
 
-Expiring access is a `valid_until` on the tuple, compared with the database clock when facts are loaded.
+## A complete example
 
-## Definitions
+A version of an application's rules consists of these three pieces. The test `TestDocuments` compiles
+and runs exactly this text.
 
-- **Tenant state** `S(r)`: tuples, attributes, policies and constraints of one tenant at revision `r`. Every authorization write increases `r` by one in the same transaction.
-- **Request** `q = (principal, action, resource, context, min_revision?)`.
-- **Slice**: the facts needed for `q`. It holds the principal's groups and roles (transitively), the resource's ancestors, the relationships declared to inherit along them, and the attributes.
-- The slice and the policy version are read in **one database snapshot**.
+The model. Types are named `application.type` outside the model and without the prefix inside it.
+
+```json model
+{
+  "types": {
+    "folder": {
+      "relations": {
+        "parent": {"subjects": ["folder"]},
+        "viewer": {"subjects": ["user", "group#member"], "inherit": ["viewer"]}
+      },
+      "actions": {"read": ["viewer"]}
+    },
+    "document": {
+      "attributes": {"locked": "bool?"},
+      "relations": {
+        "parent": {"subjects": ["folder"]},
+        "owner":  {"subjects": ["user"], "implies": ["viewer"]},
+        "viewer": {"subjects": ["user", "group#member"], "inherit": ["viewer"]}
+      },
+      "actions": {"read": ["viewer"], "write": ["owner"], "export": []}
+    }
+  },
+  "principal": {"department": "string?"}
+}
+```
+
+The policies. Relations already grant the actions listed above, so policies only add what relations
+cannot say.
+
+```cedar
+@id("locked")
+@message("The document is locked.")
+forbid(principal, action == Action::"write", resource is document)
+when { resource has locked && resource.locked };
+
+@id("finance-export")
+@obligation("require_aal 2; mask_fields iban")
+permit(principal, action == Action::"export", resource is document)
+when { principal has department && principal.department == "finance" };
+```
+
+The scenarios. They must pass before a version can be submitted for review or published.
+
+```json scenarios
+{
+  "users": {"ana": {"attributes": {"department": "finance"}}, "ben": {}},
+  "groups": {"staff": "Staff"},
+  "tuples": [
+    "group:staff#member@user:ben",
+    "docs.folder:hr#viewer@group:staff#member",
+    "docs.document:1#parent@docs.folder:hr",
+    "docs.document:1#owner@user:ana"
+  ],
+  "tests": [
+    {"name": "through group and folder", "principal": "ben", "action": "read", "resource": {"type": "docs.document", "id": "1"}, "expect": "allow"},
+    {"name": "a viewer cannot write", "principal": "ben", "action": "write", "resource": {"type": "docs.document", "id": "1"}, "expect": "deny", "reason": "no_match"},
+    {"name": "not while it is locked", "principal": "ana", "action": "write", "resource": {"type": "docs.document", "id": "1", "attributes": {"locked": true}}, "expect": "deny", "reason": "forbidden"},
+    {"name": "export needs a second factor", "principal": "ana", "action": "export", "resource": {"type": "docs.document", "id": "1"}, "expect": "deny", "reason": "step_up_required"},
+    {"name": "export with one", "principal": "ana", "aal": 2, "action": "export", "resource": {"type": "docs.document", "id": "1"}, "expect": "allow", "obligations": ["mask_fields iban"]}
+  ]
+}
+```
+
+`aegis policy test docs DIR` runs `model.json`, `policies.cedar` and `scenarios.json` from a directory in
+the same way, for your pipeline.
+
+## The model
+
+| Part | Meaning |
+|---|---|
+| `attributes` of a type | `string`, `long`, `bool`, `user` or `set<string>`; `?` makes it optional. The application sends the values with the request. A missing, unknown or wrongly typed one makes the answer *indeterminate* |
+| `relations` | `subjects` lists what may stand on the other side: `user`, `user:*` (everybody), `group#member`, another type, or another type's relation |
+| `implies` | Whoever has this relation has those too, on the same object |
+| `inherit` | Whoever has one of these relations on a `parent` has this one here |
+| `actions` | Each action with the relations that grant it. An empty list: only roles and policies grant it |
+| `principal` | Attributes of people that policies may read. They come from the directory, never from the caller |
+| `context` | Values that the application may send |
+
+Relations only add up. Intersection and exclusion belong in policies, because relationship engines have had
+repeated errors where those meet caching and reverse lookup
+([notes, §6–7](research/notes/R2-authorization-engines.md)). `denied` and `role` are reserved as names of
+relations, and `user`, `group`, `tenant` and `application` as names of types.
+
+## The policies
+
+[Cedar](https://docs.cedarpolicy.com/), with these additions:
+
+- **`context.sys`**, which nobody can send: `granted` (a relation or role gives this action), `denied`,
+  `relations`, `roles`, `aal`, `amr`, `auth_age`, `risk`, `approvals`, `emergency`, `delegated`,
+  `client`, `now`, `hour`, `weekday` (1 is Monday; in the time zone of the tenant).
+- **Two policies that are always there:** `sys.grant` permits when `context.sys.granted`; `sys.denied`
+  forbids when `context.sys.denied`.
+- **Annotations:** `@id`, `@message` (shown on refusal), `@description`, `@obligation`. Others are errors.
+
+At most 1000 policies and 512 KiB per application. `TestCompileFindsMistakes` covers what is found
+before anything is published: misspelled attributes (also behind `has`, where Cedar would answer "false"), wrong types, unguarded optional attributes, unknown
+actions and obligations.
 
 ## Decision procedure
 
-```
-1  tenant of principal, resource and caller differ      -> DENY(tenant_mismatch)
-2  principal, client or tenant disabled                 -> DENY(disabled)
-3  min_revision newer than available data               -> read primary, else INDETERMINATE
-4  load slice; depth, size or time limit exceeded       -> mark slice INCOMPLETE
-5  validate slice and context against the schema; fail  -> INDETERMINATE
-6  evaluate every applicable policy                     -> each is TRUE, FALSE or ERROR
-7  combine:
-     any forbid TRUE                                    -> DENY(forbidden, policies)
-     any forbid ERROR, or slice INCOMPLETE              -> INDETERMINATE
-     any permit TRUE                                    -> PERMIT(policies, obligations)
-     otherwise                                          -> DENY(no_match)
-8  caller cannot fulfil a returned obligation           -> DENY(unsupported_obligation)
-```
+1. One transaction with one database snapshot loads the tenant, the active version, the person with groups and
+   roles, the object with its ancestors, and the relationships between them.
+2. The tenant is suspended: **deny** `disabled`. `min_revision` is newer than the data:
+   **indeterminate** `stale`. The application has published nothing: **deny** `no_active_policy`. The
+   person is unknown or not active: **deny** `unknown_principal` or `disabled`.
+3. Attributes, context, type or action do not fit the model: **indeterminate** `invalid_input`.
+4. Every policy is evaluated: true, false, or error. The first line that applies decides:
 
-On the wire, only `PERMIT` is `decision: true`. `INDETERMINATE` is `false` with its own reason code, so callers can tell "no" from "could not tell".
-
-**Required properties.** These must be tested against the implementation; the combining rule was already checked exhaustively as a model ([EXP-05](../experiments/README.md#exp-05-consistency-and-combining-rules)).
-
-1. The result does not depend on policy order or duplicates.
-2. Adding a forbid never turns a refusal into a permit.
-3. No error, timeout, limit or missing fact ever produces a permit.
-4. An empty policy set refuses everything.
-5. The optimized evaluator agrees with a naive reference evaluator.
-
-## Why deny wins
-
-| Strategy | Consequence | Verdict |
-|---|---|---|
-| **Deny overrides** | Order-free; a prohibition is a promise. An emergency cannot bypass a forbid unless that forbid names the exception | **Proposed** |
-| Permit overrides | One careless grant defeats every prohibition | Rejected |
-| Priority or first match | Meaning depends on position; inserting a rule changes others | Rejected |
-| Most specific wins | "Specific" is undefined when a role, a relationship and an attribute all match | Rejected |
-
-Two results of this choice:
-
-- **Policy priority is not offered**, although the brief lists it. An exception is written into the forbid with `unless`.
-- **Break-glass access cannot silently beat a forbid.** A forbid that should yield says `unless { context.breakGlass }`. One that should never yield does not.
-
-**Difference from Cedar.** Cedar skips a policy that fails to evaluate, so a broken forbid can end in Allow. This was reproduced in [EXP-01](../experiments/README.md#exp-01-policy-engines). Aegis follows the XACML rule instead: a failing forbid makes the result indeterminate, and indeterminate refuses.
-
-## Inheritance across objects
-
-Each object type declares its relationships and which ones inherit through `parent`. Example: `folder.viewer` inherits to documents inside it, `folder.owner` does not. This declaration lives in the tenant's schema and is versioned with the policies. Only union along `parent` is offered. Intersection and exclusion belong in policies, because relationship engines have had repeated errors where those meet caching and reverse lookup ([R2 §6–7](research/notes/R2-authorization-engines.md)).
-
-## Levels of granularity
-
-| Level | How |
+| If | Then |
 |---|---|
-| Application, API, service, endpoint, function | Action and resource type |
-| Record, business operation | Resource instance plus business state in context |
-| Subset of data | List query (below) |
-| Field | Obligation `mask_fields`, applied by the application |
+| a forbid is true | **deny** `forbidden` |
+| a limit was exceeded while loading | **indeterminate** `limit_exceeded` |
+| a forbid failed | **indeterminate** `policy_error` |
+| a permit is true | go on with 5 |
+| a permit failed | **indeterminate** `policy_error` |
+| otherwise | **deny** `no_match` |
 
-**List queries.** Find candidate objects from relationships, then run the normal check on each. Slower than a dedicated reverse index, but it cannot disagree with the check. An incomplete candidate list is reported as incomplete, never as complete.
+5. The obligations of **all** permits that applied are combined, the strictest of each kind. Aegis checks those
+   that it can; if one is not met the answer is **deny**, with `required` naming it. If the caller does
+   not carry out one of the others: **deny** `unsupported_obligation`.
+6. **Allow**, with the remaining obligations.
+
+Only `allow` has `allowed: true`. *Indeterminate* also refuses, with its own reason, so that people can
+tell "no" from "could not tell".
+
+| Property | Test |
+|---|---|
+| Neither the order of policies nor that of obligations matters | `TestEngineAgreesWithReference`, `TestCombineObligationsIsOrderFree` |
+| No error, limit, timeout or missing fact becomes a permit | `TestLimitsAndFailuresRefuse`, `TestFailingForbidRefuses` |
+| A second, naive evaluator gives the same answers on random worlds | `TestEngineAgreesWithReference`, `TestDatabaseAgreesWithReference` |
+
+### Why deny wins
+
+| Way to combine | Consequence |
+|---|---|
+| **Deny overrides** (chosen) | The order does not matter, and a prohibition is a promise |
+| Permit overrides | One careless grant defeats every prohibition |
+| Priority, or first match | Meaning depends on position; inserting a rule changes others |
+| Most specific wins | "Specific" is undefined when a role, a relationship and an attribute all match |
+
+**This is stricter than Cedar.** Cedar skips a policy that fails, so a broken forbid can end in Allow; that
+was reproduced in [EXP-01](../experiments/README.md#exp-01-policy-engines). In Aegis a failing forbid refuses.
+
+**No priorities.** An exception is written into the forbid with `unless`. Emergency access cannot beat a
+forbid that does not name it: `unless { context.sys.emergency }`.
 
 ## Obligations
 
-An obligation is something the application must do for the permit to hold: mask fields, reauthenticate, get approval, write an audit entry, limit an export.
-
-- They come from **all** permits that applied, sorted, so the set does not depend on evaluation order.
-- The caller states which kinds it supports. If a required one is missing, the answer is a refusal. This follows the AuthZEN obligations draft.
-- **Aegis cannot know whether an obligation was carried out** and never claims so. Audit records say "obligation returned".
-- 1.0 ships the contract and two kinds: `reauthenticate` and `mask_fields`.
-
-## Delegation (after 1.0)
-
-A delegation says: B may use part of A's authority until a time.
-
-```
-effective(B on behalf of A) = grant(A→B) ∩ A's permission now
-```
-
-- Checked **at decision time**, so B loses access when A does. Kubernetes and Grafana check only when the grant is written.
-- In a chain, every delegator must still hold the permission. Chain length is limited; re-delegation is off unless allowed.
-- Delegated authority can never include the right to manage delegations unless granted explicitly.
-- The decision and audit record name both the actor and the person represented.
-- Administrative delegation uses the same rule: an administrator can assign only roles whose permissions they hold.
-- Emergency access is a time-limited role with a required reason, immediate notification and later review.
-
-## Separation of duties
-
-| Form | When checked | Release |
+| Kind | Who checks it | Meaning |
 |---|---|---|
-| Static: two roles never held together | In the assignment transaction, over nested groups | 2.0 |
-| Dynamic: the submitter cannot approve | In a forbid policy using facts from the request | 1.0 (just a policy) |
-| Two-person and multi-stage approval | Approval records, counted by policy | 2.0 |
+| `require_aal N` | Aegis | The session needs level N; otherwise `step_up_required` |
+| `reauthenticate SECONDS` | Aegis | The last sign-in must be that recent. Without a session it never is |
+| `require_approval N` | Aegis | N other people approved this action on this object, in Aegis |
+| `audit` | Aegis | The permit is recorded in the audit log in the same transaction, or there is no permit |
+| `mask_fields A,B`, `limit_fields A,B` | Application | Hide these fields, or show only these |
+| `no_export`, `rate N/SECONDS`, `expires_in SECONDS` | Application | As named |
+| `x_...` | Application | Your own |
 
-The static check must run under serializable isolation or a lock. At default isolation PostgreSQL let two concurrent changes each pass the check and jointly break the rule in 30 of 30 attempts ([EXP-03](../experiments/README.md#exp-03-database-guarantees)).
+Aegis cannot see whether an application carries out its part. The caller names the kinds it supports, and
+an unnamed one turns the permit into a refusal.
 
-## Explanation
+## Roles and administration
 
-Each decision can return: the result and reason code; determining policies and their version; the relationship path used; the missing facts for a refusal, where they can be stated; delegation chain; revision and time.
+A role lists permissions `application.type:action`, with `*` as wildcard, and may include other roles. Aegis's
+own administration goes through the same engine, on the built-in types `tenant`, `application`, `group` and
+`user`. Built-in roles: `owner`, `admin`, `user_admin`, `auditor`, `app_admin`, `app_user`, `approver`,
+`group_admin`.
 
-Explanations can leak data ("denied because the document is under legal hold"). Applications get reason codes. The full explanation requires a separate permission.
+- Nobody can give what they do not hold (`TestNoEscalation`, `TestApplicationAdminCannotEscalate`).
+- The last owner stays, also when two owners remove each other at once (`TestLastOwnerStays`).
+- Separation of duties limits how many of a set of roles one person holds, through groups too, and
+  holds under parallel changes (`TestSeparationOfDutiesUnderConcurrency`).
+- The role `owner` includes `*:*`, so it also reaches the data of applications. Use `admin` for people who
+  only manage Aegis.
 
-## Preview and access analysis
+## Delegation
 
-**Preview** evaluates a draft policy version beside the active one over:
+A delegation lets B, or the holder of a capability token, use part of A's authority.
 
-1. scenarios saved with the policy (these are also its regression tests);
-2. recorded decisions, where the input was recorded.
+```
+allowed(B for A) = the delegation covers it, and A may do it now
+```
 
-It reports newly granted and newly removed access. It is a sample, not a proof, and must say how many requests it covered. Replay without the recorded input would use today's attributes, so such records are excluded and counted.
+It is checked at the time of the decision, along the whole chain (at most 5), so B loses access when A does
+(`TestDelegation`). Management of Aegis cannot be delegated. The audit log and `context.sys.delegated` tell that
+a delegation was used.
 
-**Access questions in 1.0:** who can do X to this object; what can this principal do; which path grants it.
-**Later:** unused roles, redundant grants, unreachable policies. These are suggestions with their evidence. Nothing changes automatically.
+## Lists
+
+`list-objects` collects candidates from relationships and roles, and then runs the ordinary check on each,
+so a list never shows more than a check allows (`TestDatabaseAgreesWithReference`). The answer works as a filter for
+the application's own query: all objects of the type, or those inside certain containers (`under`), or certain
+`ids`, minus `except`. What depends on attributes that only the application has is listed apart as
+`conditional`: check it again with the attributes. Above 5000 candidates `complete` is `false`.
+
+`list-subjects` answers who may do something to one object, and names policies that may let in others.
+
+## Versions
+
+draft → in review → active → retired. A version is frozen when it is submitted. If the application asks for it,
+someone other than the author must approve (`TestPolicyLifecycle`). Publishing and rolling back take effect for
+the next decision. `impact` answers recorded questions with the new version and lists what would change; it is a
+sample and says how many questions it covered (`TestPreviewReportsChangedAnswers`).
 
 ## Consistency
 
-| Mode | Guarantee | Cost |
+| Way of asking | Guarantee | Stale data |
 |---|---|---|
-| Default | Evaluated on the primary database, in one snapshot. A committed revoke is seen by the next check | One query |
-| `min_revision` | At least as new as the given revision, or refused | None on the primary |
-| Remote evaluator (after 1.0) | May be stale by at most the configured maximum age; refuses beyond it. With `min_revision`, never older than asked | Availability during partitions |
+| The server | Decided on the primary database in one snapshot. A committed change is seen by the next check (`TestRevokedAccessIsGoneAtOnce`) | None |
+| With `min_revision` | At least as new as that revision, or refused as `stale` | None |
+| The [agent](deployment.md#the-agent) | At most `AEGIS_AGENT_MAX_AGE` old, normally under a second; refuses beyond it (`TestReplicaFollows`, `TestAgent`) | **Access that was taken away can last until the maximum age while the server cannot be reached** |
+| Roles inside an access token | A snapshot from when the token was made | **Up to the life of the token.** Off by default |
+| An access token checked by its signature | Nothing after it was issued | **A session that ended or a person who was suspended is not noticed until it expires**, 5 minutes by default. Introspection and `check` notice at once |
 
-A revision token contains tenant, restore epoch and counter. The epoch changes after a restore, because the counter would otherwise repeat for different data.
-
-**Remote evaluation is not equivalent to central evaluation.** It trades revocation delay for latency and survival during an outage. Operations that cannot tolerate the delay must ask the center or pass `min_revision`.
+Every answer about authorization carries a revision, and every change returns it as `X-Authz-Revision`. Pass it as
+`min_revision` when the next check may go to an agent. A restore from backup changes the epoch in it, so old
+revisions never match.
 
 ## When something fails
 
-| Situation | Aegis answers | The application should |
+| Situation | Answer | The application should |
 |---|---|---|
-| Rule, schema or data error | Refuse, `indeterminate` | Refuse, show "try again" |
-| Database unreachable | HTTP 503, no decision | **Refuse.** Treat no answer as no |
-| Timeout | 503 | Refuse. Never cache |
-| Remote evaluator past maximum age | Refuse, `stale` | Refuse, or call the center |
-| Limit exceeded | Refuse, `indeterminate` | Report to the administrator |
+| Rule, input or data error | Refusal, `indeterminate` | Refuse; report it |
+| Database or server unreachable | 503 or no answer | **Refuse.** No answer is a no |
+| The agent is too old | Refusal, `stale` or `center_unreachable` | Refuse |
 
-Failing open is an application decision. Aegis documents it only for low-risk reads, requires it to be written per operation, and never offers it as a client default.
+The client libraries behave like this by themselves. Failing open is a choice that only the application can make,
+for a single harmless read, in its own code; Aegis offers no switch for it.
+
+## Limits
+
+10000 memberships per person, 100 ancestors per object, 5 levels of delegation, 200 questions per check, 20
+parents in a request, 1000 relationships per change, 5000 candidates per list. Beyond a limit the answer is a
+refusal, or says that it is incomplete; it is never silently shortened.

@@ -1,168 +1,156 @@
-# Architecture proposal
+# Architecture
 
-Nothing here is built or approved. Each statement carries a label:
-
-- **[R]** confirmed requirement, from the owner's brief or later instruction
-- **[A]** assumption
-- **[O]** open option
-- **[P]** proposed decision, with its ADR
-
-## 1. System context
+## The whole
 
 ```
- Browser ──sign in──►┌───────────────────────────┐
-                     │          Aegis            │──► upstream OIDC provider (optional)
- Application ─OIDC──►│  one Go program, 1..n     │──► SMTP
- Application ─check─►│  identical instances      │──► webhooks (later)
- Admin / CLI ─REST──►└────────────┬──────────────┘
-                                  │ one connection pool, TLS
-                          ┌───────▼────────┐      wrapping key (file, environment;
-                          │ PostgreSQL 18+ │      key service later) is NOT in here
-                          └────────────────┘
+ Browser ──sign in──────►┌────────────────────────────┐──► identity providers: OpenID Connect, GitHub, LDAP
+ Application ──OIDC─────►│  aegis serve               │──► SMTP, SMS gateway, webhooks
+ Application ──check────►│  one Go program,           │
+ Directory ────SCIM─────►│  1..n identical instances  │◄── aegis-saml ──► SAML providers and applications
+ Console, CLI ─REST─────►└─────────────┬──────────────┘
+                                       │ one connection pool            master keys: environment or file,
+                              ┌────────▼────────┐                       NOT in the database
+                              │ PostgreSQL 18+  │
+                              └─────────────────┘
+ Application ──check──► aegis agent ──signed copy of the state, by long poll──► aegis serve
  Application ──► its own database. Aegis never connects to it.
 ```
 
-- [R] Aegis is an outside service. Applications keep their database, ORM, language and structure.
-- [R] One implementation language, chosen from Rust, Go or Java. [P] Go (ADR-002).
-- [P] Modular monolith: one program, one database, no broker, no cache server (ADR-004, 009, 010).
-- [A] A typical installation has under 100 tenants, 100,000 users and 1 million tuples.
+- Aegis stands beside applications. They keep their database, ORM, language and structure, and use standard
+  protocols or a small REST API.
+- A modular monolith: one program and one database; no broker, no cache server
+  ([ADR-004](adr/004-postgresql-single-store.md), [009](adr/009-central-decisions-first.md),
+  [010](adr/010-outbox-without-broker.md)). Two parts can run apart: the [agent](#the-agent), for
+  decisions beside the application, and the SAML bridge, because SAML parsers have a bad history
+  ([ADR-019](adr/019-saml-in-a-separate-program.md)).
+- One implementation language, Go ([ADR-002](adr/002-language-go.md)). Client libraries exist in the languages of
+  the applications.
 
-## 2. Components
+## Packages
 
-| Module | Owns | May call |
-|---|---|---|
-| `directory` | Tenants, organizations, users, groups, service accounts | `store` |
-| `authn` | Passwords, passkeys, TOTP, recovery, throttling, upstream sign-in | `directory`, `session` |
-| `session` | Sessions, assurance level | `store` |
-| `oidc` | Clients, codes, tokens, consent, protocol endpoints | `session`, `directory`, `keys` |
-| `authz` | Tuples, schema, policies, decision, explanation, preview | `directory` (read), `store` |
-| `keys` | Signing keys, wrapping, rotation | `store` |
-| `audit` | Audit records, chain, export | `store` |
-| `store` | Transactions, tenant setting, queries | PostgreSQL |
-| `api`, `web`, CLI | REST, administration pages, commands | all of the above |
-
-Rules:
-
-- [R] `authn` and `authz` do not call each other. Aegis's own administration is authorized through `authz`, called from `api`.
-- [P] These are packages in one Go module, not services. Interfaces exist only at three seams with a real second implementation: key wrapping, mail, and the clock in tests.
-- [P] `store` functions take a tenant as a required argument. There is no query function without one, except in platform administration, which is a separate type.
-
-## 3. Authentication
-
-- [P] Sign-in is a state machine kept on the server. A half-finished sign-in is a different type from a session and cannot be used as one.
-- [P] Sign-in pages are HTML from the server, working without JavaScript except passkeys (ADR-014).
-- [P] Upstream identities are keyed by connection, issuer and subject. Linking needs a signed-in session.
-- [P] Protocol messages come from a library behind `oidc`; storage, consent, tenants and policy are Aegis's own (ADR-012).
-
-## 4. Authorization
-
-```
-check(q) ─► one read transaction (repeatable read) ─► tuples + attributes + policy version
-                                                         │ bounded recursive query
-                                                         ▼
-                                       typed entities ─► schema check ─► cedar-go ─► strict combiner
-                                                                                        │
-                                              decision, reasons, obligations, revision ◄┘
-```
-
-- [P] The formal rules are in [authorization-model.md](authorization-model.md).
-- [P] Entities are built through typed Go calls from Aegis's own rows. JSON from outside never reaches the engine's entity parser, which had bypass advisories in October 2026.
-- [R] Applications send business attributes with the request. [A] They are trusted because the calling client is authenticated. Aegis records them as "stated by client X", not as facts.
-
-## 5. Storage
-
-- [P] One PostgreSQL database, version 18 or newer. Relational rows are the truth; the audit record is written in the same transaction (ADR-004).
-- [P] Two database roles: an owner for upgrades, and a runtime role without ownership.
-
-| Data | Consistency needed | Note |
-|---|---|---|
-| Codes, refresh tokens, TOTP steps, recovery codes | Consumed at most once | Conditional `UPDATE`, never read-then-write |
-| Last administrator, separation of duties | No write skew | Serializable, with bounded retry |
-| Tuples, roles, policies | One snapshot per decision | Revision counter per tenant |
-| Sessions | Revocation seen immediately | "Last seen" written at most once a minute |
-| Audit | Same transaction as the change | Monthly partitions; chain sealed in batches |
-| Keys | Published before use | Private part encrypted; tenant and record ID bound into the encryption |
-
-Backup: base backup plus WAL archiving. The wrapping key is backed up separately. A restore raises the epoch.
-
-## 6. Tenants
-
-- [P] Two levels (ADR-011). A **tenant** is the security boundary: own users, issuer, keys, policies and audit. An **organization** is a group of members inside a tenant, used for B2B customers.
-- [P] Issuer: `https://<host>/t/<tenant>` or the tenant's own domain. The tenant comes only from the URL or the authenticated caller, never from a header.
-- [P] All tenants share the schema. A customer who needs hard separation runs a second installation.
-- [A] Departments and teams are nested groups. No further hierarchy type.
-
-## 7. Applications and clients
-
-- [P] An **application** groups one or more OAuth clients (web, mobile, service), its resource types, schema and policies.
-- [R] Applications in one tenant share users and keep separate authorization. A policy names its application; a client can ask only about its own application.
-- [P] Development, test and production are separate tenants.
-
-## 8. Distributed deployment
-
-| Stage | What | Status |
-|---|---|---|
-| 1.0 | Central decisions. Any number of identical instances against one primary | [P] ADR-009 |
-| 2.0 | Remote evaluator: the same binary beside the application, pulling signed bundles by long poll, with a maximum age | [O] Build only if a user measures a need |
-| Not planned | Active/active regions; decisions from read replicas | Replicas lag silently |
-
-- [P] Every authorization write returns a revision token from the first release.
-- [P] No decision is cached between requests in 1.0.
-- The guarantees and failure behaviour are in the [model](authorization-model.md#consistency).
-
-**Roles of the parts.** Administration point: `api` and `web`. Decision point: `authz`. Information point: Aegis's directory plus attributes the application sends. **Enforcement point: always the application.**
-
-## 9. API
-
-- [P] Management: REST and JSON under `/api/v1`, described by OpenAPI, which the build checks against the code (ADR-008).
-- [P] Decisions: AuthZEN 1.0, plus a native endpoint for explanation, revision and preview.
-- [P] Protocol endpoints per tenant issuer: authorize, token, JWKS, discovery, UserInfo, introspection, revocation, sign-out.
-- [P] Page cursors are authenticated. Forged ones led to SQL injection in three Ory products.
-- [P] Within `/v1`, only additions. Removal needs `/v2` and at least one release with both.
-
-## 10. SDKs and integration
-
-- [P] Sign-in needs no Aegis SDK; standard OIDC libraries work. Aegis supplies tested examples.
-- [P] First-party code stays in one language: the server, CLI, Go decision client and, later, the remote evaluator. Clients for other languages are **generated** from OpenAPI and published only when somebody asks.
-- [P] Every client refuses on error by default.
-
-| Kind of application | Integration |
+| Package | Owns |
 |---|---|
-| Web app, SPA with a backend | OIDC code flow |
-| Browser-only SPA | OIDC with PKCE, public client; a backend is recommended |
-| API | Validate the token, then call the decision API |
-| Command line | OIDC with loopback redirect; device flow later |
-| Background job, service | Client credentials with a private key |
-| Serverless | Same as API; expect one network call per check |
-| Legacy application behind a proxy | Proxy that speaks OIDC in front of it |
+| `cmd/aegis` | The command line: server, agent, operator commands, client for people and scripts |
+| `cmd/aegis-saml` | The SAML bridge. Talks to Aegis only over OpenID Connect |
+| `internal/server` | Configuration, listeners, finding the tenant of a request, limits, headers, metrics |
+| `internal/web` | Sign-in pages and the console. The console uses only the public API |
+| `internal/api` | REST API, SCIM, AuthZEN. One table of routes with the permission of each; OpenAPI is made from it |
+| `internal/oauth` | OAuth and OpenID Connect endpoints, clients, tokens |
+| `internal/authn` | Passwords, passkeys, codes, recovery, throttling, the sign-in flow, risk |
+| `internal/federation` | People from other providers and directories |
+| `internal/session` | Sessions |
+| `internal/directory` | Users, groups, service accounts |
+| `internal/authz` | Relationships, roles, models, policies, decisions, lists, delegation, copies for agents |
+| `internal/governance` | Requests, approvals, emergency access, reviews, analysis |
+| `internal/agent` | The program beside the application |
+| `internal/keys`, `internal/secret` | Signing keys; encryption at rest; random values and their hashes |
+| `internal/audit` | Audit events, hash chain, checkpoints |
+| `internal/ops` | Background work, delivery, export and import, restoring |
+| `internal/tenant`, `internal/mail`, `internal/safehttp`, `internal/db` | Tenants and settings; messages; guarded outgoing requests; transactions, migrations |
 
-## 11. Audit
+Rules that hold the parts apart:
 
-- [P] Append-only table; the runtime role may only insert and read.
-- [P] Records use opaque subject IDs. Names, emails and IP addresses live in an erasable table.
-- [P] One hash chain per tenant over salted commitments, sealed in batches, with signed checkpoints that an operator exports. Until a batch is sealed there is a short window without tamper evidence, and the documentation says so.
+- `authn` and `authz` do not call each other's decisions. `authn` establishes who somebody is and how surely;
+  `authz` receives that as part of the question. Administration of Aegis is authorized through `authz` like
+  everything else. An application can use either half alone.
+- The database is reached only through `db.InTenant` and its siblings, which set the tenant for row-level
+  security. `TestEveryQueryNamesTheTenant` reads the source and fails if a query on a tenant's table does not name
+  the tenant.
+- `aegis-saml` shares only the client library and the helpers for random values. It has no database, and reaches Aegis only as a client does.
 
-## 12. Security
+## A request
 
-- [P] Trust boundaries, threats and controls: [threat-model.md](threat-model.md).
-- [P] Go standard-library cryptography. No own cryptographic code.
-- [P] No scripts, templates or HTML supplied by tenants on the issuer's origin. Branding is a logo and colours.
+1. `internal/server` finds the tenant from the host name or the path `/t/{slug}`; nothing else counts. An address
+   of the caller is believed from `X-Forwarded-For` only if a listed proxy sent it.
+2. The sign-in pages, protocol endpoints and API authenticate the caller in their own way: cookie, client
+   authentication, access or API token.
+3. One transaction reads the caller's rights, does the work, writes the audit event and the messages to send, and
+   raises the tenant's revision. They commit together or not at all.
+4. Mail, SMS and webhooks leave from the outbox afterwards, so a slow receiver never holds up a request.
 
-## 13. Technology summary
+## Authentication
 
-| Part | Proposal | Main alternatives | ADR |
-|---|---|---|---|
-| Language | Go | Rust, Java | 002 |
-| HTTP | `net/http` | chi, echo, axum, Spring Boot | 003 |
-| Database | PostgreSQL 18+ with pgx | MySQL, MariaDB, SQLite, CockroachDB | 004 |
-| Policy engine and language | cedar-go, Cedar | OPA, Casbin, OpenFGA, SpiceDB, own | 005 |
-| Relationships | SQL tuples, recursive query | Graph database, OpenFGA | 006 |
-| Protocol library | zitadel/oidc, to be confirmed by a test | go-oidc, own | 012 |
-| Pages | Go templates, little own JavaScript | React, Vue, htmx | 014 |
+A sign-in is a state machine kept in the database (`login_flows`), 15 minutes at most. It collects factors,
+applies the tenant's rules and the risk score, and ends in exactly one session. A half-finished sign-in is a
+different thing from a session and cannot be used as one (`TestOneFlowOneSession`). OAuth requests wait in the
+database meanwhile, so nothing about them can be changed in the browser. Pages come from the server; the console
+is a small application of plain JavaScript modules without a build step
+([ADR-021](adr/021-console-as-static-modules.md)).
 
-## Open options
+Details: [security](security.md), [protocols](compatibility.md).
 
-1. Protocol library: decided by a conformance run early in Phase 1 (ADR-012).
-2. Whether a remote evaluator is ever needed.
-3. Tenant domains: path only in 1.0, or own domains too. This must be fixed before the first passkey, because passkeys are tied to the domain.
-4. Product name and licence (owner decisions).
+## Authorization
+
+```
+check ─► one transaction, one snapshot ─► relationships, roles, attributes, active version
+                                                      │ bounded recursive query
+                                                      ▼
+                    typed Cedar entities ─► schema check ─► cedar-go ─► strict combiner ─► obligations ─► answer
+```
+
+The exact rules are in the [authorization model](authorization-model.md). Compiled versions are kept in memory:
+they never change, so there is nothing to invalidate. **No fact and no decision is cached.** That costs a query
+per check ([performance](performance.md)) and buys the statement that a committed change is seen by the next check.
+
+In the usual terms: administration point: the API and console. Decision point: `internal/authz`, in the server or the
+agent. Information point: the directory, plus what the application states. **The enforcement point is always the
+application.**
+
+## The agent
+
+`aegis agent` holds a signed copy of what one application needs, follows the changes by long poll, and runs the same
+decision function as the server. `TestReplicaFollows` compares both on random worlds. It answers in microseconds
+and keeps answering while the server is away, up to a maximum age; the price is that access taken away can last that
+long during an outage ([consistency](authorization-model.md#consistency), [ADR-020](adr/020-agent-with-signed-copies.md)).
+
+## Data
+
+Relational rows are the truth; there is no event sourcing. The change log exists only to feed agents and is cut after
+7 days.
+
+| Data | What it needs | How |
+|---|---|---|
+| Codes, refresh tokens, one-time codes, links, assertions | At most one use | One conditional `UPDATE` or `INSERT … ON CONFLICT`; never read, then write |
+| Last owner, separation of duties, throttling | No race between two transactions | Lock on the tenant's row, or one statement that counts |
+| Relationships, roles, versions | One snapshot per decision | Repeatable read, one connection |
+| Sessions, tokens | End at once | Looked up on every use; self-contained access tokens excepted |
+| Audit | Same transaction as the change | Rows are only added; sealed in a chain by a job |
+| Signing keys, secrets | Useless without the master key | AES-256-GCM, bound to tenant, purpose and record |
+
+Every table of a tenant has the tenant in its primary key, unique constraints and foreign keys
+(`TestTenantInEveryKey`), and row-level security as a second barrier (`TestRowSecurity`). The server's database role
+does not own the tables, and refuses to start if it does (`TestOpenRefusesPrivilegedRole`).
+
+## Several instances
+
+All instances are the same and keep nothing that another one needs. Put as many as you like behind a load balancer,
+without sticky sessions. Background work runs on one of them at a time, held by a lock in the database; if that one
+dies, another takes over. The database is the one part whose failure stops everything: run it with a standby and
+automatic failover, which PostgreSQL offers and Aegis does not add to. Agents bridge an outage for decisions, not for
+sign-in.
+
+Several active regions, and decisions from read replicas, are not supported: replicas lag without saying so.
+
+## Tenants
+
+A tenant is the boundary: own users, issuer, signing keys, policies, settings and audit log. An organization is a kind
+of group inside a tenant, for the customers of a B2B product ([ADR-011](adr/011-tenants-and-organizations.md)). The
+issuer is `https://host/t/{slug}` or a host name of the tenant, after proof by DNS. Test and production are separate
+tenants. Whoever needs separate databases runs separate installations, and can move a tenant with
+[export and import](operations.md#moving-a-tenant).
+
+The tenant `system` administers the platform: it can create, suspend and list tenants, and cannot see into them.
+
+## Technology
+
+| Part | Choice | Decision |
+|---|---|---|
+| Language, HTTP | Go 1.27, `net/http` | [002](adr/002-language-go.md), [003](adr/003-http-standard-library.md) |
+| Database | PostgreSQL 18+ through `pgx` | [004](adr/004-postgresql-single-store.md) |
+| Policies | Cedar through `cedar-go` | [005](adr/005-cedar-policy-engine.md) |
+| Signatures, encryption of tokens | `go-jose` and the standard library | [013](adr/013-keys-and-cryptography.md), [016](adr/016-own-protocol-endpoints.md) |
+| Passkeys | `go-webauthn` | [022](adr/022-sign-in-methods-and-assurance.md) |
+| LDAP; SAML | `go-ldap`; `crewjam/saml` in its own program | [019](adr/019-saml-in-a-separate-program.md) |
+
+Fourteen direct dependencies, three of them only for tests. Licences are collected by
+[`scripts/licenses.sh`](../scripts/licenses.sh) and shipped with every release.

@@ -1,6 +1,6 @@
 # ADR-010: Publish changes through a database outbox, without a message broker
 
-- Status: **Proposed — awaiting approval.** Depends on ADR-004.
+- Status: **Accepted.** Depends on ADR-004.
 - Date: 2026-12-29
 
 **Problem.** How do webhooks and later remote evaluators learn of changes?
@@ -18,3 +18,5 @@
 **Consequences.** Large imports run in batches. Long transactions in one tenant hold up its other authorization writes, so they have a time limit.
 
 **Revisit when** many remote evaluators make polling costly.
+
+**As built (2026-12-29).** Mail, SMS and webhooks leave from one outbox, at least once, 12 attempts over about two days.

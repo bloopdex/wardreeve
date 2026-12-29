@@ -1,5 +1,9 @@
 # Phase 0 report
 
+> **Historical.** This is what was known and recommended before anything was built. On 2026-12-29 the
+> owner decided to build the complete platform ([ADR-017](../adr/017-complete-platform.md)). The current
+> state is in the [handoff](HANDOFF.md).
+
 - Date: 2026-12-29. **Phase 0 is finished. Work has stopped and waits for the owner's approval.**
 - Labels: **[E]** supported by a linked source or a measurement, **[J]** my judgement, **[A]** assumption not verified.
 

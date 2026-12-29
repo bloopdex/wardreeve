@@ -1,6 +1,6 @@
 # ADR-007: A denial wins, and an error is never a permit
 
-- Status: **Proposed — awaiting approval.**
+- Status: **Accepted.**
 - Date: 2026-12-29
 
 **Problem.** How are several matching rules combined, and what happens when a rule cannot be evaluated?
@@ -18,3 +18,5 @@
 **Consequences.** No priorities. Exceptions, including emergency access, are written into the denial. Applications must handle "could not decide". A policy from another Cedar system may refuse here where it allowed there; this is documented.
 
 **Revisit when** a real policy needs finer combination. "An error is not a permit" is not up for revision.
+
+**As built (2026-12-29).** Extended by [ADR-018](018-obligations-aegis-can-settle.md).

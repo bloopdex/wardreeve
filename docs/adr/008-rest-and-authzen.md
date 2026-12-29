@@ -1,6 +1,6 @@
 # ADR-008: REST with OpenAPI for management, AuthZEN for decisions
 
-- Status: **Proposed — awaiting approval.**
+- Status: **Accepted.**
 - Date: 2026-12-29
 
 **Problem.** Which protocols do applications and administrators use?
@@ -20,3 +20,5 @@
 **Consequences.** Unknown always maps to `decision: false` with a reason.
 
 **Revisit when** a user measures the protocol as the bottleneck.
+
+**As built (2026-12-29).** The OpenAPI description is made from the table of routes, so it cannot differ. AuthZEN passes the certification scenario of the OpenID suite. The client libraries are written by hand, not generated: they share one set of about 70 test cases, and generated ones would not refuse on error by themselves.

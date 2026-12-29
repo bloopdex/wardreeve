@@ -1,6 +1,6 @@
 # ADR-003: Use Go's standard HTTP server without a framework
 
-- Status: **Proposed — awaiting approval.** Depends on ADR-002.
+- Status: **Accepted.** Depends on ADR-002.
 - Date: 2026-12-29
 
 **Problem.** Aegis needs routing, middleware, TLS, HTTP/2, timeouts and testing. Does that require a framework?
@@ -29,3 +29,5 @@ If ADR-002 is rejected: axum for Rust, Spring Boot for Java ([R4, Task B](../res
 **Consequences.** One place builds the middleware chain. A test lists all routes and fails if one has no permission and no two-tenant test (TN-02).
 
 **Revisit when** the helpers start to look like a framework; then adopt chi.
+
+**As built (2026-12-29).** `net/http` with its own router, two listeners and no framework.

@@ -14,6 +14,7 @@ import (
 // openapi describes the routes (API-01). It is made from the same table and types that serve them.
 func (s *Server) openapi() map[string]any {
 	g := &schemas{defs: map[string]any{}, names: map[reflect.Type]string{}}
+	g.define(reflect.TypeFor[Problem]()) // first, so that it gets the name
 	paths := map[string]any{}
 	for i := range s.routes {
 		rt := &s.routes[i]
@@ -90,7 +91,7 @@ type schemas struct {
 }
 
 func (g *schemas) responses(rt *Route) map[string]any {
-	problem := map[string]any{"description": "Refused or failed", "content": map[string]any{"application/problem+json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/Problem"}}}}
+	problem := map[string]any{"description": "Refused or failed", "content": map[string]any{"application/problem+json": map[string]any{"schema": g.of(reflect.TypeFor[Problem]())}}}
 	status := "200"
 	if rt.Created {
 		status = "201"

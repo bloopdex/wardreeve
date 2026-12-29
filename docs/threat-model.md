@@ -1,173 +1,137 @@
-# Initial threat model
+# Threat model
 
-- Status: Phase 0 draft of a design. No control below exists yet; each names the requirement that must implement and test it.
-- Real cases and links for every class: [R3 §13](research/notes/R3-standards-security.md) and [R5 §2.7, §4.5](research/notes/R5-storage-distributed.md).
+What could go wrong, what is done about it, and the test that fails if it is no longer done. The names of the
+tests are checked by `TestDocuments`. Real cases behind the threats:
+[notes on standards, §13](research/notes/R3-standards-security.md), [notes on storage, §2.7 and §4.5](research/notes/R5-storage-distributed.md).
 
-## Assets, most valuable first
+**Nobody outside the project has reviewed this.** A test proves that one attack fails, not that there is no other.
 
-1. Tenant signing keys and the wrapping key: with them, anyone can be anyone.
-2. Administrator accounts and the policies they publish.
-3. The correctness of decisions and of tenant separation.
+## What is worth protecting, most valuable first
+
+1. Signing keys and the master key: with them, anyone can be anyone.
+2. Administrators and the policies that they publish.
+3. The correctness of decisions, and the separation of tenants.
 4. Credentials, sessions and tokens.
-5. The audit trail.
+5. The audit log.
 6. Personal data.
 
-## Trust boundaries
+## Boundaries
 
 ```
- INTERNET                    │ B1            AEGIS PROCESS             │ B3
- browser, attacker, bots ────┼─► sign-in, OIDC  ─┐                     │
- applications (clients) ─────┼─► decision API   ─┼─► tenant context ───┼─► PostgreSQL
- tenant administrators ──────┼─► admin API      ─┘   B2: every tenant  │    (row security as
+ INTERNET                    │ B1            AEGIS                     │ B3
+ browsers, attackers, bots ──┼─► sign-in, OAuth ─┐                     │
+ applications (clients) ─────┼─► decision API   ─┼─► tenant ───────────┼─► PostgreSQL
+ tenant administrators ──────┼─► admin API, SCIM ┘   B2: every tenant  │    (row security as
                              │                       is hostile to     │     second barrier)
- upstream provider, ◄────────┼── guarded client      every other       │
- webhooks, JWKS        B4    │                                         │ B5
-                             │                      wrapping key ◄─────┼── operator, host, backups
+ providers, webhooks, ◄──────┼── guarded client      every other       │
+ gateways, JWKS        B4    │                                         │ B5
+                             │                       master key ◄──────┼── operator, host, backups
+ agent beside an application ┼─► signed copy of one application's state (B6)
+ aegis-saml ─────────────────┼─► a client and a provider like any other (B7)
 ```
 
 | Boundary | Not trusted |
 |---|---|
 | B1 network | Every request, header and forwarded address |
-| B2 between tenants | A tenant administrator is an attacker as far as other tenants are concerned |
-| B3 database | A leaked dump must not reveal passwords, tokens or keys |
-| B4 outgoing | URLs chosen by tenants; tokens and claims from other providers |
-| B5 operator | Trusted to run the system. **Not** defended against, except that exported checkpoints reveal audit rewriting |
+| B2 between tenants | The administrator of a tenant is an attacker of the others |
+| B3 database | A stolen copy must not give passwords, tokens or keys |
+| B4 outgoing | Addresses chosen by tenants; tokens and claims from others |
+| B5 operator | Trusted. **Not** defended against, except that a checkpoint kept elsewhere reveals a rewritten audit log |
+| B6 agent | The network between agent and server; the machine of the agent is as trusted as the application |
+| B7 bridge | Trusted for the people of its own connections only |
 
 ## Assumptions
 
-- TLS is terminated correctly, by Aegis or by a listed proxy.
-- The operating system, PostgreSQL superuser and wrapping-key holder are trusted.
-- Client applications protect their keys and **enforce the decisions they receive**.
-- Attributes sent by an authenticated client are true. A lying client can only harm its own application.
-- Time is synchronized within 60 seconds.
+- TLS ends in Aegis or in a listed proxy. The operating system, the database superuser and the holder of the master key are trusted.
+- Applications protect their keys, **enforce the answers**, and send true attributes. One that lies harms only itself.
+- Clocks agree within 30 seconds between agents, applications and server.
 
-## Attack surface
+## Signing in
 
-| Surface | Reachable by | Main risk | Release |
+| # | Threat | What is done | Test |
 |---|---|---|---|
-| Sign-in, registration, recovery | Anyone | Account takeover, resource exhaustion | 1.0 |
-| Authorize, token, sign-out | Anyone | Code and token theft | 1.0 |
-| Introspection, revocation, decision API | Clients | Disclosure, tenant escape | 1.0 |
-| Management API, administration pages, CLI | Administrators | Escalation, tenant escape | 1.0 |
-| Policy and schema editor | Administrators | Resource exhaustion, wrong rules | 1.0 |
-| Upstream callback, outgoing calls | Outside providers | Forged identity, SSRF | 1.0 |
-| Database, backups, wrapping key | Operator | Total loss | 1.0 |
-| Build and dependencies | Maintainers of others | Malicious code | 1.0 |
-| Bundles for remote evaluators | Network | Stale or forged policy | 2.0 |
-| SCIM, SAML bridge, device flow | Outside | Each has its own threat review before it is built | later |
+| T1 | Trying stolen or common passwords, also in parallel | Counted before checking; growing pauses per account and network; list of common passwords; passkeys | `TestThrottleCountsParallelGuesses`, `TestThrottleAfterWaiting`, `TestPasswordRules` |
+| T2 | Locking somebody out on purpose | Known browsers have their own count; passkeys are not counted | `TestStrangerCannotLockOut` |
+| T3 | Exhausting memory with password hashes | A limit on hashes at the same time, others wait | `TestLoad` |
+| T4 | A half-finished sign-in used as a session, or to add a method | Different things in the database; changes need the full level | `TestOneFlowOneSession`, `TestOwnAccount` |
+| T5 | A code or link used twice, also at once | One conditional statement per use | `TestSecondFactorCodesWorkOnce`, `TestLinksWorkOnceInParallel` |
+| T6 | A session planted or stolen | New value at each sign-in and step-up; `__Host-` cookie; ends at once | `TestSessionLimits`, `TestOneFlowOneSession` |
+| T7 | Forms sent from another site; framing | `Origin` and `Sec-Fetch-Site`, `SameSite`, `frame-ancestors 'none'` | `TestSignInPages`, `TestCallers` |
+| T8 | Finding out who has an account | Same answer and same work for known and unknown | `TestPasswordSignIn`, `TestRecovery` |
+| T40 | Recovery used to get past the second factor | Recovery replaces the password only; the person is told; all sessions end | `TestRecovery` |
+| T41 | A stolen phone number or mailbox opens a strong account | Mail is level 1; SMS only without a better method and only if the tenant allows it | `TestEmailCodes`, `TestSecondFactorCodesWorkOnce` |
+| T42 | A copied security key | A counter that goes back refuses the sign-in and is recorded | `TestPasskeys` |
 
-## Threats and controls
+## OAuth, tokens, other providers
 
-### Authentication
-
-| # | Threat | Control | Req. |
+| # | Threat | What is done | Test |
 |---|---|---|---|
-| T1 | Credential stuffing, brute force, parallel guessing | Atomic counters per account and authenticator, growing delay, blocklist, passkeys | AN-02, AN-03 |
-| T2 | Lockout used against a victim | Delay instead of permanent lock; passkey path unaffected | AN-03 |
-| T3 | Memory exhaustion through hashing | Limit on simultaneous hashes, queue, 503 | AN-01 |
-| T4 | Recovery or enrollment on a half-finished sign-in | Separate types; highest level required; notification | AN-06, AN-07 |
-| T5 | OTP or recovery code replay | One conditional update per use | AN-05, AN-06 |
-| T6 | Session fixation or theft | New ID at sign-in, `__Host-` cookie, short administrator sessions | SE-01 |
-| T7 | CSRF, clickjacking on sign-in and consent | Token, SameSite, `frame-ancestors 'none'`, 303 redirects | OA-10, AD-02 |
-| T8 | Account discovery | Same answer and similar time for known and unknown | AN-03 |
+| T9 | Redirect to an attacker | Exact comparison; a wrong one is never redirected to | `TestAuthorizeRefusals` |
+| T10 | A stolen code; PKCE left out | PKCE for everybody, refused before a code exists | `TestAuthorizeRefusals`, `TestCodeMisuse` |
+| T11 | One code or refresh token used twice at once | One conditional statement; a second use ends all that came from it | `TestParallelRedemption`, `TestRefresh` |
+| T12 | A token of one kind, audience or tenant taken for another | `typ`, audience, issuer and keys differ; one algorithm per key | `TestContract`, `TestTenantsDoNotMix` |
+| T13 | Mix-up of two servers | `iss` in every answer | `TestCodeFlow` |
+| T14 | A client's proof replayed or meant for another server | Audience is the issuer only; ID used once | `TestClientAuthentication`, `TestDPoP` |
+| T15 | An account taken over through an address at another provider | Found by issuer and subject; linking only from inside a signed-in session | `TestLinking`, `TestFederation` |
+| T16 | Aegis made to call into the inside network | One guarded client for all chosen addresses | `TestAddresses`, `TestResolvedAddressIsChecked`, `TestNoRedirectsAndSizeLimit` |
+| T17 | A consent page that lies | Client and tenant are shown; no open registration; own applications are marked by an administrator | `TestLoginAndConsent`, `TestRegistration` |
+| T43 | A code on another device entered for an attacker (device flow) | The page shows the application and the code, warns, and asks; codes last 10 minutes and work once | `TestDeviceFlow`, `TestCommandLine` |
+| T44 | A service turns a token it received into more rights | Exchange only of tokens meant for that service, to registered targets, with scopes that the person gave | `TestIntrospectionRevocationExchange` |
+| T45 | An administrator of connections makes a provider that signs in owners | Whoever changes a connection needs the rights that its groups and attributes give; the issuer is fixed once accounts hang on it | `TestConnectionAuthority` |
+| T46 | SAML: signature wrapping, comments in names, replay, wrong audience | Separate program; only signed elements are read; each assertion once | `TestUpstreamRefuses` |
+| T47 | An empty password accepted by a directory as anonymous; special characters in a search | Refused before the bind; values are escaped | `TestLDAP` |
+| T48 | A stolen client certificate header | Read only from listed proxies | `TestClientCertificate` |
 
-### OAuth, tokens and federation
+## Authorization
 
-| # | Threat | Control | Req. |
+| # | Threat | What is done | Test |
 |---|---|---|---|
-| T9 | Redirect manipulation | Exact match | OA-02 |
-| T10 | Code interception, PKCE downgrade | PKCE for all, refused before a code exists | OA-01 |
-| T11 | Same code or refresh token used twice at once | One conditional update; reuse revokes the family. Library sample storage failed this test (EXP-08) | OA-03, OA-04 |
-| T12 | One token kind or tenant accepted as another | Separate `typ`, audience, issuer and key per tenant; one algorithm per key | OA-06, TN-04 |
-| T13 | Mix-up between servers | `iss` in every response | OA-07 |
-| T14 | Client assertion replay or wrong audience | Issuer-only audience, single-use ID | OA-05 |
-| T15 | Takeover through an unverified email from another provider | Key by issuer and subject; no automatic linking | AN-10 |
-| T16 | SSRF through configured URLs | One guarded client | OA-08 |
-| T17 | Consent phishing | Client and tenant shown; no open registration | OA-10, OA-17 |
+| T18 | A forbid that fails disappears | Strict combination; schema checked at publication | `TestFailingForbidRefuses`, `TestCompileFindsMistakes` |
+| T19 | Access after it was taken away | One transaction, primary database, no cache of facts or decisions | `TestRevokedAccessIsGoneAtOnce`, `TestExpiryNeedsNoJob` |
+| T20 | A limit or timeout read as "no relation" | Incomplete facts make the answer indeterminate | `TestLimitsAndFailuresRefuse` |
+| T21 | A malformed model or policy, or one built from input | Compiled before storing; size limits; fuzzed | `FuzzCompile`, `FuzzNotation` |
+| T22 | Expensive relationships | Limits on groups, ancestors, candidates and time | `TestLimitsAndFailuresRefuse` |
+| T23 | A list shows more than a check allows | Every entry is checked | `TestDatabaseAgreesWithReference` |
+| T24 | Delegating or granting more than one has | Checked against the giver, at the decision for delegations | `TestDelegation`, `TestNoEscalation`, `TestApplicationAdminCannotEscalate` |
+| T25 | An explanation tells secrets | Own permission; others get the reason and the message of the policy | `TestDecisions`, `TestCallerRules` |
+| T26 | Two allowed changes break a rule together | They wait for each other on the tenant's row | `TestLastOwnerStays`, `TestSeparationOfDutiesUnderConcurrency` |
+| T49 | Approving one's own request, or approving twice | Never the requester; one vote per person | `TestApprovalRaces`, `TestRequestRules` |
+| T50 | Emergency access that nobody notices | Approvers are told at once; it stays open until another person has looked at it | `TestEmergency` |
+| T51 | An agent serves old or forged state | Signed by the tenant's key, bound to application and order; refuses past its age | `TestAgent`, `TestReplicaFollows`, `FuzzReplica` |
+| T52 | An agent used by another program on the machine | Token of 32 characters or more unless it listens locally | `TestCallers`, `TestLoad` |
 
-### Authorization
+## Tenants
 
-| # | Threat | Control | Req. |
+| # | Threat | What is done | Test |
 |---|---|---|---|
-| T18 | A failing denial rule disappears and access is granted | Strict combiner, schema checks. Reproduced with Cedar and OPA (EXP-01) | AZ-02 |
-| T19 | Stale access after removal | One transaction, primary database, no decision cache, revision token | AZ-03, DA-02 |
-| T20 | Timeout or limit read as "no relation found" | Incomplete slice is indeterminate | AZ-02, AZ-05 |
-| T21 | Malformed policy, or policy built from user input | Typed publication, no string building, size limits; parser fuzzing | AZ-06 |
-| T22 | Expensive relationships or policies | Depth, node and time limits, per-tenant rate limit | AZ-05 |
-| T23 | List shows more than check allows | Every listed item is checked | AZ-11 |
-| T24 | Delegating more than one holds | Delegator checked at decision time | AZ-13, AD-01 |
-| T25 | Explanation reveals confidential facts | Separate permission; reason codes only by default | AZ-08 |
-| T26 | Two valid changes jointly break a rule (last administrator) | Serializable transaction. Reproduced at default isolation (EXP-03) | AD-01, AZ-15 |
+| T27 | A query that forgets the tenant | Tenant in every key; the source is searched for queries without it; row-level security, forced | `TestTenantInEveryKey`, `TestEveryQueryNamesTheTenant`, `TestRowSecurity` |
+| T28 | A tenant named in a header | Address or authenticated caller only | `TestRouting`, `TestCallerAddress` |
+| T29 | A token of one tenant used in another | Own issuer and keys | `TestTwoTenants`, `TestTenantsDoNotMix` |
+| T30 | One tenant slows the others | Limits per address and question; **no quota per tenant** ([limitations](limitations.md)) | `TestLimitAndMetrics` |
+| T31 | Script of a tenant on a shared address | No markup from tenants; strict policy | `TestSignInPages`, `TestConsole` |
+| T53 | A host name claimed that belongs to somebody else | Proof by DNS before it works | `TestRouting` |
 
-### Tenants
+## Platform
 
-| # | Threat | Control | Req. |
+| # | Threat | What is done | Test |
 |---|---|---|---|
-| T27 | Lookup or uniqueness check without the tenant | Composite keys, tenant-required functions, two-tenant test per endpoint, row-level security | TN-01, 02, 03 |
-| T28 | Tenant taken from a header | URL or authenticated caller only | TN-04 |
-| T29 | One tenant's token used in another | Own issuer and keys | TN-04 |
-| T30 | One tenant starves the others | Rate, size and hash limits per tenant | AZ-05, AN-01 |
-| T31 | Script on the shared origin | No tenant HTML or scripts; strict CSP | AD-02 |
+| T32 | A signing key is stolen | Encrypted at rest; changed by itself; withdrawn at once by hand | `TestLifecycle`, `TestBoxBinding` |
+| T33 | A backup is stolen | Master key kept apart; tokens as hashes, secrets encrypted; short codes under a slow hash | `TestSecondFactorCodesWorkOnce`, `TestExportAndImport` |
+| T34 | Audit events changed or deleted | The server's role can only add; chain; checkpoint kept elsewhere | `TestAppendOnly`, `TestChain` |
+| T35 | An administrator is taken over | Second factor required by default for whoever administers; the person is told of changes | `TestPolicyRequiresSecondFactor`, `TestCallerRules` |
+| T36 | A malicious dependency or build | Few and pinned; nothing from npm in the product; checksums, SBOM and provenance for releases | `scripts/release-smoke.sh` |
+| T37 | Secrets in logs | Paths are logged without their query; errors hide passwords; the logs of the tests are searched | `TestSignInPages` and all others with a server, `TestSenders` |
+| T38 | A forged `Host` in links | Addresses come from the configuration | `TestRouting` |
+| T39 | Restoring a backup brings back access | `aegis restored` ends sessions, tokens and links and starts a new epoch | `TestRestored`, `scripts/compose-test.sh` |
+| T54 | A token of SCIM used against administrators | It is worth no more than its maker's rights; addresses of administrators cannot be changed by it | `TestSCIMAndAdministrators` |
+| T55 | A webhook forged or replayed | Signature over ID, time and body | `TestWebhookSignature`, `TestDeliverWebhook` |
+| T56 | A request that crashes the server | Contained to that request; parsers of foreign input are fuzzed | `TestPanicIsOneFailedRequest`, `FuzzCheckURL`, `FuzzHash` |
 
-### Platform
+## What remains
 
-| # | Threat | Control | Req. |
-|---|---|---|---|
-| T32 | Signing key stolen | Wrapped keys, automatic rotation, practised emergency rotation | KY-01 |
-| T33 | Backup stolen | Wrapping key kept apart; tokens stored as hashes | OP-02 |
-| T34 | Audit records changed or deleted | Insert-only role, chain, exported checkpoint | AU-01, AU-02 |
-| T35 | Administrator account taken over | Passkey required, short session, alert on new identity provider or administrator | AD-01 |
-| T36 | Malicious dependency or build step | Few dependencies, pinned versions, no npm in the product, signed releases, SBOM | OP-05 |
-| T37 | Secrets in logs or diagnostics | Redaction, tested over the full suite | OP-04 |
-| T38 | Forged `Host` in reset links | Configured public address | OP-03 |
-| T39 | Restore revives revoked access or repeats revisions | New epoch; sessions and refresh tokens invalidated on restore | OP-02, DA-02 |
-
-## Cryptographic requirements
-
-| Use | Requirement |
-|---|---|
-| Passwords | Argon2id, default 64 MiB, t=3, p=1 where memory allows; never below 19 MiB, t=2, p=1. Optional HMAC with a key outside the database |
-| Signatures | ES256 by default, RS256 available for clients that need it. One algorithm per key. `none` and symmetric signatures refused |
-| Random values | 256 bits from the operating system |
-| Stored tokens, codes, recovery codes | Hash only. SHA-256 suffices because the values are random |
-| Data at rest (TOTP secrets, private keys) | AES-256-GCM with a data key wrapped by an outside key; tenant and record ID bound in |
-| Rotation | Signing keys every 90 days by default, always overlapping |
-| Post-quantum | Not now. Algorithm and key-size fields must not assume today's sizes |
-
-## Token requirements
-
-1. Codes: 60 s, one use, bound to client, redirect, challenge and tenant.
-2. Access tokens: 5 min default, 15 min maximum, one audience.
-3. Refresh tokens: rotated for public clients, family revoked on reuse, idle and absolute expiry.
-4. ID tokens are never accepted as access tokens.
-5. Every issuing path checks that user, client, provider and tenant are active.
-6. Revocation delay is stated for each way of validating (NF-10).
-
-## Operational requirements
-
-1. Refuse to start with a missing wrapping key, an unset public address, an owner database role at run time, or an old database version.
-2. No default password. The first administrator is created with a one-time command on the server.
-3. PostgreSQL minor updates promptly: row-level security had five published flaws from 2024 to 2026.
-4. Restore, emergency key rotation and administrator recovery are rehearsed before 1.0.
-5. Private vulnerability reporting and an advisory process exist before the first public release.
-
-## Validation strategy
-
-| Layer | What | When |
-|---|---|---|
-| Unit, fuzz | Parsers, redirect matching, token validation | Every build |
-| Property-based | Optimized against naive evaluator; list against check; five model properties | Every build |
-| Concurrency | Codes, tokens, counters, last administrator, with a real PostgreSQL | Every build |
-| Two tenants | Every endpoint, wrong tenant and no tenant | Every build |
-| Fault injection | Stop at each step of a change and of a check | Every build |
-| OpenID conformance suite | Basic, Config, sign-out profiles | Nightly from Phase 3 |
-| Dependency and code scanning | govulncheck, CodeQL | Every build |
-| Threat review | Each new endpoint or protocol updates this file | Every phase |
-| **Outside review** | Penetration test by someone who did not write it | **Before 1.0. Not optional** |
-
-## Remaining risks
-
-- The operator and the database superuser can read and change everything except already exported checkpoints.
-- Self-contained access tokens work until they expire.
-- Aegis cannot see whether an application enforces a decision or an obligation.
-- One maintainer means one person writes and reviews most security code. The outside review reduces this; it does not remove it.
+- The operator and the database superuser can read and change everything, except what a checkpoint kept elsewhere proves.
+- Signed access tokens work until they expire.
+- Aegis cannot see whether an application enforces an answer or carries out an obligation.
+- An agent that is cut off uses old state until its maximum age.
+- One tenant can use up capacity that others need.
+- The same hands wrote, tested and reviewed this.
