@@ -1,0 +1,51 @@
+name: verify-release
+# Downloads a published release and tries it on each system. It changes nothing.
+on:
+  workflow_call:
+    inputs:
+      version: { type: string, required: true }
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The published version, such as 1.0.0-beta.1"
+        required: true
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  programs:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "v${{ inputs.version }}", persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.27.5", cache: false }
+      - uses: ikalnytskyi/action-setup-postgres@325155bfd7807b2a21ac9c2c7bb9b9a6eacc44df # v9
+        with: { postgres-version: "18", username: postgres, password: postgres, database: aegis }
+      - shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/aegis?sslmode=disable
+        run: scripts/release-smoke.sh "$VERSION"
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "v${{ inputs.version }}", persist-credentials: false }
+      - env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          export AEGIS_IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION"
+          test "$(docker run --rm "$AEGIS_IMAGE" version)" = "$VERSION"
+          scripts/compose-test.sh

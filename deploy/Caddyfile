@@ -1,0 +1,3 @@
+{$AEGIS_HOST} {
+	reverse_proxy aegis:8080
+}

@@ -1,0 +1,108 @@
+# Aegis on Kubernetes, with a PostgreSQL 18 that you run elsewhere.
+#
+#   kubectl create secret generic aegis \
+#     --from-literal=AEGIS_DATABASE_URL='postgres://aegis_app:...@db.example.com:5432/aegis?sslmode=verify-full' \
+#     --from-literal=AEGIS_MASTER_KEYS="$(openssl rand -base64 32)"
+#   kubectl create secret generic aegis-owner \
+#     --from-literal=AEGIS_OWNER_DATABASE_URL='postgres://aegis_owner:...@db.example.com:5432/aegis?sslmode=verify-full'
+#
+# Change the address in the ConfigMap, the network of your ingress and the image; then apply this file.
+# For an update, delete the job, change the image in both places and apply again: the job brings the
+# tables up to date, and new pods do not become ready before that.
+# Bring up the platform tenant once the job is done:
+#   kubectl exec deploy/aegis -- /aegis tenant create system --owner NAME     (see docs/deployment.md)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aegis
+data:
+  AEGIS_PUBLIC_URL: https://id.example.com
+  AEGIS_TRUSTED_PROXIES: 10.0.0.0/8 # the network that your ingress controller calls from
+  AEGIS_METRICS_LISTEN: 0.0.0.0:9090
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: aegis-migrate
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: migrate
+          image: ghcr.io/bloopdex/aegis:1.0.0-beta.1
+          args: [migrate]
+          envFrom:
+            - configMapRef: { name: aegis }
+            - secretRef: { name: aegis }
+            - secretRef: { name: aegis-owner }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aegis
+  labels: { app: aegis }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: aegis }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: aegis }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 40
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: aegis }
+      containers:
+        - name: aegis
+          image: ghcr.io/bloopdex/aegis:1.0.0-beta.1
+          envFrom:
+            - configMapRef: { name: aegis }
+            - secretRef: { name: aegis }
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: metrics, containerPort: 9090 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: metrics }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 10
+            failureThreshold: 6
+          lifecycle:
+            # Gives the ingress time to stop sending requests here.
+            preStop: { sleep: { seconds: 5 } }
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aegis
+spec:
+  selector: { app: aegis }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: aegis
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: aegis }

@@ -1,0 +1,28 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly }
+    groups: { go: { update-types: [minor, patch] } }
+  - package-ecosystem: npm
+    directory: /sdk/typescript
+    schedule: { interval: weekly }
+    groups: { typescript: { update-types: [minor, patch] } }
+  - package-ecosystem: uv
+    directory: /sdk/python
+    schedule: { interval: weekly }
+    groups: { python: { update-types: [minor, patch] } }
+  - package-ecosystem: maven
+    directory: /sdk/java
+    schedule: { interval: weekly }
+    groups: { java: { update-types: [minor, patch] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule: { interval: weekly }

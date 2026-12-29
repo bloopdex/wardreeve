@@ -1,0 +1,10 @@
+Aegis (working name)
+Copyright 2026 BloopLab
+
+Licensed under the Apache License, Version 2.0; see LICENSE.
+
+internal/authn/common.txt.gz is made from a list of common passwords in SecLists
+(https://github.com/danielmiessler/SecLists), MIT License, Copyright (c) 2018 Daniel Miessler.
+
+The programs contain libraries of others. Their licenses are in THIRD-PARTY-LICENSES.txt in every
+release archive and in /licenses in the container image.

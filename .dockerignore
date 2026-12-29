@@ -1,0 +1,9 @@
+*
+!go.mod
+!go.sum
+!LICENSE
+!NOTICE
+!client
+!cmd
+!internal
+!scripts/licenses.sh
