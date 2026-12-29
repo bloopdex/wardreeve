@@ -58,6 +58,10 @@ func TestChain(t *testing.T) {
 	if r := verify(&cp); !r.OK || r.Events != 5 || r.Seals != 2 || r.Erased != 0 {
 		t.Fatalf("%+v", r)
 	}
+	// A chain that somebody computed anew agrees with itself, but not with the checkpoint kept outside.
+	if r := verify(&audit.Checkpoint{N: cp.N, Hash: make([]byte, 32)}); r.OK {
+		t.Error("a rewritten chain was not detected")
+	}
 	// ID-05: erasure removes the personal part and the chain still verifies.
 	in(func(tx *db.Tx) error { return audit.Erase(ctx, tx, person) })
 	if r := verify(&cp); !r.OK || r.Erased != 5 {
@@ -86,6 +90,7 @@ func TestChain(t *testing.T) {
 		"delete":   `DELETE FROM audit_events WHERE seal = 1 AND pos = 1`,
 		"reorder":  `UPDATE audit_events SET pos = 9 - pos WHERE seal = 1`,
 		"truncate": `DELETE FROM audit_events; DELETE FROM audit_seals`,
+		"personal": `INSERT INTO audit_personal (tenant_id, event_id, user_id, salt, data) SELECT tenant_id, id, gen_random_uuid(), '\x00', '{"email": "b@example.com"}' FROM audit_events WHERE seal = 1 AND pos = 0`,
 		"reseal":   `UPDATE audit_seals SET hash = '\x00' WHERE n = 1`,
 	} {
 		tx, _ := owner.Begin(ctx)
