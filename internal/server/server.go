@@ -53,6 +53,7 @@ type App struct {
 	api     func(http.ResponseWriter, *http.Request, oauth.Site)
 	limit   *limiter
 	metrics metrics
+	started time.Time
 }
 
 // Open connects and assembles everything. The version is what the build was tagged with.
@@ -82,7 +83,7 @@ func Open(ctx context.Context, c Config, version string) (*App, error) {
 	eng := authz.NewEngine(d)
 	dir := &directory.Directory{Authz: eng}
 	an := &authn.Service{DB: d, Box: box, Dir: dir, Hash: authn.NewHasher(c.HashParallel), SMS: c.SMSURL != ""}
-	a := &App{Config: c, DB: d, Box: box, limit: newLimiter(c.RateLimit)}
+	a := &App{Config: c, DB: d, Box: box, started: time.Now(), limit: newLimiter(c.RateLimit)}
 	a.Fed = &federation.Service{DB: d, Box: box, Dir: dir, Net: client, Authn: an}
 	an.Outside = a.Fed.Outside
 	a.Gov = &governance.Service{Authz: eng, Authn: an}
@@ -94,7 +95,7 @@ func Open(ctx context.Context, c Config, version string) (*App, error) {
 		d.Pool.Close()
 		return nil, err
 	}
-	a.API = &api.Server{OAuth: a.OAuth, Fed: a.Fed, Gov: a.Gov, Box: box, Net: client, LookupTXT: net.DefaultResolver.LookupTXT, SiteOf: a.Site, Version: version}
+	a.API = &api.Server{OAuth: a.OAuth, Fed: a.Fed, Gov: a.Gov, Box: box, Net: client, LookupTXT: net.DefaultResolver.LookupTXT, SiteOf: a.Site, Version: version, Platform: a.platform}
 	a.api = a.API.Handler()
 	return a, nil
 }
@@ -318,7 +319,7 @@ func (a *App) outer(next http.Handler) http.Handler {
 			h.Set("Strict-Transport-Security", "max-age=63072000")
 		}
 		ctx := context.WithValue(r.Context(), notesKey{}, &notes)
-		ctx = audit.WithOrigin(ctx, "", ip, r.UserAgent())
+		ctx = audit.WithRequest(audit.WithOrigin(ctx, "", ip, r.UserAgent()), id)
 		if c := a.certificate(r, proxied); c != nil {
 			ctx = oauth.WithClientCert(ctx, c)
 		}

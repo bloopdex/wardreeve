@@ -60,14 +60,29 @@ func (c *Call) agent() error {
 func (s *Server) agents() []Route {
 	return []Route{
 		route("GET", "/api/v1/applications/{app}/bundle", "body", "What an agent needs to decide on its own, or what has changed since. Waits for a change if there is none", func(c *Call, in struct {
-			App   string `path:"app"`
-			After string `query:"after"`
-			Wait  int    `query:"wait"` // seconds, up to 25
+			App      string `path:"app"`
+			After    string `query:"after"`
+			Wait     int    `query:"wait"`     // seconds, up to 25
+			Instance string `query:"instance"` // tells several agents of one client apart, for the status
+			Version  string `query:"version"`
 		}) (out SignedBundle, err error) {
 			if err := c.agent(); err != nil {
 				return out, err
 			}
+			if len(in.Instance) > 100 || len(in.Version) > 100 || len(in.After) > 100 {
+				return out, bad("instance, version and after have at most 100 characters")
+			}
 			d, t := s.OAuth.DB, c.Site.Tenant.ID
+			if in.Instance != "" {
+				if err := d.InTenant(c, t, func(tx *db.Tx) error {
+					_, err := tx.Exec(c, `INSERT INTO agents (tenant_id, client_id, instance, version, revision) SELECT $1,$2,$3,$4,$5
+						WHERE (SELECT count(*) FROM agents WHERE tenant_id = $1 AND client_id = $2 AND instance <> $3) < 1000
+						ON CONFLICT (tenant_id, client_id, instance) DO UPDATE SET version = excluded.version, revision = excluded.revision, seen_at = now()`, tx.Tenant, c.Caller.Client, in.Instance, in.Version, in.After)
+					return err
+				}); err != nil {
+					return out, err
+				}
+			}
 			end := time.Now().Add(time.Duration(min(max(in.Wait, 0), maxWait)) * time.Second)
 			for {
 				var now string

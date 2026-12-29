@@ -121,6 +121,7 @@ func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
 	for _, t := range ts {
 		steps := map[string]func() error{
 			"expire": func() error { return d.InTenant(ctx, t.ID, func(tx *db.Tx) error { return w.Gov.Expire(ctx, tx) }) },
+			"mark":   func() error { return Mark(ctx, d, t.ID, "jobs", map[string]any{}) },
 			"seal": func() error {
 				for {
 					n := 0
@@ -150,6 +151,14 @@ func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
 	return true, errors.Join(errs...)
 }
 
+// Mark notes that something was done now, for the status.
+func Mark(ctx context.Context, d *db.DB, t uuid.UUID, name string, data map[string]any) error {
+	return d.InTenant(ctx, t, func(tx *db.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO marks (tenant_id, name, data) VALUES ($1,$2,$3) ON CONFLICT (tenant_id, name) DO UPDATE SET at = now(), data = excluded.data`, tx.Tenant, name, data)
+		return err
+	})
+}
+
 // Cleanup deletes what has ended. Nothing here decides anything: every reader checks expiry itself.
 func Cleanup(ctx context.Context, d *db.DB, t tenant.Tenant) error {
 	days := t.Settings.Decisions.RetentionDays
@@ -173,6 +182,7 @@ func Cleanup(ctx context.Context, d *db.DB, t tenant.Tenant) error {
 		`DELETE FROM api_tokens WHERE tenant_id = $1 AND expires_at < now() - interval '30 days'`,
 		`DELETE FROM changes WHERE tenant_id = $1 AND at < now() - interval '7 days'`,
 		`DELETE FROM outbox WHERE tenant_id = $1 AND done_at < now() - interval '30 days'`,
+		`DELETE FROM agents WHERE tenant_id = $1 AND seen_at < now() - interval '1 day'`,
 	} {
 		if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) error { _, err := tx.Exec(ctx, q, tx.Tenant); return err }); err != nil {
 			return err

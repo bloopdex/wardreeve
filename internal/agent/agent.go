@@ -46,6 +46,7 @@ var Settings = []struct{ Name, Default, Help string }{
 type Config struct {
 	Issuer, Application, ClientID, ClientSecret, Listen, Token string
 	MaxAge                                                     time.Duration
+	Version                                                    string       // for the server's status
 	HTTP                                                       *http.Client // for connections to the server; default: one with a timeout of 55 seconds
 }
 
@@ -96,8 +97,9 @@ func loopback(host string) bool { return host == "localhost" || net.ParseIP(host
 
 // Agent is one running agent.
 type Agent struct {
-	c   Config
-	api *client.Client
+	c        Config
+	api      *client.Client
+	instance string
 
 	mu     sync.RWMutex
 	r      authz.Replica
@@ -117,8 +119,11 @@ func New(c Config) (*Agent, error) {
 	if c.HTTP == nil {
 		c.HTTP = &http.Client{Timeout: 55 * time.Second}
 	}
-	a := &Agent{c: c}
-	var err error
+	host, err := os.Hostname()
+	if err != nil {
+		host = "agent"
+	}
+	a := &Agent{c: c, instance: host[:min(len(host), 60)] + "-" + strconv.FormatUint(rand.Uint64()%1e6, 10)}
 	a.api, err = client.New(c.Issuer, client.Options{ClientID: c.ClientID, ClientSecret: c.ClientSecret, Scopes: []string{"authz.check", "authz.sync"}, Attempts: 1, HTTP: c.HTTP})
 	return a, err
 }
@@ -181,7 +186,7 @@ func (a *Agent) sync(ctx context.Context) error {
 	start := time.Now()
 	var b api.SignedBundle
 	wait := int(min(a.c.MaxAge/3, 20*time.Second).Seconds())
-	if _, err := a.api.Do(ctx, http.MethodGet, "/api/v1/applications/"+url.PathEscape(a.c.Application)+"/bundle?"+url.Values{"after": {have}, "wait": {strconv.Itoa(wait)}}.Encode(), nil, &b); err != nil {
+	if _, err := a.api.Do(ctx, http.MethodGet, "/api/v1/applications/"+url.PathEscape(a.c.Application)+"/bundle?"+url.Values{"after": {have}, "wait": {strconv.Itoa(wait)}, "instance": {a.instance}, "version": {a.c.Version}}.Encode(), nil, &b); err != nil {
 		return err
 	}
 	var m api.BundleManifest

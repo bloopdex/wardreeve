@@ -214,6 +214,7 @@ func runAgent(ctx context.Context, args []string) error {
 		return fmt.Errorf("the configuration is not right:\n%w", err)
 	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	c.Version = versionText()
 	a, err := agent.New(c)
 	if err != nil {
 		return err

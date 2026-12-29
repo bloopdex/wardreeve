@@ -202,7 +202,7 @@ func TestPermissionsAreEnforced(t *testing.T) {
 	aud := f.person(sp, "audrey")
 	f.assign(sp, aud, "auditor", sp.tenant())
 	auditor := f.login(sp, aud, 2)
-	reads := []string{"POST /api/v1/audit/verify", "POST /api/v1/applications/{app}/validate"} // POST only because of their body
+	reads := []string{"POST /api/v1/audit/verify", "POST /api/v1/applications/{app}/validate", "POST /api/v1/tokens/inspect"} // POST only because of their body
 	before := f.state(sp)
 	for _, rt := range f.Routes() {
 		if rt.Need == "" || rt.Need == "body" || strings.HasPrefix(rt.Path, "/api/v1/tenants") {

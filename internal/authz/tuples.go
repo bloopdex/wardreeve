@@ -357,3 +357,57 @@ func (e *Engine) Purge(ctx context.Context, tx *db.Tx, before time.Time) error {
 	}
 	return drop(ctx, tx, ts)
 }
+
+// errOver makes Savepoint take back everything that a simulation wrote.
+var errOver = errors.New("the simulation is over")
+
+// Suppose runs fn as if some relationships were gone and others were there. Nothing of it stays, and
+// no right to change anything is needed: the caller decides who may see the answers.
+func (e *Engine) Suppose(ctx context.Context, tx *db.Tx, remove, add []Tuple, fn func(*db.Tx) error) error {
+	reqs := make([]Request, len(add))
+	for i, t := range add {
+		reqs[i].Resource.Ref = t.Object
+	}
+	sets, _, err := e.active(ctx, tx, reqs, Options{})
+	if err != nil {
+		return err
+	}
+	for _, t := range add {
+		// A role is not a relation of a model; whoever holds none of its permissions learns that below.
+		if !strings.HasPrefix(t.Relation, "role.") {
+			if err := e.validate(ctx, tx, sets, t); err != nil {
+				return err
+			}
+		}
+		if err := e.exists(ctx, tx, t); err != nil {
+			return err
+		}
+	}
+	err = tx.Savepoint(ctx, func(in *db.Tx) error {
+		for _, t := range remove {
+			c, err := in.Exec(ctx, `DELETE FROM tuples WHERE tenant_id = $1 AND object_type = $2 AND object_id = $3 AND relation = $4 AND subject_type = $5 AND subject_id = $6 AND subject_rel = $7`,
+				in.Tenant, t.Object.Type, t.Object.ID, t.Relation, t.Subject.Type, t.Subject.ID, t.Subject.Rel)
+			if err != nil {
+				return err
+			}
+			if c.RowsAffected() == 0 {
+				return invalid("there is no relationship %s", t)
+			}
+		}
+		for _, t := range add {
+			if _, err := in.Exec(ctx, `INSERT INTO tuples (tenant_id, object_type, object_id, relation, subject_type, subject_id, subject_rel, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+				ON CONFLICT (tenant_id, object_type, object_id, relation, subject_type, subject_id, subject_rel) DO UPDATE SET expires_at = EXCLUDED.expires_at`,
+				in.Tenant, t.Object.Type, t.Object.ID, t.Relation, t.Subject.Type, t.Subject.ID, t.Subject.Rel, t.ExpiresAt); err != nil {
+				return err
+			}
+		}
+		if err := fn(in); err != nil {
+			return err
+		}
+		return errOver
+	})
+	if errors.Is(err, errOver) {
+		return nil
+	}
+	return err
+}

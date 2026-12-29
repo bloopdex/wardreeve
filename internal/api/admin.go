@@ -175,16 +175,17 @@ func (s *Server) administration() []Route {
 		}, fresh),
 
 		route("GET", "/api/v1/audit", "tenant:audit.read", "Audit events, newest first", func(c *Call, in struct {
-			Type   string    `query:"type"` // prefix
-			Actor  string    `query:"actor"`
-			Target string    `query:"target"`
-			Since  time.Time `query:"since"`
-			Until  time.Time `query:"until"`
-			After  uuid.UUID `query:"after"`
-			Limit  int       `query:"limit"`
+			Type    string    `query:"type"` // prefix
+			Actor   string    `query:"actor"`
+			Target  string    `query:"target"`
+			Since   time.Time `query:"since"`
+			Until   time.Time `query:"until"`
+			Request string    `query:"request"` // ID of a request, as in X-Request-Id and the server's log
+			After   uuid.UUID `query:"after"`
+			Limit   int       `query:"limit"`
 		}) (Page[audit.Row], error) {
 			n := limited(in.Limit)
-			rows, err := audit.List(c, c.Tx, audit.Filter{Type: in.Type, Actor: in.Actor, Target: in.Target, Since: in.Since, Until: in.Until, Before: in.After, Limit: n, Personal: true})
+			rows, err := audit.List(c, c.Tx, audit.Filter{Type: in.Type, Actor: in.Actor, Target: in.Target, Since: in.Since, Until: in.Until, Request: in.Request, Before: in.After, Limit: n, Personal: true})
 			return page(rows, n, func(r audit.Row) string { return r.ID.String() }), err
 		}),
 		route("GET", "/api/v1/audit/checkpoint", "tenant:audit.read", "The end of the sealed chain; keep it outside Wardreeve", func(c *Call, _ none) (audit.Checkpoint, error) {

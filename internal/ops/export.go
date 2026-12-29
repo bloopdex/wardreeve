@@ -52,7 +52,7 @@ var moved = []struct {
 }
 
 // left stays behind on purpose: people sign in again after a move.
-var left = []string{"one_time_tokens", "throttles", "sessions", "login_flows", "grants", "auth_codes", "refresh_tokens", "access_tokens", "device_codes", "pushed_requests", "seen_ids", "changes", "decision_log", "outbox"}
+var left = []string{"one_time_tokens", "throttles", "sessions", "login_flows", "grants", "auth_codes", "refresh_tokens", "access_tokens", "device_codes", "pushed_requests", "seen_ids", "changes", "decision_log", "outbox", "agents", "marks"}
 
 func column(table string) string {
 	if table == "tenants" {

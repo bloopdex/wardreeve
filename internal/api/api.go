@@ -44,6 +44,7 @@ type Server struct {
 	LookupTXT func(context.Context, string) ([]string, error)
 	SiteOf    func(tenant.Tenant) oauth.Site // the address of another tenant
 	Version   string
+	Platform  func(context.Context) (Platform, error) // the state of this instance
 
 	routes []Route
 	mux    *http.ServeMux
@@ -357,7 +358,7 @@ func (c *Call) allowed(rt *Route) error {
 
 // Handler builds the API. Its paths start at the tenant's base address.
 func (s *Server) Handler() func(http.ResponseWriter, *http.Request, oauth.Site) {
-	s.routes = slices.Concat(s.me(), s.directory(), s.access(), s.applications(), s.decisions(), s.authzen(), s.agents(), s.administration())
+	s.routes = slices.Concat(s.me(), s.directory(), s.access(), s.applications(), s.decisions(), s.authzen(), s.agents(), s.administration(), s.insight())
 	s.mux = http.NewServeMux()
 	doc := s.openapi()
 	for i := range s.routes {
