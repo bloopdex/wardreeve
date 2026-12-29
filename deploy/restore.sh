@@ -11,7 +11,7 @@ sql() { docker compose exec -T db psql -U postgres -d wardreeve -qAt -v ON_ERROR
 [ "$(sql "SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace")" = 0 ] || { echo "the database is not empty; nothing was changed" >&2; exit 1; }
 # Roles are in no backup. The second is named by installations that began with 1.0.0-beta.1.
 for role in wardreeve_runtime aegis_runtime; do
-  [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname = '$role'")" = 1 ] || sql "CREATE ROLE $role NOLOGIN"
+  [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname = '$role'")" = 1 ] || sql "SET ROLE wardreeve_owner; CREATE ROLE $role NOLOGIN" # so that the owner may grant it
 done
 docker compose exec -T db pg_restore -U postgres -d wardreeve --exit-on-error --single-transaction < "$file"
 sql ANALYZE
