@@ -6,3 +6,9 @@
 *.out
 node_modules/
 __pycache__/
+node_modules/
+target/
+dist/
+__pycache__/
+.mypy_cache/
+.venv/

@@ -1,0 +1,179 @@
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import io.github.bloopdex.aegis.Aegis;
+import io.github.bloopdex.aegis.AegisException;
+import io.github.bloopdex.aegis.Identity;
+import io.github.bloopdex.aegis.Login;
+import io.github.bloopdex.aegis.Question;
+import io.github.bloopdex.aegis.Ref;
+import io.github.bloopdex.aegis.Resource;
+import io.github.bloopdex.aegis.Tuple;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
+
+/**
+ * A small application: people sign in with Aegis, and Aegis decides who may see which document. Its
+ * settings come from the environment; see ../../README.md. Run after mvn package, with Java 17 or newer:
+ * java -cp "target/classes:target/lib/*" example/App.java
+ */
+public class App {
+	record Session(Login login, Identity who) {}
+
+	/** Ends a request with a status and a text. */
+	static class Answer extends RuntimeException {
+		private static final long serialVersionUID = 1;
+		final int status;
+		final String text;
+
+		Answer(int status, String text) { this.status = status; this.text = text; }
+	}
+
+	interface Handler { void handle(HttpExchange x) throws IOException; }
+
+	static final String ADDRESS = System.getenv("APP_ADDRESS"); // http://localhost:8081
+	static final Aegis AEGIS = new Aegis(System.getenv("AEGIS_ISSUER"), Aegis.Options.client(System.getenv("AEGIS_CLIENT_ID"), System.getenv("AEGIS_CLIENT_SECRET")).withAudience(System.getenv("AEGIS_AUDIENCE")));
+
+	// Sessions and documents live in memory here; keep them in your database.
+	static final Map<String, Session> SESSIONS = new ConcurrentHashMap<>();
+	static final Map<String, String> DOCUMENTS = new ConcurrentHashMap<>();
+
+	public static void main(String[] args) throws IOException {
+		var server = HttpServer.create(new InetSocketAddress("localhost", URI.create(ADDRESS).getPort()), 0);
+		server.setExecutor(Executors.newCachedThreadPool());
+		server.createContext("/", x -> {
+			try {
+				route(x);
+			} catch (Answer a) {
+				send(x, a.status, a.text);
+			} catch (RuntimeException e) {
+				e.printStackTrace();
+				send(x, 503, "This does not work right now.");
+			} finally {
+				x.close();
+			}
+		});
+		server.start();
+	}
+
+	static void route(HttpExchange x) throws IOException {
+		var path = x.getRequestURI().getPath();
+		switch (x.getRequestMethod() + " " + path) {
+			case "GET /" -> send(x, 200, "Hello " + (session(x).who == null ? "stranger" : session(x).who.username()));
+			case "GET /login" -> {
+				var s = AEGIS.begin(new Login.Options(ADDRESS + "/callback"));
+				begin(x, new Session(s.login(), null));
+				redirect(x, s.url());
+			}
+			case "GET /callback" -> {
+				var login = session(x).login;
+				SESSIONS.remove(cookie(x));
+				if (login == null) throw new Answer(400, "Please start again.");
+				try {
+					begin(x, new Session(null, AEGIS.finish(login, x.getRequestURI().getRawQuery()))); // a new ID, so that nobody can prepare one
+				} catch (AegisException e) {
+					e.printStackTrace();
+					throw new Answer(403, "You are not signed in.");
+				}
+				redirect(x, "/");
+			}
+			case "GET /logout" -> {
+				SESSIONS.remove(cookie(x));
+				redirect(x, AEGIS.signOutUrl(ADDRESS + "/"));
+			}
+			case "POST /signed-out" -> { // Aegis says when a session ended elsewhere
+				try {
+					var out = AEGIS.signedOut(field(x, "logout_token"));
+					SESSIONS.values().removeIf(s -> s.who != null && (out.session() != null ? out.session().equals(s.who.session()) : out.subject().equals(s.who.subject())));
+				} catch (AegisException.Token e) {
+					throw new Answer(400, "");
+				}
+				x.getResponseHeaders().set("Cache-Control", "no-store");
+				send(x, 200, "");
+			}
+			case "GET /documents" -> {
+				var may = AEGIS.listObjects(Question.by(person(x), "read", new Resource("docs.document", "*")));
+				var ids = may.all() ? List.copyOf(DOCUMENTS.keySet()) : may.ids();
+				send(x, 200, ids.stream().filter(DOCUMENTS::containsKey).map(App::document).collect(Collectors.joining(",", "[", "]")));
+			}
+			case "POST /documents" -> {
+				var who = person(x);
+				var id = UUID.randomUUID().toString();
+				var title = field(x, "title");
+				AEGIS.write("docs", List.of(new Tuple(new Ref("docs.document", id), "owner", new Ref("user", who))), List.of());
+				DOCUMENTS.put(id, title);
+				send(x, 201, "{\"id\":\"" + id + "\"}");
+			}
+			default -> {
+				if (path.startsWith("/documents/")) {
+					var id = path.substring("/documents/".length());
+					if (!AEGIS.check(Question.by(person(x), "read", new Resource("docs.document", id))).allowed()) throw new Answer(403, "You may not see this.");
+					send(x, 200, document(id));
+				} else if (path.startsWith("/api/documents/")) { // the same for programs that bring an access token
+					var id = path.substring("/api/documents/".length());
+					var token = bearer(x);
+					if (!AEGIS.check(Question.byToken(token, "read", new Resource("docs.document", id))).allowed()) throw new Answer(403, "You may not see this.");
+					send(x, 200, document(id));
+				} else throw new Answer(404, "There is no such page.");
+			}
+		}
+	}
+
+	static String bearer(HttpExchange x) {
+		var h = x.getRequestHeaders().getFirst("Authorization");
+		x.getResponseHeaders().set("WWW-Authenticate", "Bearer");
+		if (h == null || !h.regionMatches(true, 0, "Bearer ", 0, 7)) throw new Answer(401, "An access token is needed.");
+		try {
+			AEGIS.verify(h.substring(7));
+		} catch (AegisException.Token e) {
+			throw new Answer(401, "The access token is not valid.");
+		}
+		x.getResponseHeaders().remove("WWW-Authenticate");
+		return h.substring(7);
+	}
+
+	static String document(String id) { return "{\"title\":\"" + DOCUMENTS.getOrDefault(id, "").replace("\\", "\\\\").replace("\"", "\\\"") + "\"}"; }
+
+	static String cookie(HttpExchange x) {
+		for (var c : x.getRequestHeaders().getOrDefault("Cookie", List.of())) for (var p : c.split("; ")) if (p.startsWith("session=")) return p.substring(8);
+		return "";
+	}
+
+	static Session session(HttpExchange x) { return SESSIONS.getOrDefault(cookie(x), new Session(null, null)); }
+
+	static String person(HttpExchange x) {
+		if (session(x).who == null) throw new Answer(401, "Please sign in.");
+		return session(x).who.subject();
+	}
+
+	static void begin(HttpExchange x, Session s) {
+		var id = UUID.randomUUID().toString(); // 122 bits from a SecureRandom
+		SESSIONS.put(id, s);
+		x.getResponseHeaders().add("Set-Cookie", "session=" + id + "; Path=/; HttpOnly; SameSite=Lax" + (ADDRESS.startsWith("https:") ? "; Secure" : ""));
+	}
+
+	static String field(HttpExchange x, String name) throws IOException {
+		for (var p : new String(x.getRequestBody().readNBytes(1 << 16), StandardCharsets.UTF_8).split("&")) if (p.startsWith(name + "=")) return URLDecoder.decode(p.substring(name.length() + 1), StandardCharsets.UTF_8);
+		return "";
+	}
+
+	static void redirect(HttpExchange x, String to) throws IOException {
+		x.getResponseHeaders().set("Location", to);
+		x.sendResponseHeaders(303, -1);
+	}
+
+	static void send(HttpExchange x, int status, String text) throws IOException {
+		var b = text.getBytes(StandardCharsets.UTF_8);
+		x.getResponseHeaders().set("Content-Type", text.startsWith("{") || text.startsWith("[") ? "application/json" : "text/plain; charset=utf-8");
+		x.sendResponseHeaders(status, b.length == 0 ? -1 : b.length);
+		if (b.length > 0) x.getResponseBody().write(b);
+	}
+}

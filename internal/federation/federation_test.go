@@ -404,7 +404,7 @@ func TestGitHub(t *testing.T) {
 func ldapServer(t *testing.T) string {
 	jar := os.Getenv("AEGIS_TEST_LDAP_JAR")
 	if jar == "" {
-		if os.Getenv("AEGIS_REQUIRE_LDAP") != "" {
+		if os.Getenv("AEGIS_TEST_REQUIRE_LDAP") != "" {
 			t.Fatal("AEGIS_TEST_LDAP_JAR is not set")
 		}
 		t.Skip("AEGIS_TEST_LDAP_JAR is not set")

@@ -46,7 +46,7 @@ func admin(fn func(*pgx.Conn) error) error {
 func Database(t testing.TB) string {
 	t.Helper()
 	if os.Getenv("AEGIS_TEST_DATABASE_URL") == "" {
-		if os.Getenv("AEGIS_REQUIRE_POSTGRES") != "" {
+		if os.Getenv("AEGIS_TEST_REQUIRE_POSTGRES") != "" {
 			t.Fatal("AEGIS_TEST_DATABASE_URL is not set")
 		}
 		t.Skip("AEGIS_TEST_DATABASE_URL is not set")

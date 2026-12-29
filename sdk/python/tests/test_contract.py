@@ -1,0 +1,85 @@
+"""The cases that every client library must pass. Run: go run ./sdk/contract sdk/python python -m unittest discover tests"""
+
+import os
+import unittest
+
+import httpx
+
+from aegis_client import AegisError, Client, Login, OAuthError, Question, Resource, TokenError
+
+BASE = os.environ["AEGIS_CONTRACT"]
+CASES = httpx.get(BASE + "/cases").json()
+
+
+def connect(issuer, agent=""):
+    c = Client(issuer, client_id=CASES["client_id"], client_secret=CASES["client_secret"], audience=CASES["audience"], agent=agent, agent_token="agent-token")
+    unittest.addModuleCleanup(c.close)
+    return c
+
+
+class Contract(unittest.TestCase):
+    def test_verify(self):
+        for x in CASES["verify"]:
+            with self.subTest(x["name"]):
+                if x["ok"]:
+                    self.assertEqual(connect(x["issuer"]).verify(x["token"])["sub"], x["subject"])
+                    continue
+                with self.assertRaises(Exception) as e:
+                    connect(x["issuer"]).verify(x["token"])
+                self.assertEqual(isinstance(e.exception, TokenError), not x["unavailable"], e.exception)
+
+    def test_signed_out(self):
+        for x in CASES["signed_out"]:
+            with self.subTest(x["name"]):
+                if x["ok"]:
+                    self.assertEqual(connect(x["issuer"]).signed_out(x["token"]), (x["session"], x["subject"]))
+                else:
+                    self.assertRaises(TokenError, connect(x["issuer"]).signed_out, x["token"])
+
+    def test_finish(self):
+        for x in CASES["finish"]:
+            with self.subTest(x["name"]):
+                if x["ok"]:
+                    who, tokens = connect(x["issuer"]).finish(Login(**x["login"]), x["query"])
+                    self.assertEqual((who.username, who.name, who.groups), ("ulf", "Ulf Ü", ["staff"]))
+                    self.assertTrue(tokens["access_token"])
+                    continue
+                with self.assertRaises((ValueError, OAuthError, TokenError)) as e:
+                    connect(x["issuer"]).finish(Login(**x["login"]), x["query"])
+                self.assertEqual(getattr(e.exception, "code", ""), x["code"])
+
+    def test_calls(self):
+        q = Question("read", Resource("docs.document", "1"), principal="p")
+        do = {
+            "check": lambda c: self.assertTrue(all(d.allowed for d in c.check_all([q, q]))),
+            "post": lambda c: c.do("POST", "/api/v1/things", {}),
+            "delete": lambda c: c.do("DELETE", "/api/v1/things/1"),
+        }
+        for x in CASES["calls"]:
+            with self.subTest(x["name"]):
+                c = connect(x["issuer"], x["agent"])
+                if x["ok"]:
+                    do[x["do"]](c)
+                else:
+                    with self.assertRaises((AegisError, ValueError)) as e:
+                        do[x["do"]](c)
+                    self.assertEqual(getattr(e.exception, "status", 0), x["status"])
+                    if x["code"]:
+                        self.assertEqual(e.exception.code, x["code"])
+                self.assertEqual(httpx.get(x["issuer"] + "/count").text, str(x["requests"]))
+
+    def test_addresses(self):
+        for bad in ("", "id.example.com", "http://id.example.com/t/a", "ftp://localhost"):
+            self.assertRaises(ValueError, Client, bad)
+        self.assertRaises(ValueError, Client, "https://id.example.com/t/a", agent="http://agent:8181")
+
+    def test_begin(self):
+        url, login = connect("https://id.example.com/t/a").begin("https://app.test/callback", strong=True)
+        u = httpx.URL(url)
+        self.assertEqual(u.path, "/t/a/oauth/authorize")
+        self.assertEqual([u.params[k] for k in ("state", "nonce", "code_challenge_method", "acr_values")], [login.state, login.nonce, "S256", "aal2"])
+        self.assertNotEqual(u.params["code_challenge"], login.verifier)
+
+
+if __name__ == "__main__":
+    unittest.main()

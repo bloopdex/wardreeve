@@ -35,7 +35,7 @@ func (i *installation) screen() *screen {
 	i.Helper()
 	exe, axe := os.Getenv("AEGIS_TEST_BROWSER"), os.Getenv("AEGIS_TEST_AXE")
 	if exe == "" || axe == "" {
-		if os.Getenv("AEGIS_REQUIRE_BROWSER") != "" {
+		if os.Getenv("AEGIS_TEST_REQUIRE_BROWSER") != "" {
 			i.Fatal("AEGIS_TEST_BROWSER and AEGIS_TEST_AXE are not set")
 		}
 		i.Skip("AEGIS_TEST_BROWSER and AEGIS_TEST_AXE are not set")

@@ -52,17 +52,18 @@ type Client struct {
 
 // New makes a client. issuer is the address of the tenant, as in its tokens.
 func New(issuer string, o Options) (*Client, error) {
-	for _, s := range []string{issuer, o.Agent} {
+	addresses := []string{issuer}
+	if o.Agent != "" {
+		addresses = append(addresses, o.Agent)
+	}
+	for _, s := range addresses {
 		u, err := url.Parse(s)
-		if s == o.Agent && s == "" {
-			continue
-		}
 		if err != nil || u.Host == "" || u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")) {
 			return nil, fmt.Errorf("aegis: %q is not an https address", s)
 		}
 	}
 	if o.HTTP == nil {
-		o.HTTP = &http.Client{Timeout: 10 * time.Second}
+		o.HTTP = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }} // tokens go nowhere else
 	}
 	if o.Attempts == 0 {
 		o.Attempts = 3
