@@ -8,6 +8,9 @@ updates:
     directory: /sdk/typescript
     schedule: { interval: weekly }
     groups: { typescript: { update-types: [minor, patch] } }
+    ignore:
+      # The library promises Node 22, so it is checked against the types of 22.
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
   - package-ecosystem: uv
     directory: /sdk/python
     schedule: { interval: weekly }

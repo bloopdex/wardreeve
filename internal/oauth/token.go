@@ -118,7 +118,7 @@ func checkResource(r *http.Request, g grant) error {
 func (s *Server) issue(ctx context.Context, tx *db.Tx, site Site, c Client, g grant, b binding, nonce string) (any, error) {
 	if c.public() && b != (binding{}) {
 		// A public client proves itself at each refresh with the key it started with.
-		g.Data = grantData{JKT: b.jkt, Cert: b.cert}
+		g.Data.JKT, g.Data.Cert = b.jkt, b.cert
 		if _, err := tx.Exec(ctx, `UPDATE grants SET data = $3 WHERE tenant_id = $1 AND id = $2`, tx.Tenant, g.ID, g.Data); err != nil {
 			return nil, err
 		}
@@ -278,6 +278,11 @@ func (s *Server) exchange(ctx context.Context, tx *db.Tx, site Site, c Client, r
 	aud, err := audienceFor(site, c, asked, scopes)
 	if err != nil {
 		return nil, err
+	}
+	for _, a := range scopes { // for another service the client's own scopes count; at home, what the person agreed to
+		if aud == sub.Audience && !slices.Contains(had, a) {
+			return nil, fail("invalid_scope", "The person's token does not have the scope "+printable(a)+".")
+		}
 	}
 	id, err := uuid.Parse(sub.Grant)
 	if err != nil {

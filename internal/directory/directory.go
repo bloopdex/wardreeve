@@ -154,15 +154,24 @@ func GetUser(ctx context.Context, tx *db.Tx, id uuid.UUID) (User, error) {
 	return db.One[User](ctx, tx, `SELECT `+userColumns+` FROM users WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id)
 }
 
-// FindLogin finds a person by what they type at sign-in: username, or a verified email address or
-// phone number.
+// FindLogin finds a person by what they type at sign-in: a verified email address or phone number,
+// or a username. What somebody has proved comes before what somebody else has chosen as a name.
 func FindLogin(ctx context.Context, tx *db.Tx, login string) (User, error) {
 	login = strings.TrimSpace(login)
 	key, _ := Key(login)
 	email, _ := EmailKey(login)
 	return db.One[User](ctx, tx, `SELECT `+userColumns+` FROM users WHERE tenant_id = $1 AND kind = 'human' AND
 		(username_key = nullif($2, '') OR email_key = nullif($3, '') AND email_verified OR phone = $4 AND phone_verified)
-		ORDER BY username_key = nullif($2, '') DESC NULLS LAST LIMIT 1`, tx.Tenant, key, email, login)
+		ORDER BY coalesce(email_key = nullif($3, '') AND email_verified, false) DESC, coalesce(phone = $4 AND phone_verified, false) DESC LIMIT 1`, tx.Tenant, key, email, login)
+}
+
+// FindEmail finds the person whose verified address this is.
+func FindEmail(ctx context.Context, tx *db.Tx, email string) (User, error) {
+	key, err := EmailKey(email)
+	if err != nil {
+		return User{}, err
+	}
+	return db.One[User](ctx, tx, `SELECT `+userColumns+` FROM users WHERE tenant_id = $1 AND kind = 'human' AND email_key = $2 AND email_verified`, tx.Tenant, key)
 }
 
 // UserFilter selects users for lists.

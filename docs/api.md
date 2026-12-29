@@ -59,7 +59,7 @@ Authorization: Bearer <access token of the application>
   "required": [{"kind": "require_aal", "args": ["2"]}], "revision": "4f74984bcc9d.1.812", "policy_version": 3}]}
 ```
 
-- **Who:** `token` (the person's access token: brings their session, so sign-in strength and age count), or `principal` (an ID, for
+- **Who:** `token` (the person's access token: brings their session, so sign-in strength and age count), or `principal` (an ID as Aegis writes it, in lower case with hyphens; for
   jobs), or `capability` (a delegation token), or `principal` with `on_behalf_of`.
 - `resource.attributes` and `context` must fit the model. `parents` names containers that Aegis has not been told about.
 - `supports` lists the obligations that you carry out.
@@ -84,8 +84,8 @@ at once. Events hold IDs, no names or addresses.
 ## SCIM
 
 `/scim/v2` with an API token of the scope `scim`: users and groups, create, replace, patch, delete, filters with `eq`, and paging.
-Setting `active` to `false` ends all sessions and tokens in the same transaction. SCIM manages what it created; everything
-else needs the ordinary rights of whoever made the token. **If you give a role to a group that SCIM manages, you hand
+Setting `active` to `false` ends all sessions and tokens in the same transaction. SCIM manages what it created; to change
+other people, whoever made the token needs `tenant:users.write` as well. **If you give a role to a group that SCIM manages, you hand
 membership in it, and so the role, to the other system.** Bulk, sorting and ETags are not supported, and
 `ServiceProviderConfig` says so.
 

@@ -117,6 +117,22 @@ func TestRequestRules(t *testing.T) {
 	}
 }
 
+// Each request writes to up to fifty people, so nobody can have any number of them open.
+func TestRequestsInARow(t *testing.T) {
+	f := setup(t)
+	f.role(authz.Role{Name: "helper", Permissions: []string{"tenant:users.read"}, Settings: authz.RoleSettings{Requestable: true, MaxMinutes: 60, Approvals: 1}})
+	var err error
+	for range maxWaiting + 1 {
+		if err != nil {
+			t.Fatal("refused early:", err)
+		}
+		_, err = f.ask("ben", Request{Kind: "role", Role: "helper"})
+	}
+	if err == nil {
+		t.Errorf("%d requests are waiting", maxWaiting+1)
+	}
+}
+
 func TestReviewRules(t *testing.T) {
 	f := setup(t)
 	var g, inner directory.Group

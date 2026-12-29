@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -367,6 +368,11 @@ func (e *Engine) Log(tenant uuid.UUID, reqs []Request, ds []Decision, permits, i
 
 // LogAt queues a decision that was made elsewhere.
 func (e *Engine) LogAt(tenant uuid.UUID, at time.Time, r Request, d Decision, permits, inputs bool) {
+	// All entries of a tenant are written together: text that the database refuses must not cost the others.
+	for _, s := range []*string{&r.Principal, &r.Action, &r.Resource.Type, &r.Resource.ID, &d.Reason} {
+		*s = strings.ReplaceAll(strings.ToValidUTF8(*s, "\uFFFD"), "\x00", "\uFFFD")
+	}
+	d.Version = min(max(d.Version, 0), math.MaxInt32)
 	select {
 	case e.log <- logged{tenant, at, r, d, inputs, permits || !d.Allowed}:
 	default:

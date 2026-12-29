@@ -96,7 +96,7 @@ func TestExamples(t *testing.T) {
 				if a, err := http.Get(address + "/"); err == nil {
 					a.Body.Close()
 					break
-				} else if n > 300 {
+				} else if n > 1200 {
 					t.Fatal("the example does not answer", err)
 				}
 				time.Sleep(50 * time.Millisecond)

@@ -102,7 +102,7 @@ func install(t *testing.T, cert ...tls.Certificate) *installation {
 		// OP-04: whatever the test did, no password, token, code or link of it is in the log.
 		i.journal.Lock()
 		defer i.journal.Unlock()
-		if !strings.Contains(i.journal.b.String(), `"msg":"request"`) {
+		if !t.Skipped() && !strings.Contains(i.journal.b.String(), `"msg":"request"`) {
 			t.Error("the log was not captured")
 		}
 		if found := regexp.MustCompile(`ag[a-z]_[\w-]{20}|eyJ[\w-]{20}|correct horse|[?&](token|code|state)=.`).FindString(i.journal.b.String()); found != "" {

@@ -18,12 +18,15 @@ CREATE TABLE tenants (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE tenant_domains (
-  host        text PRIMARY KEY CHECK (host = lower(host)),
+  host        text NOT NULL CHECK (host = lower(host)),
   tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   token       text NOT NULL,
   verified_at timestamptz,
-  created_at  timestamptz NOT NULL DEFAULT now()
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, host)
 );
+-- Whoever proves control has the name. An unproven claim keeps nobody out.
+CREATE UNIQUE INDEX tenant_domains_owner ON tenant_domains (host) WHERE verified_at IS NOT NULL;
 
 -- ---------------------------------------------------------------- directory
 CREATE TABLE users (

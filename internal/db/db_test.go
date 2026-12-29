@@ -24,7 +24,7 @@ func TestTenantInEveryKey(t *testing.T) {
 	bad, err := db.Column[string](ctx, c, `
 		SELECT c.conrelid::regclass || '.' || c.conname FROM pg_constraint c
 		WHERE c.connamespace = 'public'::regnamespace AND c.contype IN ('p','u','f')
-		  AND c.conrelid::regclass::text NOT IN ('tenants','schema_migrations','tenant_domains')
+		  AND c.conrelid::regclass::text NOT IN ('tenants','schema_migrations')
 		  AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) AND a.attname = 'tenant_id')
 		UNION ALL
 		SELECT c.oid::regclass || ' lacks forced row security' FROM pg_class c

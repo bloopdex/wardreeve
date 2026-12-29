@@ -635,8 +635,9 @@ func TestEmailCodes(t *testing.T) {
 }
 
 func TestRiskAsksForMore(t *testing.T) {
-	f := setup(t, func(s *tenant.Settings) { s.Login.Risk = "step_up" })
+	f := setup(t, func(s *tenant.Settings) { s.Login.Risk, s.Login.EmailCode = "step_up", true })
 	f.user("ana", goodPassword)
+	f.user("eve", "")
 	in := func(device, ip string) string {
 		ctx := audit.WithOrigin(f.ctx, "", ip, "Browser "+device)
 		tok := f.begin(Flow{Device: fmt.Sprintf("%064s", device)})
@@ -654,7 +655,18 @@ func TestRiskAsksForMore(t *testing.T) {
 	if r := in("a1", "198.51.100.1"); r != "done" {
 		t.Fatal("known device, new network")
 	}
-	tok := in("b2", "203.0.113.5")
+	// A thief of the password asks for a code to their own mailbox first and types it as ana.
+	tok := f.begin(Flow{Device: fmt.Sprintf("%064s", "e5")})
+	f.ok(f.SendCode(f.ctx, f.t, tok, "email", "eve"))
+	mine := f.inbox()
+	f.ok(f.Password(audit.WithOrigin(f.ctx, "", "203.0.113.77", "Browser e5"), f.t, tok, "ana", goodPassword))
+	f.want(tok, "confirm_email")
+	if err := f.Code(f.ctx, f.t, tok, "email", regexp.MustCompile(`[0-9]{8}`).FindString(mine[len(mine)-1].Subject)); err != ErrWrong {
+		t.Error("a code sent to somebody else confirmed the address:", err)
+	}
+	f.want(tok, "confirm_email")
+
+	tok = in("b2", "203.0.113.5")
 	f.want(tok, "confirm_email")
 	f.ok(f.SendCode(f.ctx, f.t, tok, "email", ""))
 	all := f.inbox()
@@ -727,5 +739,57 @@ func TestTOTPVectors(t *testing.T) {
 		if got := totpCode([]byte("12345678901234567890"), at/30); got != want {
 			t.Errorf("at %d: %s, want %s", at, got, want)
 		}
+	}
+}
+
+// What somebody chose as a username cannot stand in the way of what somebody else has proved.
+func TestNamesThatLookLikeAddresses(t *testing.T) {
+	f := setup(t, func(s *tenant.Settings) { s.Login.SignUp = true })
+	f.user("ana", goodPassword) // ana@example.com, verified
+	var squatter directory.User
+	f.do(func(tx *db.Tx) (err error) {
+		squatter, err = f.Dir.CreateUser(f.ctx, tx, directory.User{Username: "ana@example.com"})
+		return err
+	})
+	f.do(func(tx *db.Tx) error {
+		if u, err := directory.FindLogin(f.ctx, tx, "Ana@Example.com"); err != nil || u.Username != "ana" {
+			t.Error("the address leads to", u.Username, err)
+		}
+		return nil
+	})
+	if err := f.SignUp(f.ctx, f.t, f.site, "bob@example.com", "eve@example.com", "", goodPassword); err == nil {
+		t.Error("somebody registers another's address as a name")
+	}
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "Bob@example.com", "bob@example.com", "", goodPassword))
+	// A name that looks like an address, held by somebody without any.
+	f.do(func(tx *db.Tx) (err error) {
+		squatter.Username = "zoe@example.com"
+		squatter, err = f.Dir.UpdateUser(f.ctx, tx, squatter)
+		return err
+	})
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "zoe", "zoe@example.com", "", goodPassword))
+	if all := f.inbox(); all[len(all)-1].To != "zoe@example.com" {
+		t.Error(all[len(all)-1])
+	}
+}
+
+// The number of messages to one person does not grow by writing their name differently.
+func TestMessagesAreCounted(t *testing.T) {
+	f := setup(t, func(s *tenant.Settings) { s.Login.EmailCode, s.Login.Risk = true, "step_up" })
+	f.user("ana", goodPassword)
+	tok := f.begin(Flow{})
+	f.ok(f.Password(f.ctx, f.t, tok, "ana", goodPassword))
+	var last error
+	for n := range 6 {
+		last = f.SendCode(f.ctx, f.t, tok, "email", fmt.Sprint("x", n))
+	}
+	if !isThrottled(last) {
+		t.Error("six messages in a row to somebody who has given their password:", last)
+	}
+	for _, s := range []string{"ANA", "ana", " ana", "Ana", "aNa", "anA"} {
+		last = f.SendCode(f.ctx, f.t, f.begin(Flow{}), "email", s)
+	}
+	if !isThrottled(last) {
+		t.Error("six messages in a row to one name:", last)
 	}
 }

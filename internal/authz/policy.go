@@ -319,7 +319,7 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 						full += "." + a["attr"].(string)
 						inf.Reads = append(inf.Reads, full)
 					}
-					if !strings.HasPrefix(full, "principal.") && !strings.HasPrefix(full, "context.sys") {
+					if !strings.HasPrefix(full, "principal.") && full != "context.sys" && !strings.HasPrefix(full, "context.sys.") {
 						inf.unknowable = true
 					}
 				}

@@ -78,7 +78,7 @@ func (s *Service) Recover(ctx context.Context, t uuid.UUID, site Site, login str
 	if err := reserve(ctx, s.DB, t, "send:"+network(audit.IP(ctx)), 20); err != nil {
 		return err
 	}
-	if err := reserve(ctx, s.DB, t, "send:"+strings.ToLower(login), 3); err != nil {
+	if err := reserve(ctx, s.DB, t, "send:"+strings.ToLower(strings.TrimSpace(login)), 3); err != nil {
 		return err
 	}
 	return s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
@@ -123,6 +123,9 @@ func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, 
 	if _, err := directory.EmailKey(email); err != nil {
 		return err
 	}
+	if strings.Contains(username, "@") && !strings.EqualFold(username, email) {
+		return authz.Invalid{Msg: "Choose a username without @, or use your own address."}
+	}
 	if err := reserve(ctx, s.DB, t, "send:"+network(audit.IP(ctx)), 20); err != nil {
 		return err
 	}
@@ -144,7 +147,7 @@ func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, 
 		if err := CheckPassword(password, MinPassword(ten.Settings, Factors{}), username, name, ten.Name, ten.Slug); err != nil {
 			return err
 		}
-		if u, err := directory.FindLogin(ctx, tx, email); err == nil {
+		if u, err := directory.FindEmail(ctx, tx, email); err == nil {
 			return mail.Queue(ctx, tx, s.Box, "email", *u.Email, "signup_exists", map[string]string{"Tenant": ten.Name, "Username": u.Username})
 		} else if err != db.ErrNotFound {
 			return err

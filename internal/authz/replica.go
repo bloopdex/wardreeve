@@ -124,7 +124,7 @@ func MakeBundle(ctx context.Context, tx *db.Tx, app App, after string) (Bundle, 
 						}
 						for _, t := range ts {
 							if concerns(t.Object, app) {
-								mine = append(mine, Tuple{Object: t.Object, Relation: t.Relation, Subject: t.Subject, ExpiresAt: t.ExpiresAt})
+								mine = append(mine, Tuple{Object: t.Object, Relation: t.Relation, Subject: t.Subject, ExpiresAt: t.ExpiresAt, Source: emergency(t.Source)})
 							}
 						}
 						if mine != nil {
@@ -152,14 +152,22 @@ func MakeBundle(ctx context.Context, tx *db.Tx, app App, after string) (Bundle, 
 		return b, err
 	}
 	rows, err := db.All[struct {
-		Ot, Oi, Rel, St, Si, Sr string
-		Exp                     *time.Time
-	}](ctx, tx, `SELECT object_type AS ot, object_id AS oi, relation AS rel, subject_type AS st, subject_id AS si, subject_rel AS sr, expires_at AS exp FROM tuples
+		Ot, Oi, Rel, St, Si, Sr, Src string
+		Exp                          *time.Time
+	}](ctx, tx, `SELECT object_type AS ot, object_id AS oi, relation AS rel, subject_type AS st, subject_id AS si, subject_rel AS sr, expires_at AS exp, source AS src FROM tuples
 		WHERE tenant_id = $1 AND (starts_with(object_type, $2) OR object_type IN ('group', 'tenant') OR object_type = 'application' AND object_id = $3)`, tx.Tenant, app.Slug+".", app.ID.String())
 	for _, r := range rows {
-		b.Tuples = append(b.Tuples, Tuple{Object: Ref{r.Ot, r.Oi}, Relation: r.Rel, Subject: Node{Ref{r.St, r.Si}, r.Sr}, ExpiresAt: r.Exp})
+		b.Tuples = append(b.Tuples, Tuple{Object: Ref{r.Ot, r.Oi}, Relation: r.Rel, Subject: Node{Ref{r.St, r.Si}, r.Sr}, ExpiresAt: r.Exp, Source: emergency(r.Src)})
 	}
 	return b, err
+}
+
+// emergency is the part of a tuple's source that decisions depend on. The rest stays at home.
+func emergency(source string) string {
+	if strings.HasPrefix(source, "emergency:") {
+		return "emergency:"
+	}
+	return ""
 }
 
 // concerns says whether decisions about an application's objects can depend on relationships of o.

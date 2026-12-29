@@ -524,6 +524,16 @@ func TestDPoP(t *testing.T) {
 	f.post("/oauth/token", v).want(t, 400, "invalid_grant")
 	f.post("/oauth/token", v, "DPoP", proof(t, thief, "POST", te, "", nil)).want(t, 400, "invalid_grant")
 	f.post("/oauth/token", v, "DPoP", proof(t, key, "POST", te, "", nil)).want(t, 200, "")
+	// Tying the grant to the key leaves the rest of it alone: applications hear of the sign-out.
+	f.change(&f.public, func(s *Settings) { s.BackchannelURI = "https://127.0.0.1/spa" })
+	get().want(t, 200, "")
+	f.do(func(tx *db.Tx) error {
+		iss, err := db.Column[string](f.ctx, tx, `SELECT DISTINCT coalesce(data->>'iss', '') FROM grants WHERE tenant_id = $1 AND client_id = $2`, tx.Tenant, f.public.ID)
+		if err != nil || len(iss) != 1 || iss[0] != f.site.Issuer() {
+			t.Error("issuers of the grants:", iss, err)
+		}
+		return nil
+	})
 	// A code asked for with a key needs that key.
 	get("dpop_jkt", jkt).want(t, 200, "")
 	get("dpop_jkt", strings.Repeat("A", 43)).want(t, 400, "invalid_grant")
@@ -598,7 +608,7 @@ func TestIntrospectionRevocationExchange(t *testing.T) {
 		second, err = authz.SaveApp(f.ctx, tx, authz.App{Slug: "stock", Name: "Stock", Audience: "https://stock.test"})
 		return err
 	})
-	back, backSecret := f.add(Settings{Name: "Shop API", Grants: []string{grantExchange, grantClient}, Scopes: []string{"stock.read", "orders.read", "admin"}, Resources: []string{"https://stock.test"}})
+	back, backSecret := f.add(Settings{Name: "Shop API", Grants: []string{grantExchange, grantClient}, Scopes: []string{"stock.read", "orders.read", "orders.write", "admin"}, Resources: []string{"https://stock.test"}})
 	f.app = second
 	stock, stockSecret := f.add(Settings{Name: "Stock API", Grants: []string{grantExchange}, Scopes: []string{"stock.read"}, Resources: []string{"https://shop.test"}})
 	backAuth, stockAuth := basic(back.ID, backSecret), basic(stock.ID, stockSecret)
@@ -624,6 +634,8 @@ func TestIntrospectionRevocationExchange(t *testing.T) {
 	ex(stockAuth, "scope", "stock.read").want(t, 400, "invalid_grant")                // not its token
 	ex(backAuth, "resource", "https://elsewhere.test").want(t, 400, "invalid_target") // not registered
 	ex(backAuth, "scope", "admin").want(t, 400, "invalid_scope")                      // the person never gave that
+	ex(backAuth, "scope", "orders.write").want(t, 400, "invalid_scope")               // nor that
+	ex(backAuth, "scope", "orders.read").want(t, 200, "")
 	ex(f.auth(), "scope", "openid").want(t, 400, "unauthorized_client")               // grant type not allowed
 	f.post("/oauth/revoke", vals("token", at), backAuth...).want(t, 200, "")          // someone else's token
 	if look(at, backAuth) != true {

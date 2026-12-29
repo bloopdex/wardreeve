@@ -834,3 +834,61 @@ func TestFindPages(t *testing.T) {
 		t.Error("an invented cursor was accepted")
 	}
 }
+
+// An ID written in another way names nobody. If it did find the person, it would not find what is
+// denied to them, because relationships are compared as text.
+func TestIDsHaveOneSpelling(t *testing.T) {
+	f := setup(t, `permit(principal, action == Action::"read", resource is document);`)
+	u := f.user("u")
+	f.write(tup("app.document:1#denied@user:%s", u))
+	for _, id := range []string{u, strings.ToUpper(u), "urn:uuid:" + u, "{" + u + "}", strings.ReplaceAll(u, "-", "")} {
+		if d := f.check(id, "read", "app.document:1"); d.Allowed {
+			t.Errorf("%s: %+v", id, d)
+		}
+		if id == u {
+			continue
+		}
+		if err := f.try(func(tx *db.Tx) error { return f.e.Write(f.sys, tx, "app", []Tuple{tup("app.document:2#denied@user:%s", id)}, nil) }); err == nil {
+			t.Errorf("a denial for %s was stored and would never apply", id)
+		}
+	}
+}
+
+// What one caller sends cannot cost the log the entries of the others.
+func TestLogSurvivesStrangeText(t *testing.T) {
+	f := setup(t, "")
+	u := f.user("u")
+	good := Request{Principal: u, Action: "read", Resource: Resource{Ref: Ref{"app.folder", "1"}}}
+	bad := Request{Principal: "x\x00", Action: "a\x00\xff", Resource: Resource{Ref: Ref{"app.folder", "1"}}}
+	f.e.Log(f.tenant, []Request{good, bad}, []Decision{{Result: Deny}, {Result: Deny, Version: 1 << 40, Reason: "\x00"}}, true, false)
+	f.e.FlushLog(f.sys)
+	f.do(func(tx *db.Tx) error {
+		n, err := db.Column[int](f.sys, tx, `SELECT count(*)::int FROM decision_log WHERE tenant_id = $1`, f.tenant)
+		if err != nil || n[0] != 2 || f.e.Dropped.Load() != 0 {
+			t.Errorf("%v entries, %d dropped, %v", n, f.e.Dropped.Load(), err)
+		}
+		return nil
+	})
+}
+
+// A list may not promise what depends on something only the application knows, whatever its name.
+func TestListsKnowWhatTheyDoNotKnow(t *testing.T) {
+	f := setup(t, "")
+	model := strings.Replace(testModel, `"context": {`, `"context": {"sysmaint": "bool?", `, 1)
+	if model == testModel {
+		t.Fatal("the model has no context")
+	}
+	app := f.application("two", model, `forbid(principal, action, resource) when { context has sysmaint && context.sysmaint };`)
+	u := f.user("u")
+	f.do(func(tx *db.Tx) error {
+		o := tup("two.folder:1#viewer@user:%s", u)
+		if err := f.e.Write(f.sys, tx, "two", []Tuple{o}, nil); err != nil {
+			return err
+		}
+		l, err := f.e.ListObjects(f.sys, tx, Request{Principal: u, Action: "read", Resource: Resource{Ref: Ref{"two.folder", ""}}})
+		if err != nil || len(l.IDs) != 0 || !slices.Equal(l.Conditional, []string{"1"}) {
+			t.Errorf("%s: %+v %v", app, l, err)
+		}
+		return nil
+	})
+}

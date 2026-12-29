@@ -27,6 +27,8 @@ What this version does not do, does only partly, or does in a way that may surpr
 
 - Level 2 is the highest level. Attestation of keys is not checked.
 - SMS and mail codes are as weak as phone numbers and mailboxes. They are off by default.
+- Whoever knows an address can use up its three messages, after which codes and recovery links for it wait up to 15 minutes. Passwords and
+  passkeys are not affected.
 - With LDAP, the duration of an answer can reveal whether a local account exists.
 - A provider that gives an address away again gives the account to the next person only if you use the address as the SAML name: use a lasting ID.
 - Signing out of Aegis does not sign out of the provider that somebody came from.

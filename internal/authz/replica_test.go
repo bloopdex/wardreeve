@@ -82,11 +82,12 @@ func TestReplicaFollows(t *testing.T) {
 		t.Errorf("without a policy: %+v", d)
 	}
 
-	rng := rand.New(rand.NewPCG(7, 7))
+	rng := rand.New(rand.NewPCG(7, 9))
 	var users []directory.User
 	var groups []directory.Group
 	pick := func(n int) int { return rng.IntN(n) }
-	texts := []string{"", authz.TestPolicies, `@id("all") permit(principal, action == Action::"read", resource) when { principal has department && principal.department == "finance" };`}
+	texts := []string{"", authz.TestPolicies, `@id("all") permit(principal, action == Action::"read", resource) when { principal has department && principal.department == "finance" };`,
+		`@id("calm") forbid(principal, action, resource) when { context.sys.emergency };`}
 	n := 0
 	steps := []func(*db.Tx) error{
 		func(tx *db.Tx) error {
@@ -160,9 +161,9 @@ func TestReplicaFollows(t *testing.T) {
 			if err := e.PutRole(ctx, tx, authz.Role{Name: "editor", Permissions: []string{"app.*:read"}}); err != nil {
 				return err
 			}
-			return e.Assign(ctx, tx, authz.Assignment{Role: "editor", Scope: scope, Subject: authz.Node{Ref: authz.Ref{Type: "user", ID: users[pick(len(users))].ID.String()}}})
+			return e.Assign(ctx, tx, authz.Assignment{Role: "editor", Scope: scope, Subject: authz.Node{Ref: authz.Ref{Type: "user", ID: users[pick(len(users))].ID.String()}}, Source: []string{"", "emergency:1", "request:1"}[pick(3)]})
 		},
-		func(tx *db.Tx) error { return publish(tx, app.ID, texts[pick(3)]) },
+		func(tx *db.Tx) error { return publish(tx, app.ID, texts[pick(4)]) },
 	}
 	for range 3 {
 		do(steps[0])

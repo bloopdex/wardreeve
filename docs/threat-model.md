@@ -53,7 +53,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T1 | Trying stolen or common passwords, also in parallel | Counted before checking; growing pauses per account and network; list of common passwords; passkeys | `TestThrottleCountsParallelGuesses`, `TestThrottleAfterWaiting`, `TestPasswordRules` |
 | T2 | Locking somebody out on purpose | Known browsers have their own count; passkeys are not counted | `TestStrangerCannotLockOut` |
 | T3 | Exhausting memory with password hashes | A limit on hashes at the same time, others wait | `TestLoad` |
-| T4 | A half-finished sign-in used as a session, or to add a method | Different things in the database; changes need the full level | `TestOneFlowOneSession`, `TestOwnAccount` |
+| T4 | A half-finished sign-in used as a session, or to add a method | Different things in the database; changes need the full level; a code counts only for the account it was sent about | `TestOneFlowOneSession`, `TestOwnAccount`, `TestRiskAsksForMore` |
 | T5 | A code or link used twice, also at once | One conditional statement per use | `TestSecondFactorCodesWorkOnce`, `TestLinksWorkOnceInParallel` |
 | T6 | A session planted or stolen | New value at each sign-in and step-up; `__Host-` cookie; ends at once | `TestSessionLimits`, `TestOneFlowOneSession` |
 | T7 | Forms sent from another site; framing | `Origin` and `Sec-Fetch-Site`, `SameSite`, `frame-ancestors 'none'` | `TestSignInPages`, `TestCallers` |
@@ -76,7 +76,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T16 | Aegis made to call into the inside network | One guarded client for all chosen addresses | `TestAddresses`, `TestResolvedAddressIsChecked`, `TestNoRedirectsAndSizeLimit` |
 | T17 | A consent page that lies | Client and tenant are shown; no open registration; own applications are marked by an administrator | `TestLoginAndConsent`, `TestRegistration` |
 | T43 | A code on another device entered for an attacker (device flow) | The page shows the application and the code, warns, and asks; codes last 10 minutes and work once | `TestDeviceFlow`, `TestCommandLine` |
-| T44 | A service turns a token it received into more rights | Exchange only of tokens meant for that service, to registered targets, with scopes that the person gave | `TestIntrospectionRevocationExchange` |
+| T44 | A service turns a token it received into more rights | Exchange only of tokens meant for that service, to registered targets; for the same service only scopes that the person gave | `TestIntrospectionRevocationExchange` |
 | T45 | An administrator of connections makes a provider that signs in owners | Whoever changes a connection needs the rights that its groups and attributes give; the issuer is fixed once accounts hang on it | `TestConnectionAuthority` |
 | T46 | SAML: signature wrapping, comments in names, replay, wrong audience | Separate program; only signed elements are read; each assertion once | `TestUpstreamRefuses` |
 | T47 | An empty password accepted by a directory as anonymous; special characters in a search | Refused before the bind; values are escaped | `TestLDAP` |
@@ -86,7 +86,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 
 | # | Threat | What is done | Test |
 |---|---|---|---|
-| T18 | A forbid that fails disappears | Strict combination; schema checked at publication | `TestFailingForbidRefuses`, `TestCompileFindsMistakes` |
+| T18 | A forbid that fails disappears | Strict combination; schema checked at publication, also what a policy only asks for with `has`; IDs have one spelling | `TestFailingForbidRefuses`, `TestCompileFindsMistakes`, `TestIDsHaveOneSpelling` |
 | T19 | Access after it was taken away | One transaction, primary database, no cache of facts or decisions | `TestRevokedAccessIsGoneAtOnce`, `TestExpiryNeedsNoJob` |
 | T20 | A limit or timeout read as "no relation" | Incomplete facts make the answer indeterminate | `TestLimitsAndFailuresRefuse` |
 | T21 | A malformed model or policy, or one built from input | Compiled before storing; size limits; fuzzed | `FuzzCompile`, `FuzzNotation` |
@@ -109,7 +109,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T29 | A token of one tenant used in another | Own issuer and keys | `TestTwoTenants`, `TestTenantsDoNotMix` |
 | T30 | One tenant slows the others | Limits per address and question; **no quota per tenant** ([limitations](limitations.md)) | `TestLimitAndMetrics` |
 | T31 | Script of a tenant on a shared address | No markup from tenants; strict policy | `TestSignInPages`, `TestConsole` |
-| T53 | A host name claimed that belongs to somebody else | Proof by DNS before it works | `TestRouting` |
+| T53 | A host name claimed that belongs to somebody else | Proof by DNS before it works; an unproven claim keeps nobody out | `TestRouting`, `TestDomainsBelongToWhoProvesThem` |
 
 ## Platform
 
@@ -123,7 +123,10 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T37 | Secrets in logs | Paths are logged without their query; errors hide passwords; the logs of the tests are searched | `TestSignInPages` and all others with a server, `TestSenders` |
 | T38 | A forged `Host` in links | Addresses come from the configuration | `TestRouting` |
 | T39 | Restoring a backup brings back access | `aegis restored` ends sessions, tokens and links and starts a new epoch | `TestRestored`, `scripts/compose-test.sh` |
-| T54 | A token of SCIM used against administrators | It is worth no more than its maker's rights; addresses of administrators cannot be changed by it | `TestSCIMAndAdministrators` |
+| T54 | A token of SCIM used against administrators | Without the right to change everybody it reaches only people it created; addresses of administrators cannot be changed by it | `TestSCIMAndAdministrators` |
+| T57 | Somebody takes another's address as a username | A proven address wins over a name; at registration a name with `@` must be the person's own address | `TestNamesThatLookLikeAddresses` |
+| T58 | Sending somebody any number of messages | Counted per person, per network, and per person who asks for approval | `TestMessagesAreCounted`, `TestRequestsInARow` |
+| T59 | Entries of others pushed out of the decision log | Text the database refuses is replaced before it is stored; what is lost is counted in `aegis_decision_log_dropped_total` | `TestLogSurvivesStrangeText` |
 | T55 | A webhook forged or replayed | Signature over ID, time and body | `TestWebhookSignature`, `TestDeliverWebhook` |
 | T56 | A request that crashes the server | Contained to that request; parsers of foreign input are fuzzed | `TestPanicIsOneFailedRequest`, `FuzzCheckURL`, `FuzzHash` |
 

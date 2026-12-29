@@ -5,6 +5,7 @@
 set -euo pipefail
 docker run -d --name suite-db -p 127.0.0.1:27017:27017 mongo:6.0.13
 docker run -d --name suite --network host -e MONGODB_HOST=127.0.0.1 -e SPRING_PROFILES_ACTIVE=dev \
+  -e OIDC_GOOGLE_CLIENTID=unused -e OIDC_GOOGLE_SECRET=unused -e OIDC_GITLAB_CLIENTID=unused -e OIDC_GITLAB_SECRET=unused -e JAVA_EXTRA_ARGS=-Dfintechlabs.devmode=true \
   -e BASE_URL=https://localhost.emobix.co.uk:8443 -e BASE_MTLS_URL=https://localhost.emobix.co.uk:8444 \
   registry.gitlab.com/openid/conformance-suite:release-v5.3.6@sha256:d138e9c6001468a676446ae817573203f824788b85cda968b7a998428f887510
 docker run -d --name suite-web --add-host server:host-gateway -p 8443:8443 -p 8444:8444 \

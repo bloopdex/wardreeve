@@ -134,6 +134,8 @@ func (s *Server) scim() {
 		ctx := c.Context
 		if u.ManagedBy == scimManaged {
 			ctx = authz.AsSystem(ctx)
+		} else if err := c.scimForeign(); err != nil {
+			return 0, nil, err
 		}
 		return 204, nil, c.OAuth.Authn.Dir.DeleteUser(ctx, c.Tx, u.ID)
 	})
@@ -458,10 +460,24 @@ func patches(b obj, fn func(op, path string, v any) error) error {
 	return nil
 }
 
+// scimForeign refuses to change people whom SCIM did not create, unless the caller may change
+// everybody. A new address is enough to take an account over.
+func (c *Call) scimForeign() error {
+	if c.may("tenant:users.write", c.tenant()) != nil {
+		return scimFault{403, "mutability", "This person is managed in Aegis. SCIM can only change people it created."}
+	}
+	return nil
+}
+
 // updateUser stores the attributes with the caller's authority. The status of people whom SCIM
 // manages changes whatever they hold.
 func (c *Call) updateUser(old, n directory.User) (int, any, error) {
 	d := c.OAuth.Authn.Dir
+	if old.ManagedBy != scimManaged {
+		if err := c.scimForeign(); err != nil {
+			return 0, nil, err
+		}
+	}
 	status := n.Status
 	n.Status = old.Status
 	var err error

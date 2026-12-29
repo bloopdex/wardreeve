@@ -495,7 +495,9 @@ func (s *Service) SendCode(ctx context.Context, t uuid.UUID, token, kind, login 
 	var key string
 	if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		f, _, err := load(ctx, tx, token)
-		key = "send:" + cmpOr(login, f.User.String())
+		if key = "send:" + strings.ToLower(strings.TrimSpace(login)); f.User != uuid.Nil {
+			key = "send:" + f.User.String() // what they typed does not matter then, so it must not name the count
+		}
 		return err
 	}); err != nil {
 		return err
@@ -572,7 +574,7 @@ func (s *Service) Code(ctx context.Context, t uuid.UUID, token, kind, code strin
 			}
 		case "email", "sms":
 			c := f.Code
-			if c == nil || c.Kind != kind || time.Now().After(c.Expires) || c.User == uuid.Nil {
+			if c == nil || c.Kind != kind || time.Now().After(c.Expires) || c.User == uuid.Nil || f.User != uuid.Nil && c.User != f.User { // sent to whom it is about?
 				return s.failed(ctx, tx, user, kind)
 			}
 			if ok = string(secret.Hash(token+strings.ReplaceAll(strings.TrimSpace(code), " ", ""))) == string(c.Hash); ok {

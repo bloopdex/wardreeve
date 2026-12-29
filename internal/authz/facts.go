@@ -175,8 +175,9 @@ func load(ctx context.Context, tx *db.Tx, ws []want) ([]*facts, error) {
 	for _, sh := range shares {
 		f := &sh.facts
 		id, err := uuid.Parse(sh.w.principal)
-		if err != nil {
-			id = uuid.Nil // finds nothing: unknown principal
+		if err != nil || id.String() != sh.w.principal {
+			// Nobody. Another way to write the same ID would find the person, but not what is denied to them.
+			id = uuid.Nil
 		}
 		b.Queue(principalSQL, tx.Tenant, id).Query(func(rows pgx.Rows) error {
 			for rows.Next() {

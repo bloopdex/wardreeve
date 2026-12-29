@@ -188,6 +188,9 @@ func (e *Engine) exists(ctx context.Context, tx *db.Tx, t Tuple) error {
 		if r.ID == "*" || strings.Contains(r.Type, ".") {
 			continue
 		}
+		if id, err := uuid.Parse(r.ID); err != nil || id.String() != r.ID {
+			return invalid("%s does not exist; IDs are written in lower case with hyphens", r)
+		}
 		var ok bool
 		var err error
 		switch r.Type {

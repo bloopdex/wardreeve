@@ -57,6 +57,9 @@ func (r Request) source() string {
 	return "request:" + r.ID.String()
 }
 
+// maxWaiting is how many requests of one person can wait at a time.
+const maxWaiting = 20
+
 const requestSQL = `SELECT r.id, r.kind, r.requester_id, u.username AS requester, r.role, r.action, r.object_type, r.object_id, r.reason, r.minutes, r.needed,
 	(SELECT count(*)::int FROM approvals a WHERE a.tenant_id = r.tenant_id AND a.request_id = r.id AND a.approve) AS approvals,
 	r.state, r.created_at, r.decided_at, r.expires_at, r.reviewed_by, r.reviewed_at
@@ -107,6 +110,13 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 	}
 	if user.Status != "active" {
 		return r, invalid("the account is not active")
+	}
+	var waiting int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM access_requests WHERE tenant_id = $1 AND requester_id = $2 AND state = 'pending' AND expires_at > now()`, tx.Tenant, r.RequesterID).Scan(&waiting); err != nil {
+		return r, err
+	}
+	if waiting >= maxWaiting && r.Kind != "emergency" { // each one writes to up to 50 people
+		return r, invalid("%d of your requests are waiting; withdraw one or wait for an answer", waiting)
 	}
 	if _, err := authz.ParseRef(r.scope().String()); err != nil {
 		return r, invalid("%v", err)

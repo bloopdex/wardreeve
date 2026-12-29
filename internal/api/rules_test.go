@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -338,4 +339,42 @@ func TestAssignmentsOnObjects(t *testing.T) {
 	}
 	gone := "/api/v1/groups/" + sp.group.ID.String() + "/members/user/" + sp.user.ID.String()
 	f.no(sp, o, "DELETE", gone, nil, 404, "not_found") // never a member
+}
+
+// A host name belongs to the tenant that proves control of it; claiming it keeps nobody else out.
+func TestDomainsBelongToWhoProvesThem(t *testing.T) {
+	f := setup(t)
+	const host = "id.shop.test"
+	published := map[string]bool{}
+	f.LookupTXT = func(_ context.Context, name string) (out []string, _ error) {
+		if name != "_aegis-challenge."+host {
+			t.Error("asked for", name)
+		}
+		for s := range published {
+			out = append(out, s)
+		}
+		return out, nil
+	}
+	claim := func(sp *space) string {
+		return f.ok(sp, sp.ownerSID, "POST", "/api/v1/domains", m{"host": host}).str("token")
+	}
+	prove := func(sp *space) int {
+		return f.call(sp, sp.ownerSID, "POST", "/api/v1/domains/"+host+"/verify", nil).status
+	}
+	owner := func() string {
+		ten, _ := tenant.ByHost(f.ctx, f.OAuth.DB, host)
+		return ten.Slug
+	}
+	squatter, real := claim(&f.other), claim(&f.acme)
+	published[real] = true
+	if prove(&f.other) < 400 || owner() != "" {
+		t.Error("proved with somebody else's record")
+	}
+	if c := prove(&f.acme); c >= 300 || owner() != "acme" {
+		t.Error("the owner is kept out:", c, owner())
+	}
+	published[squatter] = true
+	if c := prove(&f.other); c != 400 || owner() != "acme" {
+		t.Error("the name changed hands:", c, owner())
+	}
 }

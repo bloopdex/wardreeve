@@ -284,7 +284,9 @@ func VerifyDomain(ctx context.Context, tx *db.Tx, host string, records []string,
 	}
 	for _, r := range records {
 		if strings.TrimSpace(r) == d.Token {
-			if _, err := tx.Exec(ctx, `UPDATE tenant_domains SET verified_at = now() WHERE tenant_id = $1 AND host = $2`, tx.Tenant, host); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE tenant_domains SET verified_at = now() WHERE tenant_id = $1 AND host = $2`, tx.Tenant, host); db.Violates(err, "tenant_domains_owner") {
+				return authz.Invalid{Msg: "another tenant has proved control of this name"}
+			} else if err != nil {
 				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Type: "domain.verified", Target: "tenant:" + tx.Tenant.String(), Data: map[string]any{"host": host}})

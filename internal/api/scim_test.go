@@ -121,6 +121,18 @@ func TestSCIMAndAdministrators(t *testing.T) {
 		}
 	}
 	f.no(sp, tok, "DELETE", path, nil, 403, "")
+	// Nor may it touch ordinary people it did not create, without the right to change everybody: a new
+	// address would take the account over.
+	f.in(sp, func(tx *db.Tx) error {
+		return f.OAuth.Authz.Unassign(f.ctx, tx, authz.Assignment{Role: "user_admin", Scope: sp.tenant(), Subject: authz.Node{Ref: authz.Ref{Type: "user", ID: sp.owner.ID.String()}}})
+	})
+	plain := "/scim/v2/Users/" + sp.user.ID.String()
+	for name, p := range map[string]any{"address": patchOp(m{"op": "replace", "path": "emails", "value": []any{m{"value": "evil@acme.test"}}}), "suspend": patchOp(m{"op": "replace", "path": "active", "value": false})} {
+		if a := f.call(sp, tok, "PATCH", plain, p); a.status != 403 {
+			t.Errorf("%s of a person of Aegis: %d %s", name, a.status, a.raw)
+		}
+	}
+	f.no(sp, tok, "DELETE", plain, nil, 403, "")
 	// Even of someone SCIM manages, once they administer: suspension yes, a new address no.
 	id := f.ok(sp, tok, "POST", "/scim/v2/Users", m{"userName": "sam", "emails": []any{m{"value": "sam@acme.test"}}}).str("id")
 	f.assign(sp, directory.User{ID: uuid.MustParse(id)}, "owner", sp.tenant())
