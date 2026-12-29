@@ -26,3 +26,17 @@ AEGIS_TEST_CONFORMANCE=https://localhost:8443 go test ./cmd/aegis -run TestConfo
 ```
 
 `AEGIS_TEST_CONFORMANCE_ONLY=authzen` runs only the modules with that text in their name.
+
+## Other implementations
+
+| With | What | Test |
+|---|---|---|
+| Keycloak 26.8.4 | signs people in to Aegis over OpenID Connect with PKCE; and over SAML 2.0 through `aegis-saml`, set up only by exchanging metadata, with signed requests, signed and encrypted assertions | [`TestKeycloak`](../cmd/aegis/keycloak_test.go), 2026-12-29 |
+| Keycloak 26.8.4 | takes people from Aegis as its identity provider over OpenID Connect (set up from discovery) and over SAML 2.0 (set up from metadata) | same |
+| UnboundID LDAP SDK, in-memory server | LDAP bind, search and groups; that StartTLS is not skipped when the server lacks it. A successful TLS connection is not covered | [`internal/federation`](../internal/federation/federation_test.go), in every run |
+| Microsoft Edge (Chromium) | passkeys through the browser's own WebAuthn implementation, with a virtual authenticator | [`TestConsole`](../cmd/aegis/console_test.go), in every run |
+| `jose`, PyJWT, Nimbus JOSE+JWT | check the tokens of Aegis in the client libraries | [`TestExamples`](../cmd/aegis/sdk_test.go), in every run |
+
+Never tried: Microsoft Entra ID, Okta, Google, GitHub, Active Directory, hardware security keys and a SCIM client of another vendor. The code follows their documentation; expect to adjust settings, and say so in an issue.
+
+`AEGIS_TEST_KEYCLOAK=<directory of the unpacked distribution> go test ./cmd/aegis -run TestKeycloak -v` runs it. It needs Java.
