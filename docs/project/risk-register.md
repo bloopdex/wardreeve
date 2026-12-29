@@ -34,7 +34,7 @@ project. IDs are those of Phase 0; new ones follow.
 | R13 | Central checks are too slow | Measured ([performance](../performance.md)); the agent |
 | R14 | Early choices cannot be undone | Tenant in all keys, revision, issuer, host names are built |
 | R15 | Large groups and deep nesting | Limits; measured |
-| R16 | Password hashing exhausts memory | A limit on simultaneous hashes; measured |
+| R16 | Password hashing exhausts memory | A limit on simultaneous hashes, taken from what the container may use; measured |
 | R19 | PostgreSQL discourages small users | Compose file |
 | R20 | Applications treat an error as permission | The libraries refuse; tested in 70 cases each |
 | R21 | Applications send wrong attributes | Typed model; explanation |

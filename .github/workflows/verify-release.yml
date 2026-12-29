@@ -1,5 +1,5 @@
 name: verify-release
-# Downloads a published release and tries it on each system. It changes nothing.
+# Downloads a published release and tries it on every system. It changes nothing.
 on:
   workflow_call:
     inputs:

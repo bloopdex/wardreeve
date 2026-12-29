@@ -197,6 +197,21 @@ func TestDatabaseAgreesWithReference(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if seed%6 == 0 { // questions that share no query must get the same answers
+			alone := slices.Clone(reqs)
+			for i := range alone {
+				alone[i].Explain = true
+			}
+			xs, err := f.e.Check(f.sys, f.tenant, alone, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, x := range xs {
+				if x.Result != ds[i].Result || x.Reason != ds[i].Reason {
+					t.Fatalf("seed %d: %+v: alone %s %s, together %s %s", seed, reqs[i], x.Result, x.Reason, ds[i].Result, ds[i].Reason)
+				}
+			}
+		}
 		for i, d := range ds {
 			if d.Result != expect[i] {
 				t.Fatalf("seed %d: %+v: database says %s, reference %s\n%v", seed, reqs[i], d.Result, expect[i], w.tuples)
@@ -323,6 +338,28 @@ func TestLimitsAndFailuresRefuse(t *testing.T) {
 	}
 	if d := f.check(u, "read", "app.folder:150"); d.Allowed || d.Reason != ReasonLimit {
 		t.Fatalf("150 levels: %+v", d)
+	}
+	// In one request, a limit counts for the question that exceeds it. Only if nobody can tell whose
+	// facts are missing is everything refused.
+	many := func(folders ...string) (out []string) {
+		var reqs []Request
+		for _, id := range folders {
+			reqs = append(reqs, Request{Principal: u, Action: "read", Resource: Resource{Ref: Ref{"app.folder", id}}})
+		}
+		ds, err := f.e.Check(f.sys, f.tenant, reqs, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range ds {
+			out = append(out, d.Result)
+		}
+		return out
+	}
+	if got := many("90", "150", "1"); !slices.Equal(got, []string{Allow, Indeterminate, Allow}) {
+		t.Errorf("a deep folder among others: %v", got)
+	}
+	if got := many("200", "0"); !slices.Equal(got, []string{Indeterminate, Allow}) && !slices.Equal(got, []string{Indeterminate, Indeterminate}) {
+		t.Errorf("a very deep folder: %v", got)
 	}
 	f.do(func(tx *db.Tx) error {
 		_, err := tx.Exec(f.sys, `INSERT INTO tuples (tenant_id, object_type, object_id, relation, subject_type, subject_id)

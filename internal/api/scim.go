@@ -262,7 +262,7 @@ func scimFail(w http.ResponseWriter, r *http.Request, err error) {
 			f.kind = "invalidValue"
 		}
 		if p.Status >= 500 {
-			slog.ErrorContext(r.Context(), "scim request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+			slog.Log(r.Context(), db.Severity(r.Context()), "scim request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 		}
 	}
 	out := obj{"schemas": []string{scimError}, "status": strconv.Itoa(f.status), "detail": f.detail}

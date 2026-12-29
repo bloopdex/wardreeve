@@ -108,7 +108,7 @@ func TestDocuments(t *testing.T) {
 
 	// The worked example of the authorization model.
 	part := func(kind string) string {
-		m := regexp.MustCompile("(?s)\n```"+kind+"\r?\n(.*?)\n```").FindStringSubmatch(documents[filepath.Join(root, "docs", "authorization-model.md")])
+		m := regexp.MustCompile("(?s)\n```" + kind + "\r?\n(.*?)\n```").FindStringSubmatch(documents[filepath.Join(root, "docs", "authorization-model.md")])
 		if m == nil {
 			t.Fatal("the authorization model has no example of the kind " + kind)
 		}

@@ -260,6 +260,40 @@ func TestLoad(t *testing.T) {
 		}
 		return nil
 	})
+
+	// One session among half a million.
+	if _, err := c.Exec(t.Context(), `INSERT INTO sessions (tenant_id, hash, user_id, amr, aal, idle_seconds, expires_at)
+		SELECT tenant_id, sha256((id::text || n)::bytea), id, '{pwd}', 1, 3600, now() + interval '1 day' FROM users, generate_series(1, 5) n WHERE username LIKE 'u%'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Exec(t.Context(), `ANALYZE sessions`); err != nil { // as autovacuum does while they arrive
+		t.Fatal(err)
+	}
+	p := i.person()
+	p.http.Transport = pool
+	p.open("/t/acme/login").submit(`name="password"`, "login", "u10", "password", password)
+
+	where, _ := url.Parse(issuer + "/api/v1/me")
+	jar := p.http.Jar.Cookies(where)
+	took, bad := constant(t.Context(), 500, time.Duration(seconds)*time.Second, func(ctx context.Context) error {
+		r, _ := http.NewRequestWithContext(ctx, "GET", where.String(), nil)
+		r.Header.Set("X-Requested-With", "fetch")
+		for _, ck := range jar {
+			r.AddCookie(ck)
+		}
+		a, err := web.Do(r)
+		if err != nil {
+			return err
+		}
+		if a.Body.Close(); a.StatusCode != 200 {
+			return errors.New(a.Status)
+		}
+		return nil
+	})
+	t.Logf("| own account, by session, among 500,000 sessions | 500 | %s | %s | %s | %d |", at(took, 50), at(took, 95), at(took, 99), bad)
+	if bad > 0 {
+		t.Errorf("sessions: %d errors", bad)
+	}
 	t.Logf("peak memory of the servers: %s before the load, %s after it", idle, memory())
 }
 

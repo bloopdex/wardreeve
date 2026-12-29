@@ -2,6 +2,7 @@ package authz
 
 import (
 	"encoding/json"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -127,6 +128,19 @@ func TestScenarios(t *testing.T) {
 }
 
 // AZ-06: mistakes are found before publication.
+func BenchmarkCompile500Policies(b *testing.B) {
+	m, _ := UnmarshalModel([]byte(testModel))
+	var text strings.Builder
+	for i := range 500 {
+		fmt.Fprintf(&text, "@id(\"p%d\") forbid(principal, action, resource is document) when { resource.class == \"c%d\" && context.sys.aal < 2 };\n", i, i)
+	}
+	for b.Loop() {
+		if _, problems := Compile("app", 1, m, text.String()); len(problems) > 0 {
+			b.Fatal(problems)
+		}
+	}
+}
+
 func TestCompileFindsMistakes(t *testing.T) {
 	m, _ := UnmarshalModel([]byte(testModel))
 	for name, c := range map[string]struct{ policy, want string }{

@@ -63,7 +63,7 @@ func Open(ctx context.Context, c Config, version string) (*App, error) {
 	}
 	address := c.DatabaseURL
 	if c.Connections == 0 {
-		c.Connections = 4 * runtime.NumCPU()
+		c.Connections = 4 * runtime.GOMAXPROCS(0)
 	}
 	if u, err := url.Parse(address); err == nil && !u.Query().Has("pool_max_conns") {
 		q := u.Query()
@@ -76,7 +76,7 @@ func Open(ctx context.Context, c Config, version string) (*App, error) {
 		return nil, err
 	}
 	if c.HashParallel == 0 {
-		c.HashParallel = runtime.NumCPU()
+		c.HashParallel = runtime.GOMAXPROCS(0) // what a container may use, not what the machine has
 	}
 	client := safehttp.New(c.Outbound, c.Dev)
 	eng := authz.NewEngine(d)
@@ -198,7 +198,7 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 		notHere(w)
 		return
 	} else if err != nil {
-		slog.ErrorContext(r.Context(), "tenant lookup failed", "error", err)
+		slog.Log(r.Context(), db.Severity(r.Context()), "tenant lookup failed", "error", err)
 		http.Error(w, "Please try again.", http.StatusServiceUnavailable)
 		return
 	}
@@ -340,6 +340,9 @@ func (a *App) outer(next http.Handler) http.Handler {
 				if rec.status == 0 {
 					http.Error(rec, "Something went wrong here.", http.StatusInternalServerError)
 				}
+			}
+			if rec.status >= 500 && errors.Is(r.Context().Err(), context.Canceled) {
+				rec.status = 499 // the caller went away; as nginx counts it
 			}
 			took := time.Since(start)
 			a.metrics.request(area(r.URL.Path), rec.status, took)

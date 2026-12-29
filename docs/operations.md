@@ -21,7 +21,7 @@ separate address.
 | Metric | Alert when |
 |---|---|
 | `aegis_db_up` | 0 |
-| `aegis_http_requests_total` by status | more than 1 % are 5xx for 5 minutes |
+| `aegis_http_requests_total` by status | more than 1 % are 5xx for 5 minutes. 499 means that the caller hung up |
 | `aegis_http_request_seconds` | the 95th percentile of `check` exceeds what your applications can bear |
 | `aegis_db_connections_busy` ÷ `aegis_db_connections_max`, `aegis_db_wait_seconds_total` | above 0.8, or the wait grows |
 | `aegis_outbox_oldest_seconds` | above 600: mail or webhooks are stuck |
@@ -48,6 +48,7 @@ aegis api GET /api/v1/audit/checkpoint > acme-$(date +%F).json
 2. On a new machine: create the roles as in [deployment](deployment.md#by-hand), then run `aegis migrate` on the empty database
    once, so that the role `aegis_runtime` exists; drop the database and create it again. Skip this where the roles exist.
 3. Restore: `pg_restore -d aegis --exit-on-error backup.dump`, or your archiving tool.
+   Then run `ANALYZE` in the database: without fresh statistics, every request can take seconds.
 4. **`aegis restored`**, before any server starts. It ends every session, token and unused link, and tells agents to fetch
    everything again. Without it, tokens that were revoked after the backup work again.
 5. Start with the same version of the program as the backup, and the same master key. `aegis doctor`.
@@ -88,7 +89,7 @@ aegis tenant import < acme.jsonl                    # on the new one, with the s
 
 With `--secrets` the file holds password hashes, private keys and other secrets in the open: treat it like the database and its key
 together, and delete it. Without, it holds what people may see: use it for reports and answers under data protection law.
-Sessions, tokens, logs and the audit log stay behind. The address of the issuer changes unless the tenant has its own host name.
+Run `ANALYZE` in the new database after a large import. Sessions, tokens, logs and the audit log stay behind. The address of the issuer changes unless the tenant has its own host name.
 
 ## People who cannot get in
 

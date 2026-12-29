@@ -2,7 +2,7 @@ name: release
 # A pushed tag vX.Y.Z releases X.Y.Z, and only after these pass:
 # - the tag, the libraries, the image names in deploy/ and a section of the changelog agree;
 # - every check of ci.yml, the weekly ones too.
-# Then come the archives for six systems, the libraries, an SBOM, SHA256SUMS and the container image,
+# Then come archives for six systems, the libraries, an SBOM, SHA256SUMS and the container image,
 # and last the published files are downloaded and tried on three systems.
 #
 # A manual run is a release candidate: it checks and builds the same and publishes nothing.

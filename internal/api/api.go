@@ -207,7 +207,7 @@ func problemOf(err error) Problem {
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	p := problemOf(err)
 	if p.Status >= 500 {
-		slog.ErrorContext(r.Context(), "api request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+		slog.Log(r.Context(), db.Severity(r.Context()), "api request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 	}
 	if wait := new(authn.ErrThrottled); errors.As(err, wait) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(wait.Until).Seconds())+1))

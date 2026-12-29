@@ -133,41 +133,84 @@ SELECT 'l', x.object_type, x.object_id, x.relation, x.subject_type, x.subject_id
    AND (x.expires_at IS NULL OR x.expires_at > coalesce($13, now()))
   JOIN us ON us.t = x.object_type AND us.r = x.relation`
 
-const principalSQL = `SELECT id::text, kind, username, status, attributes,
-  (SELECT coalesce(max(c), 0)::int FROM (SELECT count(*) FILTER (WHERE p.approve) AS c FROM access_requests r
-     JOIN approvals p ON p.tenant_id = r.tenant_id AND p.request_id = r.id
-    WHERE r.tenant_id = $1 AND r.requester_id = $2 AND r.kind = 'operation' AND r.state = 'approved' AND r.expires_at > now()
-      AND r.action = $3 AND r.object_type = $4 AND r.object_id = $5 GROUP BY r.id) x)
-  FROM users WHERE tenant_id = $1 AND id = $2`
+const principalSQL = `SELECT id::text, kind, username, status, attributes FROM users WHERE tenant_id = $1 AND id = $2`
 
-// load reads the slices for several questions in one round trip.
+const approvalSQL = `SELECT action, object_type, object_id, max(c)::int FROM (
+    SELECT r.action, r.object_type, r.object_id, count(*) FILTER (WHERE p.approve) AS c FROM access_requests r
+      JOIN approvals p ON p.tenant_id = r.tenant_id AND p.request_id = r.id
+     WHERE r.tenant_id = $1 AND r.requester_id = $2 AND r.kind = 'operation' AND r.state = 'approved' AND r.expires_at > now()
+     GROUP BY r.id, r.action, r.object_type, r.object_id) x
+  GROUP BY 1, 2, 3`
+
+// load reads the slices for several questions in one round trip. Questions about one principal share
+// their queries, which is what makes long lists affordable; an explanation gets queries of its own.
 func load(ctx context.Context, tx *db.Tx, ws []want) ([]*facts, error) {
+	type key struct {
+		principal string
+		set       *Set
+		until     *time.Time
+		explain   int // the question that wants an explanation, or -1
+	}
+	type share struct {
+		w         want
+		ws        []int
+		facts     facts
+		on        map[Ref][]Tuple
+		ancestors int
+		approvals map[operation]int
+	}
+	shares := map[key]*share{}
 	b := &pgx.Batch{}
-	out := make([]*facts, len(ws))
 	for i, w := range ws {
-		f := &facts{member: map[Node]string{}, parents: map[Ref][]Ref{}, roles: map[string][]string{}}
-		out[i] = f
-		id, err := uuid.Parse(w.principal)
+		k := key{w.principal, w.set, w.until, -1}
+		if w.explain {
+			k.explain = i
+		}
+		if shares[k] == nil {
+			shares[k] = &share{w: w, on: map[Ref][]Tuple{}, approvals: map[operation]int{},
+				facts: facts{member: map[Node]string{}, parents: map[Ref][]Ref{}, roles: map[string][]string{}}}
+		}
+		shares[k].ws = append(shares[k].ws, i)
+	}
+	for _, sh := range shares {
+		f := &sh.facts
+		id, err := uuid.Parse(sh.w.principal)
 		if err != nil {
 			id = uuid.Nil // finds nothing: unknown principal
 		}
-		b.Queue(principalSQL, tx.Tenant, id, w.action, w.resource.Type, w.resource.ID).Query(func(rows pgx.Rows) error {
+		b.Queue(principalSQL, tx.Tenant, id).Query(func(rows pgx.Rows) error {
 			for rows.Next() {
 				p := &Principal{}
-				if err := rows.Scan(&p.ID, &p.Kind, &p.Username, &p.Status, &p.Attributes, &f.approvals); err != nil {
+				if err := rows.Scan(&p.ID, &p.Kind, &p.Username, &p.Status, &p.Attributes); err != nil {
 					return err
 				}
 				f.principal = p
 			}
 			return rows.Err()
 		})
-		usT, usR, impT, impR, impI := w.set.closure()
+		b.Queue(approvalSQL, tx.Tenant, id).Query(func(rows pgx.Rows) error {
+			for rows.Next() {
+				var o operation
+				var n int
+				if err := rows.Scan(&o.action, &o.on.Type, &o.on.ID, &n); err != nil {
+					return err
+				}
+				sh.approvals[o] = n
+			}
+			return rows.Err()
+		})
+		usT, usR, impT, impR, impI := sh.w.set.closure()
 		var rt, ri []string
-		for _, r := range slices.Concat([]Ref{w.resource}, w.parents, w.implicit) {
-			rt, ri = append(rt, r.Type), append(ri, r.ID)
+		seen := map[Ref]bool{}
+		for _, i := range sh.ws {
+			for _, r := range slices.Concat([]Ref{ws[i].resource}, ws[i].parents, ws[i].implicit) {
+				if !seen[r] {
+					seen[r] = true
+					rt, ri = append(rt, r.Type), append(ri, r.ID)
+				}
+			}
 		}
-		b.Queue(factSQL, tx.Tenant, w.principal, usT, usR, impT, impR, impI, rt, ri, w.explain, maxMemberships+3, maxAncestors+1, w.until).Query(func(rows pgx.Rows) error {
-			anc := 0
+		b.Queue(factSQL, tx.Tenant, sh.w.principal, usT, usR, impT, impR, impI, rt, ri, sh.w.explain, maxMemberships+3, maxAncestors*len(sh.ws)+1, sh.w.until).Query(func(rows pgx.Rows) error {
 			for rows.Next() {
 				var k string
 				var t Tuple
@@ -179,20 +222,48 @@ func load(ctx context.Context, tx *db.Tx, ws []want) ([]*facts, error) {
 				case "m":
 					f.member[Node{t.Object, t.Relation}] = t.Source
 				case "a":
-					anc++
+					sh.ancestors++
 				case "h":
-					f.hold(t, perms)
+					sh.on[t.Object] = append(sh.on[t.Object], t)
+					if name, ok := strings.CutPrefix(t.Relation, "role."); ok {
+						f.roles[name] = perms
+					}
 				case "p":
 					f.parents[t.Object] = append(f.parents[t.Object], t.Subject.Ref)
 				case "l":
 					f.links = append(f.links, t)
 				}
 			}
-			f.limits(len(f.member), anc)
 			return rows.Err()
 		})
 	}
-	return out, tx.SendBatch(ctx, b).Close()
+	if err := tx.SendBatch(ctx, b).Close(); err != nil {
+		return nil, err
+	}
+	out := make([]*facts, len(ws))
+	for _, sh := range shares {
+		for _, i := range sh.ws {
+			f := sh.facts // the maps are shared and only read from here on
+			f.approvals = sh.approvals[operation{ws[i].action, ws[i].resource}]
+			above := f.ancestors(ws[i])
+			for _, o := range above {
+				f.held = append(f.held, sh.on[o]...)
+			}
+			n := len(above)
+			if sh.ancestors > maxAncestors*len(sh.ws) {
+				n = maxAncestors + 1 // cut off, so nobody knows whose are missing: none of the answers may permit
+			}
+			f.limits(len(f.member), n)
+			out[i] = &f
+		}
+	}
+	return out, nil
+}
+
+// operation is what somebody can ask approval for.
+type operation struct {
+	action string
+	on     Ref
 }
 
 func (f *facts) hold(t Tuple, perms []string) {

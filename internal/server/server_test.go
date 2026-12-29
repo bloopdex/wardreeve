@@ -223,9 +223,14 @@ func TestLimitAndMetrics(t *testing.T) {
 	if !l.allow("2001:db8::1") || l.allow("2001:db8::2") || !l.allow("2001:db8:0:1::1") {
 		t.Error("an IPv6 customer has one /64")
 	}
+	get(a, "http://localhost:8080/t/acme/login", func(r *http.Request) { // the caller hangs up
+		ctx, cancel := context.WithCancel(r.Context())
+		cancel()
+		*r = *r.WithContext(ctx)
+	})
 	w := httptest.NewRecorder()
 	a.serveMetrics(w, httptest.NewRequest("GET", "/metrics", nil))
-	for _, want := range []string{`aegis_http_requests_total{area="login",status="429"}`, "aegis_db_up 1", "aegis_outbox_waiting 0", `aegis_build_info{version="1.2.3 go`, `le="+Inf"`} {
+	for _, want := range []string{`aegis_http_requests_total{area="login",status="429"}`, `aegis_http_requests_total{area="login",status="499"}`, "aegis_db_up 1", "aegis_outbox_waiting 0", `aegis_build_info{version="1.2.3 go`, `le="+Inf"`} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("metrics lack %s:\n%s", want, w.Body)
 		}

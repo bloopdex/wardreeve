@@ -95,7 +95,7 @@ func (s *Server) sendError(w http.ResponseWriter, r *http.Request, site Site, er
 		send(w, e.Status, map[string]string{"error": e.Code, "error_description": e.Desc})
 		return
 	}
-	slog.ErrorContext(r.Context(), "oauth request failed", "path", r.URL.Path, "error", err)
+	slog.Log(r.Context(), db.Severity(r.Context()), "oauth request failed", "path", r.URL.Path, "error", err)
 	send(w, http.StatusServiceUnavailable, map[string]string{"error": "temporarily_unavailable", "error_description": "Please try again."})
 }
 

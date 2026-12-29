@@ -302,7 +302,7 @@ func explain(r *http.Request, err error) (int, string) {
 	case errors.Is(err, authn.ErrBusy):
 		return http.StatusServiceUnavailable, "Too many people are signing in right now. Please try again in a moment."
 	}
-	slog.ErrorContext(r.Context(), "page request failed", "path", r.URL.Path, "error", err)
+	slog.Log(r.Context(), db.Severity(r.Context()), "page request failed", "path", r.URL.Path, "error", err)
 	return http.StatusServiceUnavailable, "Something went wrong here. Nothing was changed. Please try again."
 }
 
