@@ -254,7 +254,8 @@ func diagnostics(ctx context.Context, args []string) error {
 
 var shells = map[string]string{
 	"bash": `_wardreeve() {
-  mapfile -t COMPREPLY < <(compgen -W "$(wardreeve completion words "${COMP_WORDS[@]:1:COMP_CWORD}" 2>/dev/null)" -- "${COMP_WORDS[COMP_CWORD]}")
+  # no mapfile: macOS has bash 3.2
+  COMPREPLY=($(compgen -W "$(wardreeve completion words "${COMP_WORDS[@]:1:COMP_CWORD}" 2>/dev/null)" -- "${COMP_WORDS[COMP_CWORD]}"))
 }
 complete -o default -F _wardreeve wardreeve
 `,

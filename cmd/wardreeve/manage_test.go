@@ -251,7 +251,7 @@ func TestCompletion(t *testing.T) {
 	if got := complete([]string{"nonsense", ""}); len(got) != 0 {
 		t.Error(got)
 	}
-	// The scripts, in the shells that are here.
+	// The scripts, in the shells that are here. In zsh, compadd leaves out what does not begin with the word.
 	dir := filepath.Dir(build(t, "."))
 	os.Rename(filepath.Join(dir, "..exe"), filepath.Join(dir, "wardreeve.exe"))
 	if os.PathSeparator == '/' {
@@ -260,7 +260,7 @@ func TestCompletion(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for shell, c := range map[string][]string{
 		"bash":       {"bash", "-c", shells["bash"] + `COMP_WORDS=(wardreeve user cr); COMP_CWORD=2; _wardreeve; echo "${COMPREPLY[@]}"`},
-		"zsh":        {"zsh", "-fc", `compdef() { :; }; compadd() { print -- ${(P)2}; }; ` + shells["zsh"] + `words=(wardreeve user cr); CURRENT=3; _wardreeve`},
+		"zsh":        {"zsh", "-fc", `compdef() { :; }; compadd() { print -- ${(M)${(P)2}:#cr*}; }; ` + shells["zsh"] + `words=(wardreeve user cr); CURRENT=3; _wardreeve`},
 		"fish":       {"fish", "-c", shells["fish"] + `complete -C "wardreeve user cr"`},
 		"powershell": {"powershell", "-NoProfile", "-Command", shells["powershell"] + `(TabExpansion2 'wardreeve user cr' 17).CompletionMatches | ForEach-Object CompletionText`},
 	} {
