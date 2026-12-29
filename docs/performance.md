@@ -29,7 +29,7 @@ An [agent](deployment/README.md#the-agent) beside the application answers withou
 
 | Target | Wanted | Measured |
 |---|---|---|
-| NF-01 Password sign-in | 95 % under 500 ms | Five a second, 1.0.0-beta.2: 92 ms on the desktop below while a game ran on it. On a small runner 89, 289 and **555 ms** in three rounds, so not met every time with two processors that also do everything else |
+| NF-01 Password sign-in | 95 % under 500 ms | Five a second, 1.0.0-beta.2: 92 ms on the desktop below while a game ran on it. On a small runner 89, 289 and **555 ms** in three rounds, so not met every time with two processors that also do everything else; 78 ms with four |
 | NF-02 Token | 95 % under 50 ms | 3.7 ms |
 | NF-03 Introspection | 95 % under 20 ms | 2.1 ms |
 | NF-04 Check | 5, 20 and 50 ms for 50, 95 and 99 % at 1000 per second | 4.7, 5.6 and 13.1 ms; the first with little to spare |

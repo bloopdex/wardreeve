@@ -140,7 +140,8 @@ const object = (s: string): Record<string, unknown> | undefined => { try { const
 function address(s: string): string {
   const u = new URL(s);
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname))) throw new Error(`wardreeve: "${s}" is not an https address`);
-  return s.replace(/\/+$/, '');
+  while (s.endsWith('/')) s = s.slice(0, -1);
+  return s;
 }
 
 /** Make one and keep it. */

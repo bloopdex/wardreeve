@@ -16,7 +16,7 @@ What supports trusting 1.0.0-beta.2, what does not, and what an examination shou
 | Nothing confirmed is lost when the database moves | [Failover test](../reliability.md) with a synchronous standby | Good for this setup |
 | Inputs do not crash or confuse it | Fuzzing of five parsers, half an hour each per week | Modest |
 | The console adds no rights | It uses the public API; strict content security policy, Trusted Types, no inline code; nothing secret in the browser's storage | Good |
-| Known vulnerabilities are noticed | govulncheck, `npm audit`, a scan of the image from *medium*, CodeQL, Dependabot | Good for known ones |
+| Known vulnerabilities are noticed | govulncheck, `npm audit`, a scan of the image from *medium*, CodeQL, Dependabot | Good for known ones. The first run of CodeQL, on 2026-12-29, had 14 findings: one was corrected (a slow pattern in the TypeScript library, only reachable with the application's own settings), 12 were wrong and one is about an example. Each was read, and closed with its reason |
 | Releases are what the source says | Checksums, SBOM, statement of origin by GitHub, tried on four systems after publication | Good |
 
 ## Not shown
