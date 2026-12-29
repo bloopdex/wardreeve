@@ -80,6 +80,8 @@ type fixture struct {
 	srv  *httptest.Server
 	corp map[string]*corp
 	log  bytes.Buffer
+	file string // the configuration
+	conf m
 }
 
 func setup(t *testing.T, more m, slugs ...string) *fixture {
@@ -123,7 +125,8 @@ func setup(t *testing.T, more m, slugs ...string) *fixture {
 		}
 	}
 	raw, _ := json.Marshal(c)
-	b, err := load(filepath.Join(dir, write("config.json", raw)), slog.New(slog.NewJSONHandler(&f.log, nil)))
+	f.file, f.conf = filepath.Join(dir, write("config.json", raw)), c
+	b, err := load(f.file, slog.New(slog.NewJSONHandler(&f.log, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
