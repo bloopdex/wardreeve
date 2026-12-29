@@ -77,7 +77,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T17 | A consent page that lies | Client and tenant are shown; no open registration; own applications are marked by an administrator | `TestLoginAndConsent`, `TestRegistration` |
 | T43 | A code on another device entered for an attacker (device flow) | The page shows the application and the code, warns, and asks; codes last 10 minutes and work once | `TestDeviceFlow`, `TestCommandLine` |
 | T44 | A service turns a token it received into more rights | Exchange only of tokens meant for that service, to registered targets; for the same service only scopes that the person gave | `TestIntrospectionRevocationExchange` |
-| T45 | An administrator of connections makes a provider that signs in owners | Whoever changes a connection needs the rights that its groups and attributes give; the issuer is fixed once accounts hang on it | `TestConnectionAuthority` |
+| T45 | An administrator of connections makes a provider that signs in owners | Whoever changes a connection needs the rights that its groups and attributes give; only an owner changes the issuer once accounts hang on it or it speaks for domains or attributes | `TestConnectionAuthority` |
 | T46 | SAML: signature wrapping, comments in names, replay, wrong audience | Separate program; only signed elements are read; each assertion once | `TestUpstreamRefuses` |
 | T47 | An empty password accepted by a directory as anonymous; special characters in a search | Refused before the bind; values are escaped | `TestLDAP` |
 | T48 | A stolen client certificate header | Read only from listed proxies | `TestClientCertificate` |

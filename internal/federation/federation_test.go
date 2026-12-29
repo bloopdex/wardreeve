@@ -357,6 +357,26 @@ func TestConnectionAuthority(t *testing.T) {
 			t.Error(name, err)
 		}
 	}
+	// What an owner lets one provider say, nobody else may let another one say, even before anybody came.
+	evil := func(s *Settings) { s.Issuer = "https://evil.example.com" }
+	for name, c := range map[string]struct{ given, change func(*Settings) }{
+		"domains then issuer":     {func(s *Settings) { s.Domains = []string{"corp.test"} }, evil},
+		"attributes then issuer":  {func(s *Settings) { s.Attributes = map[string]string{"clearance": "x"} }, evil},
+		"groups then issuer":      {func(s *Settings) { s.Groups = map[string]uuid.UUID{"x": owners.ID} }, evil},
+		"groups then their claim": {func(s *Settings) { s.Groups = map[string]uuid.UUID{"x": owners.ID} }, func(s *Settings) { s.GroupClaim = "nickname" }},
+	} {
+		theirs := Connection{Slug: strings.ReplaceAll(name, " ", "-"), Kind: "oidc", Name: name, Settings: base}
+		c.given(&theirs.Settings)
+		theirs = f.save(theirs, "x")
+		theirs.Name = "Renamed"
+		if _, err := try(theirs); err != nil {
+			t.Error(name, "- a new name was refused:", err)
+		}
+		c.change(&theirs.Settings)
+		if _, err := try(theirs); !errors.Is(err, authz.ErrEscalation) {
+			t.Error(name, err)
+		}
+	}
 	// Once accounts hang on it, its issuer cannot be swapped.
 	f.do(func(tx *db.Tx) error {
 		_, err := tx.Exec(f.ctx, `INSERT INTO external_identities (tenant_id, connection_id, subject, user_id) VALUES ($1,$2,'1',$3)`, tx.Tenant, mine.ID, mallory.ID)

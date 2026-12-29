@@ -131,7 +131,8 @@ func (s *Service) check(c *Connection) error {
 	return nil
 }
 
-// identity is what the subjects of a connection mean. If it changed, linked accounts could change hands.
+// identity is who answers and what its subjects mean. If it changed, linked accounts could change
+// hands, and somebody else would speak for the domains, attributes and groups of the connection.
 func (c Connection) identity() string {
 	l := LDAP{}
 	if c.Settings.LDAP != nil {
@@ -139,6 +140,15 @@ func (c Connection) identity() string {
 	}
 	b, _ := json.Marshal([]any{c.Kind, c.Settings.Issuer, l.URL, l.CA, l.BaseDN, l.Filter, l.ID})
 	return string(b)
+}
+
+// groupSource is who says which groups somebody is in.
+func (c Connection) groupSource() string {
+	base := ""
+	if c.Settings.LDAP != nil {
+		base = c.Settings.LDAP.GroupBase
+	}
+	return fmt.Sprintf("%s %q %q", c.identity(), c.Settings.GroupClaim, base)
 }
 
 // Save creates a connection when it has no ID, else changes it. A nil secret keeps the old one.
@@ -167,13 +177,15 @@ func (s *Service) Save(ctx context.Context, tx *db.Tx, c Connection, plain *stri
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM external_identities WHERE tenant_id = $1 AND connection_id = $2`, tx.Tenant, c.ID).Scan(&linked); err != nil {
 		return c, err
 	}
-	if !slices.Equal(c.Settings.Domains, old.Settings.Domains) || c.Settings.TrustEmail && !old.Settings.TrustEmail || !sameJSON(c.Settings.Attributes, old.Settings.Attributes) || linked > 0 && c.identity() != old.identity() {
+	if !slices.Equal(c.Settings.Domains, old.Settings.Domains) || c.Settings.TrustEmail && !old.Settings.TrustEmail || !sameJSON(c.Settings.Attributes, old.Settings.Attributes) ||
+		(linked > 0 || len(old.Settings.Domains)+len(old.Settings.Attributes) > 0) && c.identity() != old.identity() {
 		if err := s.Dir.Authz.MayOwn(ctx, tx); err != nil {
 			return c, err
 		}
 	}
+	sameSource := c.groupSource() == old.groupSource()
 	for name, g := range c.Settings.Groups {
-		if old.Settings.Groups[name] == g {
+		if sameSource && old.Settings.Groups[name] == g {
 			continue
 		}
 		if _, err := directory.GetGroup(ctx, tx, g); errors.Is(err, db.ErrNotFound) {
