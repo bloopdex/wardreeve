@@ -208,11 +208,8 @@ func (s *Service) next(ctx context.Context, tx *db.Tx, f Flow) (st Step, err err
 func Administers(ctx context.Context, tx *db.Tx, user uuid.UUID) (bool, error) {
 	gs, err := authz.Grants(ctx, tx, authz.Node{Ref: authz.Ref{Type: "user", ID: user.String()}})
 	for _, g := range gs {
-		for _, p := range g.Effective {
-			typ, _, _ := strings.Cut(p, ":")
-			if typ == "*" || authz.Management[typ] != nil && p != "application:use" {
-				return true, nil
-			}
+		if authz.Administrative(g.Effective) {
+			return true, nil
 		}
 	}
 	return false, err

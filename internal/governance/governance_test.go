@@ -1,0 +1,416 @@
+package governance
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/authn"
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/directory"
+	"github.com/bloopdex/aegis/internal/keys"
+	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/aegis/internal/testkit"
+	"github.com/google/uuid"
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	testkit.DropTemplate()
+	os.Exit(code)
+}
+
+type fix struct {
+	*testing.T
+	*Service
+	db   *db.DB
+	sys  context.Context
+	t    uuid.UUID
+	root authz.Ref
+	who  map[string]uuid.UUID
+}
+
+func setup(t *testing.T) *fix {
+	d := testkit.Open(t)
+	box, _ := secret.NewBox("dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3Q=")
+	sys := authz.AsSystem(audit.WithOrigin(context.Background(), "", "", ""))
+	ten, err := tenant.Create(sys, d, &keys.Service{Box: box}, "acme", "Acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := authz.NewEngine(d)
+	f := &fix{t, &Service{Authz: e, Authn: &authn.Service{DB: d, Box: box, Dir: &directory.Directory{Authz: e}}}, d, sys, ten.ID, authz.Ref{Type: "tenant", ID: ten.ID.String()}, map[string]uuid.UUID{}}
+	for _, n := range []string{"root", "ann", "ben", "cat", "dan"} {
+		f.ok(sys, func(tx *db.Tx) error {
+			mail := n + "@x.test"
+			u, err := f.Authn.Dir.CreateUser(sys, tx, directory.User{Username: n, Email: &mail, EmailVerified: true})
+			f.who[n] = u.ID
+			return err
+		})
+	}
+	f.assign("owner", "root")
+	f.assign("approver", "ben")
+	f.assign("approver", "cat")
+	return f
+}
+
+func (f *fix) run(ctx context.Context, fn func(*db.Tx) error) error {
+	return f.db.InTenant(ctx, f.t, fn)
+}
+
+func (f *fix) ok(ctx context.Context, fn func(*db.Tx) error) {
+	f.Helper()
+	if err := f.run(ctx, fn); err != nil {
+		f.Fatal(err)
+	}
+}
+
+func (f *fix) as(n string) context.Context {
+	return audit.WithOrigin(context.Background(), "user:"+f.who[n].String(), "", "")
+}
+
+func (f *fix) user(n string) authz.Node {
+	return authz.Node{Ref: authz.Ref{Type: "user", ID: f.who[n].String()}}
+}
+
+func (f *fix) assign(role, n string) {
+	f.Helper()
+	f.ok(f.sys, func(tx *db.Tx) error {
+		return f.Authz.Assign(f.sys, tx, authz.Assignment{Role: role, Scope: f.root, Subject: f.user(n)})
+	})
+}
+
+func (f *fix) role(r authz.Role) {
+	f.Helper()
+	f.ok(f.sys, func(tx *db.Tx) error { return f.Authz.PutRole(f.sys, tx, r) })
+}
+
+func (f *fix) may(n, action string) bool {
+	f.Helper()
+	d, err := f.Authz.Check(f.sys, f.t, []authz.Request{{Principal: f.who[n].String(), Action: action, Resource: authz.Resource{Ref: f.root}}}, authz.Options{})
+	if err != nil {
+		f.Fatal(err)
+	}
+	return d[0].Allowed
+}
+
+func (f *fix) ask(n string, r Request) (out Request, err error) {
+	r.RequesterID, r.Reason = f.who[n], "a good reason"
+	if r.ObjectType == "" {
+		r.ObjectType, r.ObjectID = "tenant", f.t.String()
+	}
+	err = f.run(f.as(n), func(tx *db.Tx) (err error) { out, err = f.Ask(f.as(n), tx, r); return err })
+	return out, err
+}
+
+func (f *fix) decide(n string, id uuid.UUID, yes bool) (out Request, err error) {
+	err = f.run(f.as(n), func(tx *db.Tx) (err error) {
+		out, err = f.Decide(f.as(n), tx, id, f.who[n], yes, "")
+		return err
+	})
+	return out, err
+}
+
+func TestTemporaryAccess(t *testing.T) {
+	f := setup(t)
+	f.role(authz.Role{Name: "keymaster", Permissions: []string{"tenant:keys.write"}, Settings: authz.RoleSettings{Requestable: true, Approvals: 2, MaxMinutes: 30}})
+	if _, err := f.ask("ann", Request{Kind: "role", Role: "owner"}); err == nil {
+		t.Error("a role that nobody offered was requested")
+	}
+	if _, err := f.ask("ann", Request{Kind: "role", Role: "keymaster", Minutes: 31}); err == nil {
+		t.Error("longer than allowed")
+	}
+	r, err := f.ask("ann", Request{Kind: "role", Role: "keymaster", Minutes: 20})
+	if err != nil || r.State != "pending" || r.Needed != 2 {
+		t.Fatal(r, err)
+	}
+	if _, err := f.decide("dan", r.ID, true); !errors.Is(err, ErrNotApprover) {
+		t.Error("someone without the permission approved:", err)
+	}
+	f.assign("approver", "ann")
+	if _, err := f.decide("ann", r.ID, true); err == nil {
+		t.Error("approved one's own request")
+	}
+	if r, err = f.decide("ben", r.ID, true); err != nil || r.State != "pending" || f.may("ann", "keys.write") {
+		t.Error("one approval was enough", r, err)
+	}
+	if _, err := f.decide("ben", r.ID, true); err == nil {
+		t.Error("one person approved twice")
+	}
+	if r, err = f.decide("cat", r.ID, true); err != nil || r.State != "approved" || !f.may("ann", "keys.write") {
+		t.Fatal("not granted", r, err)
+	}
+	if left := time.Until(r.ExpiresAt); left < 19*time.Minute || left > 20*time.Minute {
+		t.Error("wrong duration", left)
+	}
+	if _, err := f.ask("ann", Request{Kind: "role", Role: "keymaster"}); err == nil {
+		t.Error("asked for what is already held")
+	}
+	f.ok(f.as("ann"), func(tx *db.Tx) error { return f.End(f.as("ann"), tx, r.ID, f.who["ann"]) })
+	if f.may("ann", "keys.write") {
+		t.Error("ended access still counts")
+	}
+	// Refusal is final.
+	r, _ = f.ask("ann", Request{Kind: "role", Role: "keymaster"})
+	if r, err = f.decide("ben", r.ID, false); err != nil || r.State != "rejected" {
+		t.Error(r, err)
+	}
+	if _, err = f.decide("cat", r.ID, true); err == nil {
+		t.Error("a refused request was approved")
+	}
+	// It ends by itself.
+	r, _ = f.ask("ann", Request{Kind: "role", Role: "keymaster", Minutes: 1})
+	f.decide("ben", r.ID, true)
+	f.decide("cat", r.ID, true)
+	f.ok(f.sys, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.sys, `UPDATE tuples SET expires_at = now() - interval '2 hours' WHERE tenant_id = $1 AND source LIKE 'request:%'`, tx.Tenant)
+		if err == nil {
+			_, err = tx.Exec(f.sys, `UPDATE access_requests SET expires_at = now() - interval '2 hours' WHERE tenant_id = $1 AND state = 'approved'`, tx.Tenant)
+		}
+		return err
+	})
+	if f.may("ann", "keys.write") {
+		t.Error("expired access counts")
+	}
+	f.ok(f.sys, func(tx *db.Tx) error {
+		if err := f.Expire(f.sys, tx); err != nil {
+			return err
+		}
+		left, err := authz.Find(f.sys, tx, authz.Filter{Relation: "role.keymaster"})
+		if r, _ := GetRequest(f.sys, tx, r.ID); r.State != "expired" || len(left) != 0 {
+			t.Error(r.State, left)
+		}
+		return err
+	})
+	// A lasting assignment is never replaced by a temporary one.
+	f.assign("keymaster", "dan")
+	if _, err := f.ask("dan", Request{Kind: "role", Role: "keymaster"}); err == nil {
+		t.Error("temporary access would have replaced a lasting role")
+	}
+}
+
+// Approvals that arrive together grant once, and separation of duties holds for requested roles too.
+func TestApprovalRaces(t *testing.T) {
+	f := setup(t)
+	f.role(authz.Role{Name: "payer", Permissions: []string{"tenant:keys.write"}, Settings: authz.RoleSettings{Requestable: true, Approvals: 1, MaxMinutes: 30}})
+	f.role(authz.Role{Name: "checker", Permissions: []string{"tenant:keys.read"}, Settings: authz.RoleSettings{Requestable: true, Approvals: 1, MaxMinutes: 30}})
+	f.ok(f.sys, func(tx *db.Tx) error {
+		_, err := f.Authz.AddSoDRule(f.sys, tx, authz.SoDRule{Name: "pay", Roles: []string{"payer", "checker"}, MaxHeld: 1})
+		return err
+	})
+	for range 10 {
+		a, err1 := f.ask("ann", Request{Kind: "role", Role: "payer"})
+		b, err2 := f.ask("ann", Request{Kind: "role", Role: "checker"})
+		if err1 != nil || err2 != nil {
+			t.Fatal(err1, err2)
+		}
+		var granted atomic.Int32
+		var wg sync.WaitGroup
+		for _, id := range []uuid.UUID{a.ID, b.ID} {
+			for _, n := range []string{"ben", "cat"} {
+				wg.Go(func() {
+					if r, err := f.decide(n, id, true); err == nil && r.State == "approved" {
+						granted.Add(1)
+					}
+				})
+			}
+		}
+		wg.Wait()
+		if granted.Load() != 1 {
+			t.Fatalf("%d grants", granted.Load())
+		}
+		for _, id := range []uuid.UUID{a.ID, b.ID} {
+			f.ok(f.as("ann"), func(tx *db.Tx) error { return f.End(f.as("ann"), tx, id, f.who["ann"]) })
+		}
+	}
+}
+
+func TestEmergency(t *testing.T) {
+	f := setup(t)
+	f.role(authz.Role{Name: "breakglass", Permissions: []string{"*:*"}, Settings: authz.RoleSettings{Emergency: true, MaxMinutes: 60}})
+	if _, err := f.ask("ann", Request{Kind: "emergency", Role: "breakglass"}); !errors.Is(err, ErrNotApprover) {
+		t.Error("anyone can break the glass:", err)
+	}
+	f.role(authz.Role{Name: "oncall", Permissions: []string{"tenant:emergency.use"}})
+	f.assign("oncall", "ann")
+	r, err := f.ask("ann", Request{Kind: "emergency", Role: "breakglass"})
+	if err != nil || r.State != "approved" || !f.may("ann", "keys.write") {
+		t.Fatal(r, err)
+	}
+	f.ok(f.sys, func(tx *db.Tx) error {
+		var mails int
+		if err := tx.QueryRow(f.sys, `SELECT count(*) FROM outbox WHERE tenant_id = $1 AND kind = 'email'`, tx.Tenant).Scan(&mails); err != nil {
+			return err
+		}
+		if open, err := Requests(f.sys, tx, RequestFilter{Unchecked: true, Limit: 10}); err != nil || len(open) != 1 || mails != 3 { // ben, cat, root
+			t.Error("not reported:", len(open), mails, err)
+		}
+		return nil
+	})
+	review := func(n, text string) error {
+		return f.run(f.as(n), func(tx *db.Tx) error { return f.Review(f.as(n), tx, r.ID, f.who[n], text) })
+	}
+	if review("ann", "all fine") == nil || review("dan", "all fine") == nil || review("ben", "") == nil {
+		t.Error("reviewed by the wrong person or without a word")
+	}
+	if err := review("ben", "restored the backup"); err != nil {
+		t.Error(err)
+	}
+	// Making a role open to requests hands out what it contains.
+	f.role(authz.Role{Name: "rolemaker", Permissions: []string{"tenant:roles.write"}})
+	f.assign("rolemaker", "dan")
+	err = f.run(f.as("dan"), func(tx *db.Tx) error {
+		return f.Authz.PutRole(f.as("dan"), tx, authz.Role{Name: "breakglass", Permissions: []string{"*:*"}, Settings: authz.RoleSettings{Requestable: true, MaxMinutes: 60}})
+	})
+	if !errors.Is(err, authz.ErrEscalation) {
+		t.Error("a role was opened by someone who does not hold it:", err)
+	}
+}
+
+// An approved operation satisfies the policy that asked for it, for that object and time only.
+func TestApprovedOperation(t *testing.T) {
+	f := setup(t)
+	var app authz.App
+	f.ok(f.sys, func(tx *db.Tx) (err error) {
+		if app, err = authz.SaveApp(f.sys, tx, authz.App{Slug: "bank", Name: "Bank"}); err != nil {
+			return err
+		}
+		n, err := authz.SaveDraft(f.sys, tx, app.ID, 0, authz.Version{Model: []byte(`{"types":{"payment":{"relations":{"clerk":{"subjects":["user"]}},"actions":{"release":["clerk"]}}}}`),
+			Policies: `@id("four") @obligation("require_approval 2") permit(principal, action == Action::"release", resource);`})
+		if err != nil {
+			return err
+		}
+		if err := authz.Submit(f.sys, tx, app.ID, n); err != nil {
+			return err
+		}
+		if err := f.Authz.Activate(f.sys, tx, app.ID, n); err != nil {
+			return err
+		}
+		return f.Authz.Write(f.sys, tx, "", []authz.Tuple{{Object: authz.Ref{Type: "bank.payment", ID: "1"}, Relation: "clerk", Subject: f.user("ann")}}, nil)
+	})
+	check := func(id string) authz.Decision {
+		d, err := f.Authz.Check(f.sys, f.t, []authz.Request{{Principal: f.who["ann"].String(), Action: "release", Resource: authz.Resource{Ref: authz.Ref{Type: "bank.payment", ID: id}}}}, authz.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d[0]
+	}
+	if d := check("1"); d.Allowed || d.Reason != authz.ReasonApproval {
+		t.Fatalf("%+v", d)
+	}
+	r, err := f.ask("ann", Request{Kind: "operation", Action: "release", ObjectType: "bank.payment", ObjectID: "1"})
+	if err != nil || r.Needed != 2 {
+		t.Fatal(r, err)
+	}
+	f.decide("ben", r.ID, true)
+	if check("1").Allowed {
+		t.Error("one approval did")
+	}
+	if _, err := f.decide("cat", r.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if !check("1").Allowed || check("2").Allowed {
+		t.Error("approval has no or too much effect", check("1"), check("2"))
+	}
+}
+
+func TestReviewAndAnalysis(t *testing.T) {
+	f := setup(t)
+	f.assign("auditor", "ann")
+	f.assign("auditor", "dan")
+	var g directory.Group
+	f.ok(f.sys, func(tx *db.Tx) (err error) {
+		if g, err = f.Authn.Dir.SaveGroup(f.sys, tx, directory.Group{Name: "Admins"}); err != nil {
+			return err
+		}
+		if err := f.Authz.Assign(f.sys, tx, authz.Assignment{Role: "admin", Scope: f.root, Subject: authz.Node{Ref: authz.Ref{Type: "group", ID: g.ID.String()}, Rel: "member"}}); err != nil {
+			return err
+		}
+		return f.Authz.Write(f.sys, tx, "", []authz.Tuple{{Object: authz.Ref{Type: "group", ID: g.ID.String()}, Relation: "member", Subject: f.user("dan")}, {Object: authz.Ref{Type: "group", ID: g.ID.String()}, Relation: "manager", Subject: f.user("cat")}}, nil)
+	})
+	f.role(authz.Role{Name: "handy", Permissions: []string{"tenant:users.write"}, Settings: authz.RoleSettings{Requestable: true, MaxMinutes: 30}})
+	// Ann used her role yesterday, Dan's account is old and has never used his.
+	f.ok(f.sys, func(tx *db.Tx) error {
+		if _, err := tx.Exec(f.sys, `UPDATE users SET created_at = now() - interval '1 year' WHERE tenant_id = $1`, tx.Tenant); err != nil {
+			return err
+		}
+		_, err := tx.Exec(f.sys, `INSERT INTO permission_usage (tenant_id, principal_id, object_type, action, last_used) VALUES ($1,$2,'tenant','audit.read',current_date - 1)`, tx.Tenant, f.who["ann"])
+		return err
+	})
+	var fs []Finding
+	f.ok(f.sys, func(tx *db.Tx) (err error) { fs, err = f.Analyze(f.sys, tx, 30); return err })
+	want := map[string]bool{"unused dan": false, "overprivileged ann": false, "redundant dan": false, "self_service_role handy": false, "escalation_path cat": false, "dormant dan": false}
+	for _, x := range fs {
+		k := x.Kind + " " + x.Name
+		if _, ok := want[k]; ok {
+			want[k] = true
+		}
+		if k == "unused ann" || k == "redundant ann" {
+			t.Error("false alarm:", x)
+		}
+	}
+	for k, seen := range want {
+		if !seen {
+			t.Error("not found:", k, fs)
+		}
+	}
+
+	root := f.as("root")
+	var v Review
+	var items []ReviewItem
+	f.ok(root, func(tx *db.Tx) (err error) {
+		if v, err = f.StartReview(root, tx, "Auditors", ReviewFilter{Role: "auditor", DropUnseen: true}, time.Now().Add(time.Hour)); err != nil {
+			return err
+		}
+		items, err = ReviewItems(root, tx, v.ID, 0, 100)
+		return err
+	})
+	if len(items) != 2 {
+		t.Fatal(items)
+	}
+	for _, i := range items {
+		if i.Name == "ann" {
+			if i.LastUsed == nil {
+				t.Error("usage is not shown")
+			}
+			if err := f.run(f.as("ann"), func(tx *db.Tx) error { return f.DecideItem(f.as("ann"), tx, v.ID, i.N, true) }); err == nil || !strings.Contains(err.Error(), "own") {
+				t.Error("confirmed one's own access:", err)
+			}
+			f.ok(root, func(tx *db.Tx) error { return f.DecideItem(root, tx, v.ID, i.N, true) })
+		}
+	}
+	f.ok(root, func(tx *db.Tx) error { _, err := f.CloseReview(root, tx, v.ID); return err })
+	if !f.may("ann", "audit.read") {
+		t.Error("confirmed access is gone")
+	}
+	f.ok(f.sys, func(tx *db.Tx) error {
+		ts, err := authz.Find(f.sys, tx, authz.Filter{Relation: "role.auditor"})
+		if len(ts) != 1 {
+			t.Error("undecided access stays", ts)
+		}
+		if err := f.DecideItem(root, tx, v.ID, 1, true); err != db.ErrNotFound {
+			t.Error("a closed review was changed:", err)
+		}
+		return err
+	})
+	// The graph shows both directions.
+	f.ok(f.sys, func(tx *db.Tx) error {
+		up, _, err := Graph(f.sys, tx, f.user("dan").Ref, true, 100)
+		if err != nil || len(up) != 2 { // member of the group, which has a role on the tenant
+			t.Error(up, err)
+		}
+		down, more, err := Graph(f.sys, tx, f.root, false, 3)
+		if len(down) != 3 || !more {
+			t.Error(down, more)
+		}
+		return err
+	})
+}

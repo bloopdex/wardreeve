@@ -291,3 +291,41 @@ func Find(ctx context.Context, tx *db.Tx, f Filter) ([]Tuple, error) {
 		ORDER BY (object_type || ':' || object_id || '#' || relation || '@' || subject_type || ':' || subject_id || CASE subject_rel WHEN '' THEN '' ELSE '#' || subject_rel END) COLLATE "C" LIMIT $8`,
 		tx.Tenant, f.Object.Type, f.Object.ID, f.Relation, f.Subject.Type, f.Subject.ID, f.After, f.Limit))
 }
+
+// Withdraw removes relationships and role assignments of any kind. The actor must hold what they give.
+func (e *Engine) Withdraw(ctx context.Context, tx *db.Tx, ts []Tuple) error {
+	if len(ts) == 0 {
+		return nil
+	}
+	if err := tx.BumpRevision(ctx); err != nil {
+		return err
+	}
+	for _, t := range ts {
+		perms := []string{t.Object.Type + ":*"}
+		if name, ok := strings.CutPrefix(t.Relation, "role."); ok {
+			var err error
+			if perms, err = db.Column[string](ctx, tx, `SELECT unnest(effective) FROM roles WHERE tenant_id = $1 AND name = $2`, tx.Tenant, name); err != nil {
+				return err
+			}
+		}
+		if err := e.mayGive(ctx, tx, perms, t.Object, t.ExpiresAt); err != nil {
+			return err
+		}
+	}
+	if err := e.Guarded(ctx, tx, func() error { return drop(ctx, tx, ts) }); err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, audit.Event{Type: "relationships.changed", Target: "tenant:" + tx.Tenant.String(), Data: map[string]any{"removed": texts(ts)}})
+}
+
+// Purge deletes relationships that ended before a time.
+func (e *Engine) Purge(ctx context.Context, tx *db.Tx, before time.Time) error {
+	if err := tx.BumpRevision(ctx); err != nil {
+		return err
+	}
+	ts, err := scanTuples(tx.Query(ctx, `SELECT `+tupleColumns+` FROM tuples WHERE tenant_id = $1 AND expires_at < $2`, tx.Tenant, before))
+	if err != nil {
+		return err
+	}
+	return drop(ctx, tx, ts)
+}

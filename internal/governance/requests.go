@@ -1,0 +1,412 @@
+// Package governance handles access that people ask for, take in an emergency, and confirm from
+// time to time, and it looks for access that nobody needs.
+package governance
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/authn"
+	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/directory"
+	"github.com/google/uuid"
+)
+
+type Service struct {
+	Authz *authz.Engine
+	Authn *authn.Service
+}
+
+func invalid(f string, a ...any) error { return authz.Invalid{Msg: fmt.Sprintf(f, a...)} }
+
+// Request asks for something that others must approve.
+type Request struct {
+	ID          uuid.UUID  `json:"id"`
+	Kind        string     `json:"kind"` // role: hold a role for a while; operation: do one thing; emergency: a role at once, reviewed afterwards
+	RequesterID uuid.UUID  `json:"requester_id"`
+	Requester   string     `json:"requester"`
+	Role        string     `json:"role,omitempty"`
+	Action      string     `json:"action,omitempty"`
+	ObjectType  string     `json:"object_type"`
+	ObjectID    string     `json:"object_id"`
+	Reason      string     `json:"reason"`
+	Minutes     int        `json:"minutes"`
+	Needed      int        `json:"needed"`
+	Approvals   int        `json:"approvals"`
+	State       string     `json:"state"` // pending, approved, rejected, cancelled, expired
+	CreatedAt   time.Time  `json:"created_at"`
+	DecidedAt   *time.Time `json:"decided_at,omitempty"`
+	ExpiresAt   time.Time  `json:"expires_at"`
+	ReviewedBy  *string    `json:"reviewed_by,omitempty"`
+	ReviewedAt  *time.Time `json:"reviewed_at,omitempty"`
+}
+
+func (r Request) scope() authz.Ref { return authz.Ref{Type: r.ObjectType, ID: r.ObjectID} }
+
+func (r Request) source() string {
+	if r.Kind == "emergency" {
+		return "emergency:" + r.ID.String()
+	}
+	return "request:" + r.ID.String()
+}
+
+const requestSQL = `SELECT r.id, r.kind, r.requester_id, u.username AS requester, r.role, r.action, r.object_type, r.object_id, r.reason, r.minutes, r.needed,
+	(SELECT count(*)::int FROM approvals a WHERE a.tenant_id = r.tenant_id AND a.request_id = r.id AND a.approve) AS approvals,
+	r.state, r.created_at, r.decided_at, r.expires_at, r.reviewed_by, r.reviewed_at
+	FROM access_requests r JOIN users u ON u.tenant_id = r.tenant_id AND u.id = r.requester_id WHERE r.tenant_id = $1 `
+
+func GetRequest(ctx context.Context, tx *db.Tx, id uuid.UUID) (Request, error) {
+	return db.One[Request](ctx, tx, requestSQL+`AND r.id = $2`, tx.Tenant, id)
+}
+
+// RequestFilter selects requests for lists.
+type RequestFilter struct {
+	Requester uuid.UUID
+	State     string
+	Unchecked bool // emergency access nobody has reviewed yet
+	Limit     int
+}
+
+func Requests(ctx context.Context, tx *db.Tx, f RequestFilter) ([]Request, error) {
+	return db.All[Request](ctx, tx, requestSQL+`AND ($2 = '00000000-0000-0000-0000-000000000000'::uuid OR r.requester_id = $2) AND ($3 = '' OR r.state = $3) AND (NOT $4 OR r.kind = 'emergency' AND r.reviewed_at IS NULL)
+		ORDER BY r.created_at DESC LIMIT $5`, tx.Tenant, f.Requester, f.State, f.Unchecked, f.Limit)
+}
+
+// approveOn is the object on which an approver needs requests.approve.
+func (s *Service) approveOn(ctx context.Context, tx *db.Tx, scope authz.Ref) (authz.Ref, error) {
+	app, _, owned := strings.Cut(scope.Type, ".")
+	if !owned {
+		return scope, nil
+	}
+	id, err := db.Column[uuid.UUID](ctx, tx, `SELECT id FROM applications WHERE tenant_id = $1 AND slug = $2`, tx.Tenant, app)
+	if err != nil || len(id) == 0 {
+		return scope, invalid("application %q does not exist", app)
+	}
+	return authz.Ref{Type: "application", ID: id[0].String()}, nil
+}
+
+// Ask creates a request for the given person.
+func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error) {
+	r.Reason = strings.TrimSpace(r.Reason)
+	if len(r.Reason) < 5 || len(r.Reason) > 1000 {
+		return r, invalid("give a reason of 5 to 1000 bytes")
+	}
+	if err := tx.BumpRevision(ctx); err != nil {
+		return r, err
+	}
+	user, err := directory.GetUser(ctx, tx, r.RequesterID)
+	if err != nil {
+		return r, err
+	}
+	if user.Status != "active" {
+		return r, invalid("the account is not active")
+	}
+	if _, err := authz.ParseRef(r.scope().String()); err != nil {
+		return r, invalid("%v", err)
+	}
+	switch r.Kind {
+	case "role", "emergency":
+		role, err := db.One[authz.Role](ctx, tx, `SELECT name, description, permissions, includes, effective, builtin, settings FROM roles WHERE tenant_id = $1 AND name = $2`, tx.Tenant, r.Role)
+		if err != nil && err != db.ErrNotFound {
+			return r, err
+		}
+		if r.Kind == "role" && !role.Settings.Requestable || r.Kind == "emergency" && !role.Settings.Emergency {
+			return r, invalid("the role %q cannot be requested this way", r.Role)
+		}
+		if r.Minutes == 0 {
+			r.Minutes = min(60, role.Settings.MaxMinutes)
+		}
+		if r.Minutes < 1 || r.Minutes > role.Settings.MaxMinutes {
+			return r, invalid("this role can be held for 1 to %d minutes", role.Settings.MaxMinutes)
+		}
+		r.Action, r.Needed = "", role.Settings.Approvals
+		if r.Kind == "emergency" {
+			r.Needed = 0
+			d, err := s.Authz.CheckTx(ctx, tx, []authz.Request{{Principal: r.RequesterID.String(), Action: "emergency.use", Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}}, authz.Options{})
+			if err != nil {
+				return r, err
+			}
+			if !d[0].Allowed {
+				return r, ErrNotApprover
+			}
+		}
+		if err := s.free(ctx, tx, r); err != nil {
+			return r, err
+		}
+	case "operation":
+		if r.Minutes == 0 {
+			r.Minutes = 60
+		}
+		if r.Minutes < 1 || r.Minutes > 60*24*7 {
+			return r, invalid("an approved operation is open for 1 minute to 7 days")
+		}
+		r.Role, r.Needed = "", max(1, r.Needed)
+		d, err := s.Authz.CheckTx(ctx, tx, []authz.Request{{Principal: r.RequesterID.String(), Action: r.Action, Resource: authz.Resource{Ref: r.scope()}}}, authz.Options{})
+		if err != nil {
+			return r, err
+		}
+		if d[0].Allowed {
+			return r, invalid("this is already allowed")
+		}
+		for _, o := range d[0].Required { // the policy knows how many it wants
+			if o.Kind == "require_approval" {
+				if n, err := strconv.Atoi(o.Args[0]); err == nil {
+					r.Needed = max(r.Needed, n)
+				}
+			}
+		}
+		if r.Needed > 10 {
+			return r, invalid("at most 10 approvals can be asked for")
+		}
+	default:
+		return r, invalid("kind is role, operation or emergency")
+	}
+	if err := tx.QueryRow(ctx, `INSERT INTO access_requests (tenant_id, kind, requester_id, role, action, object_type, object_id, reason, minutes, needed, expires_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now() + interval '7 days') RETURNING id`, tx.Tenant, r.Kind, r.RequesterID, r.Role, r.Action, r.ObjectType, r.ObjectID, r.Reason, r.Minutes, r.Needed).Scan(&r.ID); err != nil {
+		return r, err
+	}
+	if err := audit.Record(ctx, tx, audit.Event{Type: "access.requested", Target: "request:" + r.ID.String(), Data: map[string]any{"kind": r.Kind, "role": r.Role, "action": r.Action, "scope": r.scope().String(), "minutes": r.Minutes, "reason": r.Reason}}); err != nil {
+		return r, err
+	}
+	what := r.what()
+	if r.Needed == 0 {
+		if r, err = s.grant(ctx, tx, r); err != nil {
+			return r, err
+		}
+		if r.Kind == "emergency" {
+			return r, s.tellApprovers(ctx, tx, r, user.Username+" has taken emergency access: "+what+". Reason: "+r.Reason+". Please review it.")
+		}
+		return r, nil
+	}
+	if err := s.tellApprovers(ctx, tx, r, user.Username+" asks for "+what+". Reason: "+r.Reason); err != nil {
+		return r, err
+	}
+	return GetRequest(ctx, tx, r.ID)
+}
+
+func (r Request) what() string {
+	if r.Kind == "operation" {
+		return fmt.Sprintf("permission to %s %s", r.Action, r.scope())
+	}
+	return fmt.Sprintf("the role %s on %s for %d minutes", r.Role, r.scope(), r.Minutes)
+}
+
+// free makes sure that the temporary role would not replace a lasting one.
+func (s *Service) free(ctx context.Context, tx *db.Tx, r Request) error {
+	held, err := authz.Find(ctx, tx, authz.Filter{Object: r.scope(), Relation: "role." + r.Role, Subject: authz.Ref{Type: "user", ID: r.RequesterID.String()}})
+	if err != nil {
+		return err
+	}
+	for _, t := range held {
+		if t.ExpiresAt == nil || t.ExpiresAt.After(time.Now()) {
+			return invalid("%s already holds the role %s there", r.RequesterID, r.Role)
+		}
+	}
+	return nil
+}
+
+// tellApprovers writes to at most 50 people who can approve.
+func (s *Service) tellApprovers(ctx context.Context, tx *db.Tx, r Request, text string) error {
+	on, err := s.approveOn(ctx, tx, r.scope())
+	if err != nil {
+		return err
+	}
+	l, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: "requests.approve", Resource: authz.Resource{Ref: on}}, 50)
+	if err != nil {
+		return err
+	}
+	for _, x := range l.Users {
+		id, err := uuid.Parse(x.ID)
+		if err != nil || id == r.RequesterID {
+			continue
+		}
+		u, err := directory.GetUser(ctx, tx, id)
+		if err == nil && u.Status == "active" && u.Kind == "human" {
+			err = s.Authn.Notify(ctx, tx, u, text)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// grant carries out an approved request.
+func (s *Service) grant(ctx context.Context, tx *db.Tx, r Request) (Request, error) {
+	until := time.Now().Add(time.Duration(r.Minutes) * time.Minute).Truncate(time.Microsecond)
+	if _, err := tx.Exec(ctx, `UPDATE access_requests SET state = 'approved', decided_at = now(), expires_at = $3 WHERE tenant_id = $1 AND id = $2`, tx.Tenant, r.ID, until); err != nil {
+		return r, err
+	}
+	if r.Kind != "operation" {
+		if err := s.free(ctx, tx, r); err != nil {
+			return r, err
+		}
+		// The rules of the role, and of who may approve, are the authority for this.
+		if err := s.Authz.Assign(authz.AsSystem(ctx), tx, authz.Assignment{Role: r.Role, Scope: r.scope(), Subject: authz.Node{Ref: authz.Ref{Type: "user", ID: r.RequesterID.String()}}, ExpiresAt: &until, Source: r.source()}); err != nil {
+			return r, err
+		}
+	}
+	if err := audit.Record(ctx, tx, audit.Event{Type: "access.granted", Target: "request:" + r.ID.String(), Data: map[string]any{"kind": r.Kind, "user": r.RequesterID, "until": until.UTC().Format(time.RFC3339)}}); err != nil {
+		return r, err
+	}
+	return GetRequest(ctx, tx, r.ID)
+}
+
+// approver checks that a person may decide about a request: it needs requests.approve, and it is
+// never one's own request.
+func (s *Service) approver(ctx context.Context, tx *db.Tx, r Request, who uuid.UUID) error {
+	if who == r.RequesterID {
+		return invalid("nobody decides about their own request")
+	}
+	on, err := s.approveOn(ctx, tx, r.scope())
+	if err != nil {
+		return err
+	}
+	d, err := s.Authz.CheckTx(ctx, tx, []authz.Request{{Principal: who.String(), Action: "requests.approve", Resource: authz.Resource{Ref: on}}}, authz.Options{})
+	if err != nil {
+		return err
+	}
+	if !d[0].Allowed {
+		return ErrNotApprover
+	}
+	return nil
+}
+
+// ErrNotApprover refuses someone who has no say in a request, or may not take emergency access.
+var ErrNotApprover = errors.New("you do not have the permission for this")
+
+// Decide records one person's decision. Enough approvals grant the request, one refusal ends it.
+func (s *Service) Decide(ctx context.Context, tx *db.Tx, id, who uuid.UUID, approve bool, comment string) (Request, error) {
+	if err := tx.BumpRevision(ctx); err != nil {
+		return Request{}, err
+	}
+	r, err := GetRequest(ctx, tx, id) // decisions are serialized by BumpRevision
+	if err != nil {
+		return r, err
+	}
+	if err := s.approver(ctx, tx, r, who); err != nil {
+		return r, err
+	}
+	if r.State != "pending" || r.ExpiresAt.Before(time.Now()) {
+		return r, invalid("the request is no longer open")
+	}
+	if len(comment) > 1000 {
+		return r, invalid("the comment is too long")
+	}
+	c, err := tx.Exec(ctx, `INSERT INTO approvals (tenant_id, request_id, approver_id, approve, comment) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, tx.Tenant, id, who, approve, comment)
+	if err != nil {
+		return r, err
+	}
+	if c.RowsAffected() == 0 {
+		return r, invalid("you have already decided about this request")
+	}
+	if err := audit.Record(ctx, tx, audit.Event{Type: "access.decided", Target: "request:" + id.String(), Data: map[string]any{"approve": approve, "comment": comment}}); err != nil {
+		return r, err
+	}
+	u, err := directory.GetUser(ctx, tx, r.RequesterID)
+	if err != nil {
+		return r, err
+	}
+	if !approve {
+		if _, err := tx.Exec(ctx, `UPDATE access_requests SET state = 'rejected', decided_at = now() WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id); err != nil {
+			return r, err
+		}
+		if err := s.Authn.Notify(ctx, tx, u, "Your request for "+r.what()+" was refused."); err != nil {
+			return r, err
+		}
+		return GetRequest(ctx, tx, id)
+	}
+	if r.Approvals+1 < r.Needed {
+		return GetRequest(ctx, tx, id)
+	}
+	if u.Status != "active" {
+		return r, invalid("the account is not active")
+	}
+	if r, err = s.grant(ctx, tx, r); err != nil {
+		return r, err
+	}
+	return r, s.Authn.Notify(ctx, tx, u, "Your request for "+r.what()+" was approved.")
+}
+
+// End withdraws a pending request or ends approved access early. The requester may do so, and so
+// may anyone who could have decided about it.
+func (s *Service) End(ctx context.Context, tx *db.Tx, id, who uuid.UUID) error {
+	if err := tx.BumpRevision(ctx); err != nil {
+		return err
+	}
+	r, err := GetRequest(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if who != r.RequesterID {
+		if err := s.approver(ctx, tx, r, who); err != nil {
+			return err
+		}
+	}
+	if r.State != "pending" && r.State != "approved" {
+		return invalid("the request is already closed")
+	}
+	if err := s.takeBack(ctx, tx, r); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE access_requests SET state = 'cancelled', decided_at = now() WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id); err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, audit.Event{Type: "access.ended", Target: "request:" + id.String()})
+}
+
+func (s *Service) takeBack(ctx context.Context, tx *db.Tx, r Request) error {
+	if r.Kind == "operation" || r.State != "approved" {
+		return nil
+	}
+	user := authz.Ref{Type: "user", ID: r.RequesterID.String()}
+	held, err := authz.Find(ctx, tx, authz.Filter{Object: r.scope(), Relation: "role." + r.Role, Subject: user})
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(held, func(t authz.Tuple) bool { return t.Source == r.source() }) {
+		return nil // an administrator has replaced it since
+	}
+	return s.Authz.Unassign(authz.AsSystem(ctx), tx, authz.Assignment{Role: r.Role, Scope: r.scope(), Subject: authz.Node{Ref: user}})
+}
+
+// Review closes the look back at emergency access. The person who took it cannot do so.
+func (s *Service) Review(ctx context.Context, tx *db.Tx, id, who uuid.UUID, comment string) error {
+	r, err := GetRequest(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if r.Kind != "emergency" || r.ReviewedAt != nil {
+		return invalid("there is nothing to review")
+	}
+	if err := s.approver(ctx, tx, r, who); err != nil {
+		return err
+	}
+	if strings.TrimSpace(comment) == "" || len(comment) > 1000 {
+		return invalid("say what you found, in at most 1000 bytes")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE access_requests SET reviewed_by = $3, reviewed_at = now() WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id, who.String()); err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, audit.Event{Type: "access.reviewed", Target: "request:" + id.String(), Data: map[string]any{"comment": comment}})
+}
+
+// Expire closes requests whose time is over and removes relationships that have ended. Ended
+// relationships stopped counting at their time already; this only cleans up.
+func (s *Service) Expire(ctx context.Context, tx *db.Tx) error {
+	if _, err := tx.Exec(ctx, `UPDATE access_requests SET state = 'expired' WHERE tenant_id = $1 AND state IN ('pending','approved') AND expires_at < now()`, tx.Tenant); err != nil {
+		return err
+	}
+	var any bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tuples WHERE tenant_id = $1 AND expires_at < now() - interval '1 hour')`, tx.Tenant).Scan(&any); err != nil || !any {
+		return err
+	}
+	return s.Authz.Purge(ctx, tx, time.Now().Add(-time.Hour))
+}

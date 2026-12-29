@@ -117,8 +117,8 @@ func (e *Engine) PutRole(ctx context.Context, tx *db.Tx, r Role) error {
 			return invalid("%q is not a type; types of an application are written app.type", typ)
 		}
 	}
-	if r.Settings.Requestable && (r.Settings.MaxMinutes < 1 || r.Settings.Approvals < 0 || r.Settings.Approvals > 10) {
-		return invalid("a requestable role needs max_minutes, and at most 10 approvals")
+	if (r.Settings.Requestable || r.Settings.Emergency) && (r.Settings.MaxMinutes < 1 || r.Settings.MaxMinutes > 60*24*365) || r.Settings.Approvals < 0 || r.Settings.Approvals > 10 {
+		return invalid("a role that can be requested needs max_minutes of at most a year, and at most 10 approvals")
 	}
 	if err := tx.BumpRevision(ctx); err != nil {
 		return err
@@ -134,7 +134,7 @@ func (e *Engine) PutRole(ctx context.Context, tx *db.Tx, r Role) error {
 	if all[r.Name].Builtin {
 		return invalid("%s is a built-in role", r.Name)
 	}
-	before := all[r.Name].Effective
+	before, rules := all[r.Name].Effective, all[r.Name].Settings
 	r.Permissions, r.Includes = uniq(append([]string{}, r.Permissions...)), uniq(append([]string{}, r.Includes...))
 	all[r.Name] = r
 	for _, i := range r.Includes {
@@ -154,6 +154,9 @@ func (e *Engine) PutRole(ctx context.Context, tx *db.Tx, r Role) error {
 	}
 	// Widening a role hands its new permissions to everyone who holds it.
 	added := slices.DeleteFunc(slices.Clone(changed[r.Name]), func(p string) bool { return slices.Contains(before, p) })
+	if r.Settings != rules && (r.Settings.Requestable || r.Settings.Emergency) {
+		added = changed[r.Name] // so does letting people take it for a while
+	}
 	if err := e.mayGive(ctx, tx, added, Ref{"tenant", tx.Tenant.String()}, nil); err != nil {
 		return err
 	}
@@ -331,6 +334,19 @@ func covers(held, wanted string) bool {
 		return strings.HasPrefix(wt, app+".")
 	}
 	return ht == "*" || ht == wt
+}
+
+// Covers reports whether a list of permissions gives an action on a type.
+func Covers(held []string, typ, action string) bool {
+	return slices.ContainsFunc(held, func(h string) bool { return covers(h, typ+":"+action) })
+}
+
+// Administrative reports whether permissions reach into Aegis itself.
+func Administrative(perms []string) bool {
+	return slices.ContainsFunc(perms, func(p string) bool {
+		typ, _, _ := strings.Cut(p, ":")
+		return typ == "*" || Management[typ] != nil && p != "application:use"
+	})
 }
 
 // mayGive checks that the actor holds every permission on the scope for at least as long as it is
@@ -546,14 +562,24 @@ func (e *Engine) Guarded(ctx context.Context, tx *db.Tx, change func() error) er
 			return ErrLastOwner
 		}
 	}
+	broken, err := e.Conflicts(ctx, tx)
+	if err == nil && len(broken) > 0 {
+		err = broken[0]
+	}
+	return err
+}
+
+// Conflicts lists who breaks a separation-of-duties rule.
+func (e *Engine) Conflicts(ctx context.Context, tx *db.Tx) ([]ErrConflict, error) {
 	rules, err := SoDRules(ctx, tx)
 	if err != nil || len(rules) == 0 {
-		return err
+		return nil, err
 	}
 	list, err := Roles(ctx, tx)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var out []ErrConflict
 	all := map[string]Role{}
 	for _, r := range list {
 		all[r.Name] = r
@@ -570,7 +596,7 @@ func (e *Engine) Guarded(ctx context.Context, tx *db.Tx, change func() error) er
 		}
 		hs, err := holders(ctx, tx, names, false)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		has := map[string]map[string]bool{}
 		for _, h := range hs {
@@ -580,12 +606,14 @@ func (e *Engine) Guarded(ctx context.Context, tx *db.Tx, change func() error) er
 			for _, r := range gives[h.Role] {
 				has[h.User][r] = true
 			}
-			if len(has[h.User]) > rule.MaxHeld {
-				return ErrConflict{rule.Name, "user:" + h.User}
+		}
+		for user, roles := range has {
+			if len(roles) > rule.MaxHeld {
+				out = append(out, ErrConflict{rule.Name, "user:" + user})
 			}
 		}
 	}
-	return nil
+	return out, nil
 }
 
 func included(all map[string]Role, name string) []string {
