@@ -1,7 +1,7 @@
 name: ci
 # Every push and pull request: the full suite on Linux with the race detector, and the container.
 # Once a week, by hand, and before a release also: Windows and macOS, the OpenID conformance suite,
-# Keycloak, Kubernetes, and longer fuzzing.
+# Keycloak, Kubernetes, failover of the database, load, and longer fuzzing.
 on:
   push:
     branches: [main]
@@ -29,6 +29,7 @@ jobs:
       WARDREEVE_TEST_REQUIRE_BROWSER: 1
       WARDREEVE_TEST_REQUIRE_SDKS: 1
       WARDREEVE_TEST_REQUIRE_RELEASES: 1
+      WARDREEVE_TEST_REQUIRE_PG_DUMP: 1
       WARDREEVE_TEST_BROWSER: /usr/bin/google-chrome
       WARDREEVE_TEST_NODE: node
       WARDREEVE_TEST_JAVA: java
@@ -38,7 +39,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version: "1.27.5" }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: "24", cache: npm, cache-dependency-path: sdk/typescript/package-lock.json }
+        with: { node-version: "24", cache: npm, cache-dependency-path: "{sdk/typescript,console}/package-lock.json" }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with: { distribution: temurin, java-version: "25", cache: maven, cache-dependency-path: sdk/java/pom.xml }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -47,6 +48,10 @@ jobs:
           docker run -d --name pg --shm-size 1g -p 5432:5432 -e POSTGRES_PASSWORD=postgres \
             postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc -c max_connections=300 -c fsync=off
           bash .github/setup-test-tools.sh
+          # pg_dump and pg_restore of the same version as the server, for wardreeve backup and restore
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -q postgresql-client-18 fish zsh >/dev/null # the shells for their completion
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
         env: { GH_TOKEN: "${{ github.token }}" }
       - name: Format, vet, staticcheck
         run: |
@@ -56,9 +61,13 @@ jobs:
           go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - name: Known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: Console, and that the built one is in the repository
+        run: |
+          (cd console && npm ci && npm run build && npm run check && npm test && npm audit)
+          git diff --exit-code internal/web
       - name: TypeScript library
         run: |
-          (cd sdk/typescript && npm ci && npm run check && npm run build && npm audit --omit=dev)
+          (cd sdk/typescript && npm ci && npm run build && npm run check && npm audit --omit=dev)
           go run ./sdk/contract sdk/typescript npm test
       - name: Python library
         run: |
@@ -74,13 +83,21 @@ jobs:
 
   container:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: docker build -t wardreeve:test .
+      - name: Known vulnerabilities in the image
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 wardreeve:test --fail-on medium
+      - name: Compose for development
+        run: WARDREEVE_IMAGE=wardreeve:test scripts/development-test.sh
       - name: Compose, backup and restore
         run: WARDREEVE_IMAGE=wardreeve:test scripts/compose-test.sh
+      - name: Several servers, an application and its agent, and servers that die
+        run: WARDREEVE_IMAGE=wardreeve:test scripts/multi-service-test.sh
       - name: Kubernetes
         if: github.event_name != 'push' && github.event_name != 'pull_request' || startsWith(github.ref, 'refs/tags/')
         run: WARDREEVE_IMAGE=wardreeve:test scripts/kubernetes-test.sh
@@ -134,11 +151,50 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: conformance, path: .dev/conformance.log, if-no-files-found: ignore }
-      - name: Fuzzing
+      - name: Failover to a standby, when the primary dies, falls silent, and disappears from the network
         run: |
-          for t in authz:FuzzCompile authz:FuzzNotation authz:FuzzReplica authn:FuzzHash safehttp:FuzzCheckURL; do
-            go test ./internal/${t%:*} -run '^$' -fuzz "^${t#*:}\$" -fuzztime 90s
-          done
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -q postgresql-18 >/dev/null
+          sudo -n iptables -L INPUT >/dev/null
+          PATH=/usr/lib/postgresql/18/bin:$PATH WARDREEVE_TEST_FAILOVER=1 go test ./cmd/wardreeve -run TestFailover -v -timeout 15m
+
+  load:
+    # Four shared processors for everything: for comparing one version with another, not for what is possible.
+    if: github.event_name != 'push' && github.event_name != 'pull_request' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WARDREEVE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+      WARDREEVE_TEST_LOAD: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.27.5" }
+      - run: |
+          docker run -d --name pg --shm-size 1g -p 5432:5432 -e POSTGRES_PASSWORD=postgres \
+            postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc -c shared_buffers=1GB
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -q postgresql-client-18 >/dev/null
+          lscpu | grep -E '^(Model name|CPU\(s\))'; free -h | head -2
+          PATH=/usr/lib/postgresql/18/bin:$PATH go test ./cmd/wardreeve -run 'TestLoad$' -v -timeout 40m
+
+  fuzzing:
+    if: github.event_name != 'push' && github.event_name != 'pull_request' || startsWith(github.ref, 'refs/tags/')
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ "authz:FuzzCompile", "authz:FuzzNotation", "authz:FuzzReplica", "authn:FuzzHash", "safehttp:FuzzCheckURL" ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.27.5" }
+      # half an hour each, once a week; before a release less, since the weekly run has done it
+      - run: go test "./internal/${TARGET%:*}" -run '^$' -fuzz "^${TARGET#*:}\$" -fuzztime "$TIME"
+        env: { TARGET: "${{ matrix.target }}", TIME: "${{ github.event_name == 'schedule' && '30m' || '3m' }}" }
 
   code-scanning:
     # GitHub scans private repositories only with a paid plan.

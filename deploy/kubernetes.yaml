@@ -10,7 +10,7 @@
 # For an update, delete the job, change the image in both places and apply again: the job brings the
 # tables up to date, and new pods do not become ready before that.
 # Bring up the platform tenant once the job is done:
-#   kubectl exec deploy/wardreeve -- /wardreeve tenant create system --owner NAME     (see docs/deployment.md)
+#   kubectl exec deploy/wardreeve -- /wardreeve tenant create system --owner NAME     (see docs/deployment/README.md)
 apiVersion: v1
 kind: ConfigMap
 metadata:

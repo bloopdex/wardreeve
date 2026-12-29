@@ -5,7 +5,7 @@
 #   docker compose up -d
 #
 # With the name `localhost` Caddy signs its own certificate, which browsers do not trust by themselves.
-# See docs/deployment.md for backups, updates and more than one machine.
+# backup.sh and restore.sh keep and bring back the data. More: docs/deployment/docker.md
 name: wardreeve
 
 x-log: &log

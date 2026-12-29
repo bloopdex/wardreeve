@@ -1,0 +1,19 @@
+#!/bin/sh
+# Puts a backup into a new installation of compose.yaml: .env and secrets/ are there, the old master key in
+# secrets/master_keys, and the database is empty.
+# usage: ./restore.sh FILE     Then: docker compose up -d
+set -eu
+[ $# -eq 1 ] && [ -r "$1" ] || { echo "usage: ./restore.sh FILE" >&2; exit 2; }
+case $1 in /*) file=$1 ;; *) file=$PWD/$1 ;; esac
+cd "$(dirname "$0")"
+docker compose up -d --wait db
+sql() { docker compose exec -T db psql -U postgres -d wardreeve -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+[ "$(sql "SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace")" = 0 ] || { echo "the database is not empty; nothing was changed" >&2; exit 1; }
+# Roles are in no backup. The second is named by installations that began with 1.0.0-beta.1.
+for role in wardreeve_runtime aegis_runtime; do
+  [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname = '$role'")" = 1 ] || sql "CREATE ROLE $role NOLOGIN"
+done
+docker compose exec -T db pg_restore -U postgres -d wardreeve --exit-on-error --single-transaction < "$file"
+sql ANALYZE
+docker compose run --rm wardreeve migrate
+docker compose run --rm wardreeve restored

@@ -28,12 +28,10 @@ if docker compose exec -T db psql -qAt "$(cat secrets/database_url | sed 's/@db:
 want "$(docker compose exec -T db psql -qAt "$(cat secrets/database_url | sed 's/@db:/@127.0.0.1:/')" -c 'SELECT count(*) FROM users')" 0 "users without a tenant"
 
 echo "--- backup, and restore on an empty machine"
-docker compose exec -T db pg_dump -U postgres -Fc wardreeve > wardreeve.dump
+./backup.sh wardreeve.dump
+if ./restore.sh wardreeve.dump 2>/dev/null; then echo "restore.sh wrote over data" >&2; exit 1; fi
 docker compose down -v
-docker compose run --rm wardreeve migrate
-docker compose exec -T db psql -U postgres -q -c 'DROP DATABASE wardreeve' -c 'CREATE DATABASE wardreeve OWNER wardreeve_owner'
-docker compose exec -T db pg_restore -U postgres -d wardreeve --exit-on-error < wardreeve.dump
-docker compose run --rm wardreeve restored
+./restore.sh wardreeve.dump
 docker compose up -d --wait
 want "$(page /t/acme/.well-known/openid-configuration conf2.json)" 200 "discovery after the restore"
 cmp conf.json conf2.json
