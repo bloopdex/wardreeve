@@ -31,7 +31,7 @@ export async function organization() {
   const addDomain = () => dialog({ title: 'Add a host name', form: [{ name: 'host', label: 'Host name', required: true, placeholder: 'login.example.com' }], submit: 'Add', run: v => api('POST', 'domains', v) }).then(again);
   return [head('Organization'), h('form', { onsubmit: save }, h('fieldset', { class: 'plain', disabled: !write }, panel('', name.el), parts.map(x => panel(x.title, x.f.el)), write && h('button', { class: 'primary' }, 'Save'))),
     panel('Host names', h('p', {}, 'People can reach this organization under your own host name. Passkeys belong to the host name where they were made.'),
-      table([['Host', d => code(d.host)], ['State', d => d.verified_at ? tag('verified', 'good') : [tag('waiting', 'warn'), h('p', { class: 'small' }, 'Publish this TXT record, then verify: ', code('_aegis-challenge.' + d.host), ' ', code(d.token))]],
+      table([['Host', d => code(d.host)], ['State', d => d.verified_at ? tag('verified', 'good') : [tag('waiting', 'warn'), h('p', { class: 'small' }, 'Publish this TXT record, then verify: ', code('_wardreeve-challenge.' + d.host), ' ', code(d.token))]],
         ['', d => write && h('div', { class: 'row' }, !d.verified_at && button('Verify', () => attempt(() => api('POST', p`domains/${d.host}/verify`), 'The host name is verified.').then(again)), button('Remove', () => sure('Remove ' + d.host + '?', 'Passkeys that were made there stop working.', 'Remove', () => api('DELETE', p`domains/${d.host}`)).then(again), 'danger'))]], ds.items, 'Only the address of this server.', 'Host names'),
       write && button('Add a host name', addDomain)),
     canAll('tenant:export') && panel('Export', h('p', {}, 'Everything about the organization except secrets, as one JSON object per line.'), button('Export', () => attempt(download)))];
@@ -50,7 +50,7 @@ async function download() {
 const guides = {
   oidc: { label: 'OpenID Connect: Entra ID, Okta, Google, Keycloak …', settings: { issuer: 'https://login.microsoftonline.com/TENANT-ID/v2.0', client_id: '', scopes: ['openid', 'profile', 'email'], domains: ['example.com'] } },
   github: { label: 'GitHub', settings: { client_id: '' } },
-  ldap: { label: 'LDAP or Active Directory', settings: { domains: ['example.com'], ldap: { url: 'ldaps://dc.example.com', bind_dn: 'cn=aegis,ou=services,dc=example,dc=com', base_dn: 'dc=example,dc=com', filter: '(sAMAccountName={login})', id: 'objectGUID', username: 'sAMAccountName', nested: true } } },
+  ldap: { label: 'LDAP or Active Directory', settings: { domains: ['example.com'], ldap: { url: 'ldaps://dc.example.com', bind_dn: 'cn=wardreeve,ou=services,dc=example,dc=com', base_dn: 'dc=example,dc=com', filter: '(sAMAccountName={login})', id: 'objectGUID', username: 'sAMAccountName', nested: true } } },
 };
 
 export async function connections() {
@@ -90,7 +90,7 @@ export async function audit([type = '', actor = '', target = '']) {
   const f = fields([{ name: 'type', label: 'Event', value: type, placeholder: 'login. or role.saved' }, { name: 'actor', label: 'Who', value: actor, placeholder: 'user:ID' }, { name: 'target', label: 'On', value: target, placeholder: 'user:ID' }]);
   const check = () => attempt(async () => {
     const r = await api('POST', 'audit/verify', {}), c = await get('audit/checkpoint');
-    await dialog({ title: r.ok ? 'The log is whole' : 'The log was changed', submit: 'Close', body: [h('p', { class: r.ok ? 'notice' : 'error' }, r.ok ? r.events + ' events under ' + r.seals + ' seals were checked.' : r.problem), h('p', {}, 'Keep this checkpoint outside of Aegis. Checked against it, not even an administrator of the database can shorten the log unnoticed.'), h('pre', {}, JSON.stringify(c, null, 2))] });
+    await dialog({ title: r.ok ? 'The log is whole' : 'The log was changed', submit: 'Close', body: [h('p', { class: r.ok ? 'notice' : 'error' }, r.ok ? r.events + ' events under ' + r.seals + ' seals were checked.' : r.problem), h('p', {}, 'Keep this checkpoint outside of Wardreeve. Checked against it, not even an administrator of the database can shorten the log unnoticed.'), h('pre', {}, JSON.stringify(c, null, 2))] });
   });
   return [head('Audit log', button('Verify', check)),
     h('form', { class: 'panel cols', onsubmit: async ev => { ev.preventDefault(); const v = await f.read(); location.hash = '#audit/' + [v.type, v.actor, v.target].map(encodeURIComponent).join('/'); } }, f.el.map(x => h('div', {}, x)), h('div', {}, h('button', { class: 'wide' }, 'Search'))),

@@ -24,7 +24,7 @@ All of them do the same:
 | Check an access token | `Verify` | `verify` | `verify` | `verify` |
 | Sign a person in | `Begin`, `Finish` | `begin`, `finish` | `begin`, `finish` | `begin`, `finish` |
 | Sign out | `SignOutURL`, `SignedOut` | `signOutURL`, `signedOut` | `sign_out_url`, `signed_out` | `signOutUrl`, `signedOut` |
-| In a web framework | `Authenticate`, `Authorize` for `net/http` | the same for Express, Connect and `node:http` | `aegis_client.fastapi` | – |
+| In a web framework | `Authenticate`, `Authorize` for `net/http` | the same for Express, Connect and `node:http` | `wardreeve_client.fastapi` | – |
 
 ## What you can rely on
 
@@ -49,9 +49,9 @@ sign people in, `authorization_code`. The examples read:
 
 | Variable | |
 |---|---|
-| `AEGIS_ISSUER` | Address of the tenant, such as `https://id.example.com/t/acme` |
-| `AEGIS_CLIENT_ID`, `AEGIS_CLIENT_SECRET` | The client |
-| `AEGIS_AUDIENCE` | The audience of the application, as in its settings |
+| `WARDREEVE_ISSUER` | Address of the tenant, such as `https://id.example.com/t/acme` |
+| `WARDREEVE_CLIENT_ID`, `WARDREEVE_CLIENT_SECRET` | The client |
+| `WARDREEVE_AUDIENCE` | The audience of the application, as in its settings |
 | `APP_ADDRESS` | Where the example listens, such as `http://localhost:8081`. Register `/callback` as redirect address, `/` as address after signing out, and `/signed-out` for back-channel logout |
 
 Each `example` directory holds the same small application: sign-in, sign-out from both sides, documents
@@ -71,5 +71,5 @@ go run ./sdk/contract sdk/python python -m unittest discover tests
 go run ./sdk/contract sdk/java mvn test
 ```
 
-`go test ./cmd/aegis -run TestExamples` runs the examples against a real server. Name the programs with
-`AEGIS_TEST_NODE`, `AEGIS_TEST_PYTHON` and `AEGIS_TEST_JAVA`; what is not named is skipped.
+`go test ./cmd/wardreeve -run TestExamples` runs the examples against a real server. Name the programs with
+`WARDREEVE_TEST_NODE`, `WARDREEVE_TEST_PYTHON` and `WARDREEVE_TEST_JAVA`; what is not named is skipped.

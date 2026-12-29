@@ -50,7 +50,7 @@ func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
 		return nil, errors.New("database URL is not valid") // the parser's message may contain the password
 	}
 	if cfg.ConnConfig.RuntimeParams["application_name"] == "" {
-		cfg.ConnConfig.RuntimeParams["application_name"] = "aegis"
+		cfg.ConnConfig.RuntimeParams["application_name"] = "wardreeve"
 	}
 	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "30000"
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "30000"
@@ -67,7 +67,7 @@ func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
 		if !setRole {
 			return nil
 		}
-		_, err := c.Exec(ctx, "SET ROLE aegis_runtime")
+		_, err := c.Exec(ctx, "SET ROLE wardreeve_runtime")
 		return err
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
@@ -105,13 +105,13 @@ func (d *DB) check(ctx context.Context) error {
 	}
 	if privileged {
 		return errors.New("the server's database role is a superuser, bypasses row-level security or owns the tables; " +
-			"use a login role that is only a member of aegis_runtime")
+			"use a login role that is only a member of wardreeve_runtime")
 	}
 	if err := d.Pool.QueryRow(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&applied); err != nil {
-		return fmt.Errorf("the database is not initialized; run `aegis migrate`: %w", err)
+		return fmt.Errorf("the database is not initialized; run `wardreeve migrate`: %w", err)
 	}
 	if want := latest(); applied != want {
-		return fmt.Errorf("database schema is version %d, this program needs %d; run `aegis migrate`", applied, want)
+		return fmt.Errorf("database schema is version %d, this program needs %d; run `wardreeve migrate`", applied, want)
 	}
 	return nil
 }
@@ -141,9 +141,9 @@ func Migrate(ctx context.Context, ownerURL string) (from, to int, err error) {
 			return err
 		}
 		// CREATE ROLE has no IF NOT EXISTS, and roles are shared by all databases of the server.
-		if _, err := tx.Exec(ctx, `DO $$ BEGIN CREATE ROLE aegis_runtime NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$;
+		if _, err := tx.Exec(ctx, `DO $$ BEGIN CREATE ROLE wardreeve_runtime NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$;
 			CREATE TABLE IF NOT EXISTS schema_migrations (version int PRIMARY KEY, at timestamptz NOT NULL DEFAULT now());
-			GRANT SELECT ON schema_migrations TO aegis_runtime; GRANT USAGE ON SCHEMA public TO aegis_runtime`); err != nil {
+			GRANT SELECT ON schema_migrations TO wardreeve_runtime; GRANT USAGE ON SCHEMA public TO wardreeve_runtime`); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&from); err != nil {

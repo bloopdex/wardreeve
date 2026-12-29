@@ -36,7 +36,7 @@ party has examined this product ([policy](../SECURITY.md)).
 - Recovery by mail replaces the password only. If the account has a second factor, it is still needed.
 - An account that has a second factor always needs it. So does everybody who administers something, unless the tenant
   says otherwise.
-- The risk score uses what Aegis has seen itself: a new browser (35), a new network (20), more than five wrong
+- The risk score uses what Wardreeve has seen itself: a new browser (35), a new network (20), more than five wrong
   attempts (30). If the tenant wants, someone without a second factor confirms with a code by mail from 50, and is
   refused from 80. It never waives anything.
 
@@ -76,7 +76,7 @@ Tenants that share a host name also share a browser origin: give tenants that do
 
 All requests to addresses that a tenant can choose go through one client: only HTTPS, the address checked after name
 resolution, no private or local networks, no redirects, 1 MiB, 10 seconds. An operator can open single private networks
-with `AEGIS_OUTBOUND_ALLOW`, for all tenants.
+with `WARDREEVE_OUTBOUND_ALLOW`, for all tenants.
 
 ## Secrets at rest
 
@@ -85,7 +85,7 @@ webhook secrets and passwords of connections are encrypted with AES-256-GCM, bou
 to another row cannot be decrypted. A copy of the database alone gives no password, token or key; what it does
 give is personal data, so protect backups anyway.
 
-- Several master keys can be given; `aegis rekey` moves everything to the first.
+- Several master keys can be given; `wardreeve rekey` moves everything to the first.
 - Signing keys change every 90 days, are published a day before use and verify for 7 more days. A leaked one can be
   withdrawn at once.
 
@@ -94,7 +94,7 @@ give is personal data, so protect backups anyway.
 Every security-relevant change writes an event in its own transaction. The server's database role can add events but
 not change or delete them. Events hold IDs; names, addresses and IPs are apart and are erased with the person.
 Each minute new events are sealed into a chain of hashes. Someone with full rights on the database could rewrite the chain,
-which a **checkpoint** kept elsewhere reveals: `aegis api GET /api/v1/audit/checkpoint`, then `aegis audit verify SLUG
+which a **checkpoint** kept elsewhere reveals: `wardreeve api GET /api/v1/audit/checkpoint`, then `wardreeve audit verify SLUG
 --checkpoint FILE`. Tamper-evident, not immutable.
 
 ## What a tenant decides
@@ -121,7 +121,7 @@ requested, by how many approvals, for how long, and as an emergency.
 ## What the operator decides
 
 The master key and its safe copy; TLS; the list of trusted proxies; private networks that may be called; who can run
-`aegis` on the server, because whoever can has every right. The [checklist](operations.md#before-going-live) names each.
+`wardreeve` on the server, because whoever can has every right. The [checklist](operations.md#before-going-live) names each.
 
 ## How security is worked on
 

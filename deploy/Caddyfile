@@ -1,3 +1,3 @@
-{$AEGIS_HOST} {
-	reverse_proxy aegis:8080
+{$WARDREEVE_HOST} {
+	reverse_proxy wardreeve:8080
 }

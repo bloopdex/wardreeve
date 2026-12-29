@@ -5,9 +5,9 @@ import unittest
 
 import httpx
 
-from aegis_client import AegisError, Client, Login, OAuthError, Question, Resource, TokenError
+from wardreeve_client import WardreeveError, Client, Login, OAuthError, Question, Resource, TokenError
 
-BASE = os.environ["AEGIS_CONTRACT"]
+BASE = os.environ["WARDREEVE_CONTRACT"]
 CASES = httpx.get(BASE + "/cases").json()
 
 
@@ -61,7 +61,7 @@ class Contract(unittest.TestCase):
                 if x["ok"]:
                     do[x["do"]](c)
                 else:
-                    with self.assertRaises((AegisError, ValueError)) as e:
+                    with self.assertRaises((WardreeveError, ValueError)) as e:
                         do[x["do"]](c)
                     self.assertEqual(getattr(e.exception, "status", 0), x["status"])
                     if x["code"]:

@@ -651,15 +651,15 @@ BEGIN
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format('CREATE POLICY tenant ON %I USING (tenant_id = app_tenant()) WITH CHECK (tenant_id = app_tenant())', t);
-    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO aegis_runtime', t);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO wardreeve_runtime', t);
   END LOOP;
 END $$;
 ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant ON tenants USING (id = app_tenant() OR app_platform()) WITH CHECK (id = app_tenant() OR app_platform());
 CREATE POLICY platform ON tenant_domains USING (app_platform()) WITH CHECK (app_platform());
-GRANT SELECT, INSERT, UPDATE ON tenants TO aegis_runtime;
-REVOKE UPDATE, DELETE ON audit_events, audit_seals FROM aegis_runtime;
-GRANT UPDATE (seal, pos) ON audit_events TO aegis_runtime;
+GRANT SELECT, INSERT, UPDATE ON tenants TO wardreeve_runtime;
+REVOKE UPDATE, DELETE ON audit_events, audit_seals FROM wardreeve_runtime;
+GRANT UPDATE (seal, pos) ON audit_events TO wardreeve_runtime;
 -- The delivery worker looks for due rows across tenants, then handles each inside its own tenant.
 CREATE POLICY platform ON outbox FOR SELECT USING (app_platform());

@@ -1,4 +1,4 @@
-# What Aegis is, and is not
+# What Wardreeve is, and is not
 
 ## The problem
 
@@ -15,9 +15,9 @@ provider with a separate authorization service. The two hold different copies of
 People, groups, roles, relationships and policies in one database, changed in one transaction, decided by one engine that says why. Applications ask
 over standard protocols and keep their database, language and structure.
 
-## Belongs in Aegis, belongs elsewhere
+## Belongs in Wardreeve, belongs elsewhere
 
-| In Aegis | Elsewhere |
+| In Wardreeve | Elsewhere |
 |---|---|
 | People, groups, organizations, service accounts | Business records |
 | Sign-in, sessions, tokens, OAuth and OpenID Connect | Sending mail and SMS |

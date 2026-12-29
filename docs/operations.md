@@ -2,12 +2,12 @@
 
 ## Before going live
 
-1. `aegis doctor` finds nothing.
+1. `wardreeve doctor` finds nothing.
 2. **The master key is stored outside the server and apart from the backups.** Without it a backup is useless; with it, a
    backup can be read.
 3. A backup runs, and you have restored it once.
-4. `AEGIS_OWNER_DATABASE_URL` is not among the settings of the running server.
-5. `AEGIS_TRUSTED_PROXIES` names your proxy and nothing else.
+4. `WARDREEVE_OWNER_DATABASE_URL` is not among the settings of the running server.
+5. `WARDREEVE_TRUSTED_PROXIES` names your proxy and nothing else.
 6. Mail arrives. Without it people cannot recover their accounts themselves.
 7. At least two people are owners of each tenant, with passkeys on more than one device each.
 8. Metrics are collected and the [alerts](#what-to-watch) are set.
@@ -15,19 +15,19 @@
 
 ## What to watch
 
-`AEGIS_METRICS_LISTEN` opens `/metrics` (Prometheus), `/healthz` (the program runs) and `/readyz` (the database answers) on a
+`WARDREEVE_METRICS_LISTEN` opens `/metrics` (Prometheus), `/healthz` (the program runs) and `/readyz` (the database answers) on a
 separate address.
 
 | Metric | Alert when |
 |---|---|
-| `aegis_db_up` | 0 |
-| `aegis_http_requests_total` by status | more than 1 % are 5xx for 5 minutes. 499 means that the caller hung up |
-| `aegis_http_request_seconds` | the 95th percentile of `check` exceeds what your applications can bear |
-| `aegis_db_connections_busy` ÷ `aegis_db_connections_max`, `aegis_db_wait_seconds_total` | above 0.8, or the wait grows |
-| `aegis_outbox_oldest_seconds` | above 600: mail or webhooks are stuck |
-| `aegis_deliveries_given_up_total` | grows: see *Settings*, *Webhooks*, *Not delivered* in the console |
-| `time() - aegis_jobs_last_success_timestamp_seconds` | above 300: expired data stays, new audit events are not sealed |
-| `aegis_decision_log_dropped_total` | grows: the decision log is incomplete (decisions are not affected) |
+| `wardreeve_db_up` | 0 |
+| `wardreeve_http_requests_total` by status | more than 1 % are 5xx for 5 minutes. 499 means that the caller hung up |
+| `wardreeve_http_request_seconds` | the 95th percentile of `check` exceeds what your applications can bear |
+| `wardreeve_db_connections_busy` ÷ `wardreeve_db_connections_max`, `wardreeve_db_wait_seconds_total` | above 0.8, or the wait grows |
+| `wardreeve_outbox_oldest_seconds` | above 600: mail or webhooks are stuck |
+| `wardreeve_deliveries_given_up_total` | grows: see *Settings*, *Webhooks*, *Not delivered* in the console |
+| `time() - wardreeve_jobs_last_success_timestamp_seconds` | above 300: expired data stays, new audit events are not sealed |
+| `wardreeve_decision_log_dropped_total` | grows: the decision log is incomplete (decisions are not affected) |
 
 Agents have their own `/metrics`; alert when one cannot refresh for longer than half its maximum age. Logs are JSON lines on
 standard error, one per request, without queries, bodies, tokens or names; each has the ID that the answer carried in `X-Request-Id`.
@@ -39,19 +39,19 @@ tool such as pgBackRest) for a loss of minutes at most, or `pg_dump -Fc` for a l
 checkpoint of each audit log to another place now and then:
 
 ```sh
-aegis api GET /api/v1/audit/checkpoint > acme-$(date +%F).json
+wardreeve api GET /api/v1/audit/checkpoint > acme-$(date +%F).json
 ```
 
 ## Restoring
 
 1. Stop all servers. Agents go on until their maximum age and then refuse.
-2. On a new machine: create the roles as in [deployment](deployment.md#by-hand), then run `aegis migrate` on the empty database
-   once, so that the role `aegis_runtime` exists; drop the database and create it again. Skip this where the roles exist.
-3. Restore: `pg_restore -d aegis --exit-on-error backup.dump`, or your archiving tool.
+2. On a new machine: create the roles as in [deployment](deployment.md#by-hand), then run `wardreeve migrate` on the empty database
+   once, so that the role `wardreeve_runtime` exists; drop the database and create it again. Skip this where the roles exist.
+3. Restore: `pg_restore -d wardreeve --exit-on-error backup.dump`, or your archiving tool.
    Then run `ANALYZE` in the database: without fresh statistics, every request can take seconds.
-4. **`aegis restored`**, before any server starts. It ends every session, token and unused link, and tells agents to fetch
+4. **`wardreeve restored`**, before any server starts. It ends every session, token and unused link, and tells agents to fetch
    everything again. Without it, tokens that were revoked after the backup work again.
-5. Start with the same version of the program as the backup, and the same master key. `aegis doctor`.
+5. Start with the same version of the program as the backup, and the same master key. `wardreeve doctor`.
 6. **Go through what was changed since the backup.** People suspended and roles, API tokens and client secrets taken away since then
    are back as they were; recovery codes used since then can be used again. An audit export or webhook receiver outside tells
    you which.
@@ -63,7 +63,7 @@ aegis api GET /api/v1/audit/checkpoint > acme-$(date +%F).json
 Read the changelog first. Migrations only add within a major version.
 
 1. Back up.
-2. `aegis migrate` with the new program and the owner's address. It is one transaction: it happens or it does not.
+2. `wardreeve migrate` with the new program and the owner's address. It is one transaction: it happens or it does not.
 3. Replace the servers one after the other.
 
 Servers of the old version keep working after step 2, but do not start again: a program runs only with its own version of the
@@ -73,18 +73,18 @@ security had several published defects in recent years.
 ## Keys
 
 - **Signing keys** change by themselves every 90 days. Force it under *Settings*, *Signing keys*, or with
-  `aegis api POST /api/v1/keys/rotate '{"alg":"ES256"}'`. If one has leaked, withdraw it in the same place: its tokens stop
+  `wardreeve api POST /api/v1/keys/rotate '{"alg":"ES256"}'`. If one has leaked, withdraw it in the same place: its tokens stop
   working at once wherever the key list is fetched again (applications cache it, usually for minutes).
-- **The master key.** Replace it without a pause: put the new key *second* in `AEGIS_MASTER_KEYS` on all servers; then
-  *first* on all servers; then `aegis rekey`; then remove the old one everywhere. Old backups still need the old key.
+- **The master key.** Replace it without a pause: put the new key *second* in `WARDREEVE_MASTER_KEYS` on all servers; then
+  *first* on all servers; then `wardreeve rekey`; then remove the old one everywhere. Old backups still need the old key.
   If the master key has leaked together with a copy of the database, also rotate all signing keys, and client and webhook secrets.
 
 ## Moving a tenant
 
 ```sh
-aegis tenant export acme --secrets > acme.jsonl     # on the old installation
-aegis tenant suspend acme
-aegis tenant import < acme.jsonl                    # on the new one, with the same version
+wardreeve tenant export acme --secrets > acme.jsonl     # on the old installation
+wardreeve tenant suspend acme
+wardreeve tenant import < acme.jsonl                    # on the new one, with the same version
 ```
 
 With `--secrets` the file holds password hashes, private keys and other secrets in the open: treat it like the database and its key
@@ -96,23 +96,23 @@ Run `ANALYZE` in the new database after a large import. Sessions, tokens, logs a
 | Case | What to do |
 |---|---|
 | Forgot the password | They choose *Forgot your password?*; or an administrator sends a link under *Users* |
-| Lost all passkeys and second factors | Make sure who it is, outside of Aegis. Then *Users*, *Remove passkeys and second factors*, and send a link |
-| The only owner of a tenant is gone | On the server: `aegis tenant owner acme NAME [ADDRESS]` |
-| Nobody administers the platform | `aegis tenant owner system NAME` |
+| Lost all passkeys and second factors | Make sure who it is, outside of Wardreeve. Then *Users*, *Remove passkeys and second factors*, and send a link |
+| The only owner of a tenant is gone | On the server: `wardreeve tenant owner acme NAME [ADDRESS]` |
+| Nobody administers the platform | `wardreeve tenant owner system NAME` |
 
 ## Troubleshooting
 
-`aegis doctor` first. Then:
+`wardreeve doctor` first. Then:
 
 | What you see | Why, and what helps |
 |---|---|
-| "there is no such setting" at start | A misspelled `AEGIS_` variable. `aegis config` lists them |
-| "… is a superuser, bypasses row-level security or owns the tables" at start | `AEGIS_DATABASE_URL` uses the owner's role. Use the other one |
-| "database schema is version …" at start | Run `aegis migrate`, or start the program that belongs to the tables |
+| "there is no such setting" at start | A misspelled `WARDREEVE_` variable. `wardreeve config` lists them |
+| "… is a superuser, bypasses row-level security or owns the tables" at start | `WARDREEVE_DATABASE_URL` uses the owner's role. Use the other one |
+| "database schema is version …" at start | Run `wardreeve migrate`, or start the program that belongs to the tables |
 | "master key … is not configured" | Another master key than the one that encrypted. Add the old one to the list |
 | `invalid_request` with a page instead of a redirect | The redirect address is not registered exactly like that. The page names what was wrong |
-| Everybody is throttled at once | The proxy is missing in `AEGIS_TRUSTED_PROXIES`, so all share one address |
-| An outgoing address is refused | It lies in a private network. If that is right, `AEGIS_OUTBOUND_ALLOW` |
+| Everybody is throttled at once | The proxy is missing in `WARDREEVE_TRUSTED_PROXIES`, so all share one address |
+| An outgoing address is refused | It lies in a private network. If that is right, `WARDREEVE_OUTBOUND_ALLOW` |
 | `invalid_input` from `check` | An attribute is missing, unknown or of the wrong type. `explain` says which |
 | A refusal that should not be | Console, *Explorer*, *Why?*: it shows the path, the policies and what is missing |
 | `stale` from an agent | It cannot reach the server. Its log says why |

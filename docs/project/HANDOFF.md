@@ -8,7 +8,7 @@ For whoever continues: where the project stands, what is proven and by what, wha
 |---|---|
 | Version | 1.0.0-beta.1 |
 | Class | **Beta, for evaluation.** Complete against its requirements; nobody outside the project has examined it |
-| Repository | `github.com/bloopdex/aegis`, private until a name is cleared |
+| Repository | `github.com/bloopdex/wardreeve`, private until a name is cleared |
 | Releases | [Record](#release-record) |
 | Size | 26,000 lines of Go and 13,000 of tests; 3,000 lines of console and client libraries; one migration |
 
@@ -38,7 +38,7 @@ number states maturity towards users, and there are none yet ([ADR-025](../adr/0
 
 Only the owner can remove these. Everything that could be done without them has been.
 
-1. **A name.** "Aegis" is used by many products in security. Until one is cleared, the repository stays private and the libraries stay out of npm,
+1. **A name.** "Wardreeve" is used by many products in security. Until one is cleared, the repository stays private and the libraries stay out of npm,
    PyPI, Maven Central and the public Go proxy.
 2. **An examination of security by somebody else.** None has taken place. It costs money or needs a volunteer. Scope: sign-in, OAuth endpoints, tenant
    isolation, the decision procedure, the agent's signed copies, the SAML bridge.
@@ -48,7 +48,7 @@ Only the owner can remove these. Everything that could be done without them has 
 ## Where to begin
 
 1. [Architecture](../architecture.md), then the package comments of `internal/authz`, `internal/oauth`, `internal/authn`, `internal/db`.
-2. [Contributing](../../CONTRIBUTING.md) for the tools; `go test ./...` with a PostgreSQL 18 address in `AEGIS_TEST_DATABASE_URL`.
+2. [Contributing](../../CONTRIBUTING.md) for the tools; `go test ./...` with a PostgreSQL 18 address in `WARDREEVE_TEST_DATABASE_URL`.
 3. Rules that must not be broken: [contributing](../../CONTRIBUTING.md) and the principles in [security](../security.md#principles).
 4. `git grep "shortcut:"` for what was left simple on purpose.
 
@@ -59,7 +59,7 @@ Only the owner can remove these. Everything that could be done without them has 
 | `internal/safehttp` | Outgoing requests to addresses that users give: no private networks, no redirects into them |
 | `internal/secret`, `internal/keys` | Sealed values bound to their place; signing keys that change by themselves |
 | `internal/testkit` and `internal/db` | A real database per test in milliseconds; row-level security as second barrier |
-| `cmd/aegis/docs_test.go` | Documentation that cannot name a missing test, file or option |
+| `cmd/wardreeve/docs_test.go` | Documentation that cannot name a missing test, file or option |
 | `.github/workflows/release.yml`, `scripts/` | A release that downloads and tries what it published |
 
 They are `internal` on purpose: copy them, or move them to a module of their own when a second project needs them.
@@ -68,4 +68,4 @@ They are `internal` on purpose: copy them, or move them to a module of their own
 
 | Version | Date | What | Checked |
 |---|---|---|---|
-| 1.0.0-beta.1 | 2026-12-29 | First release, on the private repository | All tests on Linux, Windows and macOS, Keycloak, the conformance suite (240 passed, 16 for review, 12 skipped, 4 warnings), Compose and Kubernetes; then downloaded and tried on four systems, and the image: [run 52538162080](https://github.com/bloopdex/aegis/actions/runs/52538162080) |
+| 1.0.0-beta.1 | 2026-12-29 | First release, on the private repository | All tests on Linux, Windows and macOS, Keycloak, the conformance suite (240 passed, 16 for review, 12 skipped, 4 warnings), Compose and Kubernetes; then downloaded and tried on four systems, and the image: [run 52538162080](https://github.com/bloopdex/wardreeve/actions/runs/52538162080) |

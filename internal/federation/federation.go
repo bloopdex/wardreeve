@@ -1,7 +1,7 @@
 // Package federation lets people sign in with accounts that live elsewhere: OpenID Connect
 // providers, GitHub, and LDAP directories including Active Directory.
 //
-// A provider proves who someone is to itself. Which Aegis account that is, is decided here, and
+// A provider proves who someone is to itself. Which Wardreeve account that is, is decided here, and
 // never by an email address alone (FE-02).
 package federation
 
@@ -15,13 +15,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/authn"
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/safehttp"
-	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authn"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/safehttp"
+	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/google/uuid"
 )
 
@@ -43,7 +43,7 @@ type Settings struct {
 	Hidden     bool                 `json:"hidden,omitempty"`        // no button on the sign-in page
 	Existing   bool                 `json:"existing_only,omitempty"` // do not create accounts at the first sign-in
 	MFA        string               `json:"mfa,omitempty"`           // "", "claim": believe amr=mfa, "always": the provider always asks for two factors
-	Groups     map[string]uuid.UUID `json:"groups,omitempty"`        // provider's group -> Aegis group, kept in step at each sign-in
+	Groups     map[string]uuid.UUID `json:"groups,omitempty"`        // provider's group -> Wardreeve group, kept in step at each sign-in
 	GroupClaim string               `json:"group_claim,omitempty"`   // default groups
 	Attributes map[string]string    `json:"attributes,omitempty"`    // user attribute -> claim or LDAP attribute
 
@@ -316,7 +316,7 @@ func Unlink(ctx context.Context, tx *db.Tx, user, connection uuid.UUID) error {
 var errExists = invalid("There is already an account with this email address. Sign in to it as usual, then connect the provider on your account page.")
 var errNoAccount = invalid("There is no account for you here. Please ask your administrator.")
 
-// resolve finds, links or creates the Aegis account of an outside identity. linkTo is the signed-in
+// resolve finds, links or creates the Wardreeve account of an outside identity. linkTo is the signed-in
 // person who asked to connect it, if any.
 func (s *Service) resolve(ctx context.Context, tx *db.Tx, c Connection, id Identity, linkTo uuid.UUID) (directory.User, error) {
 	var none directory.User
@@ -449,7 +449,7 @@ func (s *Service) attributes(ctx context.Context, tx *db.Tx, c Connection, id Id
 }
 
 // groups makes the memberships that came from this connection match what the provider says now.
-// Memberships given in Aegis are left alone.
+// Memberships given in Wardreeve are left alone.
 func (s *Service) groups(ctx context.Context, tx *db.Tx, c Connection, id Identity, user uuid.UUID) error {
 	if len(c.Settings.Groups) == 0 {
 		return nil

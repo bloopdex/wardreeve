@@ -1,6 +1,6 @@
 # Authorization model
 
-How Aegis decides, exactly. The decision is made in [`internal/authz`](../internal/authz/engine.go); each
+How Wardreeve decides, exactly. The decision is made in [`internal/authz`](../internal/authz/engine.go); each
 rule below names the test that fails if it stops being true. Why it is like this:
 [ADR-005](adr/005-cedar-policy-engine.md), [006](adr/006-relationships-in-sql.md),
 [007](adr/007-deny-overrides-and-indeterminate.md), [018](adr/018-obligations-aegis-can-settle.md).
@@ -17,7 +17,7 @@ attributes) and **policies** (Cedar rules over those facts).
 | ABAC | Typed attributes of people, objects and the request, used in policies |
 | ACL | A relationship from one person to one object. `denied` or `denied.ACTION` as the relation refuses |
 | PBAC | The policies themselves, in versions |
-| Contextual | `context` from the application, and `context.sys` from Aegis |
+| Contextual | `context` from the application, and `context.sys` from Wardreeve |
 
 ## A complete example
 
@@ -87,7 +87,7 @@ The scenarios. They must pass before a version can be submitted for review or pu
 }
 ```
 
-`aegis policy test docs DIR` runs `model.json`, `policies.cedar` and `scenarios.json` from a directory in
+`wardreeve policy test docs DIR` runs `model.json`, `policies.cedar` and `scenarios.json` from a directory in
 the same way, for your pipeline.
 
 ## The model
@@ -141,7 +141,7 @@ actions and obligations.
 | a permit failed | **indeterminate** `policy_error` |
 | otherwise | **deny** `no_match` |
 
-5. The obligations of **all** permits that applied are combined, the strictest of each kind. Aegis checks those
+5. The obligations of **all** permits that applied are combined, the strictest of each kind. Wardreeve checks those
    that it can; if one is not met the answer is **deny**, with `required` naming it. If the caller does
    not carry out one of the others: **deny** `unsupported_obligation`.
 6. **Allow**, with the remaining obligations.
@@ -165,7 +165,7 @@ tell "no" from "could not tell".
 | Most specific wins | "Specific" is undefined when a role, a relationship and an attribute all match |
 
 **This is stricter than Cedar.** Cedar skips a policy that fails, so a broken forbid can end in Allow; that
-was reproduced in [EXP-01](../experiments/README.md#exp-01-policy-engines). In Aegis a failing forbid refuses.
+was reproduced in [EXP-01](../experiments/README.md#exp-01-policy-engines). In Wardreeve a failing forbid refuses.
 
 **No priorities.** An exception is written into the forbid with `unless`. Emergency access cannot beat a
 forbid that does not name it: `unless { context.sys.emergency }`.
@@ -174,20 +174,20 @@ forbid that does not name it: `unless { context.sys.emergency }`.
 
 | Kind | Who checks it | Meaning |
 |---|---|---|
-| `require_aal N` | Aegis | The session needs level N; otherwise `step_up_required` |
-| `reauthenticate SECONDS` | Aegis | The last sign-in must be that recent. Without a session it never is |
-| `require_approval N` | Aegis | N other people approved this action on this object, in Aegis |
-| `audit` | Aegis | The permit is recorded in the audit log in the same transaction, or there is no permit |
+| `require_aal N` | Wardreeve | The session needs level N; otherwise `step_up_required` |
+| `reauthenticate SECONDS` | Wardreeve | The last sign-in must be that recent. Without a session it never is |
+| `require_approval N` | Wardreeve | N other people approved this action on this object, in Wardreeve |
+| `audit` | Wardreeve | The permit is recorded in the audit log in the same transaction, or there is no permit |
 | `mask_fields A,B`, `limit_fields A,B` | Application | Hide these fields, or show only these |
 | `no_export`, `rate N/SECONDS`, `expires_in SECONDS` | Application | As named |
 | `x_...` | Application | Your own |
 
-Aegis cannot see whether an application carries out its part. The caller names the kinds it supports, and
+Wardreeve cannot see whether an application carries out its part. The caller names the kinds it supports, and
 an unnamed one turns the permit into a refusal.
 
 ## Roles and administration
 
-A role lists permissions `application.type:action`, with `*` as wildcard, and may include other roles. Aegis's
+A role lists permissions `application.type:action`, with `*` as wildcard, and may include other roles. Wardreeve's
 own administration goes through the same engine, on the built-in types `tenant`, `application`, `group` and
 `user`. Built-in roles: `owner`, `admin`, `user_admin`, `auditor`, `app_admin`, `app_user`, `approver`,
 `group_admin`.
@@ -197,7 +197,7 @@ own administration goes through the same engine, on the built-in types `tenant`,
 - Separation of duties limits how many of a set of roles one person holds, through groups too, and
   holds under parallel changes (`TestSeparationOfDutiesUnderConcurrency`).
 - The role `owner` includes `*:*`, so it also reaches the data of applications. Use `admin` for people who
-  only manage Aegis.
+  only manage Wardreeve.
 
 ## Delegation
 
@@ -208,7 +208,7 @@ allowed(B for A) = the delegation covers it, and A may do it now
 ```
 
 It is checked at the time of the decision, along the whole chain (at most 5), so B loses access when A does
-(`TestDelegation`). Management of Aegis cannot be delegated. The audit log and `context.sys.delegated` tell that
+(`TestDelegation`). Management of Wardreeve cannot be delegated. The audit log and `context.sys.delegated` tell that
 a delegation was used.
 
 ## Lists
@@ -234,7 +234,7 @@ sample and says how many questions it covered (`TestPreviewReportsChangedAnswers
 |---|---|---|
 | The server | Decided on the primary database in one snapshot. A committed change is seen by the next check (`TestRevokedAccessIsGoneAtOnce`) | None |
 | With `min_revision` | At least as new as that revision, or refused as `stale` | None |
-| The [agent](deployment.md#the-agent) | At most `AEGIS_AGENT_MAX_AGE` old, normally under a second; refuses beyond it (`TestReplicaFollows`, `TestAgent`) | **Access that was taken away can last until the maximum age while the server cannot be reached** |
+| The [agent](deployment.md#the-agent) | At most `WARDREEVE_AGENT_MAX_AGE` old, normally under a second; refuses beyond it (`TestReplicaFollows`, `TestAgent`) | **Access that was taken away can last until the maximum age while the server cannot be reached** |
 | Roles inside an access token | A snapshot from when the token was made | **Up to the life of the token.** Off by default |
 | An access token checked by its signature | Nothing after it was issued | **A session that ended or a person who was suspended is not noticed until it expires**, 5 minutes by default. Introspection and `check` notice at once |
 
@@ -251,7 +251,7 @@ revisions never match.
 | The agent is too old | Refusal, `stale` or `center_unreachable` | Refuse |
 
 The client libraries behave like this by themselves. Failing open is a choice that only the application can make,
-for a single harmless read, in its own code; Aegis offers no switch for it.
+for a single harmless read, in its own code; Wardreeve offers no switch for it.
 
 ## Limits
 

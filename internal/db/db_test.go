@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/testkit"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -78,7 +78,7 @@ func TestRowSecurity(t *testing.T) {
 }
 
 func TestOpenRefusesPrivilegedRole(t *testing.T) {
-	if _, err := db.Open(ctx, testkit.Database(t), false); err == nil || !strings.Contains(err.Error(), "aegis_runtime") {
+	if _, err := db.Open(ctx, testkit.Database(t), false); err == nil || !strings.Contains(err.Error(), "wardreeve_runtime") {
 		t.Fatalf("got %v", err)
 	}
 }

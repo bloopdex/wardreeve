@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "The published version, such as 1.0.0-beta.1"
+        description: "The published version, such as 1.0.0-beta.2"
         required: true
 permissions:
   contents: read
@@ -27,12 +27,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version: "1.27.5", cache: false }
       - uses: ikalnytskyi/action-setup-postgres@325155bfd7807b2a21ac9c2c7bb9b9a6eacc44df # v9
-        with: { postgres-version: "18", username: postgres, password: postgres, database: aegis }
+        with: { postgres-version: "18", username: postgres, password: postgres, database: wardreeve }
       - shell: bash
         env:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
-          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/aegis?sslmode=disable
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/wardreeve?sslmode=disable
         run: scripts/release-smoke.sh "$VERSION"
 
   image:
@@ -46,6 +46,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          export AEGIS_IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION"
-          test "$(docker run --rm "$AEGIS_IMAGE" version)" = "$VERSION"
+          export WARDREEVE_IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION"
+          test "$(docker run --rm "$WARDREEVE_IMAGE" version)" = "$VERSION"
           scripts/compose-test.sh

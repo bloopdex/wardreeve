@@ -2,7 +2,7 @@
 //
 //	go run ./sdk/contract DIRECTORY COMMAND [ARGUMENTS]
 //
-// The command finds the cases at $AEGIS_CONTRACT/cases.
+// The command finds the cases at $WARDREEVE_CONTRACT/cases.
 package main
 
 import (
@@ -14,7 +14,7 @@ import (
 	"os/exec"
 	"sync"
 
-	"github.com/bloopdex/aegis/internal/contract"
+	"github.com/bloopdex/wardreeve/internal/contract"
 )
 
 func main() {
@@ -31,7 +31,7 @@ func main() {
 	server := sync.OnceValue(func() http.Handler { return contract.New(base) }) // late, because its tokens expire while a compiler runs
 	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { server().ServeHTTP(w, r) }))
 	c := exec.Command(os.Args[2], os.Args[3:]...)
-	c.Dir, c.Env, c.Stdout, c.Stderr = os.Args[1], append(os.Environ(), "AEGIS_CONTRACT="+base), os.Stdout, os.Stderr
+	c.Dir, c.Env, c.Stdout, c.Stderr = os.Args[1], append(os.Environ(), "WARDREEVE_CONTRACT="+base), os.Stdout, os.Stderr
 	err = c.Run()
 	var x *exec.ExitError
 	if errors.As(err, &x) {

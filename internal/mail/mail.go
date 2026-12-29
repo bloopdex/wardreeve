@@ -19,8 +19,8 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/google/uuid"
 )
 

@@ -19,7 +19,7 @@ func (d Dir) Send(_ context.Context, m Message) error {
 		return err
 	}
 	name := filepath.Join(string(d), fmt.Sprintf("%d-%s", time.Now().UnixNano(), m.Kind))
-	if err := os.WriteFile(name, SMTP{From: "aegis@localhost"}.Format(m), 0o600); err != nil {
+	if err := os.WriteFile(name, SMTP{From: "wardreeve@localhost"}.Format(m), 0o600); err != nil {
 		return err
 	}
 	return os.Rename(name, name+".txt") // whoever watches the directory sees whole messages

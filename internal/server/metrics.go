@@ -55,34 +55,34 @@ func (a *App) serveMetrics(w http.ResponseWriter, r *http.Request) {
 
 	a.metrics.mu.Lock()
 	areas := slices.Sorted(maps.Keys(a.metrics.by))
-	head("aegis_http_requests_total", "counter", "Answered requests.")
+	head("wardreeve_http_requests_total", "counter", "Answered requests.")
 	for _, x := range areas {
 		for _, st := range slices.Sorted(maps.Keys(a.metrics.by[x].status)) {
-			fmt.Fprintf(&b, "aegis_http_requests_total{area=%q,status=\"%d\"} %d\n", x, st, a.metrics.by[x].status[st])
+			fmt.Fprintf(&b, "wardreeve_http_requests_total{area=%q,status=\"%d\"} %d\n", x, st, a.metrics.by[x].status[st])
 		}
 	}
-	head("aegis_http_request_seconds", "histogram", "Time to answer.")
+	head("wardreeve_http_request_seconds", "histogram", "Time to answer.")
 	for _, x := range areas {
 		s, n := a.metrics.by[x], uint64(0)
 		for i, le := range buckets {
 			n += s.counts[i]
-			fmt.Fprintf(&b, "aegis_http_request_seconds_bucket{area=%q,le=\"%v\"} %d\n", x, le, n)
+			fmt.Fprintf(&b, "wardreeve_http_request_seconds_bucket{area=%q,le=\"%v\"} %d\n", x, le, n)
 		}
 		n += s.counts[len(buckets)]
-		fmt.Fprintf(&b, "aegis_http_request_seconds_bucket{area=%q,le=\"+Inf\"} %d\naegis_http_request_seconds_sum{area=%q} %v\naegis_http_request_seconds_count{area=%q} %d\n", x, n, x, s.sum, x, n)
+		fmt.Fprintf(&b, "wardreeve_http_request_seconds_bucket{area=%q,le=\"+Inf\"} %d\nwardreeve_http_request_seconds_sum{area=%q} %v\nwardreeve_http_request_seconds_count{area=%q} %d\n", x, n, x, s.sum, x, n)
 	}
 	a.metrics.mu.Unlock()
 
 	p := a.DB.Pool.Stat()
-	one("aegis_db_connections", "gauge", "Open connections to the database.", p.TotalConns())
-	one("aegis_db_connections_busy", "gauge", "Connections in use.", p.AcquiredConns())
-	one("aegis_db_connections_max", "gauge", "Size of the pool.", p.MaxConns())
-	one("aegis_db_wait_seconds_total", "counter", "Time spent waiting for a connection.", p.EmptyAcquireWaitTime().Seconds())
-	one("aegis_deliveries_total", "counter", "Messages delivered by this instance.", a.Worker.Delivered.Load())
-	one("aegis_delivery_failures_total", "counter", "Attempts that failed and are repeated.", a.Worker.Failed.Load())
-	one("aegis_deliveries_given_up_total", "counter", "Messages given up.", a.Worker.GaveUp.Load())
-	one("aegis_jobs_last_success_timestamp_seconds", "gauge", "When this instance last completed the background jobs.", a.Worker.LastJobs.Load())
-	one("aegis_decision_log_dropped_total", "counter", "Decisions that could not be logged because the buffer was full.", a.OAuth.Authz.Dropped.Load())
+	one("wardreeve_db_connections", "gauge", "Open connections to the database.", p.TotalConns())
+	one("wardreeve_db_connections_busy", "gauge", "Connections in use.", p.AcquiredConns())
+	one("wardreeve_db_connections_max", "gauge", "Size of the pool.", p.MaxConns())
+	one("wardreeve_db_wait_seconds_total", "counter", "Time spent waiting for a connection.", p.EmptyAcquireWaitTime().Seconds())
+	one("wardreeve_deliveries_total", "counter", "Messages delivered by this instance.", a.Worker.Delivered.Load())
+	one("wardreeve_delivery_failures_total", "counter", "Attempts that failed and are repeated.", a.Worker.Failed.Load())
+	one("wardreeve_deliveries_given_up_total", "counter", "Messages given up.", a.Worker.GaveUp.Load())
+	one("wardreeve_jobs_last_success_timestamp_seconds", "gauge", "When this instance last completed the background jobs.", a.Worker.LastJobs.Load())
+	one("wardreeve_decision_log_dropped_total", "counter", "Decisions that could not be logged because the buffer was full.", a.OAuth.Authz.Dropped.Load())
 	var waiting, oldest float64
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
@@ -92,10 +92,10 @@ func (a *App) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	up := 0
 	if err == nil {
 		up = 1
-		one("aegis_outbox_waiting", "gauge", "Messages waiting for delivery.", waiting)
-		one("aegis_outbox_oldest_seconds", "gauge", "Age of the oldest of them.", oldest)
+		one("wardreeve_outbox_waiting", "gauge", "Messages waiting for delivery.", waiting)
+		one("wardreeve_outbox_oldest_seconds", "gauge", "Age of the oldest of them.", oldest)
 	}
-	one("aegis_db_up", "gauge", "Whether the database answered.", up)
+	one("wardreeve_db_up", "gauge", "Whether the database answered.", up)
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 	one("go_goroutines", "gauge", "Goroutines.", runtime.NumGoroutine())
@@ -104,8 +104,8 @@ func (a *App) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	if i, ok := debug.ReadBuildInfo(); ok {
 		version += " " + i.GoVersion
 	}
-	head("aegis_build_info", "gauge", "Version.")
-	fmt.Fprintf(&b, "aegis_build_info{version=%q} 1\n", version)
+	head("wardreeve_build_info", "gauge", "Version.")
+	fmt.Fprintf(&b, "wardreeve_build_info{version=%q} 1\n", version)
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.Write([]byte(b.String()))
 }

@@ -89,10 +89,10 @@ func checkAttrs(where string, m map[string]string) error {
 	return nil
 }
 
-// builtinUser are attributes Aegis itself supplies for every principal.
+// builtinUser are attributes Wardreeve itself supplies for every principal.
 var builtinUser = map[string]string{"kind": "string", "username": "string", "groups": "set<string>"}
 
-// sysContext is supplied by Aegis under context.sys. Applications cannot send that key.
+// sysContext is supplied by Wardreeve under context.sys. Applications cannot send that key.
 var sysContext = map[string]string{
 	"granted": "bool", "denied": "bool", "relations": "set<string>", "roles": "set<string>",
 	"aal": "long", "amr": "set<string>", "auth_age": "long", "risk": "long", "approvals": "long",
@@ -109,14 +109,14 @@ func (m Model) Validate() error {
 	}
 	for name := range m.Principal {
 		if builtinUser[name] != "" {
-			return fmt.Errorf("principal.%s is supplied by Aegis and cannot be redefined", name)
+			return fmt.Errorf("principal.%s is supplied by Wardreeve and cannot be redefined", name)
 		}
 	}
 	if err := checkAttrs("context", m.Context); err != nil {
 		return err
 	}
 	if _, ok := m.Context["sys"]; ok {
-		return fmt.Errorf("context.sys is supplied by Aegis and cannot be redefined")
+		return fmt.Errorf("context.sys is supplied by Wardreeve and cannot be redefined")
 	}
 	for tn, t := range m.Types {
 		if !nameRE.MatchString(tn) || slices.Contains([]string{"user", "group", "tenant", "application"}, tn) {

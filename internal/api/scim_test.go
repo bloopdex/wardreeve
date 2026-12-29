@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/google/uuid"
 )
 
@@ -129,7 +129,7 @@ func TestSCIMAndAdministrators(t *testing.T) {
 	plain := "/scim/v2/Users/" + sp.user.ID.String()
 	for name, p := range map[string]any{"address": patchOp(m{"op": "replace", "path": "emails", "value": []any{m{"value": "evil@acme.test"}}}), "suspend": patchOp(m{"op": "replace", "path": "active", "value": false})} {
 		if a := f.call(sp, tok, "PATCH", plain, p); a.status != 403 {
-			t.Errorf("%s of a person of Aegis: %d %s", name, a.status, a.raw)
+			t.Errorf("%s of a person of Wardreeve: %d %s", name, a.status, a.raw)
 		}
 	}
 	f.no(sp, tok, "DELETE", plain, nil, 403, "")

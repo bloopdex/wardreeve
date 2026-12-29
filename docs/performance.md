@@ -1,6 +1,6 @@
 # Performance
 
-Measured on 2026-12-29 by [`TestLoad`](../cmd/aegis/load_test.go), on one machine. They show the order of magnitude and catch what is badly wrong; they
+Measured on 2026-12-29 by [`TestLoad`](../cmd/wardreeve/load_test.go), on one machine. They show the order of magnitude and catch what is badly wrong; they
 do not promise anything about your machine. Measure on yours.
 
 ## Results
@@ -21,7 +21,7 @@ do not promise anything about your machine. Measure on yours.
 | Sign-ins with a password, 32 at a time: page, form, new session | 86 |
 
 Memory of each server at its peak: 24 MiB after the start, 359 MiB after everything above. Most of that is hashing passwords, 32 MiB each, at most
-one per processor (`AEGIS_HASH_PARALLEL`).
+one per processor (`WARDREEVE_HASH_PARALLEL`).
 
 An [agent](deployment.md#the-agent) beside the application answers without the network and the database; this table does not contain it.
 
@@ -52,7 +52,7 @@ An [agent](deployment.md#the-agent) beside the application answers without the n
 - Decisions were recorded as in the default settings. The limit of requests per address was off.
 
 ```sh
-AEGIS_TEST_LOAD=1 go test ./cmd/aegis -run 'TestLoad$' -v -timeout 30m
+WARDREEVE_TEST_LOAD=1 go test ./cmd/wardreeve -run 'TestLoad$' -v -timeout 30m
 ```
 
 ## What this run found

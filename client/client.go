@@ -1,4 +1,4 @@
-// Package client is the Go library for applications that use Aegis: it checks the access tokens
+// Package client is the Go library for applications that use Wardreeve: it checks the access tokens
 // that people bring, asks for decisions, and maintains relationships.
 //
 //	c, err := client.New("https://id.example.com/t/acme", client.Options{ClientID: "...", ClientSecret: "...", Audience: "https://docs.example.com"})
@@ -34,7 +34,7 @@ type Options struct {
 	HTTP                   *http.Client                          // default: a client with a timeout of 10 seconds
 	Attempts               int                                   // for requests that are safe to repeat; default 3
 	Agent                  string                                // address of an agent beside the application, such as http://127.0.0.1:8181: Check and CheckAll ask it
-	AgentToken             string                                // AEGIS_AGENT_TOKEN of the agent, if it has one
+	AgentToken             string                                // WARDREEVE_AGENT_TOKEN of the agent, if it has one
 }
 
 // Client is safe for concurrent use. Make one and keep it.
@@ -59,7 +59,7 @@ func New(issuer string, o Options) (*Client, error) {
 	for _, s := range addresses {
 		u, err := url.Parse(s)
 		if err != nil || u.Host == "" || u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")) {
-			return nil, fmt.Errorf("aegis: %q is not an https address", s)
+			return nil, fmt.Errorf("wardreeve: %q is not an https address", s)
 		}
 	}
 	if o.HTTP == nil {
@@ -88,7 +88,9 @@ type Error struct {
 	Findings json.RawMessage `json:"findings,omitempty"`
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("aegis: %s (%s, %d)", e.Detail, e.Code, e.Status) }
+func (e *Error) Error() string {
+	return fmt.Sprintf("wardreeve: %s (%s, %d)", e.Detail, e.Code, e.Status)
+}
 
 // ---------------------------------------------------------------- decisions
 
@@ -173,7 +175,7 @@ func (c *Client) CheckAll(ctx context.Context, minRevision string, qs ...Questio
 		return nil, err
 	}
 	if len(out.Decisions) != len(qs) {
-		return nil, errors.New("aegis: the server did not answer every question")
+		return nil, errors.New("wardreeve: the server did not answer every question")
 	}
 	return out.Decisions, nil
 }
@@ -353,4 +355,4 @@ type OAuthError struct {
 	Detail string `json:"error_description"`
 }
 
-func (e *OAuthError) Error() string { return "aegis: " + e.Detail + " (" + e.Code + ")" }
+func (e *OAuthError) Error() string { return "wardreeve: " + e.Detail + " (" + e.Code + ")" }

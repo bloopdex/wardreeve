@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/authn"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/oauth"
-	"github.com/bloopdex/aegis/internal/session"
+	"github.com/bloopdex/wardreeve/internal/authn"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/oauth"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 )
 

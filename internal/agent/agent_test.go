@@ -12,18 +12,18 @@ import (
 func TestLoad(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "secret")
 	os.WriteFile(file, []byte("s3cret\n"), 0o600)
-	good := []string{"AEGIS_ISSUER=https://id.test/t/a/", "AEGIS_AGENT_APPLICATION=docs", "AEGIS_AGENT_CLIENT_ID=c", "AEGIS_AGENT_CLIENT_SECRET_FILE=" + file, "AEGIS_DATABASE_URL=not ours", "PATH=x"}
+	good := []string{"WARDREEVE_ISSUER=https://id.test/t/a/", "WARDREEVE_AGENT_APPLICATION=docs", "WARDREEVE_AGENT_CLIENT_ID=c", "WARDREEVE_AGENT_CLIENT_SECRET_FILE=" + file, "WARDREEVE_DATABASE_URL=not ours", "PATH=x"}
 	c, err := Load(good)
 	if err != nil || c.Issuer != "https://id.test/t/a" || c.ClientSecret != "s3cret" || c.Listen != "127.0.0.1:8181" || c.MaxAge != time.Minute {
 		t.Errorf("%+v %v", c, err)
 	}
-	for _, more := range []string{"AEGIS_AGENT_LISTEN=0.0.0.0:8181", "AEGIS_AGENT_LISTEN=:8181", "AEGIS_AGENT_LISTEN=example.com:1", "AEGIS_AGENT_LISTEN=x", "AEGIS_AGENT_MAX_AGE=29", "AEGIS_AGENT_MAX_AGE=x", "AEGIS_AGENT_MAX_AGE=86401",
-		"AEGIS_AGENT_MAXAGE=60", "AEGIS_AGENT_CLIENT_SECRET=twice", "AEGIS_AGENT_TOKEN_FILE=/not/there"} {
+	for _, more := range []string{"WARDREEVE_AGENT_LISTEN=0.0.0.0:8181", "WARDREEVE_AGENT_LISTEN=:8181", "WARDREEVE_AGENT_LISTEN=example.com:1", "WARDREEVE_AGENT_LISTEN=x", "WARDREEVE_AGENT_MAX_AGE=29", "WARDREEVE_AGENT_MAX_AGE=x", "WARDREEVE_AGENT_MAX_AGE=86401",
+		"WARDREEVE_AGENT_MAXAGE=60", "WARDREEVE_AGENT_CLIENT_SECRET=twice", "WARDREEVE_AGENT_TOKEN_FILE=/not/there"} {
 		if _, err := Load(append(good, more)); err == nil {
 			t.Errorf("%s passes", more)
 		}
 	}
-	if _, err := Load(append(good, "AEGIS_AGENT_LISTEN=0.0.0.0:8181", "AEGIS_AGENT_TOKEN="+strings.Repeat("x", 32))); err != nil {
+	if _, err := Load(append(good, "WARDREEVE_AGENT_LISTEN=0.0.0.0:8181", "WARDREEVE_AGENT_TOKEN="+strings.Repeat("x", 32))); err != nil {
 		t.Error(err)
 	}
 	if _, err := Load(nil); err == nil {

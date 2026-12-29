@@ -1,0 +1,34 @@
+# Upgrading
+
+Read the [changelog](../CHANGELOG.md) first: it names every change that needs something from you. Then, for any version:
+
+1. Back up the database, and keep the master keys apart from it ([operations](operations.md#backup)).
+2. Run `wardreeve migrate` of the new version. All of it happens in one transaction, or nothing. Servers of the old version go on while it runs and
+   afterwards, but do not start again ([ADR-026](adr/026-exact-schema-version.md)).
+3. Replace the servers one after the other, then run `wardreeve doctor`.
+
+To go back, restore the backup with the old version. There is no way back without it.
+
+`TestUpgrade` does this in every run with each published version: it installs the old program with two database logins, uses it, brings up the tables
+while it runs, replaces it, and checks that sessions, passkeys, tokens, decisions and the audit log are still right.
+
+## From 1.0.0-beta.1
+
+The product was called Aegis then ([why it changed](project/renaming-decision.md)). Nothing that is stored changes: people stay signed in, tokens,
+clients, passkeys and policies go on.
+
+| What | What to do |
+|---|---|
+| Settings `AEGIS_…` | Rename them to `WARDREEVE_…`. Until 1.0.0 the old names work, and each start says which ones it found |
+| Program `aegis`, image `ghcr.io/bloopdex/aegis` | `wardreeve`, `ghcr.io/bloopdex/wardreeve`. In the image the program is `/wardreeve` |
+| Bridge `aegis-saml` | `wardreeve-saml`. Its file is the same |
+| Role `aegis_runtime` in PostgreSQL | `wardreeve migrate` makes `wardreeve_runtime` with the same rights and gives it to the login of the server. When no old server runs any more, remove the old one in this database: `DROP OWNED BY aegis_runtime`, and `DROP ROLE aegis_runtime` if no other database uses it |
+| Metrics `aegis_…` | `wardreeve_…`. Change dashboards and alarms at the same time as the server |
+| DNS record `_aegis-challenge` | `_wardreeve-challenge`, only for host names that you add from now on. Proved ones stay proved |
+| Compose | The project is now called `wardreeve`, and with it the volume. To keep your data: put `COMPOSE_PROJECT_NAME=aegis` into `deploy/.env`, and rename `AEGIS_HOST` and `AEGIS_MAIL_FROM` there |
+| Kubernetes | Objects have new names. Point the new Deployment to the same database, then delete the old one |
+| Go module | `github.com/bloopdex/wardreeve/client`. The package is still called `client` |
+| TypeScript | Package `wardreeve-client`; the classes `Aegis…` are `Wardreeve…` |
+| Python | Package `wardreeve-client`, module `wardreeve_client`; `AegisError` is `WardreeveError` |
+| Java | `io.github.bloopdex.wardreeve`; the classes `Aegis…` are `Wardreeve…` |
+| `aegis login` on your machine | Sign in once with `wardreeve login` |

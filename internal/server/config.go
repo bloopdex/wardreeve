@@ -20,9 +20,9 @@ import (
 // docs/configuration.md is generated from it. Each one also works with _FILE appended, naming a
 // file that holds the value.
 var Settings = []struct{ Name, Default, Help string }{
-	{"DATABASE_URL", "", "PostgreSQL address for the login role that is a member of aegis_runtime. Required."},
-	{"OWNER_DATABASE_URL", "", "Address for the role that owns the tables. Only `aegis migrate`, `aegis setup` and restoring use it."},
-	{"MASTER_KEYS", "", "One or more base64 keys of 32 bytes, separated by commas, from `aegis genkey`. The first encrypts; the others can still decrypt. Required."},
+	{"DATABASE_URL", "", "PostgreSQL address for the login role that is a member of wardreeve_runtime. Required."},
+	{"OWNER_DATABASE_URL", "", "Address for the role that owns the tables. Only `wardreeve migrate`, `wardreeve setup` and restoring use it."},
+	{"MASTER_KEYS", "", "One or more base64 keys of 32 bytes, separated by commas, from `wardreeve genkey`. The first encrypts; the others can still decrypt. Required."},
 	{"PUBLIC_URL", "", "Address under which people and applications reach the server, such as https://id.example.com. Required."},
 	{"LISTEN", "127.0.0.1:8080", "Address and port to listen on."},
 	{"TLS_CERT", "", "Certificate chain file(s) in PEM form, separated by commas. Without them the server speaks HTTP and belongs behind a proxy. Changed files are picked up by themselves."},
@@ -36,7 +36,7 @@ var Settings = []struct{ Name, Default, Help string }{
 	{"MAIL_FROM", "", "Sender address of mail."},
 	{"SMS_URL", "", "HTTPS address of an SMS gateway that takes a JSON POST with to and text. Without it SMS codes are not offered."},
 	{"SMS_TOKEN", "", "Bearer token for the SMS gateway."},
-	{"OUTBOUND_ALLOW", "", "Private networks that Aegis may call, for directories, providers and webhooks inside your own network."},
+	{"OUTBOUND_ALLOW", "", "Private networks that Wardreeve may call, for directories, providers and webhooks inside your own network."},
 	{"RATE_LIMIT", "300", "Form posts per minute from one address on the sign-in pages. 0 switches it off."},
 	{"HASH_PARALLEL", "0", "Passwords hashed at the same time; each takes 32 MiB. 0 uses the number of processors."},
 	{"DATABASE_CONNECTIONS", "0", "Size of the connection pool. 0 uses four per processor."},
@@ -69,12 +69,12 @@ func Load(env []string) (Config, error) {
 	var c Config
 	var problems []error
 	bad := func(name, f string, a ...any) {
-		problems = append(problems, fmt.Errorf("AEGIS_"+name+": "+f, a...))
+		problems = append(problems, fmt.Errorf("WARDREEVE_"+name+": "+f, a...))
 	}
 	vars := map[string]string{}
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
-		name, ok := strings.CutPrefix(k, "AEGIS_")
+		name, ok := strings.CutPrefix(k, "WARDREEVE_")
 		if !ok || strings.HasPrefix(name, "TEST_") || strings.HasPrefix(name, "AGENT_") || name == "ISSUER" || name == "API_TOKEN" { // for the agent and the command line
 			continue
 		}
@@ -146,7 +146,7 @@ func Load(env []string) (Config, error) {
 	}
 	c.OwnerURL = get("OWNER_DATABASE_URL")
 	if c.MasterKeys = list("MASTER_KEYS"); len(c.MasterKeys) == 0 {
-		bad("MASTER_KEYS", "is required; `aegis genkey` makes one")
+		bad("MASTER_KEYS", "is required; `wardreeve genkey` makes one")
 	}
 	address := func(name, v string) *url.URL {
 		u, err := url.Parse(v)
@@ -155,7 +155,7 @@ func Load(env []string) (Config, error) {
 			return &url.URL{}
 		}
 		if u.Scheme == "http" && !(c.Dev && local(u.Hostname())) {
-			bad(name, "must use https; http works only for localhost with AEGIS_DEV=true")
+			bad(name, "must use https; http works only for localhost with WARDREEVE_DEV=true")
 		}
 		return &url.URL{Scheme: u.Scheme, Host: strings.ToLower(u.Host)}
 	}

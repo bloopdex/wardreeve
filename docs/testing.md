@@ -1,21 +1,21 @@
 # Testing
 
 ```sh
-AEGIS_TEST_DATABASE_URL='postgres://postgres:secret@localhost:5432/postgres?sslmode=disable' go test ./...
+WARDREEVE_TEST_DATABASE_URL='postgres://postgres:secret@localhost:5432/postgres?sslmode=disable' go test ./...
 ```
 
 The user of that address must be a superuser, because each test gets a database of its own. No database: the tests that need one are
-skipped, unless `AEGIS_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
+skipped, unless `WARDREEVE_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 
 | Variable | Adds |
 |---|---|
-| `AEGIS_TEST_BROWSER` | A path to Chrome or Edge, for `TestConsole`. Found by itself where possible |
-| `AEGIS_TEST_AXE`, `AEGIS_TEST_LDAP_JAR` | Files that `.github/setup-test-tools.sh` fetches: the accessibility checker, and the LDAP server |
-| `AEGIS_TEST_NODE`, `AEGIS_TEST_PYTHON`, `AEGIS_TEST_JAVA` | The examples in these languages, for `TestExamples` |
-| `AEGIS_TEST_REQUIRE_LDAP`, `_BROWSER`, `_SDKS` | Fail instead of skip |
-| `AEGIS_TEST_KEYCLOAK` | A directory with Keycloak, for `TestKeycloak` |
-| `AEGIS_TEST_CONFORMANCE` | The address of the OpenID conformance suite, for `TestConformance` ([how](conformance.md)) |
-| `AEGIS_TEST_LOAD` | `TestLoad`, about ten minutes ([performance](performance.md)) |
+| `WARDREEVE_TEST_BROWSER` | A path to Chrome or Edge, for `TestConsole`. Found by itself where possible |
+| `WARDREEVE_TEST_AXE`, `WARDREEVE_TEST_LDAP_JAR` | Files that `.github/setup-test-tools.sh` fetches: the accessibility checker, and the LDAP server |
+| `WARDREEVE_TEST_NODE`, `WARDREEVE_TEST_PYTHON`, `WARDREEVE_TEST_JAVA` | The examples in these languages, for `TestExamples` |
+| `WARDREEVE_TEST_REQUIRE_LDAP`, `_BROWSER`, `_SDKS` | Fail instead of skip |
+| `WARDREEVE_TEST_KEYCLOAK` | A directory with Keycloak, for `TestKeycloak` |
+| `WARDREEVE_TEST_CONFORMANCE` | The address of the OpenID conformance suite, for `TestConformance` ([how](conformance.md)) |
+| `WARDREEVE_TEST_LOAD` | `TestLoad`, about ten minutes ([performance](performance.md)) |
 
 ## What is tested how
 

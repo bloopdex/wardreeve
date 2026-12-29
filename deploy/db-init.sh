@@ -4,7 +4,7 @@
 set -euo pipefail
 psql -v ON_ERROR_STOP=1 -U postgres \
   -v owner="$(cat /run/secrets/owner_password)" -v app="$(cat /run/secrets/app_password)" <<'SQL'
-CREATE ROLE aegis_owner LOGIN CREATEROLE PASSWORD :'owner';
-CREATE ROLE aegis_app LOGIN PASSWORD :'app';
-CREATE DATABASE aegis OWNER aegis_owner;
+CREATE ROLE wardreeve_owner LOGIN CREATEROLE PASSWORD :'owner';
+CREATE ROLE wardreeve_app LOGIN PASSWORD :'app';
+CREATE DATABASE wardreeve OWNER wardreeve_owner;
 SQL

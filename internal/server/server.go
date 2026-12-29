@@ -20,22 +20,22 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/api"
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/authn"
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/federation"
-	"github.com/bloopdex/aegis/internal/governance"
-	"github.com/bloopdex/aegis/internal/keys"
-	"github.com/bloopdex/aegis/internal/mail"
-	"github.com/bloopdex/aegis/internal/oauth"
-	"github.com/bloopdex/aegis/internal/ops"
-	"github.com/bloopdex/aegis/internal/safehttp"
-	"github.com/bloopdex/aegis/internal/secret"
-	"github.com/bloopdex/aegis/internal/tenant"
-	"github.com/bloopdex/aegis/internal/web"
+	"github.com/bloopdex/wardreeve/internal/api"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authn"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/federation"
+	"github.com/bloopdex/wardreeve/internal/governance"
+	"github.com/bloopdex/wardreeve/internal/keys"
+	"github.com/bloopdex/wardreeve/internal/mail"
+	"github.com/bloopdex/wardreeve/internal/oauth"
+	"github.com/bloopdex/wardreeve/internal/ops"
+	"github.com/bloopdex/wardreeve/internal/safehttp"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/web"
 )
 
 // App is a running installation: all services on one database.
@@ -59,7 +59,7 @@ type App struct {
 func Open(ctx context.Context, c Config, version string) (*App, error) {
 	box, err := secret.NewBox(c.MasterKeys...)
 	if err != nil {
-		return nil, fmt.Errorf("AEGIS_MASTER_KEYS: %w", err)
+		return nil, fmt.Errorf("WARDREEVE_MASTER_KEYS: %w", err)
 	}
 	address := c.DatabaseURL
 	if c.Connections == 0 {
@@ -108,13 +108,13 @@ func senders(c Config, client *safehttp.Client) (email, sms mail.Sender, err err
 	} else if c.SMTP != "" {
 		u, err := url.Parse(c.SMTP)
 		if err != nil || u.Scheme != "smtp" && u.Scheme != "smtps" {
-			return nil, nil, errors.New("AEGIS_SMTP_URL: must begin with smtps:// or smtp://") // without the value, which has a password
+			return nil, nil, errors.New("WARDREEVE_SMTP_URL: must begin with smtps:// or smtp://") // without the value, which has a password
 		}
 		email = mail.SMTP{URL: u, From: c.MailFrom}
 	}
 	if c.SMSURL != "" {
 		if err := client.CheckURL(c.SMSURL); err != nil {
-			return nil, nil, fmt.Errorf("AEGIS_SMS_URL: %w", err)
+			return nil, nil, fmt.Errorf("WARDREEVE_SMS_URL: %w", err)
 		}
 		sms = mail.Gateway{URL: c.SMSURL, Token: c.SMSToken, Do: client.Do}
 	}

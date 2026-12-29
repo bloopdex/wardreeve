@@ -11,7 +11,7 @@ import (
 	cedar "github.com/cedar-policy/cedar-go"
 )
 
-// Session is what Aegis knows about the sign-in behind a request. It never comes from the caller's
+// Session is what Wardreeve knows about the sign-in behind a request. It never comes from the caller's
 // own statement: the API fills it from a verified access token or browser session.
 type Session struct {
 	AAL     int       `json:"aal"`
@@ -26,7 +26,7 @@ type Session struct {
 type Resource struct {
 	Ref
 	Attributes map[string]any `json:"attributes,omitempty"`
-	Parents    []Ref          `json:"parents,omitempty"` // containers Aegis has not been told about by a stored relationship
+	Parents    []Ref          `json:"parents,omitempty"` // containers Wardreeve has not been told about by a stored relationship
 }
 
 // Request is one question: may Principal do Action on Resource?
@@ -380,7 +380,7 @@ func (s *Set) combine(d Decision, f *facts, diag cedar.Diagnostic, r Request, e 
 	return settle(d, combine(all), f.approvals, r, e)
 }
 
-// settle checks the obligations Aegis can judge itself and hands the others to the application.
+// settle checks the obligations Wardreeve can judge itself and hands the others to the application.
 func settle(d Decision, all []Obligation, approvals int, r Request, e env) Decision {
 	refuse := func(o Obligation, reason, detail string) Decision {
 		d.Obligations = nil

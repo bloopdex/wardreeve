@@ -38,7 +38,7 @@ type Claims struct {
 func (c Claims) Has(scope string) bool { return slices.Contains(strings.Fields(c.Scope), scope) }
 
 // ErrToken means that a token is not good, for whatever reason.
-var ErrToken = errors.New("aegis: the access token is not valid")
+var ErrToken = errors.New("wardreeve: the access token is not valid")
 
 var algorithms = []jose.SignatureAlgorithm{jose.ES256, jose.RS256, jose.EdDSA}
 
@@ -49,7 +49,7 @@ var algorithms = []jose.SignatureAlgorithm{jose.ES256, jose.RS256, jose.EdDSA}
 func (c *Client) Verify(ctx context.Context, token string) (Claims, error) {
 	var cl Claims
 	if c.o.Audience == "" {
-		return cl, errors.New("aegis: Options.Audience is needed to verify tokens")
+		return cl, errors.New("wardreeve: Options.Audience is needed to verify tokens")
 	}
 	raw, err := c.open(ctx, token, "at+jwt") // an ID token is not an access token
 	if err != nil {
@@ -95,7 +95,7 @@ func (k *keySet) find(ctx context.Context, id string) (*jose.JSONWebKey, error) 
 		if key != nil && time.Since(k.at) < time.Hour { // the server is away: the known keys do for a while
 			return key, nil
 		}
-		return nil, fmt.Errorf("aegis: the signing keys cannot be fetched: %w", err)
+		return nil, fmt.Errorf("wardreeve: the signing keys cannot be fetched: %w", err)
 	}
 	k.set, k.at = set, k.last
 	return get(), nil

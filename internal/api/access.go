@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/governance"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/governance"
 	"github.com/google/uuid"
 )
 
@@ -46,7 +46,7 @@ func (s *Server) access() []Route {
 		route("GET", "/api/v1/roles", "tenant:read", "List roles", func(c *Call, _ none) (Page[authz.Role], error) {
 			return all(authz.Roles(c, c.Tx))
 		}),
-		route("GET", "/api/v1/permissions", "", "The permissions over Aegis's own objects", func(c *Call, _ none) (map[string]map[string]string, error) {
+		route("GET", "/api/v1/permissions", "", "The permissions over Wardreeve's own objects", func(c *Call, _ none) (map[string]map[string]string, error) {
 			return authz.Management, nil
 		}),
 		route("PUT", "/api/v1/roles/{name}", "tenant:roles.write", "Create or replace a role", func(c *Call, in struct {

@@ -6,14 +6,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/mail"
-	"github.com/bloopdex/aegis/internal/secret"
-	"github.com/bloopdex/aegis/internal/session"
-	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/mail"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 )
 

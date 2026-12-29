@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-As of 1.0.0-beta.1. An item is called supported only if a test uses it against something real, or against a stand-in written from the
+As of 1.0.0-beta.2. An item is called supported only if a test uses it against something real, or against a stand-in written from the
 standard. The table says which.
 
 | Status | Meaning |
@@ -36,7 +36,7 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | OpenID Connect provider, code flow | Supported | Core, Discovery | S, K, I | No `claims` parameter, no `address`, no request objects, no pairwise subjects |
 | Implicit and hybrid flow, password grant | Not supported | | | RFC 9700 advises against them |
 | PKCE | Supported | RFC 7636 | S | `S256` only; required unless a confidential client is exempted |
-| Logout: by the application, back and front channel | Supported | OpenID Connect logout specifications | S | Aegis does not sign out of upstream providers |
+| Logout: by the application, back and front channel | Supported | OpenID Connect logout specifications | S | Wardreeve does not sign out of upstream providers |
 | Refresh, client credentials | Supported | RFC 6749, 9700 | S, T | |
 | Device flow | Supported | RFC 8628 | T | |
 | Token exchange | Limited | RFC 8693 | T | Access tokens of the same tenant only |
@@ -49,7 +49,7 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Client registration | Limited | RFC 7591 | T | Only with a token; no RFC 7592 |
 | FAPI 2.0 | Planned | | | Its parts are here: PAR, DPoP, mTLS, `private_key_jwt`. The profile was not run |
 | CIBA, OpenID4VCI, OpenID4VP | Not supported | | | No user needs them yet |
-| SAML 2.0, both roles | Limited | SAML 2.0 Web SSO | K | In [`aegis-saml`](deployment.md#the-saml-bridge). No single logout, no artifact binding, one instance |
+| SAML 2.0, both roles | Limited | SAML 2.0 Web SSO | K | In [`wardreeve-saml`](deployment.md#the-saml-bridge). No single logout, no artifact binding, one instance |
 | WS-Federation, Kerberos, RADIUS | Not supported | | | |
 
 ## Identity providers
@@ -61,8 +61,8 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Microsoft Entra ID, Okta, Google Workspace, Auth0 | Limited | Written from their documentation | Never tried. Entra: use the issuer of your own tenant, not `common` |
 | GitHub | Limited | Stand-in | |
 | LDAP, Active Directory | Limited | I: UnboundID in memory; AD from documentation | Bind, search, groups. A successful TLS connection is not covered by a test. AD never tried |
-| SCIM 2.0 into Aegis | Limited | T, from the RFCs | No client of another vendor was tried. No bulk, sorting, ETags |
-| SCIM out of Aegis | Not supported | | Use webhooks |
+| SCIM 2.0 into Wardreeve | Limited | T, from the RFCs | No client of another vendor was tried. No bulk, sorting, ETags |
+| SCIM out of Wardreeve | Not supported | | Use webhooks |
 
 ## Authorization
 
@@ -83,7 +83,7 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Engine | Status | Why |
 |---|---|---|
 | Cedar | Supported | `cedar-go` 1.9.5, with a stricter way to combine results |
-| OPA, Rego | Not supported | Rules that fail are undefined instead of refused, which changes who gets in. An application can keep OPA and use Aegis for sign-in |
+| OPA, Rego | Not supported | Rules that fail are undefined instead of refused, which changes who gets in. An application can keep OPA and use Wardreeve for sign-in |
 | Casbin | Not supported | Its model and policies map to roles and relations; there is no importer |
 | OpenFGA, SpiceDB | Not supported | Relations map to a [model](authorization-model.md#the-model); intersection and exclusion must become policies. There is no importer |
 | XACML | Not supported | |

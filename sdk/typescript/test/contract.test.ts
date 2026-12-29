@@ -1,10 +1,10 @@
 // The cases that every client library must pass. Run: go run ./sdk/contract sdk/typescript npm test
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AegisError, Client, OAuthError, TokenError } from '../src/index.ts';
+import { WardreeveError, Client, OAuthError, TokenError } from '../src/index.ts';
 
-const base = process.env['AEGIS_CONTRACT'];
-if (!base) throw new Error('AEGIS_CONTRACT is not set; see the first line of this file');
+const base = process.env['WARDREEVE_CONTRACT'];
+if (!base) throw new Error('WARDREEVE_CONTRACT is not set; see the first line of this file');
 const cases: any = await (await fetch(base + '/cases')).json();
 const connect = (issuer: string, agent?: string) => new Client(issuer, { clientID: cases.client_id, clientSecret: cases.client_secret, audience: cases.audience, agentToken: 'agent-token', ...(agent && { agent }) });
 
@@ -35,7 +35,7 @@ for (const x of cases.calls) test('call: ' + x.name, async () => {
   const q = { principal: 'p', action: 'read', resource: { type: 'docs.document', id: '1' } };
   const p: Promise<unknown> = x.do === 'check' ? c.checkAll([q, q]) : x.do === 'post' ? c.do('POST', '/api/v1/things', {}) : c.do('DELETE', '/api/v1/things/1');
   if (x.ok) await p;
-  else await assert.rejects(p, e => (e instanceof AegisError ? e.status : 0) === x.status && (!x.code || (e as AegisError).code === x.code));
+  else await assert.rejects(p, e => (e instanceof WardreeveError ? e.status : 0) === x.status && (!x.code || (e as WardreeveError).code === x.code));
   assert.equal(await (await fetch(x.issuer + '/count')).text(), String(x.requests));
 });
 

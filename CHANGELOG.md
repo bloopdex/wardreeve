@@ -5,6 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0-beta.2] - unreleased
+
+**The product is now called Wardreeve.** It was Aegis, a name that many security products have ([why](docs/project/renaming-decision.md)). Your data,
+accounts, sessions and policies stay as they are; settings, programs and packages have new names.
+**Read the [upgrade guide](docs/upgrading.md) before you upgrade.**
+
+### Changed
+
+- Settings begin with `WARDREEVE_`. Those that begin with `AEGIS_` still work, with a warning, until 1.0.0.
+- Programs, image, metrics, libraries, the Go module, the role in PostgreSQL and the DNS record for host names have the new name.
+
 ## [1.0.0-beta.1] - 2026-12-29
 
 The first release. It is complete against its [requirements](docs/requirements.md) and has **not been examined
@@ -31,5 +42,6 @@ by anybody outside the project**: use it to evaluate, not for other people's acc
 - **The console** for administrators, policy authors and people themselves.
 - **Libraries** for Go, TypeScript, Python and Java, and an OpenAPI 3.1 description of the interface.
 
-[Unreleased]: https://github.com/bloopdex/aegis/compare/v1.0.0-beta.1...HEAD
-[1.0.0-beta.1]: https://github.com/bloopdex/aegis/releases/tag/v1.0.0-beta.1
+[Unreleased]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.2...HEAD
+[1.0.0-beta.2]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.1...v1.0.0-beta.2
+[1.0.0-beta.1]: https://github.com/bloopdex/wardreeve/releases/tag/v1.0.0-beta.1

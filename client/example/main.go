@@ -1,4 +1,4 @@
-// Command example is a small application: people sign in with Aegis, and Aegis decides who may see
+// Command example is a small application: people sign in with Wardreeve, and Wardreeve decides who may see
 // which document. Its settings come from the environment; see sdk/README.md.
 package main
 
@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bloopdex/aegis/client"
+	"github.com/bloopdex/wardreeve/client"
 )
 
 // Sessions and documents live in memory here; keep them in your database.
@@ -38,7 +38,7 @@ type app struct {
 func main() {
 	a := &app{address: os.Getenv("APP_ADDRESS"), sessions: map[string]session{}, documents: map[string]document{}}
 	var err error
-	a.Client, err = client.New(os.Getenv("AEGIS_ISSUER"), client.Options{ClientID: os.Getenv("AEGIS_CLIENT_ID"), ClientSecret: os.Getenv("AEGIS_CLIENT_SECRET"), Audience: os.Getenv("AEGIS_AUDIENCE")})
+	a.Client, err = client.New(os.Getenv("WARDREEVE_ISSUER"), client.Options{ClientID: os.Getenv("WARDREEVE_CLIENT_ID"), ClientSecret: os.Getenv("WARDREEVE_CLIENT_SECRET"), Audience: os.Getenv("WARDREEVE_AUDIENCE")})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// signedOut hears from Aegis when a session ended elsewhere.
+// signedOut hears from Wardreeve when a session ended elsewhere.
 func (a *app) signedOut(w http.ResponseWriter, r *http.Request) {
 	sid, subject, err := a.SignedOut(r.Context(), r.PostFormValue("logout_token"))
 	if err != nil {

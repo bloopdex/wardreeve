@@ -14,8 +14,8 @@ import (
 	"time"
 	_ "time/tzdata" // the zones of tenants, on machines that have none
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -103,7 +103,7 @@ func (e *Engine) Decide(ctx context.Context, tx *db.Tx, reqs []Request, opt Opti
 	return out, nil
 }
 
-// CheckTx answers without recording. It serves Aegis's own permission checks, lists and previews.
+// CheckTx answers without recording. It serves Wardreeve's own permission checks, lists and previews.
 func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Options) ([]Decision, error) {
 	out := make([]Decision, len(reqs))
 	fail := func(result, reason, detail, rev string) {

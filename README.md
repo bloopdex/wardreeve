@@ -1,10 +1,10 @@
-# Aegis
+# Wardreeve
 
 One self-hosted server for who people are and what they may do: sign-in, OpenID Connect, and fine-grained authorization over one
 graph of people, groups, objects and policies.
 
-**Status: 1.0.0-beta.1. Complete, tested, and not yet examined by anybody outside the project. Do not put other people's accounts on it
-until that has happened** ([policy](SECURITY.md), [limitations](docs/limitations.md)). "Aegis" is a working name.
+**Status: 1.0.0-beta.2. Complete, tested, and not yet examined by anybody outside the project. Do not put other people's accounts on it
+until that has happened** ([policy](SECURITY.md), [limitations](docs/limitations.md)).
 
 - **A change counts at once.** Somebody leaves a group: the next check refuses, their sessions and tokens end, in the same transaction.
 - **Every answer has a reason.** Which path, which policy, which version, and what is missing.
@@ -13,10 +13,10 @@ until that has happened** ([policy](SECURITY.md), [limitations](docs/limitations
 - **Small to run.** One Go program and PostgreSQL. Your applications keep their database, language and structure.
 
 ```sh
-export AEGIS_DATABASE_URL='postgres://postgres:secret@localhost:5432/aegis?sslmode=disable'
-export AEGIS_PUBLIC_URL=http://localhost:8080 AEGIS_DEV=true AEGIS_MASTER_KEYS=$(aegis genkey)
-aegis setup --owner olga --tenant acme    # prints a link for olga
-aegis serve                               # then http://localhost:8080/t/acme/console/
+export WARDREEVE_DATABASE_URL='postgres://postgres:secret@localhost:5432/wardreeve?sslmode=disable'
+export WARDREEVE_PUBLIC_URL=http://localhost:8080 WARDREEVE_DEV=true WARDREEVE_MASTER_KEYS=$(wardreeve genkey)
+wardreeve setup --owner olga --tenant acme    # prints a link for olga
+wardreeve serve                               # then http://localhost:8080/t/acme/console/
 ```
 
 With HTTPS on a server: [deployment](docs/deployment.md). Connecting an application in six steps: [integration](docs/integration.md).

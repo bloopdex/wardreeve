@@ -95,10 +95,10 @@ func (c *Client) Begin(o LoginOptions) (string, Login) {
 // that nobody is signed in; an *OAuthError has the reason that the server gave.
 func (c *Client) Finish(ctx context.Context, l Login, q url.Values) (id Identity, t Tokens, err error) {
 	if l.State == "" || subtle.ConstantTimeCompare([]byte(l.State), []byte(q.Get("state"))) != 1 {
-		return id, t, errors.New("aegis: the answer does not belong to this sign-in")
+		return id, t, errors.New("wardreeve: the answer does not belong to this sign-in")
 	}
 	if iss := q.Get("iss"); iss != c.issuer {
-		return id, t, errors.New("aegis: the answer comes from another server")
+		return id, t, errors.New("wardreeve: the answer comes from another server")
 	}
 	if e := q.Get("error"); e != "" {
 		return id, t, &OAuthError{Status: http.StatusBadRequest, Code: e, Detail: q.Get("error_description")}
@@ -115,11 +115,11 @@ func (c *Client) Finish(ctx context.Context, l Login, q url.Values) (id Identity
 	}
 	switch {
 	case cl.Nonce != l.Nonce:
-		return id, Tokens{}, errors.New("aegis: the ID token belongs to another sign-in")
+		return id, Tokens{}, errors.New("wardreeve: the ID token belongs to another sign-in")
 	case l.Strong && cl.ACR != "aal2":
-		return id, Tokens{}, errors.New("aegis: the person did not use two factors")
+		return id, Tokens{}, errors.New("wardreeve: the person did not use two factors")
 	case time.Unix(cl.AuthTime, 0).Before(l.After.Add(-30 * time.Second)):
-		return id, Tokens{}, errors.New("aegis: the person did not sign in again")
+		return id, Tokens{}, errors.New("wardreeve: the person did not sign in again")
 	}
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, c.issuer+"/oauth/userinfo", nil)
 	if err != nil {
@@ -132,7 +132,7 @@ func (c *Client) Finish(ctx context.Context, l Login, q url.Values) (id Identity
 		return Identity{}, Tokens{}, err
 	}
 	if status != http.StatusOK || json.Unmarshal(raw, &id) != nil || id.Subject != cl.Subject { // OpenID Connect Core §5.3.2
-		return Identity{}, Tokens{}, errors.New("aegis: the user information cannot be had")
+		return Identity{}, Tokens{}, errors.New("wardreeve: the user information cannot be had")
 	}
 	return id, t, nil
 }
@@ -160,7 +160,7 @@ func (c *Client) SignedOut(ctx context.Context, token string) (session, subject 
 	return cl.Session, cl.Subject, nil
 }
 
-var errMessage = errors.New("aegis: the ID or logout token is not valid")
+var errMessage = errors.New("wardreeve: the ID or logout token is not valid")
 
 // Signed checks a message that the server signed for this client, not for an API, and reads its
 // claims. It is for messages that have no method of their own here.

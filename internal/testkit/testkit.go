@@ -9,13 +9,13 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
 var template = sync.OnceValues(func() (string, error) {
-	name := "aegis_tpl_" + uuid.NewString()[:8]
+	name := "wardreeve_tpl_" + uuid.NewString()[:8]
 	if err := admin(func(c *pgx.Conn) error {
 		_, err := c.Exec(context.Background(), "CREATE DATABASE "+name)
 		return err
@@ -28,13 +28,13 @@ var template = sync.OnceValues(func() (string, error) {
 
 // URL returns the test server's address with another database name.
 func URL(database string) string {
-	u, _ := url.Parse(os.Getenv("AEGIS_TEST_DATABASE_URL"))
+	u, _ := url.Parse(os.Getenv("WARDREEVE_TEST_DATABASE_URL"))
 	u.Path = "/" + database
 	return u.String()
 }
 
 func admin(fn func(*pgx.Conn) error) error {
-	c, err := pgx.Connect(context.Background(), os.Getenv("AEGIS_TEST_DATABASE_URL"))
+	c, err := pgx.Connect(context.Background(), os.Getenv("WARDREEVE_TEST_DATABASE_URL"))
 	if err != nil {
 		return err
 	}
@@ -45,17 +45,17 @@ func admin(fn func(*pgx.Conn) error) error {
 // Database creates a fresh database from the migrated template and returns its owner URL.
 func Database(t testing.TB) string {
 	t.Helper()
-	if os.Getenv("AEGIS_TEST_DATABASE_URL") == "" {
-		if os.Getenv("AEGIS_TEST_REQUIRE_POSTGRES") != "" {
-			t.Fatal("AEGIS_TEST_DATABASE_URL is not set")
+	if os.Getenv("WARDREEVE_TEST_DATABASE_URL") == "" {
+		if os.Getenv("WARDREEVE_TEST_REQUIRE_POSTGRES") != "" {
+			t.Fatal("WARDREEVE_TEST_DATABASE_URL is not set")
 		}
-		t.Skip("AEGIS_TEST_DATABASE_URL is not set")
+		t.Skip("WARDREEVE_TEST_DATABASE_URL is not set")
 	}
 	tpl, err := template()
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := "aegis_t_" + uuid.NewString()[:13]
+	name := "wardreeve_t_" + uuid.NewString()[:13]
 	if err := admin(func(c *pgx.Conn) error {
 		_, err := c.Exec(context.Background(), fmt.Sprintf("CREATE DATABASE %q TEMPLATE %s", name, tpl))
 		return err
@@ -73,7 +73,7 @@ func Database(t testing.TB) string {
 
 // DropTemplate is called from TestMain of packages that used Database.
 func DropTemplate() {
-	if name, err := template(); err == nil && os.Getenv("AEGIS_TEST_DATABASE_URL") != "" {
+	if name, err := template(); err == nil && os.Getenv("WARDREEVE_TEST_DATABASE_URL") != "" {
 		admin(func(c *pgx.Conn) error {
 			_, err := c.Exec(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
 			return err

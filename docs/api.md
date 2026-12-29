@@ -22,7 +22,7 @@ table that serves the requests, so the two cannot differ (`TestOpenAPIDocument`)
 |---|---|
 | An application | `Authorization: Bearer` with an access token from `client_credentials`, for the audience of its application, with the scope `authz.check` or `authz.write` |
 | A script or another system | An API token `agt_...`, made in the console, with scopes `admin`, `authz.check`, `authz.write`, `scim`, `clients.register` and an end |
-| The command line | `aegis login` |
+| The command line | `wardreeve login` |
 | The console | The session cookie and a header that other sites cannot send |
 
 A scope limits a token; what the person or service account may do limits it further. Each operation names the
@@ -59,9 +59,9 @@ Authorization: Bearer <access token of the application>
   "required": [{"kind": "require_aal", "args": ["2"]}], "revision": "4f74984bcc9d.1.812", "policy_version": 3}]}
 ```
 
-- **Who:** `token` (the person's access token: brings their session, so sign-in strength and age count), or `principal` (an ID as Aegis writes it, in lower case with hyphens; for
+- **Who:** `token` (the person's access token: brings their session, so sign-in strength and age count), or `principal` (an ID as Wardreeve writes it, in lower case with hyphens; for
   jobs), or `capability` (a delegation token), or `principal` with `on_behalf_of`.
-- `resource.attributes` and `context` must fit the model. `parents` names containers that Aegis has not been told about.
+- `resource.attributes` and `context` must fit the model. `parents` names containers that Wardreeve has not been told about.
 - `supports` lists the obligations that you carry out.
 - `explain: true` adds why; it needs the permission `application:decisions.explain`.
 - All questions of one request are answered from the same state.

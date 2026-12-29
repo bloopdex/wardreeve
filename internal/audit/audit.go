@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
 )
 
@@ -207,7 +207,7 @@ func link(n int64, prev []byte, events []Row) ([]byte, error) {
 	return h.Sum(nil), nil
 }
 
-// Checkpoint names a position in the chain. Kept outside Aegis, it proves later that nothing before it changed.
+// Checkpoint names a position in the chain. Kept outside Wardreeve, it proves later that nothing before it changed.
 type Checkpoint struct {
 	N    int64     `json:"n" db:"n"`
 	Hash []byte    `json:"hash" db:"hash"`

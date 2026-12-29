@@ -1,5 +1,7 @@
 # Architecture decision records
 
+Records 001 to 026 were written when the product was called Aegis, and still say so ([ADR-027](027-new-name-and-old-identifiers.md)).
+
 Accepted by the owner's mandate of 2026-12-29, which gives autonomy in technical decisions. Records are not
 rewritten when things change: a later one supersedes or amends them, and the earlier one says so.
 
@@ -22,7 +24,7 @@ rewritten when things change: a later one supersedes or amends them, and the ear
 | [015](015-deferred-protocols.md) | SAML, LDAP, SCIM deferred | Superseded by 017 |
 | [016](016-own-protocol-endpoints.md) | Own OAuth and OpenID Connect endpoints on `go-jose` | Accepted |
 | [017](017-complete-platform.md) | The complete platform, in one model | Accepted |
-| [018](018-obligations-aegis-can-settle.md) | Aegis checks the obligations it can check | Accepted |
+| [018](018-obligations-aegis-can-settle.md) | Wardreeve checks the obligations it can check | Accepted |
 | [019](019-saml-in-a-separate-program.md) | SAML in a separate program | Accepted |
 | [020](020-agent-with-signed-copies.md) | Decisions beside the application, from signed copies | Accepted |
 | [021](021-console-as-static-modules.md) | Console as static modules on the API | Accepted |
@@ -31,6 +33,7 @@ rewritten when things change: a later one supersedes or amends them, and the ear
 | [024](024-one-engine-open-edges.md) | One decision engine; contracts at the network | Accepted |
 | [025](025-beta-until-examined.md) | Beta until somebody else has examined it | Accepted |
 | [026](026-exact-schema-version.md) | The program runs only with its own schema | Accepted |
+| [027](027-new-name-and-old-identifiers.md) | A new name, and what keeps the old one | Accepted |
 
 The records of Phase 0 (001 to 015) use other headings: *Problem* and *Context* hold the context and requirements,
 *Options* the alternatives, *Why* and *Assessment* the criteria and evidence, *Proposed direction* the decision,

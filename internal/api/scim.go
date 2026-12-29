@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/google/uuid"
 )
 
@@ -320,7 +320,7 @@ func (c *Call) scimUser(r *http.Request) (directory.User, error) {
 	return u, err
 }
 
-// fillUser takes the attributes that Aegis has a place for. Others are ignored, as RFC 7644 §3.3
+// fillUser takes the attributes that Wardreeve has a place for. Others are ignored, as RFC 7644 §3.3
 // allows; the answer shows what was stored.
 func fillUser(u *directory.User, b obj) error {
 	for _, k := range []string{"userName", "externalId", "name", "displayName", "active", "emails", "phoneNumbers"} { // displayName after name: it wins
@@ -464,7 +464,7 @@ func patches(b obj, fn func(op, path string, v any) error) error {
 // everybody. A new address is enough to take an account over.
 func (c *Call) scimForeign() error {
 	if c.may("tenant:users.write", c.tenant()) != nil {
-		return scimFault{403, "mutability", "This person is managed in Aegis. SCIM can only change people it created."}
+		return scimFault{403, "mutability", "This person is managed in Wardreeve. SCIM can only change people it created."}
 	}
 	return nil
 }
@@ -484,7 +484,7 @@ func (c *Call) updateUser(old, n directory.User) (int, any, error) {
 	if !sameUser(old, n) {
 		ctx := c.Context
 		// A new address can take an account over. That is the other system's right for the people it
-		// manages, except where the account administers Aegis itself.
+		// manages, except where the account administers Wardreeve itself.
 		if old.ManagedBy == scimManaged && c.OAuth.Authz.MayStop(c, c.Tx, old.ID) == nil {
 			ctx = authz.AsSystem(ctx)
 		}
@@ -591,7 +591,7 @@ func (c *Call) scimGroup(r *http.Request, change bool) (directory.Group, error) 
 	}
 	g, err := directory.GetGroup(c, c.Tx, id)
 	if err == nil && change && g.ManagedBy != scimManaged {
-		err = scimFault{403, "mutability", "This group is managed in Aegis. SCIM can only change groups it created."}
+		err = scimFault{403, "mutability", "This group is managed in Wardreeve. SCIM can only change groups it created."}
 	}
 	return g, err
 }

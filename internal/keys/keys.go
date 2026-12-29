@@ -17,9 +17,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/go-jose/go-jose/v4"
 )
 
@@ -29,7 +29,7 @@ const (
 	KeepRetired  = 7 * 24 * time.Hour // longer than any token's life and any JWKS cache
 )
 
-// Algorithms that Aegis signs with. OpenID Connect obliges providers to offer RS256.
+// Algorithms that Wardreeve signs with. OpenID Connect obliges providers to offer RS256.
 var Algorithms = []string{"ES256", "RS256", "EdDSA"}
 
 type Service struct {

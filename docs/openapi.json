@@ -6658,7 +6658,7 @@
       "session": []
      }
     ],
-    "summary": "The end of the sealed chain; keep it outside Aegis",
+    "summary": "The end of the sealed chain; keep it outside Wardreeve",
     "tags": [
      "audit"
     ],
@@ -9825,7 +9825,7 @@
       "session": []
      }
     ],
-    "summary": "The permissions over Aegis's own objects",
+    "summary": "The permissions over Wardreeve's own objects",
     "tags": [
      "permissions"
     ]

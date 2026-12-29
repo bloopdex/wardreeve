@@ -16,7 +16,7 @@ import (
 
 // Obligation is a condition attached to a permit.
 //
-// Kinds Aegis settles itself: require_aal N, reauthenticate SECONDS, require_approval N, audit.
+// Kinds Wardreeve settles itself: require_aal N, reauthenticate SECONDS, require_approval N, audit.
 // Kinds the application must carry out: mask_fields, limit_fields, no_export, rate N/SECONDS,
 // expires_in SECONDS, and anything starting with x_. A caller that does not name a kind it is
 // given gets a refusal instead (AZ-12).

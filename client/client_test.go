@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bloopdex/aegis/client"
-	"github.com/bloopdex/aegis/internal/contract"
+	"github.com/bloopdex/wardreeve/client"
+	"github.com/bloopdex/wardreeve/internal/contract"
 )
 
 // The cases that every client library must pass; see internal/contract.

@@ -20,16 +20,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/authn"
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/keys"
-	"github.com/bloopdex/aegis/internal/safehttp"
-	"github.com/bloopdex/aegis/internal/secret"
-	"github.com/bloopdex/aegis/internal/tenant"
-	"github.com/bloopdex/aegis/internal/testkit"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authn"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/keys"
+	"github.com/bloopdex/wardreeve/internal/safehttp"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-ldap/ldap/v3"
 	"github.com/google/uuid"
@@ -138,7 +138,7 @@ func newProvider(t *testing.T) *provider {
 		if len(r.FormValue("code_verifier")) < 43 {
 			t.Error("no PKCE verifier")
 		}
-		c := map[string]any{"iss": p.URL, "aud": "aegis", "sub": "s-1", "exp": time.Now().Add(time.Minute).Unix(), "iat": time.Now().Unix(), "nonce": p.nonce}
+		c := map[string]any{"iss": p.URL, "aud": "wardreeve", "sub": "s-1", "exp": time.Now().Add(time.Minute).Unix(), "iat": time.Now().Unix(), "nonce": p.nonce}
 		for k, v := range p.claims {
 			c[k] = v
 		}
@@ -185,11 +185,11 @@ func TestOpenIDProvider(t *testing.T) {
 	f := setup(t)
 	p := newProvider(t)
 	staff := f.group("Staff")
-	c := f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: p.URL, ClientID: "aegis", Domains: []string{"corp.test"}, Groups: map[string]uuid.UUID{"staff": staff.ID}, Attributes: map[string]string{"department": "dept"}, MFA: "claim"}}, "s3cret")
+	c := f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: p.URL, ClientID: "wardreeve", Domains: []string{"corp.test"}, Groups: map[string]uuid.UUID{"staff": staff.ID}, Attributes: map[string]string{"department": "dept"}, MFA: "claim"}}, "s3cret")
 
 	// Anything wrong with the answer refuses it.
 	for name, bad := range map[string]map[string]any{
-		"issuer": {"iss": "https://evil.test"}, "audience": {"aud": "other"}, "two audiences": {"aud": []string{"aegis", "other"}}, "azp": {"azp": "other"},
+		"issuer": {"iss": "https://evil.test"}, "audience": {"aud": "other"}, "two audiences": {"aud": []string{"wardreeve", "other"}}, "azp": {"azp": "other"},
 		"expired": {"exp": time.Now().Add(-time.Hour).Unix()}, "nonce": {"nonce": "x"}, "future": {"iat": time.Now().Add(time.Hour).Unix()}, "no subject": {"sub": ""}, "userinfo about another": {"userinfo_sub": "s-2"}} {
 		p.claims = bad
 		if bad["userinfo_sub"] == nil {
@@ -248,7 +248,7 @@ func TestOpenIDProvider(t *testing.T) {
 func TestLinking(t *testing.T) {
 	f := setup(t)
 	p := newProvider(t)
-	c := f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: p.URL, ClientID: "aegis", Domains: []string{"corp.test"}}}, "x")
+	c := f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: p.URL, ClientID: "wardreeve", Domains: []string{"corp.test"}}}, "x")
 	come := func(sub, email string, verified bool) (uuid.UUID, error) {
 		t.Helper()
 		p.claims = map[string]any{"sub": sub, "email": email, "email_verified": verified, "preferred_username": strings.Split(email, "@")[0]}
@@ -421,12 +421,12 @@ func TestGitHub(t *testing.T) {
 
 // ldapServer runs the UnboundID in-memory directory server, a real LDAP implementation.
 func ldapServer(t *testing.T) string {
-	jar := os.Getenv("AEGIS_TEST_LDAP_JAR")
+	jar := os.Getenv("WARDREEVE_TEST_LDAP_JAR")
 	if jar == "" {
-		if os.Getenv("AEGIS_TEST_REQUIRE_LDAP") != "" {
-			t.Fatal("AEGIS_TEST_LDAP_JAR is not set")
+		if os.Getenv("WARDREEVE_TEST_REQUIRE_LDAP") != "" {
+			t.Fatal("WARDREEVE_TEST_LDAP_JAR is not set")
 		}
-		t.Skip("AEGIS_TEST_LDAP_JAR is not set")
+		t.Skip("WARDREEVE_TEST_LDAP_JAR is not set")
 	}
 	ldif := filepath.Join(t.TempDir(), "d.ldif")
 	os.WriteFile(ldif, []byte(`dn: dc=corp,dc=test

@@ -6,13 +6,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/federation"
-	"github.com/bloopdex/aegis/internal/keys"
-	"github.com/bloopdex/aegis/internal/ops"
-	"github.com/bloopdex/aegis/internal/secret"
-	"github.com/bloopdex/aegis/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/federation"
+	"github.com/bloopdex/wardreeve/internal/keys"
+	"github.com/bloopdex/wardreeve/internal/ops"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 )
 
@@ -110,7 +110,7 @@ func (s *Server) administration() []Route {
 			return tenant.AddDomain(c, c.Tx, in.Host)
 		}, fresh, created),
 		route("POST", "/api/v1/domains/{host}/verify", "tenant:settings.write", "Look for the token in DNS", func(c *Call, in host) (none, error) {
-			records, lookupErr := s.LookupTXT(c, "_aegis-challenge."+in.Host) // before the transaction: DNS can be slow
+			records, lookupErr := s.LookupTXT(c, "_wardreeve-challenge."+in.Host) // before the transaction: DNS can be slow
 			return none{}, s.OAuth.DB.InTenant(c, c.Site.Tenant.ID, func(tx *db.Tx) error {
 				return tenant.VerifyDomain(c, tx, in.Host, records, lookupErr)
 			})
@@ -187,7 +187,7 @@ func (s *Server) administration() []Route {
 			rows, err := audit.List(c, c.Tx, audit.Filter{Type: in.Type, Actor: in.Actor, Target: in.Target, Since: in.Since, Until: in.Until, Before: in.After, Limit: n, Personal: true})
 			return page(rows, n, func(r audit.Row) string { return r.ID.String() }), err
 		}),
-		route("GET", "/api/v1/audit/checkpoint", "tenant:audit.read", "The end of the sealed chain; keep it outside Aegis", func(c *Call, _ none) (audit.Checkpoint, error) {
+		route("GET", "/api/v1/audit/checkpoint", "tenant:audit.read", "The end of the sealed chain; keep it outside Wardreeve", func(c *Call, _ none) (audit.Checkpoint, error) {
 			return audit.Head(c, c.Tx)
 		}),
 		route("POST", "/api/v1/audit/verify", "tenant:audit.read", "Check the whole chain, against an outside checkpoint if one is given", func(c *Call, in struct {

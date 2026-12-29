@@ -1,0 +1,211 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Every published version is installed as an operator would, used, and replaced by this one. What people
+// and applications had before still works, and an old server goes on until it is stopped.
+// WARDREEVE_TEST_RELEASES names a directory with the old programs, each named after its version.
+func TestUpgrade(t *testing.T) {
+	dir := os.Getenv("WARDREEVE_TEST_RELEASES")
+	if dir == "" || os.Getenv("WARDREEVE_TEST_DATABASE_URL") == "" {
+		if os.Getenv("WARDREEVE_TEST_REQUIRE_RELEASES") != "" {
+			t.Fatal("WARDREEVE_TEST_RELEASES is not set")
+		}
+		t.Skip("WARDREEVE_TEST_RELEASES or WARDREEVE_TEST_DATABASE_URL is not set")
+	}
+	old, _ := filepath.Glob(filepath.Join(dir, "1.*"))
+	if len(old) == 0 {
+		t.Fatal("no old versions in ", dir)
+	}
+	now := build(t, ".")
+	for _, exe := range old {
+		t.Run(strings.TrimSuffix(filepath.Base(exe), ".exe"), func(t *testing.T) { upgrade(t, exe, now) })
+	}
+}
+
+func upgrade(t *testing.T, before, after string) {
+	// Two logins, as in production: one owns the tables, the server's can only use them.
+	admin, err := pgx.Connect(t.Context(), os.Getenv("WARDREEVE_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "upgrade_" + uuid.NewString()[:8]
+	t.Cleanup(func() {
+		for _, q := range []string{"DROP DATABASE IF EXISTS %s WITH (FORCE)", "DROP ROLE IF EXISTS %s_app", "DROP ROLE IF EXISTS %s_owner"} {
+			if _, err := admin.Exec(context.Background(), fmt.Sprintf(q, name)); err != nil {
+				t.Error(err)
+			}
+		}
+		admin.Close(context.Background())
+	})
+	for _, q := range []string{"CREATE ROLE %s_owner LOGIN CREATEROLE PASSWORD 'x'", "CREATE ROLE %s_app LOGIN PASSWORD 'x'", "CREATE DATABASE %[1]s OWNER %[1]s_owner",
+		// The roles of the tables are shared by the whole server; another test may have made them.
+		"DO $$ BEGIN CREATE ROLE aegis_runtime NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$",
+		"DO $$ BEGIN CREATE ROLE wardreeve_runtime NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$",
+		"GRANT aegis_runtime, wardreeve_runtime TO %s_owner WITH ADMIN OPTION"} {
+		if strings.Contains(q, "%") {
+			q = fmt.Sprintf(q, name)
+		}
+		if _, err := admin.Exec(t.Context(), q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	login := func(role string) string {
+		u, _ := url.Parse(os.Getenv("WARDREEVE_TEST_DATABASE_URL"))
+		u.User, u.Path = url.UserPassword(name+"_"+role, "x"), "/"+name
+		return u.String()
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	files, cert := t.TempDir(), selfSigned(t)
+	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, files, "crt", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]})))
+	write(t, files, "key", string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})))
+	i := &installation{T: t, host: fmt.Sprintf("localhost:%d", port), ctx: t.Context()}
+	i.origin = "https://" + i.host
+	settings := map[string]string{"DATABASE_URL": login("app"), "OWNER_DATABASE_URL": login("owner"), "MASTER_KEYS": secret.NewKey(), "PUBLIC_URL": i.origin,
+		"LISTEN": fmt.Sprintf("127.0.0.1:%d", port), "TLS_CERT": filepath.Join(files, "crt"), "TLS_KEY": filepath.Join(files, "key")}
+	command := func(exe, prefix string, args ...string) *exec.Cmd {
+		c := exec.Command(exe, args...)
+		for _, kv := range os.Environ() {
+			if !strings.HasPrefix(kv, "WARDREEVE_") && !strings.HasPrefix(kv, "AEGIS_") {
+				c.Env = append(c.Env, kv)
+			}
+		}
+		for k, v := range settings {
+			c.Env = append(c.Env, prefix+k+"="+v)
+		}
+		return c
+	}
+	do := func(exe, prefix string, args ...string) string {
+		t.Helper()
+		out, err := command(exe, prefix, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	serve := func(exe, prefix string) (stop func()) {
+		t.Helper()
+		c, log := command(exe, prefix, "serve"), new(bytes.Buffer)
+		c.Stdout, c.Stderr = log, log
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		done := false
+		stop = func() {
+			if !done {
+				done = true
+				c.Process.Kill()
+				c.Wait()
+			}
+		}
+		t.Cleanup(func() {
+			stop()
+			if t.Failed() {
+				t.Log(log)
+			}
+		})
+		for range 200 {
+			if conn, err := tls.Dial("tcp", i.host, &tls.Config{InsecureSkipVerify: true}); err == nil {
+				conn.Close()
+				return stop
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("the server does not answer")
+		return
+	}
+
+	// The old version is set up and used.
+	const oldPrefix = "AEGIS_"
+	invitation := ""
+	for _, l := range links.FindAllString(do(before, oldPrefix, "setup", "--owner", "olga", "--tenant", "acme"), -1) {
+		if strings.Contains(l, "/t/acme/") && strings.Contains(l, "token=") {
+			invitation = l
+		}
+	}
+	stop := serve(before, oldPrefix)
+	olga := i.person()
+	olga.accept(invitation).sees("Keep your recovery codes")
+	olga.open(attr(regexp.MustCompile(`<a class="button[^>]*>`).FindString(olga.page), "href"))
+	olga.passkey().lands("/t/acme/console/")
+	olga.do("acme", "POST", "/api/v1/applications", m{"slug": "docs", "name": "Documents"}, nil)
+	olga.do("acme", "POST", "/api/v1/applications/docs/versions", m{"model": json.RawMessage(docsModel), "policies": docsPolicies}, nil)
+	olga.do("acme", "POST", "/api/v1/applications/docs/versions/1/submit", nil, nil)
+	olga.do("acme", "POST", "/api/v1/applications/docs/versions/1/activate", nil, nil)
+	var ulf struct{ ID string }
+	olga.do("acme", "POST", "/api/v1/users", m{"username": "ulf"}, &ulf)
+	viewer, err := authz.ParseTuple("docs.document:1#viewer@user:" + ulf.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	olga.do("acme", "POST", "/api/v1/applications/docs/relations", m{"add": []authz.Tuple{viewer}}, nil)
+	olga.do("acme", "POST", "/api/v1/me/tokens", m{"name": "script", "scopes": []string{"admin"}, "days": 7}, nil)
+	works := func(when string) {
+		t.Helper()
+		for action, want := range map[string]bool{"read": true, "write": false} {
+			var a struct {
+				Decisions []struct{ Allowed bool }
+			}
+			olga.do("acme", "POST", "/api/v1/check", m{"requests": []m{{"principal": ulf.ID, "action": action, "resource": m{"type": "docs.document", "id": "1"}}}}, &a)
+			if len(a.Decisions) != 1 || a.Decisions[0].Allowed != want {
+				t.Errorf("%s: %s: %+v", when, action, a)
+			}
+		}
+	}
+	works("before")
+
+	// The tables are brought up while the old server runs, with the settings under their old names.
+	if out := do(after, oldPrefix, "migrate"); !strings.Contains(out, "was 1") || !strings.Contains(out, "rename these settings") {
+		t.Error(out)
+	}
+	works("old server, new tables")
+	stop()
+	serve(after, "WARDREEVE_")
+	works("after") // with the session from before
+	fresh := i.person()
+	fresh.key = olga.key
+	fresh.open("/t/acme/login").passkey().lands("/t/acme/console/")
+	var tokens struct{ Items []struct{ Name string } }
+	fresh.do("acme", "GET", "/api/v1/me/tokens", nil, &tokens)
+	if len(tokens.Items) != 1 {
+		t.Error("tokens:", tokens)
+	}
+	for _, args := range [][]string{{"doctor"}, {"audit", "verify", "acme"}, {"rekey"}} {
+		do(after, "WARDREEVE_", args...)
+	}
+	if out, err := command(before, oldPrefix, "doctor").CombinedOutput(); err == nil {
+		t.Errorf("the old version started on tables that it does not know: %s", out)
+	}
+}

@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/session"
-	"github.com/bloopdex/aegis/internal/tenant"
-	"github.com/bloopdex/aegis/internal/testkit"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/bloopdex/wardreeve/internal/tenant"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 )
 
 func (f *fixture) try(fn func(*db.Tx) error) error { return f.DB.InTenant(f.ctx, f.t, fn) }

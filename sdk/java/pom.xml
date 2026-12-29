@@ -2,10 +2,10 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.bloopdex</groupId>
-  <artifactId>aegis-client</artifactId>
-  <version>1.0.0-beta.1</version>
-  <name>aegis-client</name>
-  <description>Client for Aegis: tokens, decisions, relationships and sign-in. For Java 17 and Kotlin.</description>
+  <artifactId>wardreeve-client</artifactId>
+  <version>1.0.0-beta.2</version>
+  <name>wardreeve-client</name>
+  <description>Client for Wardreeve: tokens, decisions, relationships and sign-in. For Java 17 and Kotlin.</description>
   <licenses><license><name>Apache-2.0</name></license></licenses>
   <properties>
     <maven.compiler.release>17</maven.compiler.release>

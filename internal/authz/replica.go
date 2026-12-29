@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
 )
 

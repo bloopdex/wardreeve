@@ -18,7 +18,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 ## Boundaries
 
 ```
- INTERNET                    │ B1            AEGIS                     │ B3
+ INTERNET                    │ B1            WARDREEVE                     │ B3
  browsers, attackers, bots ──┼─► sign-in, OAuth ─┐                     │
  applications (clients) ─────┼─► decision API   ─┼─► tenant ───────────┼─► PostgreSQL
  tenant administrators ──────┼─► admin API, SCIM ┘   B2: every tenant  │    (row security as
@@ -27,7 +27,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
  gateways, JWKS        B4    │                                         │ B5
                              │                       master key ◄──────┼── operator, host, backups
  agent beside an application ┼─► signed copy of one application's state (B6)
- aegis-saml ─────────────────┼─► a client and a provider like any other (B7)
+ wardreeve-saml ─────────────────┼─► a client and a provider like any other (B7)
 ```
 
 | Boundary | Not trusted |
@@ -42,7 +42,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 
 ## Assumptions
 
-- TLS ends in Aegis or in a listed proxy. The operating system, the database superuser and the holder of the master key are trusted.
+- TLS ends in Wardreeve or in a listed proxy. The operating system, the database superuser and the holder of the master key are trusted.
 - Applications protect their keys, **enforce the answers**, and send true attributes. One that lies harms only itself.
 - Clocks agree within 30 seconds between agents, applications and server.
 
@@ -73,7 +73,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T13 | Mix-up of two servers | `iss` in every answer | `TestCodeFlow` |
 | T14 | A client's proof replayed or meant for another server | Audience is the issuer only; ID used once | `TestClientAuthentication`, `TestDPoP` |
 | T15 | An account taken over through an address at another provider | Found by issuer and subject; linking only from inside a signed-in session | `TestLinking`, `TestFederation` |
-| T16 | Aegis made to call into the inside network | One guarded client for all chosen addresses | `TestAddresses`, `TestResolvedAddressIsChecked`, `TestNoRedirectsAndSizeLimit` |
+| T16 | Wardreeve made to call into the inside network | One guarded client for all chosen addresses | `TestAddresses`, `TestResolvedAddressIsChecked`, `TestNoRedirectsAndSizeLimit` |
 | T17 | A consent page that lies | Client and tenant are shown; no open registration; own applications are marked by an administrator | `TestLoginAndConsent`, `TestRegistration` |
 | T43 | A code on another device entered for an attacker (device flow) | The page shows the application and the code, warns, and asks; codes last 10 minutes and work once | `TestDeviceFlow`, `TestCommandLine` |
 | T44 | A service turns a token it received into more rights | Exchange only of tokens meant for that service, to registered targets; for the same service only scopes that the person gave | `TestIntrospectionRevocationExchange` |
@@ -122,11 +122,11 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T36 | A malicious dependency or build | Few and pinned; nothing from npm in the product; checksums, SBOM and provenance for releases | `scripts/release-smoke.sh` |
 | T37 | Secrets in logs | Paths are logged without their query; errors hide passwords; the logs of the tests are searched | `TestSignInPages` and all others with a server, `TestSenders` |
 | T38 | A forged `Host` in links | Addresses come from the configuration | `TestRouting` |
-| T39 | Restoring a backup brings back access | `aegis restored` ends sessions, tokens and links and starts a new epoch | `TestRestored`, `scripts/compose-test.sh` |
+| T39 | Restoring a backup brings back access | `wardreeve restored` ends sessions, tokens and links and starts a new epoch | `TestRestored`, `scripts/compose-test.sh` |
 | T54 | A token of SCIM used against administrators | Without the right to change everybody it reaches only people it created; addresses of administrators cannot be changed by it | `TestSCIMAndAdministrators` |
 | T57 | Somebody takes another's address as a username | A proven address wins over a name; at registration a name with `@` must be the person's own address | `TestNamesThatLookLikeAddresses` |
 | T58 | Sending somebody any number of messages | Counted per person, per network, and per person who asks for approval | `TestMessagesAreCounted`, `TestRequestsInARow` |
-| T59 | Entries of others pushed out of the decision log | Text the database refuses is replaced before it is stored; what is lost is counted in `aegis_decision_log_dropped_total` | `TestLogSurvivesStrangeText` |
+| T59 | Entries of others pushed out of the decision log | Text the database refuses is replaced before it is stored; what is lost is counted in `wardreeve_decision_log_dropped_total` | `TestLogSurvivesStrangeText` |
 | T55 | A webhook forged or replayed | Signature over ID, time and body | `TestWebhookSignature`, `TestDeliverWebhook` |
 | T56 | A request that crashes the server | Contained to that request; parsers of foreign input are fuzzed | `TestPanicIsOneFailedRequest`, `FuzzCheckURL`, `FuzzHash` |
 
@@ -134,7 +134,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 
 - The operator and the database superuser can read and change everything, except what a checkpoint kept elsewhere proves.
 - Signed access tokens work until they expire.
-- Aegis cannot see whether an application enforces an answer or carries out an obligation.
+- Wardreeve cannot see whether an application enforces an answer or carries out an obligation.
 - An agent that is cut off uses old state until its maximum age.
 - One tenant can use up capacity that others need.
 - The same hands wrote, tested and reviewed this.

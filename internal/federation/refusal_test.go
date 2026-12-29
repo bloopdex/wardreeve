@@ -10,10 +10,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/bloopdex/aegis/internal/authn"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/directory"
-	"github.com/bloopdex/aegis/internal/safehttp"
+	"github.com/bloopdex/wardreeve/internal/authn"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/safehttp"
 )
 
 func TestConnectionSettingsRefused(t *testing.T) {
@@ -78,7 +78,7 @@ func TestConnectionSettingsRefused(t *testing.T) {
 func TestAnswersRefused(t *testing.T) {
 	f := setup(t)
 	p := newProvider(t)
-	c := f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: p.URL, ClientID: "aegis", Domains: []string{"corp.test"}}}, "x")
+	c := f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: p.URL, ClientID: "wardreeve", Domains: []string{"corp.test"}}}, "x")
 	p.claims = map[string]any{"email": "ann@corp.test", "email_verified": true, "preferred_username": "ann"}
 	for name, x := range map[string]struct {
 		change func(url.Values)

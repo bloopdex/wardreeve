@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloopdex/aegis/internal/audit"
-	"github.com/bloopdex/aegis/internal/authz"
-	"github.com/bloopdex/aegis/internal/db"
-	"github.com/bloopdex/aegis/internal/keys"
-	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/keys"
+	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -250,7 +250,7 @@ func SetStatus(ctx context.Context, d *db.DB, id uuid.UUID, status string) error
 // Domain is a host name of a tenant. It is used only after its owner has proved control in DNS.
 type Domain struct {
 	Host       string     `json:"host"`
-	Token      string     `json:"token"` // to publish as TXT record _aegis-challenge.<host>
+	Token      string     `json:"token"` // to publish as TXT record _wardreeve-challenge.<host>
 	VerifiedAt *time.Time `json:"verified_at,omitempty"`
 }
 
@@ -280,7 +280,7 @@ func VerifyDomain(ctx context.Context, tx *db.Tx, host string, records []string,
 		return err
 	}
 	if lookupErr != nil {
-		return authz.Invalid{Msg: "the TXT record _aegis-challenge." + d.Host + " could not be read"}
+		return authz.Invalid{Msg: "the TXT record _wardreeve-challenge." + d.Host + " could not be read"}
 	}
 	for _, r := range records {
 		if strings.TrimSpace(r) == d.Token {
