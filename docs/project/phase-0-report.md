@@ -114,7 +114,7 @@ All ten phases are kept, in the order 0, 1, 2, 3, 4, 7, 8, 9 (release 1.0), then
 | # | Decision | My recommendation | Needed before |
 |---|---|---|---|
 | 1 | Build the narrow product, change it, or stop | Go on **only** if decision 2 has an answer | Phase 1 |
-| 2 | Which real application uses it first | One of your own products, such as Taissir or ThornWA, if it must keep several customers apart. I do not know their needs | Phase 1 |
+| 2 | Which real application uses it first | One of your own products, if it must keep several customers apart. I do not know their needs | Phase 1 |
 | 3 | Language | Go; Rust is the runner-up | Phase 1 |
 | 4 | PostgreSQL, or no database server | PostgreSQL | Phase 2, best in Phase 1 |
 | 5 | Product name | Not "Aegis": an identity vendor and a well-known 2FA app use it. `aegis-iam` is free on three registries but does not solve that | Any public code |
