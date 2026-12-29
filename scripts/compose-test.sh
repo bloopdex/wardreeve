@@ -5,7 +5,9 @@ set -euo pipefail
 src=$PWD/deploy work=$(mktemp -d)
 cp -r "$src/." "$work/"; cd "$work"
 rm -rf .env secrets
-export WARDREEVE_IMAGE
+# Some runners of GitHub use port 443 of another local address themselves.
+printf 'services: { caddy: { ports: !override ["127.0.0.1:80:80", "127.0.0.1:443:443"] } }\n' > ports.yaml
+export WARDREEVE_IMAGE COMPOSE_FILE=compose.yaml:ports.yaml
 trap 'st=$?; [ $st = 0 ] || { docker compose logs --tail 60; docker ps; sudo -n ss -tanp "( sport = :443 or sport = :80 )"; } || true; docker compose down -v >/dev/null 2>&1; rm -rf "$work"; exit $st' EXIT
 page() { curl -skL -b '' --retry 20 --retry-all-errors --retry-delay 1 -o "${2:-/dev/null}" -w '%{http_code}' "https://localhost$1"; }
 want() { [ "$1" = "$2" ] || { echo "$3: got $1, want $2" >&2; exit 1; }; }

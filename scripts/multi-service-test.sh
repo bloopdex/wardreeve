@@ -5,12 +5,14 @@ set -euo pipefail
 work=$(mktemp -d)
 cp -r go.mod go.sum client cmd internal deploy "$work/"; cp .dockerignore "$work/"; cd "$work/deploy"
 rm -rf .env secrets docs
+# Some runners of GitHub use port 443 of another local address themselves.
+printf 'services: { caddy: { ports: !override ["127.0.0.1:80:80", "127.0.0.1:443:443"] } }\n' > ports.yaml
 export WARDREEVE_IMAGE
 trap 'st=$?; [ $st = 0 ] || { docker compose --profile apps ps -a; docker compose --profile apps logs --tail 60; } || true; docker compose --profile apps down -v >/dev/null 2>&1; rm -rf "$work"; exit $st' EXIT
 fail() { echo "$1" >&2; exit 1; }
 
 ./init.sh id.localhost
-echo 'COMPOSE_FILE=compose.yaml:multi-service.yaml' >> .env
+echo 'COMPOSE_FILE=compose.yaml:multi-service.yaml:ports.yaml' >> .env
 docker compose run --rm wardreeve setup --owner olga --tenant acme
 docker compose up -d --wait
 discovery() { curl -skf --max-time 10 --retry "${1:-0}" --retry-all-errors --retry-delay 1 -o /dev/null https://id.localhost/t/acme/.well-known/openid-configuration; }
