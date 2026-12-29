@@ -1,0 +1,253 @@
+// Package db owns the PostgreSQL connection, migrations and the tenant boundary.
+//
+// All data access goes through InTenant, which sets the tenant for row-level security and hands
+// out a Tx that carries the tenant ID. There is no way to query tenant tables without one;
+// InPlatform exists for tenant administration only.
+package db
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+const minServerVersion = 180000
+
+// ErrNotFound is returned by One when no row matches.
+var ErrNotFound = errors.New("not found")
+
+type DB struct{ Pool *pgxpool.Pool }
+
+// Tx is a transaction bound to one tenant.
+type Tx struct {
+	pgx.Tx
+	Tenant   uuid.UUID
+	Revision int64 // set by BumpRevision
+	changes  int
+}
+
+// Open connects as the runtime role and refuses roles that could bypass tenant isolation.
+// setRole switches a privileged login to the runtime role; it exists for development and tests.
+func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, errors.New("database URL is not valid") // the parser's message may contain the password
+	}
+	if cfg.ConnConfig.RuntimeParams["application_name"] == "" {
+		cfg.ConnConfig.RuntimeParams["application_name"] = "aegis"
+	}
+	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "30000"
+	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "30000"
+	if setRole {
+		cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
+			_, err := c.Exec(ctx, "SET ROLE aegis_runtime")
+			return err
+		}
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	d := &DB{pool}
+	if err := d.check(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return d, nil
+}
+
+func (d *DB) check(ctx context.Context) error {
+	var version, applied int
+	var privileged bool
+	err := d.Pool.QueryRow(ctx, `SELECT current_setting('server_version_num')::int,
+		(SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
+		OR EXISTS (SELECT 1 FROM pg_class WHERE relname = 'users' AND relnamespace = 'public'::regnamespace AND pg_has_role(current_user, relowner, 'USAGE'))`).
+		Scan(&version, &privileged)
+	if err != nil {
+		return fmt.Errorf("database not reachable: %w", err)
+	}
+	if version < minServerVersion {
+		return fmt.Errorf("PostgreSQL 18 or newer is required, found version number %d", version)
+	}
+	if privileged {
+		return errors.New("the server's database role is a superuser, bypasses row-level security or owns the tables; " +
+			"use a login role that is only a member of aegis_runtime")
+	}
+	if err := d.Pool.QueryRow(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&applied); err != nil {
+		return fmt.Errorf("the database is not initialized; run `aegis migrate`: %w", err)
+	}
+	if want := latest(); applied != want {
+		return fmt.Errorf("database schema is version %d, this program needs %d; run `aegis migrate`", applied, want)
+	}
+	return nil
+}
+
+func files() []string {
+	names, _ := fs.Glob(migrations, "migrations/*.sql")
+	return names // Glob sorts
+}
+func latest() int { return len(files()) }
+
+// Migrate applies missing migrations as the owner role, all in one transaction, one process at a time.
+func Migrate(ctx context.Context, ownerURL string) (from, to int, err error) {
+	c, err := pgx.Connect(ctx, ownerURL)
+	if err != nil {
+		return 0, 0, fmt.Errorf("connect as owner: %w", err)
+	}
+	defer c.Close(ctx)
+	var version int
+	if err := c.QueryRow(ctx, "SELECT current_setting('server_version_num')::int").Scan(&version); err != nil {
+		return 0, 0, err
+	}
+	if version < minServerVersion {
+		return 0, 0, fmt.Errorf("PostgreSQL 18 or newer is required, found version number %d", version)
+	}
+	err = pgx.BeginFunc(ctx, c, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(748120931)`); err != nil {
+			return err
+		}
+		// CREATE ROLE has no IF NOT EXISTS, and roles are shared by all databases of the server.
+		if _, err := tx.Exec(ctx, `DO $$ BEGIN CREATE ROLE aegis_runtime NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$;
+			CREATE TABLE IF NOT EXISTS schema_migrations (version int PRIMARY KEY, at timestamptz NOT NULL DEFAULT now());
+			GRANT SELECT ON schema_migrations TO aegis_runtime; GRANT USAGE ON SCHEMA public TO aegis_runtime`); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT coalesce(max(version), 0) FROM schema_migrations`).Scan(&from); err != nil {
+			return err
+		}
+		names := files()
+		if from > len(names) {
+			return fmt.Errorf("database schema is version %d, newer than this program (%d)", from, len(names))
+		}
+		for i, name := range names[from:] {
+			sql, _ := migrations.ReadFile(name)
+			if _, err := tx.Exec(ctx, string(sql)); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, from+i+1); err != nil {
+				return err
+			}
+		}
+		to = len(names)
+		return nil
+	})
+	return from, to, err
+}
+
+// InTenant runs fn in a read-committed transaction for one tenant.
+func (d *DB) InTenant(ctx context.Context, tenant uuid.UUID, fn func(*Tx) error) error {
+	return d.run(ctx, tenant, pgx.TxOptions{}, fn)
+}
+
+// Snapshot runs fn read-only on a single snapshot.
+func (d *DB) Snapshot(ctx context.Context, tenant uuid.UUID, fn func(*Tx) error) error {
+	return d.run(ctx, tenant, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, fn)
+}
+
+func (d *DB) run(ctx context.Context, tenant uuid.UUID, opt pgx.TxOptions, fn func(*Tx) error) error {
+	if tenant == uuid.Nil {
+		return errors.New("db: no tenant")
+	}
+	for attempt := 0; ; attempt++ {
+		err := pgx.BeginTxFunc(ctx, d.Pool, opt, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant', $1, true)`, tenant.String()); err != nil {
+				return err
+			}
+			return fn(&Tx{Tx: tx, Tenant: tenant})
+		})
+		if attempt < 3 && retryable(err) {
+			time.Sleep(time.Duration(10<<attempt) * time.Millisecond)
+			continue
+		}
+		return err
+	}
+}
+
+// InPlatform gives access to the tenants table and nothing else.
+func (d *DB) InPlatform(ctx context.Context, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, d.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.platform', 'on', true)`); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
+// BumpRevision must be the first write of every authorization change. It locks the tenant's
+// revision row, so such changes run one after another and see each other's results.
+func (t *Tx) BumpRevision(ctx context.Context) error {
+	if t.Revision != 0 {
+		return nil
+	}
+	return t.QueryRow(ctx, `UPDATE tenants SET revision = revision + 1 WHERE id = $1 RETURNING revision`, t.Tenant).Scan(&t.Revision)
+}
+
+// Change records one entry of the change feed under the transaction's revision.
+func (t *Tx) Change(ctx context.Context, kind string, data any) error {
+	if t.Revision == 0 {
+		return errors.New("db: Change before BumpRevision")
+	}
+	t.changes++
+	_, err := t.Exec(ctx, `INSERT INTO changes (tenant_id, revision, n, kind, data) VALUES ($1,$2,$3,$4,$5)`, t.Tenant, t.Revision, t.changes, kind, data)
+	return err
+}
+
+// Querier is a pool, connection or transaction.
+type Querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// One reads exactly one row into T by column name.
+func One[T any](ctx context.Context, q Querier, sql string, args ...any) (T, error) {
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	v, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[T])
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return v, err
+}
+
+// All reads every row into T by column name.
+func All[T any](ctx context.Context, q Querier, sql string, args ...any) ([]T, error) {
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByName[T])
+}
+
+// Column reads a single column.
+func Column[T any](ctx context.Context, q Querier, sql string, args ...any) ([]T, error) {
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[T])
+}
+
+// Violates reports a violated unique or foreign key, matching part of the constraint name.
+func Violates(err error, constraint string) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && strings.HasPrefix(pg.Code, "23") && strings.Contains(pg.ConstraintName, constraint)
+}
+
+func retryable(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && (pg.Code == "40001" || pg.Code == "40P01")
+}

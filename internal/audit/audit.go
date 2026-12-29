@@ -1,0 +1,342 @@
+// Package audit writes the append-only record of security-relevant events, in the same transaction
+// as the change itself, and seals it into a per-tenant hash chain.
+package audit
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/google/uuid"
+)
+
+// Event describes what happened. Actor and Target are opaque IDs ("user:<id>", "client:<id>").
+// Personal holds names, addresses and IPs; it is stored apart so that it can be erased.
+type Event struct {
+	Type     string
+	Actor    string // default: the actor in the context
+	Target   string
+	Outcome  string // default "ok"
+	Data     map[string]any
+	Personal map[string]any
+	User     uuid.UUID // whose personal data this is
+}
+
+type origin struct{ actor, ip, agent string }
+type originKey struct{}
+
+// WithOrigin records who causes the events written under ctx, and from where.
+func WithOrigin(ctx context.Context, actor, ip, agent string) context.Context {
+	if o, ok := ctx.Value(originKey{}).(origin); ok && ip == "" {
+		ip, agent = o.ip, o.agent
+	}
+	return context.WithValue(ctx, originKey{}, origin{actor, ip, agent})
+}
+
+// Actor returns the actor set by WithOrigin.
+func Actor(ctx context.Context) string {
+	if o, ok := ctx.Value(originKey{}).(origin); ok && o.actor != "" {
+		return o.actor
+	}
+	return "system"
+}
+
+// IP returns the caller's address set by WithOrigin.
+func IP(ctx context.Context) string { o, _ := ctx.Value(originKey{}).(origin); return o.ip }
+
+// Agent returns the caller's User-Agent set by WithOrigin.
+func Agent(ctx context.Context) string { o, _ := ctx.Value(originKey{}).(origin); return o.agent }
+
+// Record inserts the event and queues it for matching webhooks.
+func Record(ctx context.Context, tx *db.Tx, e Event) error {
+	if e.Actor == "" {
+		e.Actor = Actor(ctx)
+	}
+	if e.Outcome == "" {
+		e.Outcome = "ok"
+	}
+	if e.Data == nil {
+		e.Data = map[string]any{}
+	}
+	if ip := IP(ctx); ip != "" {
+		p := map[string]any{"ip": ip, "user_agent": Agent(ctx)}
+		for k, v := range e.Personal {
+			p[k] = v
+		}
+		e.Personal = p
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	var commitment []byte
+	if e.Personal != nil {
+		salt := make([]byte, 16)
+		rand.Read(salt)
+		raw, err := canonical(e.Personal)
+		if err != nil {
+			return err
+		}
+		commitment = commit(salt, raw)
+		var user *uuid.UUID
+		if e.User != uuid.Nil {
+			user = &e.User
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO audit_personal (tenant_id, event_id, user_id, salt, data) VALUES ($1,$2,$3,$4,$5)`, tx.Tenant, id, user, salt, e.Personal); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO audit_events (tenant_id, id, type, actor, target, outcome, data, commitment) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		tx.Tenant, id, e.Type, e.Actor, e.Target, e.Outcome, e.Data, commitment); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO outbox (tenant_id, kind, target, payload)
+		SELECT w.tenant_id, 'webhook', w.id::text, jsonb_build_object('id', $2::uuid, 'type', $3::text, 'actor', $4::text, 'target', $5::text, 'outcome', $6::text, 'data', $7::jsonb, 'at', now())
+		FROM webhooks w WHERE w.tenant_id = $1 AND w.enabled AND EXISTS (SELECT 1 FROM unnest(w.events) p WHERE p = '*' OR starts_with($3::text, p))`,
+		tx.Tenant, id, e.Type, e.Actor, e.Target, e.Outcome, e.Data)
+	return err
+}
+
+func commit(salt, data []byte) []byte {
+	m := hmac.New(sha256.New, salt)
+	m.Write(data)
+	return m.Sum(nil)
+}
+
+// canonical re-encodes JSON with sorted keys, so that a value read back from jsonb hashes the same.
+func canonical(v any) ([]byte, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	var x any
+	if err := d.Decode(&x); err != nil {
+		return nil, err
+	}
+	return json.Marshal(x)
+}
+
+// Row is a stored event.
+type Row struct {
+	ID         uuid.UUID       `json:"id" db:"id"`
+	At         time.Time       `json:"at" db:"at"`
+	Type       string          `json:"type" db:"type"`
+	Actor      string          `json:"actor" db:"actor"`
+	Target     string          `json:"target" db:"target"`
+	Outcome    string          `json:"outcome" db:"outcome"`
+	Data       json.RawMessage `json:"data" db:"data"`
+	Commitment []byte          `json:"-" db:"commitment"`
+	Personal   json.RawMessage `json:"personal,omitempty" db:"personal"`
+}
+
+func (r Row) hash() ([]byte, error) {
+	data, err := canonical(r.Data)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal([]string{r.ID.String(), r.At.UTC().Format(time.RFC3339Nano), r.Type, r.Actor, r.Target, r.Outcome, string(data), hex.EncodeToString(r.Commitment)})
+	if err != nil {
+		return nil, err
+	}
+	h := sha256.Sum256(raw)
+	return h[:], nil
+}
+
+const batch = 1000
+
+const eventColumns = `SELECT id, at, type, actor, target, outcome, data, commitment, NULL::jsonb AS personal FROM audit_events `
+
+// Seal appends unsealed events to the chain in batches. It returns how many it sealed.
+// Until an event is sealed there is a short window without tamper evidence.
+func Seal(ctx context.Context, tx *db.Tx) (int, error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('audit' || $1::text, 0))`, tx.Tenant); err != nil {
+		return 0, err
+	}
+	events, err := db.All[Row](ctx, tx, eventColumns+`WHERE tenant_id = $1 AND seal IS NULL ORDER BY id LIMIT $2`, tx.Tenant, batch)
+	if err != nil || len(events) == 0 {
+		return 0, err
+	}
+	last, err := head(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	ids := make([]uuid.UUID, len(events))
+	for i, e := range events {
+		ids[i] = e.ID
+	}
+	sum, err := link(last.N+1, last.Hash, events)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE audit_events e SET seal = $2, pos = x.pos - 1 FROM unnest($3::uuid[]) WITH ORDINALITY x(id, pos) WHERE e.tenant_id = $1 AND e.id = x.id`, tx.Tenant, last.N+1, ids); err != nil {
+		return 0, err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO audit_seals (tenant_id, n, events, prev, hash) VALUES ($1,$2,$3,$4,$5)`, tx.Tenant, last.N+1, len(events), last.Hash, sum)
+	return len(events), err
+}
+
+func link(n int64, prev []byte, events []Row) ([]byte, error) {
+	h := sha256.New()
+	h.Write([]byte("audit/1"))
+	binary.Write(h, binary.BigEndian, n)
+	binary.Write(h, binary.BigEndian, int64(len(events)))
+	h.Write(prev)
+	for _, e := range events {
+		x, err := e.hash()
+		if err != nil {
+			return nil, err
+		}
+		h.Write(x)
+	}
+	return h.Sum(nil), nil
+}
+
+// Checkpoint names a position in the chain. Kept outside Aegis, it proves later that nothing before it changed.
+type Checkpoint struct {
+	N    int64     `json:"n" db:"n"`
+	Hash []byte    `json:"hash" db:"hash"`
+	At   time.Time `json:"at" db:"at"`
+}
+
+func head(ctx context.Context, tx *db.Tx) (Checkpoint, error) {
+	c, err := db.One[Checkpoint](ctx, tx, `SELECT n, hash, at FROM audit_seals WHERE tenant_id = $1 ORDER BY n DESC LIMIT 1`, tx.Tenant)
+	if err == db.ErrNotFound {
+		return Checkpoint{Hash: make([]byte, 32)}, nil
+	}
+	return c, err
+}
+
+// Head returns the newest checkpoint.
+func Head(ctx context.Context, tx *db.Tx) (Checkpoint, error) { return head(ctx, tx) }
+
+// Report is the result of checking the chain.
+type Report struct {
+	Seals    int64  `json:"seals"`
+	Events   int64  `json:"events"`
+	Unsealed int64  `json:"unsealed"`
+	Erased   int64  `json:"erased"` // events whose personal part was removed on purpose
+	OK       bool   `json:"ok"`
+	Problem  string `json:"problem,omitempty"`
+}
+
+// Verify recomputes the whole chain and compares it with an optional outside checkpoint.
+func Verify(ctx context.Context, tx *db.Tx, outside *Checkpoint) (Report, error) {
+	r := Report{}
+	fail := func(f string, a ...any) (Report, error) { r.Problem = fmt.Sprintf(f, a...); return r, nil }
+	prev := make([]byte, 32)
+	matched := outside == nil || outside.N == 0
+	for n := int64(1); ; n++ {
+		type seal struct {
+			Events int    `db:"events"`
+			Prev   []byte `db:"prev"`
+			Hash   []byte `db:"hash"`
+		}
+		s, err := db.One[seal](ctx, tx, `SELECT events, prev, hash FROM audit_seals WHERE tenant_id = $1 AND n = $2`, tx.Tenant, n)
+		if err == db.ErrNotFound {
+			break
+		} else if err != nil {
+			return r, err
+		}
+		events, err := db.All[Row](ctx, tx, `SELECT e.id, e.at, e.type, e.actor, e.target, e.outcome, e.data, e.commitment, to_jsonb(p) AS personal
+			FROM audit_events e LEFT JOIN audit_personal p ON p.tenant_id = e.tenant_id AND p.event_id = e.id
+			WHERE e.tenant_id = $1 AND e.seal = $2 ORDER BY e.pos`, tx.Tenant, n)
+		if err != nil {
+			return r, err
+		}
+		if len(events) != s.Events {
+			return fail("seal %d covers %d events, found %d", n, s.Events, len(events))
+		}
+		sum, err := link(n, prev, events)
+		if err != nil {
+			return r, err
+		}
+		if !bytes.Equal(s.Prev, prev) || !bytes.Equal(s.Hash, sum) {
+			return fail("seal %d does not match its events", n)
+		}
+		for _, e := range events {
+			if e.Commitment == nil {
+				continue
+			}
+			if e.Personal == nil {
+				r.Erased++
+				continue
+			}
+			var p struct {
+				Salt string          `json:"salt"`
+				Data json.RawMessage `json:"data"`
+			}
+			if err := json.Unmarshal(e.Personal, &p); err != nil {
+				return r, err
+			}
+			salt, err := hex.DecodeString(p.Salt[2:]) // jsonb shows bytea as \x…
+			if err != nil {
+				return r, err
+			}
+			raw, err := canonical(p.Data)
+			if err != nil {
+				return r, err
+			}
+			if !hmac.Equal(commit(salt, raw), e.Commitment) {
+				return fail("personal data of event %s was altered", e.ID)
+			}
+		}
+		prev = sum
+		r.Seals, r.Events = n, r.Events+int64(len(events))
+		if outside != nil && outside.N == n {
+			if !bytes.Equal(outside.Hash, sum) {
+				return fail("seal %d differs from the outside checkpoint", n)
+			}
+			matched = true
+		}
+	}
+	if !matched {
+		return fail("the outside checkpoint names seal %d, but the chain ends at %d", outside.N, r.Seals)
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND seal IS NULL`, tx.Tenant).Scan(&r.Unsealed); err != nil {
+		return r, err
+	}
+	r.OK = true
+	return r, nil
+}
+
+// Erase removes a person's data from the audit trail. The chain still verifies.
+func Erase(ctx context.Context, tx *db.Tx, user uuid.UUID) error {
+	_, err := tx.Exec(ctx, `DELETE FROM audit_personal WHERE tenant_id = $1 AND user_id = $2`, tx.Tenant, user)
+	return err
+}
+
+// Filter selects events for List. Zero fields match everything.
+type Filter struct {
+	Type, Actor, Target string
+	Since, Until        time.Time
+	Before              uuid.UUID // page cursor: older than this event
+	Limit               int
+	Personal            bool
+}
+
+// List returns the newest matching events first.
+func List(ctx context.Context, tx *db.Tx, f Filter) ([]Row, error) {
+	return db.All[Row](ctx, tx, `SELECT e.id, e.at, e.type, e.actor, e.target, e.outcome, e.data, e.commitment, CASE WHEN $9 THEN p.data END AS personal
+		FROM audit_events e LEFT JOIN audit_personal p ON p.tenant_id = e.tenant_id AND p.event_id = e.id
+		WHERE e.tenant_id = $1 AND ($2 = '' OR starts_with(e.type, $2)) AND ($3 = '' OR e.actor = $3) AND ($4 = '' OR e.target = $4)
+		  AND ($5::timestamptz IS NULL OR e.at >= $5) AND ($6::timestamptz IS NULL OR e.at < $6) AND ($7::uuid IS NULL OR e.id < $7)
+		ORDER BY e.id DESC LIMIT $8`, tx.Tenant, f.Type, f.Actor, f.Target, nz(f.Since), nz(f.Until), nz(f.Before), f.Limit, f.Personal)
+}
+
+func nz[T comparable](v T) *T {
+	var zero T
+	if v == zero {
+		return nil
+	}
+	return &v
+}

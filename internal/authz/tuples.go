@@ -1,0 +1,293 @@
+package authz
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/bloopdex/aegis/internal/audit"
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/secret"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Problems a caller can fix. The API reports their text.
+type Invalid struct{ Msg string }
+
+func (e Invalid) Error() string { return e.Msg }
+
+func invalid(f string, a ...any) error { return Invalid{fmt.Sprintf(f, a...)} }
+
+// ErrEscalation: the actor would hand out authority it does not hold (AD-01).
+var ErrEscalation = errors.New("you cannot give or take over authority that you do not hold yourself")
+
+// ErrLastOwner protects the last way into a tenant.
+var ErrLastOwner = errors.New("this would leave the tenant without an active owner")
+
+// ErrConflict is a separation-of-duties violation.
+type ErrConflict struct{ Rule, User string }
+
+func (e ErrConflict) Error() string {
+	return fmt.Sprintf("separation of duties: %s would hold too many roles of rule %q", e.User, e.Rule)
+}
+
+// OwnerRole can do everything in its tenant. At least one active person always holds it.
+const OwnerRole = "owner"
+
+func hashToken(t string) []byte { return secret.Hash(t) }
+
+// validate checks a tuple against the active models. Role tuples are written by Assign only.
+func (e *Engine) validate(ctx context.Context, tx *db.Tx, sets map[string]*Set, t Tuple) error {
+	if err := errors.Join(t.Object.check(), t.Subject.check()); err != nil {
+		return Invalid{err.Error()}
+	}
+	switch t.Subject.Type {
+	case "user", "group":
+		if _, err := uuid.Parse(t.Subject.ID); err != nil && !(t.Subject.Type == "user" && t.Subject.ID == "*") {
+			return invalid("%s: %s IDs are UUIDs", t, t.Subject.Type)
+		}
+	}
+	if t.Object.Type == "group" {
+		if _, err := uuid.Parse(t.Object.ID); err != nil {
+			return invalid("%s: group IDs are UUIDs", t)
+		}
+		if t.Relation != "member" && t.Relation != "manager" {
+			return invalid("%s: groups have the relations member and manager", t)
+		}
+		if !(t.Subject.Type == "user" && t.Subject.Rel == "" && t.Subject.ID != "*" || t.Subject.Type == "group" && t.Subject.Rel == "member") {
+			return invalid("%s: members of a group are users and group#member", t)
+		}
+		return nil
+	}
+	app, typ, owned := strings.Cut(t.Object.Type, ".")
+	set := sets[app]
+	if !owned || set == nil {
+		return invalid("%s: no application with an active policy version owns type %q", t, t.Object.Type)
+	}
+	decl, ok := set.Model.Types[typ]
+	if !ok {
+		return invalid("%s: the model has no type %q", t, t.Object.Type)
+	}
+	if t.Relation == "denied" || strings.HasPrefix(t.Relation, "denied.") {
+		if a, one := strings.CutPrefix(t.Relation, "denied."); one && decl.Actions[a] == nil {
+			return invalid("%s: type %q has no action %q", t, t.Object.Type, a)
+		}
+		if t.Subject.Type == "user" && t.Subject.Rel == "" || t.Subject.Type == "group" && t.Subject.Rel == "member" {
+			return nil
+		}
+		return invalid("%s: a denial names a user, user:* or group#member", t)
+	}
+	r, ok := decl.Relations[t.Relation]
+	if !ok {
+		return invalid("%s: type %q has no relation %q", t, t.Object.Type, t.Relation)
+	}
+	form := t.Subject.Type
+	if own, ok := strings.CutPrefix(form, app+"."); ok {
+		form = own
+	} else if strings.Contains(form, ".") {
+		return invalid("%s: the subject belongs to another application", t)
+	}
+	if form == "user" && t.Subject.ID == "*" {
+		form = "user:*"
+	}
+	if t.Subject.Rel != "" {
+		form += "#" + t.Subject.Rel
+	}
+	if !slices.Contains(r.Subjects, form) {
+		return invalid("%s: %s.%s accepts %s, not %s", t, t.Object.Type, t.Relation, strings.Join(r.Subjects, ", "), form)
+	}
+	return nil
+}
+
+// Write adds and removes relationships in one transaction. The actor's right to do so has been
+// checked by the caller, except for authority that groups pass on, which is checked here.
+// app limits a client to its own application's objects; "" allows all.
+func (e *Engine) Write(ctx context.Context, tx *db.Tx, app string, add, remove []Tuple) error {
+	if err := tx.BumpRevision(ctx); err != nil {
+		return err
+	}
+	var reqs []Request
+	for _, t := range slices.Concat(add, remove) {
+		if app != "" && !strings.HasPrefix(t.Object.Type, app+".") {
+			return invalid("%s: this client can only change objects of %q", t, app)
+		}
+		reqs = append(reqs, Request{Resource: Resource{Ref: t.Object}})
+	}
+	sets, _, err := e.active(ctx, tx, reqs, Options{})
+	if err != nil {
+		return err
+	}
+	for _, t := range add {
+		if err := e.validate(ctx, tx, sets, t); err != nil {
+			return err
+		}
+		if t.ExpiresAt != nil && !t.ExpiresAt.After(time.Now()) {
+			return invalid("%s: expires_at is in the past", t)
+		}
+		if err := e.exists(ctx, tx, t); err != nil {
+			return err
+		}
+	}
+	members := false
+	for _, t := range slices.Concat(add, remove) {
+		members = members || t.Object.Type == "group"
+	}
+	if members {
+		// Joining a group gives its roles; so does making someone its manager.
+		for _, t := range slices.Concat(add, remove) {
+			if t.Object.Type == "group" {
+				if err := e.mayPass(ctx, tx, Node{t.Object, t.Relation}, t.ExpiresAt); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	change := func() error {
+		if err := drop(ctx, tx, remove); err != nil {
+			return err
+		}
+		return put(ctx, tx, add)
+	}
+	if members {
+		err = e.Guarded(ctx, tx, change)
+	} else {
+		err = change()
+	}
+	if err != nil {
+		return err
+	}
+	if len(add)+len(remove) == 0 {
+		return nil
+	}
+	return audit.Record(ctx, tx, audit.Event{Type: "relationships.changed", Target: "tenant:" + tx.Tenant.String(),
+		Data: map[string]any{"added": texts(add), "removed": texts(remove)}})
+}
+
+func texts(ts []Tuple) []string {
+	out := []string{}
+	for i, t := range ts {
+		if i == 100 {
+			out = append(out, fmt.Sprintf("… %d more", len(ts)-i))
+			break
+		}
+		out = append(out, t.String())
+	}
+	return out
+}
+
+// exists makes sure directory objects named by a tuple are there. Deleting a user or group removes
+// its tuples in the same serialized order, so no tuple outlives its object.
+func (e *Engine) exists(ctx context.Context, tx *db.Tx, t Tuple) error {
+	for _, r := range []Ref{t.Object, t.Subject.Ref} {
+		if r.ID == "*" || strings.Contains(r.Type, ".") {
+			continue
+		}
+		var ok bool
+		var err error
+		switch r.Type {
+		case "user":
+			err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND id = $2::uuid AND status <> 'deleted')`, tx.Tenant, r.ID).Scan(&ok)
+		case "group":
+			err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM groups WHERE tenant_id = $1 AND id = $2::uuid)`, tx.Tenant, r.ID).Scan(&ok)
+		case "application":
+			err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM applications WHERE tenant_id = $1 AND id = $2::uuid)`, tx.Tenant, r.ID).Scan(&ok)
+		case "tenant":
+			ok = r.ID == tx.Tenant.String()
+		}
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return invalid("%s does not exist", r)
+		}
+	}
+	return nil
+}
+
+func put(ctx context.Context, tx *db.Tx, ts []Tuple) error {
+	b := &pgx.Batch{}
+	for _, t := range ts {
+		b.Queue(`INSERT INTO tuples (tenant_id, object_type, object_id, relation, subject_type, subject_id, subject_rel, expires_at, source, created_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+			ON CONFLICT (tenant_id, object_type, object_id, relation, subject_type, subject_id, subject_rel)
+			DO UPDATE SET expires_at = excluded.expires_at, source = excluded.source, created_by = excluded.created_by, created_at = now()`,
+			tx.Tenant, t.Object.Type, t.Object.ID, t.Relation, t.Subject.Type, t.Subject.ID, t.Subject.Rel, t.ExpiresAt, t.Source, audit.Actor(ctx))
+	}
+	if err := tx.SendBatch(ctx, b).Close(); err != nil {
+		return err
+	}
+	if len(ts) > 0 {
+		return tx.Change(ctx, "tuples+", ts)
+	}
+	return nil
+}
+
+func drop(ctx context.Context, tx *db.Tx, ts []Tuple) error {
+	b := &pgx.Batch{}
+	for _, t := range ts {
+		b.Queue(`DELETE FROM tuples WHERE tenant_id = $1 AND object_type = $2 AND object_id = $3 AND relation = $4 AND subject_type = $5 AND subject_id = $6 AND subject_rel = $7`,
+			tx.Tenant, t.Object.Type, t.Object.ID, t.Relation, t.Subject.Type, t.Subject.ID, t.Subject.Rel)
+	}
+	if err := tx.SendBatch(ctx, b).Close(); err != nil {
+		return err
+	}
+	if len(ts) > 0 {
+		return tx.Change(ctx, "tuples-", ts)
+	}
+	return nil
+}
+
+// RemoveObject deletes every tuple that names the object, on either side. Used when it is deleted.
+func (e *Engine) RemoveObject(ctx context.Context, tx *db.Tx, o Ref) error {
+	if err := tx.BumpRevision(ctx); err != nil {
+		return err
+	}
+	ts, err := Find(ctx, tx, Filter{Object: o, Limit: 1 << 30})
+	if err != nil {
+		return err
+	}
+	as, err := Find(ctx, tx, Filter{Subject: o, Limit: 1 << 30})
+	if err != nil {
+		return err
+	}
+	return e.Guarded(ctx, tx, func() error { return drop(ctx, tx, append(ts, as...)) })
+}
+
+// Filter selects stored tuples. Empty fields match everything.
+type Filter struct {
+	Object   Ref
+	Relation string // "role.*" matches all roles
+	Subject  Ref
+	After    string // text form of the last tuple of the previous page
+	Limit    int
+}
+
+const tupleColumns = `object_type, object_id, relation, subject_type, subject_id, subject_rel, expires_at, source`
+
+func scanTuples(rows pgx.Rows, err error) ([]Tuple, error) {
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (t Tuple, err error) {
+		err = r.Scan(&t.Object.Type, &t.Object.ID, &t.Relation, &t.Subject.Type, &t.Subject.ID, &t.Subject.Rel, &t.ExpiresAt, &t.Source)
+		return t, err
+	})
+}
+
+// Find lists stored tuples, including expired ones, in text order.
+func Find(ctx context.Context, tx *db.Tx, f Filter) ([]Tuple, error) {
+	if f.Limit <= 0 {
+		f.Limit = 100
+	}
+	return scanTuples(tx.Query(ctx, `SELECT `+tupleColumns+` FROM tuples WHERE tenant_id = $1
+		AND ($2 = '' OR object_type = $2) AND ($3 = '' OR object_id = $3)
+		AND ($4 = '' OR relation = $4 OR $4 = 'role.*' AND starts_with(relation, 'role.'))
+		AND ($5 = '' OR subject_type = $5) AND ($6 = '' OR subject_id = $6)
+		AND ($7 = '' OR (object_type || ':' || object_id || '#' || relation || '@' || subject_type || ':' || subject_id || CASE subject_rel WHEN '' THEN '' ELSE '#' || subject_rel END) COLLATE "C" > $7)
+		ORDER BY (object_type || ':' || object_id || '#' || relation || '@' || subject_type || ':' || subject_id || CASE subject_rel WHEN '' THEN '' ELSE '#' || subject_rel END) COLLATE "C" LIMIT $8`,
+		tx.Tenant, f.Object.Type, f.Object.ID, f.Relation, f.Subject.Type, f.Subject.ID, f.After, f.Limit))
+}

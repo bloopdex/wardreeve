@@ -1,0 +1,116 @@
+package db_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/bloopdex/aegis/internal/db"
+	"github.com/bloopdex/aegis/internal/testkit"
+	"github.com/jackc/pgx/v5"
+)
+
+var ctx = context.Background()
+
+func TestMain(m *testing.M) { m.Run(); testkit.DropTemplate() }
+
+// TN-01: tenant_id is part of every primary key, unique constraint and foreign key.
+func TestTenantInEveryKey(t *testing.T) {
+	c, err := pgx.Connect(ctx, testkit.Database(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(ctx)
+	bad, err := db.Column[string](ctx, c, `
+		SELECT c.conrelid::regclass || '.' || c.conname FROM pg_constraint c
+		WHERE c.connamespace = 'public'::regnamespace AND c.contype IN ('p','u','f')
+		  AND c.conrelid::regclass::text NOT IN ('tenants','schema_migrations','tenant_domains')
+		  AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) AND a.attname = 'tenant_id')
+		UNION ALL
+		SELECT c.oid::regclass || ' lacks forced row security' FROM pg_class c
+		WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace AND c.relname <> 'schema_migrations' AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
+		UNION ALL
+		SELECT i.indexrelid::regclass::text FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
+		WHERE i.indisunique AND c.relnamespace = 'public'::regnamespace AND c.relname NOT IN ('tenants','schema_migrations','tenant_domains')
+		  AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = ANY(i.indkey) AND a.attname = 'tenant_id')`)
+	if err != nil || len(bad) > 0 {
+		t.Fatalf("%v %v", err, bad)
+	}
+}
+
+// TN-03: without a tenant nothing is visible; with one, only its own rows; writes to another tenant fail.
+func TestRowSecurity(t *testing.T) {
+	d := testkit.Open(t)
+	a, b := testkit.Tenant(t, d, "aa"), testkit.Tenant(t, d, "bb")
+	add := func(tx *db.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO groups (tenant_id, name, name_key) VALUES ($1,'g','g')`, tx.Tenant)
+		return err
+	}
+	if err := d.InTenant(ctx, a, add); err != nil {
+		t.Fatal(err)
+	}
+	count := func(q db.Querier) int {
+		n, err := db.Column[int](ctx, q, `SELECT count(*)::int FROM groups`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n[0]
+	}
+	if n := count(d.Pool); n != 0 {
+		t.Fatalf("no tenant set: %d rows visible", n)
+	}
+	d.InTenant(ctx, b, func(tx *db.Tx) error {
+		if n := count(tx); n != 0 {
+			t.Errorf("tenant b sees %d rows of a", n)
+		}
+		return nil
+	})
+	err := d.InTenant(ctx, b, func(tx *db.Tx) error { tx.Tenant = a; return add(tx) })
+	if err == nil || !strings.Contains(err.Error(), "row-level security") {
+		t.Fatalf("cross-tenant write: %v", err)
+	}
+	d.InPlatform(ctx, func(tx pgx.Tx) error {
+		if n := count(tx); n != 0 {
+			t.Errorf("platform mode sees %d group rows", n)
+		}
+		return nil
+	})
+}
+
+func TestOpenRefusesPrivilegedRole(t *testing.T) {
+	if _, err := db.Open(ctx, testkit.Database(t), false); err == nil || !strings.Contains(err.Error(), "aegis_runtime") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestMigrateTwice(t *testing.T) {
+	from, to, err := db.Migrate(ctx, testkit.Database(t))
+	if err != nil || from != to || to == 0 {
+		t.Fatal(from, to, err)
+	}
+}
+
+// Policy versions are immutable once they leave the draft state; audit rows are append-only.
+func TestAppendOnly(t *testing.T) {
+	d := testkit.Open(t)
+	a := testkit.Tenant(t, d, "aa")
+	err := d.InTenant(ctx, a, func(tx *db.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO audit_events (tenant_id, type, actor, target, outcome, data) VALUES ($1,'x','s','t','ok','{}')`, a)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{`UPDATE audit_events SET type = 'y'`, `DELETE FROM audit_events`, `UPDATE audit_events SET seal = 1, pos = 0; UPDATE audit_events SET seal = 2`} {
+		if err := d.InTenant(ctx, a, func(tx *db.Tx) error {
+			for _, s := range strings.Split(sql, ";") {
+				if _, err := tx.Exec(ctx, s); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err == nil {
+			t.Errorf("%s was allowed", sql)
+		}
+	}
+}
