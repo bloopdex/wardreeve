@@ -360,12 +360,16 @@ type logged struct {
 // changes an answer; what does not fit the queue is counted in Dropped.
 func (e *Engine) Log(tenant uuid.UUID, reqs []Request, ds []Decision, permits, inputs bool) {
 	for i := range ds {
-		l := logged{tenant, time.Now(), reqs[i], ds[i], inputs, permits || !ds[i].Allowed}
-		select {
-		case e.log <- l:
-		default:
-			e.Dropped.Add(1)
-		}
+		e.LogAt(tenant, time.Now(), reqs[i], ds[i], permits, inputs)
+	}
+}
+
+// LogAt queues a decision that was made elsewhere.
+func (e *Engine) LogAt(tenant uuid.UUID, at time.Time, r Request, d Decision, permits, inputs bool) {
+	select {
+	case e.log <- logged{tenant, at, r, d, inputs, permits || !d.Allowed}:
+	default:
+		e.Dropped.Add(1)
 	}
 }
 

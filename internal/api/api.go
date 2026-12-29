@@ -350,7 +350,7 @@ func (c *Call) allowed(rt *Route) error {
 
 // Handler builds the API. Its paths start at the tenant's base address.
 func (s *Server) Handler() func(http.ResponseWriter, *http.Request, oauth.Site) {
-	s.routes = slices.Concat(s.me(), s.directory(), s.access(), s.applications(), s.decisions(), s.administration())
+	s.routes = slices.Concat(s.me(), s.directory(), s.access(), s.applications(), s.decisions(), s.agents(), s.administration())
 	s.mux = http.NewServeMux()
 	doc := s.openapi()
 	for i := range s.routes {

@@ -28,6 +28,7 @@ type screen struct {
 	axe    string
 	mu     sync.Mutex
 	errors []string
+	key    webauthn.AuthenticatorID
 }
 
 func (i *installation) screen() *screen {
@@ -78,11 +79,12 @@ func (i *installation) screen() *screen {
 	}
 	_, err1 := chromedp.Call(ctx, log.Enable, cdp.Empty{})
 	_, err2 := chromedp.Call(ctx, webauthn.Enable, webauthn.EnableParams{})
-	_, err3 := chromedp.Call(ctx, webauthn.AddVirtualAuthenticator, webauthn.AddVirtualAuthenticatorParams{Options: &webauthn.VirtualAuthenticatorOptions{Protocol: webauthn.AuthenticatorProtocolCtap2, Transport: webauthn.AuthenticatorTransportInternal,
+	key, err3 := chromedp.Call(ctx, webauthn.AddVirtualAuthenticator, webauthn.AddVirtualAuthenticatorParams{Options: &webauthn.VirtualAuthenticatorOptions{Protocol: webauthn.AuthenticatorProtocolCtap2, Transport: webauthn.AuthenticatorTransportInternal,
 		HasResidentKey: true, HasUserVerification: true, IsUserVerified: true, AutomaticPresenceSimulation: true}})
 	if err := errors.Join(err1, err2, err3); err != nil {
 		i.Fatal(err)
 	}
+	s.key = key.AuthenticatorID
 	return s
 }
 
@@ -336,6 +338,10 @@ func TestConsole(t *testing.T) {
 	b.clean("signing out")
 	b.click("Sign out")
 	b.sees("You are signed out")
+	// Otherwise the sign-in page finds the passkey and signs in again before anybody sees it.
+	if _, err := chromedp.Call(b.ctx, webauthn.RemoveVirtualAuthenticator, webauthn.RemoveVirtualAuthenticatorParams{AuthenticatorID: b.key}); err != nil {
+		t.Fatal(err)
+	}
 	b.do(chromedp.Navigate("http://" + i.host + "/t/acme/console/#users"))
 	b.sees("Sign in")
 }

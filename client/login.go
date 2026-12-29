@@ -162,7 +162,12 @@ func (c *Client) SignedOut(ctx context.Context, token string) (session, subject 
 
 var errMessage = errors.New("aegis: the ID or logout token is not valid")
 
-// signed checks a token that the server made for this client, not for an API.
+// Signed checks a message that the server signed for this client, not for an API, and reads its
+// claims. It is for messages that have no method of their own here.
+func (c *Client) Signed(ctx context.Context, token, typ string, claims any) error {
+	return c.signed(ctx, token, typ, claims)
+}
+
 func (c *Client) signed(ctx context.Context, token, typ string, out any) error {
 	raw, err := c.open(ctx, token, typ)
 	if err == ErrToken {

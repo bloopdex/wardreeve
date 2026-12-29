@@ -33,6 +33,8 @@ type Options struct {
 	Audience               string                                // what tokens for this application must name; needed by Verify
 	HTTP                   *http.Client                          // default: a client with a timeout of 10 seconds
 	Attempts               int                                   // for requests that are safe to repeat; default 3
+	Agent                  string                                // address of an agent beside the application, such as http://127.0.0.1:8181: Check and CheckAll ask it
+	AgentToken             string                                // AEGIS_AGENT_TOKEN of the agent, if it has one
 }
 
 // Client is safe for concurrent use. Make one and keep it.
@@ -44,14 +46,20 @@ type Client struct {
 	token   string
 	expires time.Time
 
-	keys keySet
+	keys  keySet
+	agent *Client // nil: ask the server
 }
 
 // New makes a client. issuer is the address of the tenant, as in its tokens.
 func New(issuer string, o Options) (*Client, error) {
-	u, err := url.Parse(issuer)
-	if err != nil || u.Host == "" || u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")) {
-		return nil, fmt.Errorf("aegis: %q is not an https address", issuer)
+	for _, s := range []string{issuer, o.Agent} {
+		u, err := url.Parse(s)
+		if s == o.Agent && s == "" {
+			continue
+		}
+		if err != nil || u.Host == "" || u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")) {
+			return nil, fmt.Errorf("aegis: %q is not an https address", s)
+		}
 	}
 	if o.HTTP == nil {
 		o.HTTP = &http.Client{Timeout: 10 * time.Second}
@@ -64,6 +72,9 @@ func New(issuer string, o Options) (*Client, error) {
 	}
 	c := &Client{issuer: strings.TrimRight(issuer, "/"), o: o}
 	c.keys.fetch = c.fetchKeys
+	if o.Agent != "" {
+		c.agent = &Client{issuer: strings.TrimRight(o.Agent, "/"), o: Options{HTTP: o.HTTP, Attempts: o.Attempts, Source: func(context.Context) (string, error) { return o.AgentToken, nil }}}
+	}
 	return c, nil
 }
 
@@ -153,7 +164,11 @@ func (c *Client) CheckAll(ctx context.Context, minRevision string, qs ...Questio
 	if minRevision != "" {
 		in["min_revision"] = minRevision
 	}
-	if _, err := c.send(ctx, true, http.MethodPost, "/api/v1/check", in, &out); err != nil {
+	from := c
+	if c.agent != nil {
+		from = c.agent
+	}
+	if _, err := from.send(ctx, true, http.MethodPost, "/api/v1/check", in, &out); err != nil {
 		return nil, err
 	}
 	if len(out.Decisions) != len(qs) {

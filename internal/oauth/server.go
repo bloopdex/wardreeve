@@ -204,7 +204,7 @@ func (s *Server) JWKS(w http.ResponseWriter, r *http.Request, site Site) {
 // audienceFor picks the one application a token is for: by default the client's own.
 func audienceFor(site Site, c Client, asked []string, scopes []string) (string, error) {
 	if len(asked) == 0 {
-		if slices.Contains(scopes, ScopeAdmin) || slices.Contains(scopes, ScopeCheck) || slices.Contains(scopes, ScopeWrite) {
+		if slices.ContainsFunc(scopes, forAPI) {
 			return site.API(), nil
 		}
 		return c.Audience, nil
@@ -220,7 +220,11 @@ func audienceFor(site Site, c Client, asked []string, scopes []string) (string, 
 }
 
 func apiClient(c Client) bool {
-	return slices.ContainsFunc(c.Settings.Scopes, func(s string) bool { return s == ScopeAdmin || s == ScopeCheck || s == ScopeWrite })
+	return slices.ContainsFunc(c.Settings.Scopes, forAPI)
+}
+
+func forAPI(scope string) bool {
+	return scope == ScopeAdmin || scope == ScopeCheck || scope == ScopeWrite || scope == ScopeSync
 }
 
 func ptr(id uuid.UUID) *uuid.UUID {

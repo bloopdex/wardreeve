@@ -1501,6 +1501,46 @@
     ],
     "type": "object"
    },
+   "MadeDecision": {
+    "properties": {
+     "action": {
+      "type": "string"
+     },
+     "at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "object": {
+      "type": "string"
+     },
+     "policy_version": {
+      "type": "integer"
+     },
+     "principal": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     },
+     "result": {
+      "type": "string"
+     },
+     "revision": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "principal",
+     "action",
+     "object",
+     "result",
+     "reason",
+     "policy_version",
+     "revision"
+    ],
+    "type": "object"
+   },
    "Me": {
     "properties": {
      "factors": {
@@ -2919,6 +2959,19 @@
      "token_endpoint_auth_method",
      "grant_types",
      "scopes"
+    ],
+    "type": "object"
+   },
+   "SignedBundle": {
+    "properties": {
+     "data": {},
+     "manifest": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "manifest",
+     "data"
     ],
     "type": "object"
    },
@@ -4359,6 +4412,74 @@
     "x-permission": "application:write"
    }
   },
+  "/api/v1/applications/{app}/bundle": {
+   "get": {
+    "operationId": "get_applications_app_bundle",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "wait",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SignedBundle"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "authz.sync"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "What an agent needs to decide on its own, or what has changed since. Waits for a change if there is none",
+    "tags": [
+     "applications"
+    ],
+    "x-permission": "depends on the objects named in the request"
+   }
+  },
   "/api/v1/applications/{app}/clients": {
    "get": {
     "operationId": "get_applications_app_clients",
@@ -4949,6 +5070,67 @@
      "applications"
     ],
     "x-permission": "application:decisions.explain"
+   },
+   "post": {
+    "operationId": "post_applications_app_decisions",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "decisions": {
+          "items": {
+           "$ref": "#/components/schemas/MadeDecision"
+          },
+          "type": "array"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "authz.sync"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "For agents: report decisions made beside the application, for the decision log and the analysis of unused access",
+    "tags": [
+     "applications"
+    ],
+    "x-permission": "depends on the objects named in the request"
    }
   },
   "/api/v1/applications/{app}/objects/{type}/{id}": {

@@ -2,10 +2,13 @@ package api
 
 import (
 	"encoding/base64"
+	"encoding/json"
+	"maps"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bloopdex/aegis/internal/authz"
 	"github.com/bloopdex/aegis/internal/db"
@@ -272,4 +275,69 @@ func TestGraph(t *testing.T) {
 	if a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/graph?type=user&id="+sp.user.ID.String()+"&up=true", nil); !strings.Contains(a.raw, "docs.document") {
 		t.Error(a.raw)
 	}
+}
+
+// Only an application's own agent gets its bundle, and may report decisions.
+func TestAgents(t *testing.T) {
+	f := setup(t)
+	sp, foreign := &f.acme, &f.other
+	const bundle, made = "/api/v1/applications/docs/bundle", "/api/v1/applications/docs/decisions"
+	agent := f.service(sp, "docs", "authz.check", "authz.sync")
+	a := f.ok(sp, agent, "GET", bundle, nil)
+	var b authz.Bundle
+	raw, _ := json.Marshal(a.body["data"])
+	if err := json.Unmarshal(raw, &b); err != nil || b.App.Slug != "docs" || b.Tenant != sp.site.Tenant.ID || len(b.Users) == 0 || b.After != "" {
+		t.Fatalf("%+v %v", b, err)
+	}
+	if strings.Contains(a.raw, foreign.site.Tenant.ID.String()) || strings.Contains(a.raw, foreign.user.ID.String()) {
+		t.Error("the bundle knows another tenant")
+	}
+	for name, cred := range map[string]string{"owner": sp.ownerSID, "user": sp.userSID, "check only": f.service(sp, "docs", "authz.check")} {
+		if a := f.call(sp, cred, "GET", bundle, nil); a.status != 403 {
+			t.Errorf("%s gets the bundle: %d", name, a.status)
+		}
+		if a := f.call(sp, cred, "POST", made, m{"decisions": []any{}}); a.status != 403 {
+			t.Errorf("%s reports decisions: %d", name, a.status)
+		}
+	}
+	f.no(foreign, agent, "GET", bundle, nil, 401, "")
+	f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications", m{"slug": "wiki", "name": "Wiki"})
+	f.no(sp, agent, "GET", "/api/v1/applications/wiki/bundle", nil, 403, "forbidden")
+	f.no(sp, agent, "POST", "/api/v1/applications/wiki/decisions", m{"decisions": []any{}}, 403, "forbidden")
+
+	// It waits for a change, and tells only what is new.
+	b.Revision = f.ok(sp, agent, "GET", bundle, nil).body["data"].(m)["revision"].(string)
+	start := time.Now()
+	a = f.ok(sp, agent, "GET", bundle+"?wait=1&after="+url.QueryEscape(b.Revision), nil)
+	if d := a.body["data"].(m); d["revision"] != b.Revision || d["after"] != b.Revision || d["users"] != nil || time.Since(start) < time.Second {
+		t.Errorf("nothing new: %s after %v", a.raw, time.Since(start))
+	}
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		f.call(sp, sp.ownerSID, "POST", "/api/v1/applications/docs/relations", m{"add": []any{tuple("docs.document:1", "viewer", "user:"+sp.user.ID.String())}})
+	}()
+	start = time.Now()
+	a = f.ok(sp, agent, "GET", bundle+"?wait=20&after="+url.QueryEscape(b.Revision), nil)
+	if d := a.body["data"].(m); d["changes"] == nil || time.Since(start) > 10*time.Second {
+		t.Errorf("a change: %s after %v", a.raw, time.Since(start))
+	}
+
+	// Reports about others, of other days and with invented results are refused as a whole.
+	who := sp.user.ID.String()
+	d := func(more m) m {
+		x := m{"at": time.Now().UTC().Format(time.RFC3339Nano), "principal": who, "action": "read", "object": "docs.document:1", "result": "allow", "reason": "permitted", "policy_version": 1, "revision": b.Revision}
+		maps.Copy(x, more)
+		return x
+	}
+	f.ok(sp, agent, "POST", made, m{"decisions": []any{d(nil), d(m{"result": "deny", "principal": "nobody"})}})
+	for _, bad := range []m{{"object": "wiki.page:1"}, {"object": "docs"}, {"result": "yes"}, {"principal": "nobody"}, {"at": time.Now().Add(-25 * time.Hour).UTC().Format(time.RFC3339)}, {"at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}, {"reason": strings.Repeat("x", 101)}} {
+		f.no(sp, agent, "POST", made, m{"decisions": []any{d(nil), d(bad)}}, 400, "")
+	}
+
+	// The copy holds every user and relationship, so an application's own administrator cannot give it away.
+	boss := f.person(sp, "boss")
+	f.assign(sp, boss, "admin", authz.Ref{Type: "application", ID: b.App.ID.String()})
+	sid := f.login(sp, boss, 2)
+	f.ok(sp, sid, "POST", "/api/v1/applications/docs/clients", m{"client_name": "x", "grant_types": []string{"client_credentials"}, "scopes": []string{"authz.check"}})
+	f.no(sp, sid, "POST", "/api/v1/applications/docs/clients", m{"client_name": "x", "grant_types": []string{"client_credentials"}, "scopes": []string{"authz.sync"}}, 403, "")
 }

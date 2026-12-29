@@ -268,8 +268,7 @@ func (s *Server) exchange(ctx context.Context, tx *db.Tx, site Site, c Client, r
 			return nil, err
 		}
 		for _, a := range v {
-			api := a == ScopeAdmin || a == ScopeCheck || a == ScopeWrite
-			if !slices.Contains(mine, a) || api && !slices.Contains(had, a) {
+			if !slices.Contains(mine, a) || forAPI(a) && !slices.Contains(had, a) {
 				return nil, fail("invalid_scope", "The client may not get the scope "+printable(a)+" this way.")
 			}
 			scopes = append(scopes, a)

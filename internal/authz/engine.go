@@ -70,6 +70,7 @@ const (
 	ReasonStale        = "stale"
 	ReasonDelegation   = "delegation_invalid"
 	ReasonNotDelegated = "not_delegated"
+	ReasonUnreachable  = "center_unreachable" // from an agent that needs the server for this
 )
 
 // Decision is the answer. Only Allowed permits anything.

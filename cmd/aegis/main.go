@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bloopdex/aegis/internal/agent"
 	"github.com/bloopdex/aegis/internal/audit"
 	"github.com/bloopdex/aegis/internal/authz"
 	"github.com/bloopdex/aegis/internal/db"
@@ -59,6 +61,7 @@ var commands map[string]command
 func init() {
 	commands = map[string]command{
 		"serve":       {"", "Run the server", serve},
+		"agent":       {"", "Run beside an application and answer its questions from a copy of the state; needs AEGIS_ISSUER and the AEGIS_AGENT_* settings", runAgent},
 		"setup":       {"--owner NAME [--email ADDRESS] [--tenant SLUG [--name NAME]]", "Create the tables, the platform tenant and its owner, and a first tenant", setup},
 		"migrate":     {"", "Bring the tables to this version", migrate},
 		"doctor":      {"", "Check the configuration, the database and the keys", doctor},
@@ -181,6 +184,27 @@ func serve(ctx context.Context, args []string) error {
 	defer a.Close()
 	slog.Info("starting", "version", versionText(), "address", c.Public.String(), "dev", c.Dev)
 	return a.Run(ctx)
+}
+
+func runAgent(ctx context.Context, args []string) error {
+	if _, err := parse(args, 0, 0, nil); err != nil {
+		return err
+	}
+	c, err := agent.Load(os.Environ())
+	if err != nil {
+		return fmt.Errorf("the configuration is not right:\n%w", err)
+	}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	a, err := agent.New(c)
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", c.Listen)
+	if err != nil {
+		return err
+	}
+	slog.Info("starting the agent", "version", versionText(), "address", ln.Addr().String(), "application", c.Application)
+	return a.Run(ctx, ln)
 }
 
 func ownerURL(c server.Config) (string, error) {
@@ -442,7 +466,7 @@ func show(v any) error {
 }
 
 func printSettings(context.Context, []string) error {
-	for _, s := range server.Settings {
+	for _, s := range append(slices.Clone(server.Settings), agent.Settings...) {
 		fmt.Printf("AEGIS_%s", s.Name)
 		if s.Default != "" {
 			fmt.Printf(" (default %s)", s.Default)

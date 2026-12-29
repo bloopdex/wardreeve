@@ -87,6 +87,7 @@ const (
 	ScopeAdmin   = "admin"       // use the management API with the user's own permissions
 	ScopeCheck   = "authz.check" // ask for decisions about the application's objects
 	ScopeWrite   = "authz.write" // change the application's relationships
+	ScopeSync    = "authz.sync"  // for an agent that decides beside the application: copy what decisions need
 )
 
 var scopeRE = regexp.MustCompile(`^[\x21\x23-\x5b\x5d-\x7e]{1,100}$`)
@@ -293,6 +294,11 @@ func (s *Server) mayChange(ctx context.Context, tx *db.Tx, app uuid.UUID, old Cl
 			if err := s.Authz.MayGive(ctx, tx, []string{permission}, authz.Ref{Type: "application", ID: app.String()}, nil); err != nil {
 				return err
 			}
+		}
+	}
+	if slices.Contains(set.Scopes, ScopeSync) && !slices.Contains(old.Settings.Scopes, ScopeSync) {
+		if err := s.Authz.MayGive(ctx, tx, []string{"tenant:users.read", "tenant:groups.read", "tenant:access.read", "application:relations.read"}, authz.Ref{Type: "tenant", ID: tx.Tenant.String()}, nil); err != nil {
+			return err
 		}
 	}
 	for _, aud := range set.Resources {

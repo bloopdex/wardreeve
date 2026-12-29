@@ -75,7 +75,7 @@ func Load(env []string) (Config, error) {
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
 		name, ok := strings.CutPrefix(k, "AEGIS_")
-		if !ok || strings.HasPrefix(name, "TEST_") || name == "ISSUER" || name == "API_TOKEN" { // the latter are for the command line
+		if !ok || strings.HasPrefix(name, "TEST_") || strings.HasPrefix(name, "AGENT_") || name == "ISSUER" || name == "API_TOKEN" { // for the agent and the command line
 			continue
 		}
 		known := func(n string) bool {
