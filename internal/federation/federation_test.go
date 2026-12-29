@@ -193,6 +193,9 @@ func TestOpenIDProvider(t *testing.T) {
 		"issuer": {"iss": "https://evil.test"}, "audience": {"aud": "other"}, "two audiences": {"aud": []string{"aegis", "other"}}, "azp": {"azp": "other"},
 		"expired": {"exp": time.Now().Add(-time.Hour).Unix()}, "nonce": {"nonce": "x"}, "future": {"iat": time.Now().Add(time.Hour).Unix()}, "no subject": {"sub": ""}, "userinfo about another": {"userinfo_sub": "s-2"}} {
 		p.claims = bad
+		if bad["userinfo_sub"] == nil {
+			bad["email"] = "eve@elsewhere.test"
+		}
 		if _, u, err := f.signIn(p, "login", uuid.Nil, nil); err == nil {
 			t.Error(name, "accepted for", u)
 		}
@@ -208,12 +211,16 @@ func TestOpenIDProvider(t *testing.T) {
 
 	// The first sign-in creates an account, the next finds it again by subject only.
 	p.claims = map[string]any{"email": "ann@corp.test", "email_verified": true, "preferred_username": "ann", "name": "Ann", "groups": []string{"staff", "other"}, "dept": "sales", "amr": []string{"pwd", "mfa"}}
-	flow, ann, err := f.signIn(p, "login", uuid.Nil, nil)
+	state := ""
+	flow, ann, err := f.signIn(p, "login", uuid.Nil, func(q url.Values) { state = q.Get("state") })
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(p.auth, "Basic ") {
 		t.Error("client secret not sent")
+	}
+	if _, err := f.Callback(f.ctx, f.t, flow, "corp", url.Values{"code": {"c"}, "state": {state}}, f.site); err != authn.ErrFlow {
+		t.Error("answer counted twice:", err)
 	}
 	s, _, _, err := f.Authn.Finish(f.ctx, f.t, flow)
 	if err != nil || s.AAL != 2 || s.Connection == nil || *s.Connection != c.ID || s.UserID != ann {
@@ -221,9 +228,6 @@ func TestOpenIDProvider(t *testing.T) {
 	}
 	if f.members(staff.ID) != 1 {
 		t.Error("group not given")
-	}
-	if _, err := f.Callback(f.ctx, f.t, flow, "corp", url.Values{"code": {"c"}, "state": {"x"}}, f.site); err != authn.ErrFlow {
-		t.Error("answer counted twice:", err)
 	}
 	p.claims = map[string]any{"email": "renamed@corp.test", "preferred_username": "other", "groups": []string{}}
 	if _, again, err := f.signIn(p, "login", uuid.Nil, nil); err != nil || again != ann {
