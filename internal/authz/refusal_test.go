@@ -1,8 +1,12 @@
 package authz
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -122,5 +126,97 @@ func TestCutOffLookupHidesNoDenial(t *testing.T) {
 		if d.Allowed {
 			t.Errorf("%+v", d)
 		}
+	}
+}
+
+// What an agent must leave to the server, refuse, or not take over.
+func TestReplicaRefuses(t *testing.T) {
+	u, app := uuid.NewString(), uuid.New()
+	bundle := func(status, policies string, version int) string {
+		p, _ := json.Marshal(BundlePolicy{Version: version, Model: json.RawMessage(testModel), Policies: policies})
+		return fmt.Sprintf(`{"format":%q,"tenant":%q,"application":{"id":%q,"slug":"app"},"revision":"000000000000.1.5","status":%q,"policy":%s,
+			"users":[{"id":%q,"kind":"human","status":"active"}],"tuples":[{"object":{"type":"app.folder","id":"1"},"relation":"viewer","subject":{"type":"user","id":%q}}]}`,
+			bundleFormat, uuid.New(), app, status, p, u, u)
+	}
+	load := func(s string) *Replica {
+		t.Helper()
+		r := &Replica{}
+		if err := r.Apply([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	read := Request{Principal: u, Action: "read", Resource: Resource{Ref: Ref{"app.folder", "1"}}}
+	ask := func(r *Replica, change func(*Request)) (Decision, bool) {
+		q := read
+		if change != nil {
+			change(&q)
+		}
+		return r.Decide(q, time.Now())
+	}
+	if d, ok := ask(&Replica{}, nil); ok || d.Allowed {
+		t.Error("an empty agent answers", d)
+	}
+	r := load(bundle("active", "", 1))
+	if d, ok := ask(r, nil); !ok || !d.Allowed {
+		t.Fatalf("%+v %v", d, ok)
+	}
+	for name, change := range map[string]func(*Request){
+		"explanation":  func(q *Request) { q.Explain = true },
+		"capability":   func(q *Request) { q.Capability = "x" },
+		"delegation":   func(q *Request) { q.OnBehalfOf = u },
+		"another app":  func(q *Request) { q.Resource.Type = "other.folder" },
+		"our own type": func(q *Request) { q.Resource.Type = "tenant" },
+	} {
+		if d, ok := ask(r, change); ok || d.Allowed {
+			t.Errorf("%s is not left to the server: %+v", name, d)
+		}
+	}
+	if d, ok := ask(r, func(q *Request) { q.Resource.ID = "" }); !ok || d.Allowed || d.Reason != ReasonInvalid {
+		t.Errorf("%+v %v", d, ok)
+	}
+	for name, s := range map[string]string{"switched off": bundle("suspended", "", 1), "no policy": bundle("active", "", 0)} {
+		if d, ok := ask(load(s), nil); !ok || d.Allowed {
+			t.Errorf("%s: %+v %v", name, d, ok)
+		}
+	}
+	for _, text := range []string{`forbid(principal, action, resource) when { context.sys.approvals > 5 };`, `forbid(principal, action, resource) when { context.sys.risk > 50 };`} {
+		if d, ok := ask(load(bundle("active", text, 1)), func(q *Request) { q.Session.Present = true }); ok || d.Allowed {
+			t.Errorf("%s: answered without knowing it: %+v", text, d)
+		}
+	}
+	for name, s := range map[string]string{"policy that does not compile": bundle("active", "permit(", 1), "two bundles": bundle("active", "", 1) + "{}", "half": bundle("active", "", 1)[:200]} {
+		if err := r.Apply([]byte(s)); err == nil {
+			t.Error(name, "accepted")
+		}
+	}
+	if d, ok := ask(r, nil); !ok || !d.Allowed {
+		t.Errorf("a refused bundle changed the agent: %+v", d)
+	}
+}
+
+func TestRolesRefused(t *testing.T) {
+	f := setup(t, "")
+	put := func(r Role) error {
+		return f.try(func(tx *db.Tx) error { return f.e.PutRole(f.sys, tx, r) })
+	}
+	for name, r := range map[string]Role{
+		"name": {Name: "a b", Permissions: []string{"*:*"}}, "empty": {Name: "x"}, "form": {Name: "x", Permissions: []string{"read"}}, "own permission": {Name: "x", Permissions: []string{"tenant:nothing"}},
+		"no such type": {Name: "x", Permissions: []string{"folder:read"}}, "unlimited": {Name: "x", Permissions: []string{"app.*:read"}, Settings: RoleSettings{Requestable: true}},
+		"emergency for ever": {Name: "x", Permissions: []string{"app.*:read"}, Settings: RoleSettings{Emergency: true, MaxMinutes: 1 << 30}},
+		"approvals":          {Name: "x", Permissions: []string{"app.*:read"}, Settings: RoleSettings{Approvals: 11}},
+		"includes itself":    {Name: "x", Includes: []string{"x"}}, "includes nothing": {Name: "x", Includes: []string{"nope"}},
+	} {
+		if err := put(r); !errors.As(err, new(Invalid)) {
+			t.Error(name, err)
+		}
+	}
+	for _, r := range []Role{{Name: "a", Permissions: []string{"app.*:read"}}, {Name: "b", Includes: []string{"a"}}} {
+		if err := put(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := put(Role{Name: "a", Includes: []string{"b"}}); !errors.As(err, new(Invalid)) {
+		t.Error("two roles include each other:", err)
 	}
 }
