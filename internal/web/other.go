@@ -96,7 +96,7 @@ func (p *Pages) person(r *http.Request, site oauth.Site, id uuid.UUID, v *view) 
 func (p *Pages) SignOut(w http.ResponseWriter, r *http.Request, site oauth.Site, o oauth.SignOut) {
 	v := view{Title: "You are signed out", SignOut: &o, Next: template.URL(o.Next)}
 	if o.Ask != nil {
-		v.Title = "Sign out?"
+		v.Title, v.Asking = "Sign out?", true
 	}
 	p.show(w, r, site, http.StatusOK, "signout", v)
 }

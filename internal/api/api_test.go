@@ -381,6 +381,12 @@ func TestOwnAccount(t *testing.T) {
 	if a := f.ok(sp, strong, "GET", "/api/v1/me/activity", nil); !strings.Contains(a.raw, "credential.password_set") {
 		t.Error(a.raw)
 	}
+	// The providers one can link: names, never the settings.
+	f.ok(sp, sp.ownerSID, "POST", "/api/v1/connections", m{"slug": "corp", "kind": "github", "name": "Corp", "settings": m{"client_id": "cid"}, "secret": "y", "enabled": true})
+	f.ok(sp, sp.ownerSID, "POST", "/api/v1/connections", m{"slug": "off", "kind": "github", "name": "Off", "settings": m{"client_id": "cid"}, "secret": "y"})
+	if a := f.ok(sp, strong, "GET", "/api/v1/me/connections", nil); len(a.items()) != 1 || !strings.Contains(a.raw, "Corp") || strings.Contains(a.raw, "cid") {
+		t.Error(a.raw)
+	}
 	// Ending all other sessions keeps this one.
 	f.ok(sp, strong, "DELETE", "/api/v1/me/sessions", nil)
 	f.no(sp, sp.userSID, "GET", "/api/v1/me", nil, 401, "")

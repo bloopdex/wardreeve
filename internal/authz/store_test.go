@@ -762,3 +762,39 @@ func TestExplanationShowsThePath(t *testing.T) {
 		t.Fatalf("%+v", n.Explanation)
 	}
 }
+
+// Paging reaches every tuple once, whatever signs its ID contains.
+func TestFindPages(t *testing.T) {
+	f := setup(t, "")
+	u := Node{Ref: Ref{"user", f.user("ann")}}
+	want := map[string]bool{}
+	for _, id := range []string{"a", "a:b", "a#viewer@user:x", "b@c", "B", "ü", "a b", "{}", "z"} {
+		x := Tuple{Object: Ref{"app.folder", id}, Relation: "viewer", Subject: u}
+		f.write(x)
+		want[x.Object.ID] = true
+	}
+	f.assign("auditor", f.here(), u.ID)
+	for _, typ := range []string{"app.*", "app.folder"} {
+		got, after := map[string]bool{}, ""
+		for n := 0; n < 9; n++ {
+			var ts []Tuple
+			f.do(func(tx *db.Tx) (err error) {
+				ts, err = Find(f.sys, tx, Filter{Object: Ref{Type: typ}, After: after, Limit: 2})
+				return err
+			})
+			for _, x := range ts {
+				if got[x.Object.ID] || !want[x.Object.ID] {
+					t.Errorf("%s: %q twice or unexpected", typ, x.Object.ID)
+				}
+				got[x.Object.ID] = true
+				after = x.Cursor()
+			}
+		}
+		if len(got) != len(want) {
+			t.Errorf("%s: %d of %d", typ, len(got), len(want))
+		}
+	}
+	if err := f.try(func(tx *db.Tx) error { _, err := Find(f.sys, tx, Filter{After: "x"}); return err }); err == nil {
+		t.Error("an invented cursor was accepted")
+	}
+}

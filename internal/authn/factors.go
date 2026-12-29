@@ -6,6 +6,7 @@ import (
 	"crypto/sha1"
 	"crypto/subtle"
 	"encoding/base32"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
+	"rsc.io/qr"
 )
 
 // Proven is a person whom something outside Aegis has authenticated.
@@ -231,6 +233,16 @@ func (s *Service) BeginTOTP(ctx context.Context, tx *db.Tx, user directory.User,
 	key = b32.EncodeToString(raw)
 	uri = "otpauth://totp/" + url.PathEscape(issuer+":"+user.Username) + "?" + url.Values{"secret": {key}, "issuer": {issuer}}.Encode()
 	return id, key, uri, nil
+}
+
+// QR draws the address of a TOTP key as an image for a page. If it does not fit, there is none, and
+// the person types the key.
+func QR(uri string) string {
+	c, err := qr.Encode(uri, qr.M)
+	if err != nil {
+		return ""
+	}
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(c.PNG())
 }
 
 // ConfirmTOTP activates the secret once the app has produced a right code.

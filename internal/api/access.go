@@ -93,7 +93,7 @@ func (s *Server) access() []Route {
 			if err != nil {
 				return Page[AssignmentRow]{}, err
 			}
-			out := page(make([]AssignmentRow, len(ts)), n, func(AssignmentRow) string { return ts[len(ts)-1].String() })
+			out := page(make([]AssignmentRow, len(ts)), n, func(AssignmentRow) string { return ts[len(ts)-1].Cursor() })
 			for i, t := range ts {
 				out.Items[i] = AssignmentRow{authz.Assignment{Role: strings.TrimPrefix(t.Relation, "role."), Scope: t.Object, Subject: t.Subject, ExpiresAt: t.ExpiresAt, Source: t.Source}, names[t.Subject.ID]}
 			}
@@ -141,7 +141,7 @@ func (s *Server) access() []Route {
 			if err != nil {
 				return out, bad("%v", err)
 			}
-			edges, complete, err := governance.Graph(c, c.Tx, ref, in.Up, 500)
+			edges, more, err := governance.Graph(c, c.Tx, ref, in.Up, 500)
 			if err != nil {
 				return out, err
 			}
@@ -149,7 +149,7 @@ func (s *Server) access() []Route {
 			for i, e := range edges {
 				ts[i] = e.Tuple
 			}
-			out.Edges, out.Complete = edges, complete
+			out.Edges, out.Complete = edges, !more
 			out.Names, err = c.names(ts)
 			return out, err
 		}),

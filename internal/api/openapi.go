@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 )
 
@@ -106,14 +107,18 @@ func (g *schemas) responses(rt *Route) map[string]any {
 type patch interface{ of() reflect.Type }
 
 // body is the schema of a request body: the fields that are not in the address.
+// Request bodies name no required fields: absent ones have their zero value, and the operation says
+// what is missing.
 func (g *schemas) body(t reflect.Type) map[string]any {
+	o := map[string]any{}
 	if p, ok := reflect.Zero(t).Interface().(patch); ok {
-		return map[string]any{"allOf": []any{g.of(p.of())}, "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes."}
+		o = g.object(p.of())
+		o["description"] = "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes."
+	} else if o = g.of(t); o["$ref"] != nil {
+		o = g.object(t)
 	}
-	if t.Name() != "" {
-		return g.of(t)
-	}
-	return g.object(t)
+	delete(o, "required")
+	return o
 }
 
 func (g *schemas) of(t reflect.Type) map[string]any {
@@ -122,6 +127,8 @@ func (g *schemas) of(t reflect.Type) map[string]any {
 		return map[string]any{"type": "string", "format": "uuid"}
 	case reflect.TypeFor[time.Time]():
 		return map[string]any{"type": "string", "format": "date-time"}
+	case reflect.TypeFor[jose.JSONWebKeySet]():
+		return map[string]any{"type": "object", "description": "JSON Web Key Set (RFC 7517)", "properties": map[string]any{"keys": map[string]any{"type": "array", "items": map[string]any{"type": "object"}}}}
 	case reflect.TypeFor[json.RawMessage]():
 		return map[string]any{}
 	case reflect.TypeFor[Base64]():
@@ -203,6 +210,9 @@ func (g *schemas) fields(t reflect.Type, props map[string]any, required *[]strin
 		}
 		props[name] = g.of(f.Type)
 		if !strings.Contains(opts, "omit") {
+			if f.Type.Kind() == reflect.Pointer {
+				props[name] = map[string]any{"anyOf": []any{props[name], map[string]any{"type": "null"}}}
+			}
 			*required = append(*required, name)
 		}
 	}

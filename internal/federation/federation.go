@@ -254,14 +254,14 @@ func ForEmail(ctx context.Context, tx *db.Tx, email string) (*Connection, error)
 
 // Identity is a person as a provider describes them.
 type Identity struct {
-	Subject       string
-	Username      string
-	Email         string
-	EmailVerified bool
-	Name          string
-	Groups        []string
-	Attributes    map[string]any
-	MFA           bool
+	Subject       string         `json:"subject"`
+	Username      string         `json:"username"`
+	Email         string         `json:"email"`
+	EmailVerified bool           `json:"email_verified"`
+	Name          string         `json:"name"`
+	Groups        []string       `json:"groups"`
+	Attributes    map[string]any `json:"attributes"`
+	MFA           bool           `json:"mfa"`
 }
 
 // Link is an outside identity of a user.

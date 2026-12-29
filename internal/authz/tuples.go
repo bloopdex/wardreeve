@@ -2,9 +2,11 @@ package authz
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -259,11 +261,17 @@ func (e *Engine) RemoveObject(ctx context.Context, tx *db.Tx, o Ref) error {
 
 // Filter selects stored tuples. Empty fields match everything.
 type Filter struct {
-	Object   Ref
-	Relation string // "role.*" matches all roles
+	Object   Ref    // the type may end in ".*": all types of an application
+	Relation string // and so may this: "role.*" is all roles
 	Subject  Ref
-	After    string // text form of the last tuple of the previous page
+	After    string // Cursor of the last tuple of the previous page
 	Limit    int
+}
+
+// Cursor names a tuple for Filter.After. Its text form will not do, because IDs may contain the signs
+// between the parts.
+func (t Tuple) Cursor() string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strings.Join([]string{t.Object.Type, t.Object.ID, t.Relation, t.Subject.Type, t.Subject.ID, t.Subject.Rel}, "\x00")))
 }
 
 const tupleColumns = `object_type, object_id, relation, subject_type, subject_id, subject_rel, expires_at, source`
@@ -283,13 +291,30 @@ func Find(ctx context.Context, tx *db.Tx, f Filter) ([]Tuple, error) {
 	if f.Limit <= 0 {
 		f.Limit = 100
 	}
-	return scanTuples(tx.Query(ctx, `SELECT `+tupleColumns+` FROM tuples WHERE tenant_id = $1
-		AND ($2 = '' OR object_type = $2) AND ($3 = '' OR object_id = $3)
-		AND ($4 = '' OR relation = $4 OR $4 = 'role.*' AND starts_with(relation, 'role.'))
-		AND ($5 = '' OR subject_type = $5) AND ($6 = '' OR subject_id = $6)
-		AND ($7 = '' OR (object_type || ':' || object_id || '#' || relation || '@' || subject_type || ':' || subject_id || CASE subject_rel WHEN '' THEN '' ELSE '#' || subject_rel END) COLLATE "C" > $7)
-		ORDER BY (object_type || ':' || object_id || '#' || relation || '@' || subject_type || ':' || subject_id || CASE subject_rel WHEN '' THEN '' ELSE '#' || subject_rel END) COLLATE "C" LIMIT $8`,
-		tx.Tenant, f.Object.Type, f.Object.ID, f.Relation, f.Subject.Type, f.Subject.ID, f.After, f.Limit))
+	where, args := "", []any{tx.Tenant}
+	add := func(cond string, vs ...any) {
+		for _, v := range vs {
+			args = append(args, v)
+			cond = strings.Replace(cond, "?", "$"+strconv.Itoa(len(args)), 1)
+		}
+		where += " AND " + cond
+	}
+	for _, c := range []struct{ column, value string }{{"object_type", f.Object.Type}, {"object_id", f.Object.ID}, {"relation", f.Relation}, {"subject_type", f.Subject.Type}, {"subject_id", f.Subject.ID}} {
+		if prefix, ok := strings.CutSuffix(c.value, ".*"); ok && (c.column == "object_type" || c.column == "relation") {
+			add("starts_with("+c.column+", ?)", prefix+".")
+		} else if c.value != "" {
+			add(c.column+" = ?", c.value)
+		}
+	}
+	if f.After != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(f.After)
+		parts := strings.Split(string(raw), "\x00")
+		if err != nil || len(parts) != 6 {
+			return nil, invalid("after is not from an earlier page")
+		}
+		add("(object_type, object_id, relation, subject_type, subject_id, subject_rel) > (?, ?, ?, ?, ?, ?)", parts[0], parts[1], parts[2], parts[3], parts[4], parts[5])
+	}
+	return scanTuples(tx.Query(ctx, `SELECT `+tupleColumns+` FROM tuples WHERE tenant_id = $1`+where+` ORDER BY object_type, object_id, relation, subject_type, subject_id, subject_rel LIMIT `+strconv.Itoa(f.Limit), args...))
 }
 
 // Withdraw removes relationships and role assignments of any kind. The actor must hold what they give.

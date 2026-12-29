@@ -1,7 +1,6 @@
 package web
 
 import (
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"html/template"
@@ -15,7 +14,6 @@ import (
 	"github.com/bloopdex/aegis/internal/federation"
 	"github.com/bloopdex/aegis/internal/oauth"
 	"github.com/bloopdex/aegis/internal/secret"
-	"rsc.io/qr"
 )
 
 // SignIn stores a flow and sends the browser to its first step.
@@ -311,15 +309,6 @@ func (p *Pages) codes(w http.ResponseWriter, r *http.Request, site oauth.Site, c
 	p.show(w, r, site, http.StatusOK, "codes", v)
 }
 
-// QR draws a text as an image inside a page.
-func QR(text string) (string, error) {
-	c, err := qr.Encode(text, qr.M)
-	if err != nil {
-		return "", err
-	}
-	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(c.PNG()), nil
-}
-
 func (p *Pages) enrollApp(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	token, ok := p.flow(w, r, site)
 	if !ok {
@@ -331,9 +320,7 @@ func (p *Pages) enrollApp(w http.ResponseWriter, r *http.Request, site oauth.Sit
 		return
 	}
 	v := view{Title: "Add an authenticator app", FID: fid(token), Key: key}
-	if img, err := QR(uri); err == nil { // otherwise the key below it has to do
-		v.QR = template.URL(img)
-	}
+	v.QR = template.URL(authn.QR(uri))
 	p.show(w, r, site, http.StatusOK, "app", v)
 }
 

@@ -229,7 +229,7 @@
 {{template "foot" .}}{{end}}
 
 {{define "signout"}}{{template "head" .}}
-{{if .SignOut.Ask}}<p>This ends your session here and in the applications that you used with it.</p>
+{{if .Asking}}<p>This ends your session here and in the applications that you used with it.</p>
 <form method="post" action="{{.Base}}/oauth/logout">
 {{range $k, $v := .SignOut.Ask}}{{range $v}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}
 <button name="answer" value="yes" class="primary wide">Sign out</button>

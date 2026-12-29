@@ -239,6 +239,7 @@ type view struct {
 	Consent *oauth.Consent
 	Device  *oauth.DeviceRequest
 	SignOut *oauth.SignOut
+	Asking  bool         // whether to sign out; SignOut.Ask may be empty
 	Next    template.URL // ours, or registered by an administrator
 }
 

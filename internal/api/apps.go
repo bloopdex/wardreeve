@@ -353,12 +353,14 @@ func (s *Server) applications() []Route {
 			if err := c.appRight(oauth.ScopeWrite, "application:relations.read", c.App); err != nil {
 				return Page[authz.Tuple]{}, err
 			}
-			if !strings.HasPrefix(in.ObjectType, c.App.Slug+".") {
+			if in.ObjectType == "" {
+				in.ObjectType = c.App.Slug + ".*"
+			} else if !strings.HasPrefix(in.ObjectType, c.App.Slug+".") {
 				return Page[authz.Tuple]{}, bad("object_type must be a type of this application, such as %s.document", c.App.Slug)
 			}
 			n := limited(in.Limit)
 			ts, err := authz.Find(c, c.Tx, authz.Filter{Object: authz.Ref{Type: in.ObjectType, ID: in.ObjectID}, Relation: in.Relation, Subject: authz.Ref{Type: in.SubjectType, ID: in.SubjectID}, After: in.After, Limit: n})
-			return page(ts, n, authz.Tuple.String), err
+			return page(ts, n, authz.Tuple.Cursor), err
 		}, scope(oauth.ScopeWrite)),
 		route("POST", "/api/v1/applications/{app}/relations", "body", "Add and remove relationships in one step", func(c *Call, in struct {
 			App    string        `path:"app"`

@@ -269,29 +269,28 @@ type Edge struct {
 }
 
 // Graph returns the relationships around an object or subject: up shows what a subject reaches,
-// down shows who reaches an object.
-func Graph(ctx context.Context, tx *db.Tx, start authz.Ref, up bool, limit int) ([]Edge, bool, error) {
+// down shows who reaches an object. more says that there are others beyond the limit or deeper.
+func Graph(ctx context.Context, tx *db.Tx, start authz.Ref, up bool, limit int) (edges []Edge, more bool, err error) {
 	from, to := "x.object_type = g.t AND x.object_id = g.i", "x.subject_type, x.subject_id"
 	if up {
 		from, to = "x.subject_type = g.t AND x.subject_id = g.i", "x.object_type, x.object_id"
 	}
+	const depth = 8
 	type row struct {
 		Ot, Oi, Rel, St, Si, Sr, Source string
 		Expires                         *time.Time
 		Depth                           int
 	}
 	rows, err := db.All[row](ctx, tx, `WITH RECURSIVE g(t, i, d) AS (SELECT $2::text, $3::text, 0
-			UNION SELECT `+to+`, g.d + 1 FROM g JOIN tuples x ON x.tenant_id = $1 AND `+from+` AND (x.expires_at IS NULL OR x.expires_at > now()) WHERE g.d < 8),
+			UNION SELECT `+to+`, g.d + 1 FROM g JOIN tuples x ON x.tenant_id = $1 AND `+from+` AND (x.expires_at IS NULL OR x.expires_at > now()) WHERE g.d < $5),
 		n AS (SELECT t, i, min(d) AS d FROM g GROUP BY t, i LIMIT 2000)
 		SELECT x.object_type AS ot, x.object_id AS oi, x.relation AS rel, x.subject_type AS st, x.subject_id AS si, x.subject_rel AS sr, x.source, x.expires_at AS expires, g.d AS depth
-		FROM n g JOIN tuples x ON x.tenant_id = $1 AND `+from+` AND (x.expires_at IS NULL OR x.expires_at > now()) ORDER BY g.d, 1, 2, 3, 4, 5 LIMIT $4`, tx.Tenant, start.Type, start.ID, limit+1)
+		FROM n g JOIN tuples x ON x.tenant_id = $1 AND `+from+` AND (x.expires_at IS NULL OR x.expires_at > now()) ORDER BY g.d, 1, 2, 3, 4, 5 LIMIT $4`, tx.Tenant, start.Type, start.ID, limit+1, depth)
 	if err != nil {
 		return nil, false, err
 	}
-	more := len(rows) > limit
-	if more {
-		rows = rows[:limit]
-	}
+	more = len(rows) > limit || len(rows) > 0 && rows[len(rows)-1].Depth == depth
+	rows = rows[:min(limit, len(rows))]
 	out := make([]Edge, len(rows))
 	for i, r := range rows {
 		out[i] = Edge{authz.Tuple{Object: authz.Ref{Type: r.Ot, ID: r.Oi}, Relation: r.Rel, Subject: authz.Node{Ref: authz.Ref{Type: r.St, ID: r.Si}, Rel: r.Sr}, ExpiresAt: r.Expires, Source: r.Source}, r.Depth}

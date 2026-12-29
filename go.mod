@@ -4,6 +4,8 @@ go 1.27.0
 
 require (
 	github.com/cedar-policy/cedar-go v1.9.5
+	github.com/chromedp/cdproto v0.162.7
+	github.com/chromedp/chromedp v0.25.0
 	github.com/fxamacker/cbor/v2 v2.9.4
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-ldap/ldap/v3 v3.4.15
@@ -12,6 +14,7 @@ require (
 	github.com/jackc/pgx/v5 v5.14.1
 	golang.org/x/crypto v0.62.0
 	golang.org/x/text v0.45.0
+	rsc.io/qr v0.2.0
 )
 
 require (
@@ -31,5 +34,4 @@ require (
 	golang.org/x/exp v0.0.0-20220921023135-46d9e7742f1e // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	rsc.io/qr v0.2.0 // indirect
 )

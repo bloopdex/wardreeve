@@ -177,6 +177,7 @@ func (s *Server) me() []Route {
 				return out, err
 			}
 			_, out.Key, out.URI, err = c.OAuth.Authn.BeginTOTP(c, c.Tx, u, c.Site.Tenant.Name)
+			out.QR = authn.QR(out.URI)
 			return out, err
 		}, browser),
 		route("POST", "/api/v1/me/totp/confirm", "", "Finish adding an authenticator app with its first code", func(c *Call, in struct {
@@ -228,6 +229,14 @@ func (s *Server) me() []Route {
 		route("GET", "/api/v1/me/identities", "", "Accounts elsewhere that sign you in", func(c *Call, _ none) (Page[federation.Link], error) {
 			return all(federation.Links(c, c.Tx, c.Caller.User))
 		}),
+		route("GET", "/api/v1/me/connections", "", "Providers whose accounts can be connected to yours, from the sign-in pages", func(c *Call, _ none) (Page[Provider], error) {
+			cs, err := federation.Buttons(c, c.Tx)
+			out := make([]Provider, len(cs))
+			for i, x := range cs {
+				out[i] = Provider{x.ID, x.Slug, x.Name}
+			}
+			return Page[Provider]{Items: out}, err
+		}, browser),
 		route("DELETE", "/api/v1/me/identities/{id}", "", "Disconnect an account elsewhere", func(c *Call, in byID) (none, error) {
 			if _, err := c.strong(); err != nil {
 				return none{}, err
@@ -307,11 +316,19 @@ type PasskeyStart struct {
 type TOTPStart struct {
 	Key string `json:"key"`
 	URI string `json:"uri"`
+	QR  string `json:"qr,omitempty"` // the address as an image, for a page to show
 }
 
 type NewDelegation struct {
 	authz.Delegation
 	Token string `json:"token,omitempty"` // of a delegation without delegatee; shown once
+}
+
+// Provider is an identity provider as everybody may see it.
+type Provider struct {
+	ID   uuid.UUID `json:"id"`
+	Slug string    `json:"slug"`
+	Name string    `json:"name"`
 }
 
 // Base64 is bytes in an address.

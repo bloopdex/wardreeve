@@ -102,7 +102,14 @@
    "App": {
     "properties": {
      "active_version": {
-      "type": "integer"
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "audience": {
       "type": "string"
@@ -268,22 +275,6 @@
     ],
     "type": "object"
    },
-   "AttributeTypeAndValue": {
-    "properties": {
-     "Type": {
-      "items": {
-       "type": "integer"
-      },
-      "type": "array"
-     },
-     "Value": {}
-    },
-    "required": [
-     "Type",
-     "Value"
-    ],
-    "type": "object"
-   },
    "AuthzDecision": {
     "properties": {
      "allowed": {
@@ -324,313 +315,6 @@
      "allowed",
      "result",
      "reason"
-    ],
-    "type": "object"
-   },
-   "Certificate": {
-    "properties": {
-     "AuthorityKeyId": {
-      "contentEncoding": "base64",
-      "type": "string"
-     },
-     "BasicConstraintsValid": {
-      "type": "boolean"
-     },
-     "CRLDistributionPoints": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "DNSNames": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "EmailAddresses": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "ExcludedDNSDomains": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "ExcludedEmailAddresses": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "ExcludedIPRanges": {
-      "items": {
-       "$ref": "#/components/schemas/IPNet"
-      },
-      "type": "array"
-     },
-     "ExcludedURIDomains": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "ExtKeyUsage": {
-      "items": {
-       "type": "integer"
-      },
-      "type": "array"
-     },
-     "Extensions": {
-      "items": {
-       "$ref": "#/components/schemas/Extension"
-      },
-      "type": "array"
-     },
-     "ExtraExtensions": {
-      "items": {
-       "$ref": "#/components/schemas/Extension"
-      },
-      "type": "array"
-     },
-     "IPAddresses": {
-      "items": {
-       "contentEncoding": "base64",
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "InhibitAnyPolicy": {
-      "type": "integer"
-     },
-     "InhibitAnyPolicyZero": {
-      "type": "boolean"
-     },
-     "InhibitPolicyMapping": {
-      "type": "integer"
-     },
-     "InhibitPolicyMappingZero": {
-      "type": "boolean"
-     },
-     "IsCA": {
-      "type": "boolean"
-     },
-     "Issuer": {
-      "$ref": "#/components/schemas/Name"
-     },
-     "IssuingCertificateURL": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "KeyUsage": {
-      "type": "integer"
-     },
-     "MaxPathLen": {
-      "type": "integer"
-     },
-     "MaxPathLenZero": {
-      "type": "boolean"
-     },
-     "NotAfter": {
-      "format": "date-time",
-      "type": "string"
-     },
-     "NotBefore": {
-      "format": "date-time",
-      "type": "string"
-     },
-     "OCSPServer": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "PermittedDNSDomains": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "PermittedDNSDomainsCritical": {
-      "type": "boolean"
-     },
-     "PermittedEmailAddresses": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "PermittedIPRanges": {
-      "items": {
-       "$ref": "#/components/schemas/IPNet"
-      },
-      "type": "array"
-     },
-     "PermittedURIDomains": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "Policies": {
-      "items": {
-       "$ref": "#/components/schemas/OID"
-      },
-      "type": "array"
-     },
-     "PolicyIdentifiers": {
-      "items": {
-       "items": {
-        "type": "integer"
-       },
-       "type": "array"
-      },
-      "type": "array"
-     },
-     "PolicyMappings": {
-      "items": {
-       "$ref": "#/components/schemas/PolicyMapping"
-      },
-      "type": "array"
-     },
-     "PublicKey": {},
-     "PublicKeyAlgorithm": {
-      "type": "integer"
-     },
-     "Raw": {
-      "contentEncoding": "base64",
-      "type": "string"
-     },
-     "RawIssuer": {
-      "contentEncoding": "base64",
-      "type": "string"
-     },
-     "RawSignatureAlgorithm": {
-      "contentEncoding": "base64",
-      "type": "string"
-     },
-     "RawSubject": {
-      "contentEncoding": "base64",
-      "type": "string"
-     },
-     "RawSubjectPublicKeyInfo": {
-      "contentEncoding": "base64",
-      "type": "string"
-     },
-     "RawTBSCertificate": {
-      "contentEncoding": "base64",
-      "type": "string"
-     },
-     "RequireExplicitPolicy": {
-      "type": "integer"
-     },
-     "RequireExplicitPolicyZero": {
-      "type": "boolean"
-     },
-     "SerialNumber": {
-      "$ref": "#/components/schemas/Int"
-     },
-     "Signature": {
-      "contentEncoding": "base64",
-      "type": "string"
-     },
-     "SignatureAlgorithm": {
-      "type": "integer"
-     },
-     "Subject": {
-      "$ref": "#/components/schemas/Name"
-     },
-     "SubjectKeyId": {
-      "contentEncoding": "base64",
-      "type": "string"
-     },
-     "URIs": {
-      "items": {
-       "$ref": "#/components/schemas/URL"
-      },
-      "type": "array"
-     },
-     "UnhandledCriticalExtensions": {
-      "items": {
-       "items": {
-        "type": "integer"
-       },
-       "type": "array"
-      },
-      "type": "array"
-     },
-     "UnknownExtKeyUsage": {
-      "items": {
-       "items": {
-        "type": "integer"
-       },
-       "type": "array"
-      },
-      "type": "array"
-     },
-     "Version": {
-      "type": "integer"
-     }
-    },
-    "required": [
-     "Raw",
-     "RawTBSCertificate",
-     "RawSubjectPublicKeyInfo",
-     "RawSubject",
-     "RawIssuer",
-     "RawSignatureAlgorithm",
-     "Signature",
-     "SignatureAlgorithm",
-     "PublicKeyAlgorithm",
-     "PublicKey",
-     "Version",
-     "SerialNumber",
-     "Issuer",
-     "Subject",
-     "NotBefore",
-     "NotAfter",
-     "KeyUsage",
-     "Extensions",
-     "ExtraExtensions",
-     "UnhandledCriticalExtensions",
-     "ExtKeyUsage",
-     "UnknownExtKeyUsage",
-     "BasicConstraintsValid",
-     "IsCA",
-     "MaxPathLen",
-     "MaxPathLenZero",
-     "SubjectKeyId",
-     "AuthorityKeyId",
-     "OCSPServer",
-     "IssuingCertificateURL",
-     "DNSNames",
-     "EmailAddresses",
-     "IPAddresses",
-     "URIs",
-     "PermittedDNSDomainsCritical",
-     "PermittedDNSDomains",
-     "ExcludedDNSDomains",
-     "PermittedIPRanges",
-     "ExcludedIPRanges",
-     "PermittedEmailAddresses",
-     "ExcludedEmailAddresses",
-     "PermittedURIDomains",
-     "ExcludedURIDomains",
-     "CRLDistributionPoints",
-     "PolicyIdentifiers",
-     "Policies",
-     "InhibitAnyPolicy",
-     "InhibitAnyPolicyZero",
-     "InhibitPolicyMapping",
-     "InhibitPolicyMappingZero",
-     "RequireExplicitPolicy",
-     "RequireExplicitPolicyZero",
-     "PolicyMappings"
     ],
     "type": "object"
    },
@@ -704,21 +388,6 @@
      "app",
      "app_name",
      "audience"
-    ],
-    "type": "object"
-   },
-   "ClientChange": {
-    "properties": {
-     "enabled": {
-      "type": "boolean"
-     },
-     "settings": {
-      "$ref": "#/components/schemas/Settings"
-     }
-    },
-    "required": [
-     "enabled",
-     "settings"
     ],
     "type": "object"
    },
@@ -1249,29 +918,6 @@
     ],
     "type": "object"
    },
-   "Extension": {
-    "properties": {
-     "Critical": {
-      "type": "boolean"
-     },
-     "Id": {
-      "items": {
-       "type": "integer"
-      },
-      "type": "array"
-     },
-     "Value": {
-      "contentEncoding": "base64",
-      "type": "string"
-     }
-    },
-    "required": [
-     "Id",
-     "Critical",
-     "Value"
-    ],
-    "type": "object"
-   },
    "Factors": {
     "properties": {
      "must_change": {
@@ -1555,63 +1201,46 @@
     ],
     "type": "object"
    },
-   "IPNet": {
-    "properties": {
-     "IP": {
-      "contentEncoding": "base64",
-      "type": "string"
-     },
-     "Mask": {
-      "contentEncoding": "base64",
-      "type": "string"
-     }
-    },
-    "required": [
-     "IP",
-     "Mask"
-    ],
-    "type": "object"
-   },
    "Identity": {
     "properties": {
-     "Attributes": {
+     "attributes": {
       "additionalProperties": {},
       "type": "object"
      },
-     "Email": {
+     "email": {
       "type": "string"
      },
-     "EmailVerified": {
+     "email_verified": {
       "type": "boolean"
      },
-     "Groups": {
+     "groups": {
       "items": {
        "type": "string"
       },
       "type": "array"
      },
-     "MFA": {
+     "mfa": {
       "type": "boolean"
      },
-     "Name": {
+     "name": {
       "type": "string"
      },
-     "Subject": {
+     "subject": {
       "type": "string"
      },
-     "Username": {
+     "username": {
       "type": "string"
      }
     },
     "required": [
-     "Subject",
-     "Username",
-     "Email",
-     "EmailVerified",
-     "Name",
-     "Groups",
-     "Attributes",
-     "MFA"
+     "subject",
+     "username",
+     "email",
+     "email_verified",
+     "name",
+     "groups",
+     "attributes",
+     "mfa"
     ],
     "type": "object"
    },
@@ -1718,66 +1347,6 @@
     },
     "required": [
      "items"
-    ],
-    "type": "object"
-   },
-   "Int": {
-    "properties": {},
-    "type": "object"
-   },
-   "JSONWebKey": {
-    "properties": {
-     "Algorithm": {
-      "type": "string"
-     },
-     "CertificateThumbprintSHA1": {
-      "contentEncoding": "base64",
-      "type": "string"
-     },
-     "CertificateThumbprintSHA256": {
-      "contentEncoding": "base64",
-      "type": "string"
-     },
-     "Certificates": {
-      "items": {
-       "$ref": "#/components/schemas/Certificate"
-      },
-      "type": "array"
-     },
-     "CertificatesURL": {
-      "$ref": "#/components/schemas/URL"
-     },
-     "Key": {},
-     "KeyID": {
-      "type": "string"
-     },
-     "Use": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "Key",
-     "KeyID",
-     "Algorithm",
-     "Use",
-     "Certificates",
-     "CertificatesURL",
-     "CertificateThumbprintSHA1",
-     "CertificateThumbprintSHA256"
-    ],
-    "type": "object"
-   },
-   "JSONWebKeySet": {
-    "properties": {
-     "keys": {
-      "items": {
-       "$ref": "#/components/schemas/JSONWebKey"
-      },
-      "type": "array"
-     }
-    },
-    "required": [
-     "keys"
     ],
     "type": "object"
    },
@@ -2008,84 +1577,6 @@
     },
     "required": [
      "items"
-    ],
-    "type": "object"
-   },
-   "Name": {
-    "properties": {
-     "CommonName": {
-      "type": "string"
-     },
-     "Country": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "ExtraNames": {
-      "items": {
-       "$ref": "#/components/schemas/AttributeTypeAndValue"
-      },
-      "type": "array"
-     },
-     "Locality": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "Names": {
-      "items": {
-       "$ref": "#/components/schemas/AttributeTypeAndValue"
-      },
-      "type": "array"
-     },
-     "Organization": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "OrganizationalUnit": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "PostalCode": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "Province": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "SerialNumber": {
-      "type": "string"
-     },
-     "StreetAddress": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     }
-    },
-    "required": [
-     "Country",
-     "Organization",
-     "OrganizationalUnit",
-     "Locality",
-     "Province",
-     "StreetAddress",
-     "PostalCode",
-     "SerialNumber",
-     "CommonName",
-     "Names",
-     "ExtraNames"
     ],
     "type": "object"
    },
@@ -2354,10 +1845,6 @@
     ],
     "type": "object"
    },
-   "OID": {
-    "properties": {},
-    "type": "object"
-   },
    "ObjectList": {
     "properties": {
      "all": {
@@ -2564,21 +2051,6 @@
     ],
     "type": "object"
    },
-   "PolicyMapping": {
-    "properties": {
-     "IssuerDomainPolicy": {
-      "$ref": "#/components/schemas/OID"
-     },
-     "SubjectDomainPolicy": {
-      "$ref": "#/components/schemas/OID"
-     }
-    },
-    "required": [
-     "IssuerDomainPolicy",
-     "SubjectDomainPolicy"
-    ],
-    "type": "object"
-   },
    "Principal": {
     "properties": {
      "attributes": {
@@ -2620,6 +2092,43 @@
     },
     "required": [
      "message"
+    ],
+    "type": "object"
+   },
+   "Provider": {
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "slug": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "slug",
+     "name"
+    ],
+    "type": "object"
+   },
+   "ProviderPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Provider"
+      },
+      "type": "array"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items"
     ],
     "type": "object"
    },
@@ -2711,7 +2220,16 @@
       "type": "string"
      },
      "jwks": {
-      "$ref": "#/components/schemas/JSONWebKeySet"
+      "description": "JSON Web Key Set (RFC 7517)",
+      "properties": {
+       "keys": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "type": "object"
      },
      "jwks_uri": {
       "type": "string"
@@ -3312,7 +2830,16 @@
       "type": "string"
      },
      "jwks": {
-      "$ref": "#/components/schemas/JSONWebKeySet"
+      "description": "JSON Web Key Set (RFC 7517)",
+      "properties": {
+       "keys": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "type": "object"
      },
      "jwks_uri": {
       "type": "string"
@@ -3521,6 +3048,9 @@
      "key": {
       "type": "string"
      },
+     "qr": {
+      "type": "string"
+     },
      "uri": {
       "type": "string"
      }
@@ -3561,21 +3091,6 @@
      "status",
      "settings",
      "created_at"
-    ],
-    "type": "object"
-   },
-   "TenantChange": {
-    "properties": {
-     "name": {
-      "type": "string"
-     },
-     "settings": {
-      "$ref": "#/components/schemas/TenantSettings"
-     }
-    },
-    "required": [
-     "name",
-     "settings"
     ],
     "type": "object"
    },
@@ -3761,57 +3276,6 @@
     ],
     "type": "object"
    },
-   "URL": {
-    "properties": {
-     "ForceQuery": {
-      "type": "boolean"
-     },
-     "Fragment": {
-      "type": "string"
-     },
-     "Host": {
-      "type": "string"
-     },
-     "OmitHost": {
-      "type": "boolean"
-     },
-     "Opaque": {
-      "type": "string"
-     },
-     "Path": {
-      "type": "string"
-     },
-     "RawFragment": {
-      "type": "string"
-     },
-     "RawPath": {
-      "type": "string"
-     },
-     "RawQuery": {
-      "type": "string"
-     },
-     "Scheme": {
-      "type": "string"
-     },
-     "User": {
-      "$ref": "#/components/schemas/Userinfo"
-     }
-    },
-    "required": [
-     "Scheme",
-     "Opaque",
-     "User",
-     "Host",
-     "Path",
-     "Fragment",
-     "RawQuery",
-     "RawPath",
-     "RawFragment",
-     "ForceQuery",
-     "OmitHost"
-    ],
-    "type": "object"
-   },
    "User": {
     "properties": {
      "attributes": {
@@ -3922,10 +3386,6 @@
     "required": [
      "items"
     ],
-    "type": "object"
-   },
-   "Userinfo": {
-    "properties": {},
     "type": "object"
    },
    "Version": {
@@ -4212,7 +3672,34 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ZenRequest"
+        "properties": {
+         "action": {
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "properties": {
+            "additionalProperties": {},
+            "type": "object"
+           }
+          },
+          "required": [
+           "name"
+          ],
+          "type": "object"
+         },
+         "context": {
+          "additionalProperties": {},
+          "type": "object"
+         },
+         "resource": {
+          "$ref": "#/components/schemas/ZenEntity"
+         },
+         "subject": {
+          "$ref": "#/components/schemas/ZenEntity"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -4305,9 +3792,6 @@
           "$ref": "#/components/schemas/ZenEntity"
          }
         },
-        "required": [
-         "evaluations"
-        ],
         "type": "object"
        }
       }
@@ -4371,7 +3855,34 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ZenRequest"
+        "properties": {
+         "action": {
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "properties": {
+            "additionalProperties": {},
+            "type": "object"
+           }
+          },
+          "required": [
+           "name"
+          ],
+          "type": "object"
+         },
+         "context": {
+          "additionalProperties": {},
+          "type": "object"
+         },
+         "resource": {
+          "$ref": "#/components/schemas/ZenEntity"
+         },
+         "subject": {
+          "$ref": "#/components/schemas/ZenEntity"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -4423,7 +3934,34 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ZenRequest"
+        "properties": {
+         "action": {
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "properties": {
+            "additionalProperties": {},
+            "type": "object"
+           }
+          },
+          "required": [
+           "name"
+          ],
+          "type": "object"
+         },
+         "context": {
+          "additionalProperties": {},
+          "type": "object"
+         },
+         "resource": {
+          "$ref": "#/components/schemas/ZenEntity"
+         },
+         "subject": {
+          "$ref": "#/components/schemas/ZenEntity"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -4556,7 +4094,39 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/App"
+        "properties": {
+         "active_version": {
+          "anyOf": [
+           {
+            "type": "integer"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "audience": {
+          "type": "string"
+         },
+         "created_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "id": {
+          "format": "uuid",
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "settings": {
+          "$ref": "#/components/schemas/AppSettings"
+         },
+         "slug": {
+          "type": "string"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -4711,12 +4281,40 @@
      "content": {
       "application/json": {
        "schema": {
-        "allOf": [
-         {
-          "$ref": "#/components/schemas/App"
+        "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes.",
+        "properties": {
+         "active_version": {
+          "anyOf": [
+           {
+            "type": "integer"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "audience": {
+          "type": "string"
+         },
+         "created_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "id": {
+          "format": "uuid",
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "settings": {
+          "$ref": "#/components/schemas/AppSettings"
+         },
+         "slug": {
+          "type": "string"
          }
-        ],
-        "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes."
+        },
+        "type": "object"
        }
       }
      },
@@ -4860,7 +4458,16 @@
           "type": "string"
          },
          "jwks": {
-          "$ref": "#/components/schemas/JSONWebKeySet"
+          "description": "JSON Web Key Set (RFC 7517)",
+          "properties": {
+           "keys": {
+            "items": {
+             "type": "object"
+            },
+            "type": "array"
+           }
+          },
+          "type": "object"
          },
          "jwks_uri": {
           "type": "string"
@@ -4935,12 +4542,6 @@
           "type": "array"
          }
         },
-        "required": [
-         "client_name",
-         "token_endpoint_auth_method",
-         "grant_types",
-         "scopes"
-        ],
         "type": "object"
        }
       }
@@ -5120,12 +4721,16 @@
      "content": {
       "application/json": {
        "schema": {
-        "allOf": [
-         {
-          "$ref": "#/components/schemas/ClientChange"
+        "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes.",
+        "properties": {
+         "enabled": {
+          "type": "boolean"
+         },
+         "settings": {
+          "$ref": "#/components/schemas/Settings"
          }
-        ],
-        "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes."
+        },
+        "type": "object"
        }
       }
      },
@@ -5200,9 +4805,6 @@
           "type": "integer"
          }
         },
-        "required": [
-         "overlap_minutes"
-        ],
         "type": "object"
        }
       }
@@ -5534,7 +5136,16 @@
           "type": "string"
          },
          "jwks": {
-          "$ref": "#/components/schemas/JSONWebKeySet"
+          "description": "JSON Web Key Set (RFC 7517)",
+          "properties": {
+           "keys": {
+            "items": {
+             "type": "object"
+            },
+            "type": "array"
+           }
+          },
+          "type": "object"
          },
          "jwks_uri": {
           "type": "string"
@@ -5817,10 +5428,6 @@
          },
          "scenarios": {}
         },
-        "required": [
-         "model",
-         "policies"
-        ],
         "type": "object"
        }
       }
@@ -5943,10 +5550,6 @@
          },
          "scenarios": {}
         },
-        "required": [
-         "model",
-         "policies"
-        ],
         "type": "object"
        }
       }
@@ -6136,10 +5739,6 @@
          },
          "scenarios": {}
         },
-        "required": [
-         "model",
-         "policies"
-        ],
         "type": "object"
        }
       }
@@ -6577,7 +6176,25 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/Assignment"
+        "properties": {
+         "expires_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "role": {
+          "type": "string"
+         },
+         "scope": {
+          "$ref": "#/components/schemas/Ref"
+         },
+         "source": {
+          "type": "string"
+         },
+         "subject": {
+          "$ref": "#/components/schemas/Node"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -6622,7 +6239,25 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/Assignment"
+        "properties": {
+         "expires_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "role": {
+          "type": "string"
+         },
+         "scope": {
+          "$ref": "#/components/schemas/Ref"
+         },
+         "source": {
+          "type": "string"
+         },
+         "subject": {
+          "$ref": "#/components/schemas/Node"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -6880,9 +6515,6 @@
           "type": "array"
          }
         },
-        "required": [
-         "requests"
-        ],
         "type": "object"
        }
       }
@@ -6986,7 +6618,27 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ConnectionInput"
+        "properties": {
+         "enabled": {
+          "type": "boolean"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "secret": {
+          "type": "string"
+         },
+         "settings": {
+          "$ref": "#/components/schemas/FederationSettings"
+         },
+         "slug": {
+          "type": "string"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -7144,12 +6796,28 @@
      "content": {
       "application/json": {
        "schema": {
-        "allOf": [
-         {
-          "$ref": "#/components/schemas/ConnectionInput"
+        "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes.",
+        "properties": {
+         "enabled": {
+          "type": "boolean"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "secret": {
+          "type": "string"
+         },
+         "settings": {
+          "$ref": "#/components/schemas/FederationSettings"
+         },
+         "slug": {
+          "type": "string"
          }
-        ],
-        "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes."
+        },
+        "type": "object"
        }
       }
      },
@@ -7217,9 +6885,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "login"
-        ],
         "type": "object"
        }
       }
@@ -7405,9 +7070,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "host"
-        ],
         "type": "object"
        }
       }
@@ -7723,7 +7385,40 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/Group"
+        "properties": {
+         "attributes": {
+          "additionalProperties": {},
+          "type": "object"
+         },
+         "created_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "description": {
+          "type": "string"
+         },
+         "external_id": {
+          "type": "string"
+         },
+         "id": {
+          "format": "uuid",
+          "type": "string"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "managed_by": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "updated_at": {
+          "format": "date-time",
+          "type": "string"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -7881,12 +7576,41 @@
      "content": {
       "application/json": {
        "schema": {
-        "allOf": [
-         {
-          "$ref": "#/components/schemas/Group"
+        "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes.",
+        "properties": {
+         "attributes": {
+          "additionalProperties": {},
+          "type": "object"
+         },
+         "created_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "description": {
+          "type": "string"
+         },
+         "external_id": {
+          "type": "string"
+         },
+         "id": {
+          "format": "uuid",
+          "type": "string"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "managed_by": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "updated_at": {
+          "format": "date-time",
+          "type": "string"
          }
-        ],
-        "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes."
+        },
+        "type": "object"
        }
       }
      },
@@ -8103,9 +7827,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "relation"
-        ],
         "type": "object"
        }
       }
@@ -8198,9 +7919,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "alg"
-        ],
         "type": "object"
        }
       }
@@ -8291,7 +8009,40 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/Question"
+        "properties": {
+         "action": {
+          "type": "string"
+         },
+         "capability": {
+          "type": "string"
+         },
+         "context": {
+          "additionalProperties": {},
+          "type": "object"
+         },
+         "explain": {
+          "type": "boolean"
+         },
+         "on_behalf_of": {
+          "type": "string"
+         },
+         "principal": {
+          "type": "string"
+         },
+         "resource": {
+          "$ref": "#/components/schemas/Resource"
+         },
+         "supports": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "token": {
+          "type": "string"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -8358,10 +8109,6 @@
           "$ref": "#/components/schemas/Resource"
          }
         },
-        "required": [
-         "action",
-         "resource"
-        ],
         "type": "object"
        }
       }
@@ -8458,9 +8205,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "name"
-        ],
         "type": "object"
        }
       }
@@ -8560,6 +8304,42 @@
      }
     ],
     "summary": "What happened to your account",
+    "tags": [
+     "me"
+    ]
+   }
+  },
+  "/api/v1/me/connections": {
+   "get": {
+    "operationId": "get_me_connections",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProviderPage"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "session": []
+     }
+    ],
+    "summary": "Providers whose accounts can be connected to yours, from the sign-in pages",
     "tags": [
      "me"
     ]
@@ -8696,7 +8476,59 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/Delegation"
+        "properties": {
+         "actions": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "created_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "delegatee_id": {
+          "format": "uuid",
+          "type": "string"
+         },
+         "delegator_id": {
+          "format": "uuid",
+          "type": "string"
+         },
+         "expires_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "id": {
+          "format": "uuid",
+          "type": "string"
+         },
+         "not_before": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "object_id": {
+          "type": "string"
+         },
+         "object_type": {
+          "type": "string"
+         },
+         "parent_id": {
+          "format": "uuid",
+          "type": "string"
+         },
+         "reason": {
+          "type": "string"
+         },
+         "redelegate": {
+          "type": "boolean"
+         },
+         "revoked_at": {
+          "format": "date-time",
+          "type": "string"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -8797,9 +8629,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "email"
-        ],
         "type": "object"
        }
       }
@@ -8965,11 +8794,6 @@
          },
          "response": {}
         },
-        "required": [
-         "ceremony",
-         "name",
-         "response"
-        ],
         "type": "object"
        }
       }
@@ -9124,9 +8948,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "password"
-        ],
         "type": "object"
        }
       }
@@ -9241,7 +9062,27 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/Ask"
+        "properties": {
+         "action": {
+          "type": "string"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "minutes": {
+          "type": "integer"
+         },
+         "object": {
+          "$ref": "#/components/schemas/Ref"
+         },
+         "reason": {
+          "type": "string"
+         },
+         "role": {
+          "type": "string"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -9490,7 +9331,21 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/NewToken"
+        "properties": {
+         "days": {
+          "type": "integer"
+         },
+         "name": {
+          "type": "string"
+         },
+         "scopes": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -9625,10 +9480,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "name",
-         "code"
-        ],
         "type": "object"
        }
       }
@@ -9832,7 +9683,15 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/Decision"
+        "properties": {
+         "approve": {
+          "type": "boolean"
+         },
+         "comment": {
+          "type": "string"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -9946,9 +9805,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "comment"
-        ],
         "type": "object"
        }
       }
@@ -10046,11 +9902,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "name",
-         "filter",
-         "due_at"
-        ],
         "type": "object"
        }
       }
@@ -10310,9 +10161,6 @@
           "type": "boolean"
          }
         },
-        "required": [
-         "keep"
-        ],
         "type": "object"
        }
       }
@@ -10473,12 +10321,6 @@
           "$ref": "#/components/schemas/RoleSettings"
          }
         },
-        "required": [
-         "description",
-         "permissions",
-         "includes",
-         "settings"
-        ],
         "type": "object"
        }
       }
@@ -10571,7 +10413,25 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/SoDRule"
+        "properties": {
+         "id": {
+          "format": "uuid",
+          "type": "string"
+         },
+         "max_held": {
+          "type": "integer"
+         },
+         "name": {
+          "type": "string"
+         },
+         "roles": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -10709,12 +10569,16 @@
      "content": {
       "application/json": {
        "schema": {
-        "allOf": [
-         {
-          "$ref": "#/components/schemas/TenantChange"
+        "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes.",
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "settings": {
+          "$ref": "#/components/schemas/TenantSettings"
          }
-        ],
-        "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes."
+        },
+        "type": "object"
        }
       }
      },
@@ -10806,7 +10670,29 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/NewTenant"
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "owner": {
+          "properties": {
+           "email": {
+            "type": "string"
+           },
+           "username": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "username"
+          ],
+          "type": "object"
+         },
+         "slug": {
+          "type": "string"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -10874,9 +10760,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "status"
-        ],
         "type": "object"
        }
       }
@@ -11005,7 +10888,59 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/User"
+        "properties": {
+         "attributes": {
+          "additionalProperties": {},
+          "type": "object"
+         },
+         "created_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "email": {
+          "type": "string"
+         },
+         "email_verified": {
+          "type": "boolean"
+         },
+         "external_id": {
+          "type": "string"
+         },
+         "id": {
+          "format": "uuid",
+          "type": "string"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "last_login_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "managed_by": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "phone": {
+          "type": "string"
+         },
+         "phone_verified": {
+          "type": "boolean"
+         },
+         "status": {
+          "type": "string"
+         },
+         "updated_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "username": {
+          "type": "string"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -11163,12 +11098,60 @@
      "content": {
       "application/json": {
        "schema": {
-        "allOf": [
-         {
-          "$ref": "#/components/schemas/User"
+        "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes.",
+        "properties": {
+         "attributes": {
+          "additionalProperties": {},
+          "type": "object"
+         },
+         "created_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "email": {
+          "type": "string"
+         },
+         "email_verified": {
+          "type": "boolean"
+         },
+         "external_id": {
+          "type": "string"
+         },
+         "id": {
+          "format": "uuid",
+          "type": "string"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "last_login_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "managed_by": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "phone": {
+          "type": "string"
+         },
+         "phone_verified": {
+          "type": "boolean"
+         },
+         "status": {
+          "type": "string"
+         },
+         "updated_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "username": {
+          "type": "string"
          }
-        ],
-        "description": "JSON Merge Patch (RFC 7396): fields that are absent stay as they are, null removes."
+        },
+        "type": "object"
        }
       }
      },
@@ -11492,9 +11475,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "password"
-        ],
         "type": "object"
        }
       }
@@ -11768,11 +11748,6 @@
           "type": "array"
          }
         },
-        "required": [
-         "name",
-         "scopes",
-         "days"
-        ],
         "type": "object"
        }
       }
@@ -11920,7 +11895,21 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/WebhookChange"
+        "properties": {
+         "enabled": {
+          "type": "boolean"
+         },
+         "events": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "url": {
+          "type": "string"
+         }
+        },
+        "type": "object"
        }
       }
      },
@@ -12041,11 +12030,6 @@
           "type": "string"
          }
         },
-        "required": [
-         "url",
-         "events",
-         "enabled"
-        ],
         "type": "object"
        }
       }

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bloopdex/aegis/internal/authz"
+	"github.com/bloopdex/aegis/internal/db"
 	"github.com/google/uuid"
 )
 
@@ -33,7 +34,8 @@ func (f *fix) service(sp *space, app string, scopes ...string) string {
 func tuple(obj, rel, sub string) m {
 	ot, oi, _ := strings.Cut(obj, ":")
 	st, si, _ := strings.Cut(sub, ":")
-	return m{"object": m{"type": ot, "id": oi}, "relation": rel, "subject": m{"type": st, "id": si}}
+	si, rs, _ := strings.Cut(si, "#")
+	return m{"object": m{"type": ot, "id": oi}, "relation": rel, "subject": m{"type": st, "id": si, "relation": rs}}
 }
 
 func q(who, action, typ, id string) m {
@@ -247,4 +249,27 @@ func TestPolicyLifecycle(t *testing.T) {
 	dev := f.person(sp, "dev")
 	f.assign(sp, dev, "app_admin", authz.Ref{Type: "application", ID: sp.app.ID.String()})
 	f.no(sp, f.login(sp, dev, 2), "PATCH", "/api/v1/applications/docs", m{"settings": m{"four_eyes": false}}, 403, "")
+}
+
+func TestGraph(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	g := f.ok(sp, sp.ownerSID, "POST", "/api/v1/groups", m{"name": "writers"}).str("id")
+	f.ok(sp, sp.ownerSID, "PUT", "/api/v1/groups/"+g+"/members/user/"+sp.user.ID.String(), m{})
+	svc := f.service(sp, "docs", "authz.write")
+	f.ok(sp, svc, "POST", "/api/v1/applications/docs/relations", m{"add": []any{tuple("docs.document:1", "viewer", "group:"+g+"#member"), tuple("docs.document:1", "viewer", "user:"+sp.owner.ID.String())}})
+	a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/graph?type=docs.document&id=1", nil)
+	if len(a.body["edges"].([]any)) != 3 || a.body["complete"] != true || a.body["names"].(m)[g] != "writers" || a.body["names"].(m)[sp.user.ID.String()] != "ulf" {
+		t.Error(a.raw)
+	}
+	f.in(sp, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `INSERT INTO tuples (tenant_id, object_type, object_id, relation, subject_type, subject_id, subject_rel) SELECT $1, 'docs.document', '2', 'viewer', 'user', gen_random_uuid()::text, '' FROM generate_series(1, 501)`, tx.Tenant)
+		return err
+	})
+	if a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/graph?type=docs.document&id=2", nil); len(a.body["edges"].([]any)) != 500 || a.body["complete"] != false {
+		t.Error("a part of the graph passes for the whole:", a.raw)
+	}
+	if a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/graph?type=user&id="+sp.user.ID.String()+"&up=true", nil); !strings.Contains(a.raw, "docs.document") {
+		t.Error(a.raw)
+	}
 }
