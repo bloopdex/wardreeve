@@ -17,5 +17,5 @@ for _ in $(seq 120); do
 done
 curl -skf "$base/api/runner/available" > /dev/null || { docker logs --tail 80 suite; exit 1; }
 mkdir -p .dev
-WARDREEVE_TEST_CONFORMANCE=$base go test ./cmd/wardreeve -run TestConformance -v -timeout 70m > .dev/conformance.log 2>&1 || { tail -80 .dev/conformance.log; exit 1; }
+WARDREEVE_TEST_CONFORMANCE=$base go test -count=1 ./cmd/wardreeve -run TestConformance -v -timeout 70m > .dev/conformance.log 2>&1 || { tail -80 .dev/conformance.log; exit 1; }
 grep "PASSED:" .dev/conformance.log

@@ -52,7 +52,7 @@ An [agent](deployment/README.md#the-agent) beside the application answers withou
 - Decisions were recorded as in the default settings. The limit of requests per address was off.
 
 ```sh
-WARDREEVE_TEST_LOAD=1 go test ./cmd/wardreeve -run 'TestLoad$' -v -timeout 30m
+WARDREEVE_TEST_LOAD=1 go test -count=1 ./cmd/wardreeve -run 'TestLoad$' -v -timeout 30m
 ```
 
 ## What this run found
