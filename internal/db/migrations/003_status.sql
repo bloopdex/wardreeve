@@ -18,6 +18,7 @@ CREATE TABLE marks (
   data      jsonb NOT NULL DEFAULT '{}',
   PRIMARY KEY (tenant_id, name)
 );
+DROP INDEX decision_log_at_idx; -- every question names the tenant
 CREATE INDEX ON decision_log (tenant_id, at);
 DO $$
 DECLARE t text;

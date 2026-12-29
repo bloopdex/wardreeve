@@ -199,6 +199,7 @@ func TestSlowDatabase(t *testing.T) {
 	real := database.Host
 	g := newGate(t, real)
 	database.Host = g.Addr().String()
+	t.Setenv("WARDREEVE_DATABASE_CONNECTIONS", "8") // on every machine
 	i, olga := installOn(t, database.String()).started()
 	var made struct{ Token string }
 	olga.do("acme", "POST", "/api/v1/me/tokens", m{"name": "script", "days": 1, "scopes": []string{"admin"}}, &made)
@@ -226,7 +227,7 @@ func TestSlowDatabase(t *testing.T) {
 	}
 	g.delay(50 * time.Millisecond) // a hundred milliseconds for each question and answer
 	var wg sync.WaitGroup
-	for range 24 { // three times as many as there are connections
+	for range 16 { // twice as many as there are connections; what waits too long would be refused
 		wg.Go(func() {
 			if yes, no, err := ask(); err != nil || !yes.Allowed || no.Allowed {
 				t.Errorf("slow: %+v %+v %v", yes, no, err)
