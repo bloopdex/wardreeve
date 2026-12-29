@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [1.0.0-beta.2] - unreleased
+## [1.0.0-beta.2] - 2026-12-29
 
 **The product is now called Wardreeve.** It was Aegis, a name that many security products have ([why](docs/project/renaming-decision.md)). Your data,
 accounts, sessions and policies stay as they are; settings, programs and packages have new names.
