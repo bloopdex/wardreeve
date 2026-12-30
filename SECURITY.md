@@ -24,5 +24,7 @@ done, with evidence:
   whether a test notices ([testing](docs/testing.md));
 - scans for known vulnerabilities in every build.
 
+What happens with a report, step by step: [incident response](docs/security/incident-response.md).
+
 The security architecture is in [docs/security/README.md](docs/security/README.md), and what the product does not
 protect against in [docs/limitations.md](docs/limitations.md).

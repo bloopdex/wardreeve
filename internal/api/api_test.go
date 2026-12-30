@@ -183,6 +183,8 @@ func (f *fix) sample(rt *Route) any {
 		return m{"client_name": "x", "redirect_uris": []string{"https://x.test/cb"}}
 	case strings.Contains(p, "/roles/"):
 		return m{"description": "", "permissions": []string{"group:read"}, "includes": []string{}, "settings": m{}}
+	case strings.HasSuffix(p, "/limits"):
+		return m{"users": 1}
 	case strings.HasSuffix(p, "/status"):
 		return m{"status": "suspended"}
 	case strings.Contains(p, "/webhooks/"):

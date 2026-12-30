@@ -13,7 +13,9 @@ sql() { docker compose exec -T db psql -U postgres -d wardreeve -qAt -v ON_ERROR
 for role in wardreeve_runtime aegis_runtime; do
   [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname = '$role'")" = 1 ] || sql "SET ROLE wardreeve_owner; CREATE ROLE $role NOLOGIN" # so that the owner may grant it
 done
-docker compose exec -T db pg_restore -U postgres -d wardreeve --exit-on-error --single-transaction < "$file"
+contents() { docker compose run --rm -T --no-deps wardreeve backup --open < "$file"; }
+contents > /dev/null # reads all of it first: a file that was cut or altered stops here
+contents | docker compose exec -T db pg_restore -U postgres -d wardreeve --exit-on-error --single-transaction
 sql ANALYZE
 docker compose run --rm wardreeve migrate
 docker compose run --rm wardreeve restored

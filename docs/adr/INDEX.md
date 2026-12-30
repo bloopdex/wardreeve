@@ -36,7 +36,13 @@ rewritten when things change: a later one supersedes or amends them, and the ear
 | [027](027-new-name-and-old-identifiers.md) | A new name, and what keeps the old one | Accepted |
 | [028](028-react-console.md) | The console is written in React and TypeScript | Accepted |
 | [029](029-moving-database.md) | The server follows its database to another machine by itself | Accepted |
-| [030](030-backup-command.md) | Backup and restore are commands | Accepted |
+| [030](030-backup-command.md) | Backup and restore are commands | Accepted, amended by 034 |
+| [031](031-account-scope-and-way-back.md) | Applications send people to Wardreeve's pages and get them back | Accepted |
+| [032](032-room-for-every-tenant.md) | One tenant cannot take the room of the others | Accepted |
+| [033](033-ends-reach-everybody.md) | The end of a session reaches everybody who relied on it | Accepted |
+| [034](034-backups-that-nobody-can-read.md) | Backups are encrypted, and a restore ends what might have been withdrawn | Accepted |
+| [035](035-what-was-examined-and-left-out.md) | What was examined and left out | Accepted |
+| [036](036-libraries-in-registries.md) | Libraries reach the registries from a release | Accepted |
 
 The records of Phase 0 (001 to 015) use other headings: *Problem* and *Context* hold the context and requirements,
 *Options* the alternatives, *Why* and *Assessment* the criteria and evidence, *Proposed direction* the decision,

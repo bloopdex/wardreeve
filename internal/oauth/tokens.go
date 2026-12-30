@@ -15,6 +15,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 )
 
@@ -94,7 +95,7 @@ const grantColumns = `g.id, g.client_id, g.user_id, g.session_id, g.scopes, g.au
 // and its session still runs unless it is an offline grant.
 const validGrant = `g.revoked_at IS NULL AND g.expires_at > now() AND EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = g.tenant_id AND u.id = g.user_id AND u.status = 'active')
 	AND EXISTS (SELECT 1 FROM clients c WHERE c.tenant_id = g.tenant_id AND c.id = g.client_id AND c.enabled)
-	AND (g.offline OR g.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.tenant_id = g.tenant_id AND s.id = g.session_id AND s.revoked_at IS NULL AND s.expires_at > now()))`
+	AND (g.offline OR g.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.tenant_id = g.tenant_id AND s.id = g.session_id AND s.revoked_at IS NULL AND ` + session.Running + `))`
 
 func getGrant(ctx context.Context, tx *db.Tx, id uuid.UUID) (grant, error) {
 	g, err := db.One[grant](ctx, tx, `SELECT `+grantColumns+` FROM grants g WHERE g.tenant_id = $1 AND g.id = $2 AND `+validGrant, tx.Tenant, id)

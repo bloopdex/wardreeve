@@ -150,7 +150,7 @@ These are **starting targets**, not measurements. Reference deployment (RD): two
 
 ## State
 
-As of 1.0.0-beta.2. *Met* means that the acceptance above is checked by the named test in the pipeline.
+As of 1.0.0-beta.3. *Met* means that the acceptance above is checked by the named test in the pipeline.
 
 | ID | State | Test |
 |---|---|---|
@@ -230,7 +230,7 @@ As of 1.0.0-beta.2. *Met* means that the acceptance above is checked by the name
 | FD-01, FD-02 | Met; see the limits in [compatibility](compatibility.md) | `TestSAML`, `TestUpstreamRefuses`, `TestLDAP` |
 | OP-01, OP-02 | Met; the time of a restore was not measured | `scripts/compose-test.sh` |
 | OP-03 | Met | `TestRouting`, `TestCallerAddress` |
-| OP-04 | Met; no OpenTelemetry | `TestLimitAndMetrics`, `TestSignInPages` |
+| OP-04 | Met; the caller's trace is in the logs, no OpenTelemetry export | `TestLimitAndMetrics`, `TestSignInPages`, `TestTrace` |
 | OP-05 | Met | `scripts/release-smoke.sh` |
 | NF-01 to NF-10, NF-13 | [Performance](performance.md) | `TestLoad` |
 | NF-11 | Met on one machine | `TestAgent` |

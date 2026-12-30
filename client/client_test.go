@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,5 +106,14 @@ func TestContract(t *testing.T) {
 	u, _ := url.Parse(address)
 	if q := u.Query(); u.Path != "/t/a/oauth/authorize" || q.Get("state") != l.State || q.Get("nonce") != l.Nonce || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == l.Verifier || q.Get("acr_values") != "aal2" || len(l.Verifier) < 43 {
 		t.Errorf("begin: %s %+v", address, l)
+	}
+	if address, _ = connect("https://id.example.com/t/a", "").Begin(client.LoginOptions{Create: true}); !strings.Contains(address, "prompt=create") {
+		t.Error(address)
+	}
+	if a := connect("https://id.example.com/t/a", "").SignOutURL("https://app.test/", "x.y"); !strings.Contains(a, "id_token_hint=x.y") {
+		t.Error(a)
+	}
+	if a := connect("https://id.example.com/t/a", "").AccountURL(); !strings.HasPrefix(a, "https://id.example.com/t/a/console/?from=") || !strings.HasSuffix(a, "#account/signin") {
+		t.Error(a)
 	}
 }

@@ -16,7 +16,9 @@ the parts mean exactly is in the [authorization model](README.md).
 
 Start with relationships and one or two roles. Add a policy when a rule depends on something that changes with the question.
 A `permit` lets people in **besides** relationships and roles; to restrict, write a `forbid`. This is the most common mistake: "permit when
-confidential and two factors" gives confidential documents to everybody with two factors.
+confidential and two factors" gives confidential documents to everybody with two factors. A `permit` that looks at nothing about the person is marked
+*for everybody* in the console and named by `wardreeve policy test`. If it is meant to change something only for people who have access anyway, such as an
+obligation, begin its condition with `context.sys.granted`.
 
 ## The files
 
@@ -87,6 +89,8 @@ version. Common reasons:
 ## What can go wrong
 
 - **A `permit` is wider than you think.** Ask *Who can?* in the explorer before you publish.
+- **A list shows more than people may open.** `list` cannot know the attributes of each object. Entries marked `conditional` depend on them: ask with `check` before
+  you show the content.
 - **The attribute is not sent.** Wardreeve decides about what your application says of an object; it does not read your database.
 - **A relationship outlives its object.** Remove it when you delete something: `forget` in the libraries.
 - **[Limits](README.md#limits).** Beyond them the answer is a refusal with `limit_exceeded`, never a shortened list that looks complete.

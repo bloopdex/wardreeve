@@ -73,8 +73,8 @@ func (s *Service) Invite(ctx context.Context, tx *db.Tx, site Site, user directo
 }
 
 // Recover sends a recovery link if login belongs to someone with a verified address. The caller
-// learns nothing about that.
-func (s *Service) Recover(ctx context.Context, t uuid.UUID, site Site, login string) error {
+// learns nothing about that. client is the application that the person was going to.
+func (s *Service) Recover(ctx context.Context, t uuid.UUID, site Site, login, client string) error {
 	if err := reserve(ctx, s.DB, t, "send:"+network(audit.IP(ctx)), 20); err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func (s *Service) Recover(ctx context.Context, t uuid.UUID, site Site, login str
 		if err != nil {
 			return err
 		}
-		token, err := Issue(ctx, tx, "recover", user.ID, struct{}{}, time.Hour)
+		token, err := Issue(ctx, tx, "recover", user.ID, origin{client}, time.Hour)
 		if err != nil {
 			return err
 		}
@@ -112,11 +112,25 @@ func (s *Service) VerifyEmail(ctx context.Context, tx *db.Tx, site Site, user di
 	return s.link(ctx, tx, site, *user.Email, "verify", token, user.Username, "24 hours")
 }
 
-type signup struct{ Username, Email, Name, Hash string }
+type signup struct{ Username, Email, Name, Hash, Client string }
+
+// origin remembers the application that somebody came from until they open the link.
+type origin struct{ Client string }
+
+// home is where people go on after a link: where the application begins a sign-in, or its home page.
+// Both were registered by an administrator. The link can be opened in another browser, so the
+// interrupted request itself is of no use there.
+func home(ctx context.Context, tx *db.Tx, client string) (string, error) {
+	to, err := db.Column[string](ctx, tx, `SELECT coalesce(nullif(settings->>'initiate_login_uri', ''), settings->>'client_uri', '') FROM clients WHERE tenant_id = $1 AND id = $2 AND enabled`, tx.Tenant, client)
+	if err != nil || len(to) == 0 {
+		return "", err
+	}
+	return to[0], nil
+}
 
 // SignUp registers a new person once they open the link sent to their address. The answer is the
 // same whether or not the address is known.
-func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, email, name, password string) error {
+func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, email, name, password, client string) error {
 	if _, err := directory.Key(username); err != nil {
 		return err
 	}
@@ -152,7 +166,7 @@ func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, 
 		} else if err != db.ErrNotFound {
 			return err
 		}
-		token, err := Issue(ctx, tx, "signup", uuid.Nil, signup{username, email, name, hash}, 24*time.Hour)
+		token, err := Issue(ctx, tx, "signup", uuid.Nil, signup{username, email, name, hash, client}, 24*time.Hour)
 		if err != nil {
 			return err
 		}
@@ -173,8 +187,8 @@ func PeekLink(ctx context.Context, tx *db.Tx, token string) (string, error) {
 	return p[0], nil
 }
 
-// OpenLink redeems a link. For an invitation or recovery it returns a flow to go on with; otherwise
-// a text that says what was done.
+// OpenLink redeems a link. For an invitation, recovery or registration it returns a flow to go on with,
+// and a text that says what was done, if anything was.
 func (s *Service) OpenLink(ctx context.Context, t uuid.UUID, token, device string) (flow, done string, err error) {
 	err = s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		k, err := Redeem(ctx, tx, token)
@@ -185,6 +199,13 @@ func (s *Service) OpenLink(ctx context.Context, t uuid.UUID, token, device strin
 		case "invite", "recover":
 			f := Flow{Kind: k.Purpose, User: *k.UserID, Fixed: true, Device: device}
 			f.add(1, "email")
+			var from origin
+			if err := json.Unmarshal(k.Data, &from); err != nil {
+				return err
+			}
+			if f.ReturnTo, err = home(ctx, tx, from.Client); err != nil {
+				return err
+			}
 			flow, err = s.Begin(ctx, tx, f)
 			return err
 		case "verify":
@@ -210,8 +231,16 @@ func (s *Service) OpenLink(ctx context.Context, t uuid.UUID, token, device strin
 			if err != nil {
 				return err
 			}
+			if err := StoreHash(ctx, tx, u.ID, d.Hash, false); err != nil {
+				return err
+			}
+			f := Flow{Kind: "login", Hint: u.Username, Device: device}
+			if f.ReturnTo, err = home(ctx, tx, d.Client); err != nil {
+				return err
+			}
 			done = "Your account is ready. You can sign in now."
-			return StoreHash(ctx, tx, u.ID, d.Hash, false)
+			flow, err = s.Begin(ctx, tx, f)
+			return err
 		}
 		return authz.Invalid{Msg: "This link cannot be used here."}
 	})

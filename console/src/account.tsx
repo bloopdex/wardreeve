@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { ask as passkey, reason } from '../../internal/web/static/passkey.js';
 import { api, at, base, can, get, me, p, readScope, refresh, scopeText, useData, wrong, type Paged } from './lib';
-import type { APIToken, AuditRow, Consented, Delegation, Link as Account, PasskeyStart, Provider, Request, Role, Session, TOTPStart, User } from './types';
+import type { APIToken, AuditRow, Consented, Delegation, Link as Account, Home, MyDelegations, PasskeyStart, Provider, Request, Role, Session, TOTPStart, User } from './types';
 import { Ago, Button, Empty, Facts, Head, Json, Load, More, Pages, Panel, Row, State, Table, Tabs, Tag, Tags, Wait, When, act, ask, askThen, attempt, reveal, stepUp, sure, sureThen, toast, type Col } from './ui';
 
 const keep = async (codes?: string[]) => { if (codes?.length) await reveal('Keep your recovery codes', 'Each of these codes signs you in once if you lose your device. Print them or keep them in a safe place.', codes); };
@@ -113,12 +113,12 @@ export const Requests = ({ list, actions, none }: { list: Request[]; actions: (r
   ['How long', r => r.minutes ? r.minutes + ' min' : '–'], ['Reason', r => r.reason], ['State', r => <><State of={r.state} />{r.state === 'pending' && ' ' + r.approvals + ' of ' + r.needed}</>],
   ['Until', r => <When at={r.expires_at} />], ['', r => <Row>{actions(r)}</Row>]]} />;
 
-export const Delegations = ({ list, end, mine }: { list: Delegation[]; end: (d: Delegation) => Promise<unknown>; mine: (d: Delegation) => boolean }) => <Table name="Delegations" rows={list} none="There are none." cols={[
-  ['From', d => <code>{d.delegator_id}</code>], ['To', d => d.delegatee_id ? <code>{d.delegatee_id}</code> : 'whoever holds the token'], ['Actions', d => <Tags of={d.actions} />], ['On', d => d.object_type + ':' + d.object_id], ['Until', d => <When at={d.expires_at} />],
+export const Delegations = ({ list, names, end, mine }: { list: Delegation[]; names?: Record<string, string>; end: (d: Delegation) => Promise<unknown>; mine: (d: Delegation) => boolean }) => <Table name="Delegations" rows={list} none="There are none." cols={[
+  ['From', d => names?.[d.delegator_id] ?? <code>{d.delegator_id}</code>], ['To', d => d.delegatee_id ? names?.[d.delegatee_id] ?? <code>{d.delegatee_id}</code> : 'whoever holds the token'], ['Actions', d => <Tags of={d.actions} />], ['On', d => d.object_type + ':' + d.object_id], ['Until', d => <When at={d.expires_at} />],
   ['', d => d.revoked_at ? <Tag>ended</Tag> : mine(d) && <Button tone="danger" onClick={() => act(() => end(d), 'The delegation has ended.')}>End</Button>]]} />;
 
 function Access() {
-  const q = useData(() => Promise.all([get<Paged<Role>>('me/roles'), get<Paged<Request>>('me/requests'), get<Paged<Delegation>>('me/delegations')]));
+  const q = useData(() => Promise.all([get<Paged<Role>>('me/roles'), get<Paged<Request>>('me/requests'), get<MyDelegations>('me/delegations')]));
   if (!q.data) return <Wait on={q} />;
   const [roles, requests, delegations] = q.data;
   const demand = (emergency: boolean) => askThen({
@@ -133,7 +133,7 @@ function Access() {
     const v = await ask({
       title: 'Let someone act for you', submit: 'Delegate', run: v => api('POST', 'me/delegations', v),
       text: 'They can use the part of your rights that you name, until it ends. Without a person you get a token that does the same for whoever holds it.',
-      form: [{ name: 'delegatee_id', label: 'Person (optional)', type: 'user' }, { name: 'actions', label: 'Actions', type: 'lines', required: true, placeholder: 'read' }, { name: 'object_type', label: 'Type of object', required: true, placeholder: 'docs.document' },
+      form: [{ name: 'delegatee', label: 'Person (optional)', help: 'Their username or confirmed address.' }, { name: 'actions', label: 'Actions', type: 'lines', required: true, placeholder: 'read' }, { name: 'object_type', label: 'Type of object', required: true, placeholder: 'docs.document' },
         { name: 'object_id', label: 'Its ID, or * for every one', required: true }, { name: 'expires_at', label: 'Until', type: 'when', required: true }, { name: 'redelegate', label: 'They may pass it on', type: 'check' }, { name: 'reason', label: 'Reason', max: 500 }],
     });
     if (v?.token) await reveal('The token', 'It is not shown again.', v.token);
@@ -146,7 +146,7 @@ function Access() {
       <Requests list={requests.items} none="You have not asked for anything." actions={r => ['pending', 'approved'].includes(r.state) && <Button onClick={() => act(() => api('POST', p`requests/${r.id}/end`))}>{r.state === 'pending' ? 'Withdraw' : 'Give back'}</Button>} />
     </Panel>
     <Panel title="Delegations" actions={<Button onClick={delegate}>Delegate</Button>}>
-      <Delegations list={delegations.items} end={d => api('DELETE', p`me/delegations/${d.id}`)} mine={d => d.delegator_id === me().user.id} />
+      <Delegations list={delegations.items} names={delegations.names} end={d => api('DELETE', p`me/delegations/${d.id}`)} mine={d => d.delegator_id === me().user.id} />
     </Panel>
   </>;
 }
@@ -190,8 +190,15 @@ const views: Record<string, [string, () => ReactNode]> = {
   account: ['Profile', () => <Profile />], signin: ['Sign-in', () => <SignIn />], sessions: ['Sessions', () => <MySessions />], access: ['Access', () => <Access />],
   applications: ['Applications', () => <Consents />], tokens: ['API tokens', () => <Tokens path="me/tokens" />], activity: ['Activity', () => <Events path="me/activity" />],
 };
+// An application can send people here (?from=its client ID); the tab remembers it, also over a new sign-in.
+const from = (() => { try { const id = new URLSearchParams(location.search).get('from'); if (id) sessionStorage.setItem('from', id); return sessionStorage.getItem('from'); } catch { return null; } })();
+function Back() {
+  const q = useData(async () => from ? await get<Home>(p`me/clients/${from}`).catch(() => null) : null);
+  return q.data?.client_uri ? <a className="button" href={q.data.client_uri}>Back to {q.data.name}</a> : null;
+}
+
 export function Account([part = 'account']: string[]) {
-  return <><Head title="My account" lead={'You are signed in as ' + me().user.username + '.'} />
+  return <><Head title="My account" lead={'You are signed in as ' + me().user.username + '.'}><Back /></Head>
     <Tabs now={part} list={Object.entries(views).map(([k, [name]]) => k === 'account' ? [name, k] : [name, 'account', k])} />
     {views[part]?.[1]() ?? <Empty>There is no such part.</Empty>}</>;
 }

@@ -1,6 +1,6 @@
 # ADR-030: Backup and restore are commands, and the owner of the tables may read all tenants
 
-- Status: **Accepted.**
+- Status: **Accepted.** Amended by [ADR-034](034-backups-that-nobody-can-read.md): the file is encrypted, and a restore ends more.
 - Date: 2026-12-29
 
 **Context.** Backup and restore were steps in a document, with three ways to get them wrong: roles missing on a new machine, no statistics afterwards, and tokens from before the backup that work again. And `pg_dump` stops at tables whose row-level security is forced, unless its role may pass it.

@@ -12,6 +12,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/oauth"
+	"github.com/bloopdex/wardreeve/internal/ops"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/bloopdex/wardreeve/internal/tenant"
@@ -77,6 +78,7 @@ type Status struct {
 	Revision   string        `json:"revision"` // of the authorization data
 	Jobs       *time.Time    `json:"jobs_at"`  // when the background work was last done
 	Backup     *Backup       `json:"backup"`   // the last one made with wardreeve backup
+	Restored   *Restored     `json:"restored"` // until somebody confirms that it was gone through
 	Queue      Queue         `json:"queue"`
 	Audit      AuditStatus   `json:"audit"`
 	Agents     []AgentStatus `json:"agents"`
@@ -93,6 +95,12 @@ type AuditPage struct {
 type Backup struct {
 	At    time.Time `json:"at"`
 	Bytes int64     `json:"bytes"`
+}
+
+// Restored says that this installation comes from a backup, and what that brought back.
+type Restored struct {
+	At time.Time `json:"at"`
+	ops.Comeback
 }
 
 type Queue struct {
@@ -252,6 +260,7 @@ func (c *Call) overview() (out Overview, err error) {
 	}
 	notices = append(notices, `SELECT 'agents_silent' AS kind, count(*)::int AS count FROM agents WHERE tenant_id = $1 AND seen_at < now() - interval '2 minutes'`,
 		`SELECT 'applications_without_policy', count(*)::int FROM applications a WHERE tenant_id = $1 AND active_version IS NULL AND EXISTS (SELECT FROM clients c WHERE c.tenant_id = a.tenant_id AND c.app_id = a.id AND c.settings->'scopes' ? 'authz.check')`,
+		`SELECT 'restored', count(*)::int FROM marks WHERE tenant_id = $1 AND name = 'restored'`,
 		`SELECT 'policies_in_review', count(*)::int FROM policy_versions WHERE tenant_id = $1 AND state = 'review'`,
 		`SELECT 'domains_unverified', count(*)::int FROM tenant_domains WHERE tenant_id = $1 AND verified_at IS NULL`)
 	out.Attention, err = db.All[Notice](c, c.Tx, `SELECT kind, count FROM (`+strings.Join(notices, " UNION ALL ")+`) x WHERE count > 0`, t)
@@ -270,7 +279,7 @@ func (c *Call) status() (out Status, err error) {
 	marks, err := db.All[struct {
 		Name string
 		At   time.Time
-		Data struct{ Bytes int64 }
+		Data json.RawMessage
 	}](c, c.Tx, `SELECT name, at, data FROM marks WHERE tenant_id = $1`, t)
 	if err != nil {
 		return out, err
@@ -280,7 +289,15 @@ func (c *Call) status() (out Status, err error) {
 		case "jobs":
 			out.Jobs = &m.At
 		case "backup":
-			out.Backup = &Backup{m.At, m.Data.Bytes}
+			var d struct{ Bytes int64 }
+			err = json.Unmarshal(m.Data, &d)
+			out.Backup = &Backup{m.At, d.Bytes}
+		case "restored":
+			out.Restored = &Restored{At: m.At}
+			err = json.Unmarshal(m.Data, &out.Restored.Comeback)
+		}
+		if err != nil {
+			return out, err
 		}
 	}
 	if out.Queue, err = db.One[Queue](c, c.Tx, `SELECT count(*) FILTER (WHERE done_at IS NULL)::int AS waiting, count(*) FILTER (WHERE done_at IS NULL AND attempts > 1)::int AS failing,
@@ -345,6 +362,16 @@ func (s *Server) insight() []Route {
 		route("GET", "/api/v1/status", "tenant:read", "Background work, deliveries, audit seals and agents; for the platform's administrators the server too", func(c *Call, _ none) (Status, error) {
 			return c.status()
 		}),
+		route("DELETE", "/api/v1/status/restored", "tenant:settings.write", "Confirm that what a restored backup brought back was gone through", func(c *Call, _ none) (none, error) {
+			n, err := c.Tx.Exec(c, `DELETE FROM marks WHERE tenant_id = $1 AND name = 'restored'`, c.Tx.Tenant)
+			if err != nil {
+				return none{}, err
+			}
+			if n.RowsAffected() == 0 {
+				return none{}, db.ErrNotFound
+			}
+			return none{}, audit.Record(c, c.Tx, audit.Event{Type: "tenant.restore_checked", Target: c.tenant().String()})
+		}, fresh),
 		route("GET", "/api/v1/sessions", "tenant:users.read", "Everybody's current sessions, those used last first", func(c *Call, in struct {
 			After string `query:"after"`
 			Limit int    `query:"limit"`

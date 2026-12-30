@@ -93,7 +93,7 @@ answers. [What it guarantees and how to run it](agent.md).
 
 ## The SAML bridge
 
-`wardreeve-saml` stands between SAML and Wardreeve, in both directions. Run one instance, behind TLS, on its own host name. If you
+`wardreeve-saml` stands between SAML and Wardreeve, in both directions. Run it behind TLS, on its own host name. If you
 have no SAML, you do not need it.
 
 ```sh
@@ -119,6 +119,12 @@ wardreeve-saml serve config.json
   }
 }
 ```
+
+**Say where it remembers used assertions**, if people come from a SAML provider. An assertion is accepted once; without a place that outlasts
+the program, a restart forgets which ones were used, and a stolen one works again until it expires, a few minutes. `"store_file": "store"` names a
+file with the address of a small PostgreSQL database of its own (`postgres://saml:…@db/saml`); the bridge makes its table there itself. All instances that
+share the database can stand behind one load balancer. Codes are stored as hashes, what belongs to them is encrypted with the bridge's secret, and if the database
+does not answer, nobody signs in through SAML: the bridge never falls back to its memory. Without `store_file`, run one instance.
 
 **People from a SAML provider:** give the provider `https://saml.example.com/idp/corp/metadata`; put its metadata into the file; in the
 console add an *OpenID Connect* connection with the issuer `https://saml.example.com/idp/corp` and the client ID and secret above.

@@ -77,8 +77,9 @@ type Call struct {
 	Tx     *db.Tx
 	Site   oauth.Site
 	Caller Caller
-	App    authz.App       // of a path with {app}
-	Group  directory.Group // of a path with {group}
+	App    authz.App          // of a path with {app}
+	Group  directory.Group    // of a path with {group}
+	people map[string]subject // by the tokens of questions
 	r      *http.Request
 }
 
@@ -90,6 +91,7 @@ type Caller struct {
 	Scopes []string
 	Auth   authz.Session
 	Sess   *session.Session // of a browser
+	From   uuid.UUID        // the session that an access token came from, if any
 	Token  bool             // an API token
 }
 
@@ -168,6 +170,7 @@ func problemOf(err error) Problem {
 	var inv authz.Invalid
 	var rej authz.Rejected
 	var sod authz.ErrConflict
+	var full db.Full
 	var wait authn.ErrThrottled
 	var oe *oauth.Error
 	switch {
@@ -181,6 +184,8 @@ func problemOf(err error) Problem {
 		p = problem(422, "policy_rejected", err.Error())
 		p.Findings = rej
 		return p
+	case errors.As(err, &full):
+		return problem(409, "limit_reached", full.Error()+".")
 	case errors.As(err, &sod):
 		return problem(409, "separation_of_duties", err.Error())
 	case errors.As(err, &inv):
@@ -283,6 +288,7 @@ func (s *Server) caller(ctx context.Context, tx *db.Tx, r *http.Request, site oa
 		return Caller{}, err
 	}
 	out := Caller{User: user, Client: c.Client, App: cl.AppSlug, Scopes: strings.Fields(c.Scope), Auth: authz.Session{Client: c.Client}}
+	out.From, _ = uuid.Parse(c.Session) // absent for clients and offline grants
 	if c.AuthTime > 0 {
 		out.Auth = authz.Session{AAL: c.AAL(), AMR: c.AMR, AuthAt: time.Unix(c.AuthTime, 0), Client: c.Client, Present: true}
 	}
@@ -636,12 +642,17 @@ type Merge[T any] struct{ raw json.RawMessage }
 func (m *Merge[T]) UnmarshalJSON(b []byte) error { m.raw = slices.Clone(b); return nil }
 func (Merge[T]) of() reflect.Type                { return reflect.TypeFor[T]() }
 
-// has reports whether the patch names a field.
+// has reports whether the patch names a field, in any spelling that Into takes for it:
+// encoding/json does not mind upper and lower case.
 func (m Merge[T]) has(field string) bool {
 	var f map[string]json.RawMessage
 	json.Unmarshal(m.raw, &f)
-	_, ok := f[field]
-	return ok
+	for k := range f {
+		if strings.EqualFold(k, field) {
+			return true
+		}
+	}
+	return false
 }
 
 // Into applies the patch to a value.

@@ -812,6 +812,9 @@
      "issuer": {
       "type": "string"
      },
+     "limits": {
+      "$ref": "#/components/schemas/Limits"
+     },
      "link": {
       "type": "string"
      },
@@ -834,6 +837,7 @@
      "name",
      "status",
      "settings",
+     "limits",
      "created_at",
      "issuer"
     ],
@@ -1470,6 +1474,20 @@
     ],
     "type": "object"
    },
+   "Home": {
+    "properties": {
+     "client_uri": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
    "Identity": {
     "properties": {
      "attributes": {
@@ -1657,6 +1675,23 @@
      "bind_dn",
      "base_dn"
     ],
+    "type": "object"
+   },
+   "Limits": {
+    "properties": {
+     "applications": {
+      "type": "integer"
+     },
+     "relationships": {
+      "type": "integer"
+     },
+     "requests_per_minute": {
+      "type": "integer"
+     },
+     "users": {
+      "type": "integer"
+     }
+    },
     "type": "object"
    },
    "Link": {
@@ -1886,6 +1921,27 @@
     },
     "required": [
      "items"
+    ],
+    "type": "object"
+   },
+   "MyDelegations": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Delegation"
+      },
+      "type": "array"
+     },
+     "names": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object"
+     }
+    },
+    "required": [
+     "items",
+     "names"
     ],
     "type": "object"
    },
@@ -2316,7 +2372,7 @@
       "type": "string"
      },
      "id": {
-      "contentEncoding": "base64",
+      "description": "base64url",
       "type": "string"
      },
      "last_used_at": {
@@ -2481,6 +2537,9 @@
      },
      "effect": {
       "type": "string"
+     },
+     "everybody": {
+      "type": "boolean"
      },
      "id": {
       "type": "string"
@@ -2718,6 +2777,9 @@
      "client_secret_expires_at": {
       "type": "integer"
      },
+     "client_uri": {
+      "type": "string"
+     },
      "frontchannel_logout_uri": {
       "type": "string"
      },
@@ -2728,6 +2790,9 @@
       "type": "array"
      },
      "id_token_signed_response_alg": {
+      "type": "string"
+     },
+     "initiate_login_uri": {
       "type": "string"
      },
      "jwks": {
@@ -2959,6 +3024,51 @@
     "required": [
      "type",
      "id"
+    ],
+    "type": "object"
+   },
+   "Restored": {
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "codes": {
+      "type": "integer"
+     },
+     "invited": {
+      "type": "integer"
+     },
+     "roles": {
+      "type": "integer"
+     },
+     "secrets": {
+      "type": "integer"
+     },
+     "suspended": {
+      "type": "integer"
+     },
+     "tokens": {
+      "type": "integer"
+     },
+     "until": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "voided": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "at",
+     "until",
+     "voided",
+     "tokens",
+     "codes",
+     "secrets",
+     "suspended",
+     "invited",
+     "roles"
     ],
     "type": "object"
    },
@@ -3440,6 +3550,9 @@
      "client_name": {
       "type": "string"
      },
+     "client_uri": {
+      "type": "string"
+     },
      "frontchannel_logout_uri": {
       "type": "string"
      },
@@ -3450,6 +3563,9 @@
       "type": "array"
      },
      "id_token_signed_response_alg": {
+      "type": "string"
+     },
+     "initiate_login_uri": {
       "type": "string"
      },
      "jwks": {
@@ -3709,6 +3825,16 @@
      "queue": {
       "$ref": "#/components/schemas/Queue"
      },
+     "restored": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Restored"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "revision": {
       "type": "string"
      },
@@ -3722,6 +3848,7 @@
      "revision",
      "jobs_at",
      "backup",
+     "restored",
      "queue",
      "audit",
      "agents",
@@ -3834,6 +3961,9 @@
       "format": "uuid",
       "type": "string"
      },
+     "limits": {
+      "$ref": "#/components/schemas/Limits"
+     },
      "name": {
       "type": "string"
      },
@@ -3853,6 +3983,7 @@
      "name",
      "status",
      "settings",
+     "limits",
      "created_at"
     ],
     "type": "object"
@@ -3905,7 +4036,7 @@
        "color": {
         "type": "string"
        },
-       "logo_url": {
+       "logo": {
         "type": "string"
        },
        "support": {
@@ -5257,6 +5388,14 @@
       "schema": {
        "type": "string"
       }
+     },
+     {
+      "in": "query",
+      "name": "sessions",
+      "required": false,
+      "schema": {
+       "type": "boolean"
+      }
      }
     ],
     "responses": {
@@ -5384,6 +5523,9 @@
          "client_name": {
           "type": "string"
          },
+         "client_uri": {
+          "type": "string"
+         },
          "frontchannel_logout_uri": {
           "type": "string"
          },
@@ -5394,6 +5536,9 @@
           "type": "array"
          },
          "id_token_signed_response_alg": {
+          "type": "string"
+         },
+         "initiate_login_uri": {
           "type": "string"
          },
          "jwks": {
@@ -6123,6 +6268,9 @@
          "client_name": {
           "type": "string"
          },
+         "client_uri": {
+          "type": "string"
+         },
          "frontchannel_logout_uri": {
           "type": "string"
          },
@@ -6133,6 +6281,9 @@
           "type": "array"
          },
          "id_token_signed_response_alg": {
+          "type": "string"
+         },
+         "initiate_login_uri": {
           "type": "string"
          },
          "jwks": {
@@ -9272,7 +9423,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -9326,7 +9477,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -9386,7 +9537,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -9394,6 +9545,57 @@
      }
     ],
     "summary": "What happened to your account",
+    "tags": [
+     "me"
+    ]
+   }
+  },
+  "/api/v1/me/clients/{client}": {
+   "get": {
+    "operationId": "get_me_clients_client",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "client",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Home"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Name and home page of an application, to lead back to it",
     "tags": [
      "me"
     ]
@@ -9463,7 +9665,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -9528,7 +9730,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/DelegationPage"
+         "$ref": "#/components/schemas/MyDelegations"
         }
        }
       },
@@ -9548,7 +9750,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -9575,6 +9777,9 @@
          },
          "created_at": {
           "format": "date-time",
+          "type": "string"
+         },
+         "delegatee": {
           "type": "string"
          },
          "delegatee_id": {
@@ -9694,7 +9899,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -10278,7 +10483,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -10317,7 +10522,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -10362,7 +10567,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -11837,6 +12042,41 @@
     "x-permission": "tenant:read"
    }
   },
+  "/api/v1/status/restored": {
+   "delete": {
+    "operationId": "delete_status_restored",
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Confirm that what a restored backup brought back was gone through",
+    "tags": [
+     "status"
+    ],
+    "x-permission": "tenant:settings.write"
+   }
+  },
   "/api/v1/tenant": {
    "get": {
     "operationId": "get_tenant",
@@ -11932,6 +12172,90 @@
      }
     ],
     "summary": "Change name and settings",
+    "tags": [
+     "tenant"
+    ],
+    "x-permission": "tenant:settings.write"
+   }
+  },
+  "/api/v1/tenant/logo": {
+   "delete": {
+    "operationId": "delete_tenant_logo",
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Remove the logo",
+    "tags": [
+     "tenant"
+    ],
+    "x-permission": "tenant:settings.write"
+   },
+   "put": {
+    "operationId": "put_tenant_logo",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "image": {
+          "contentEncoding": "base64",
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Upload the logo of the sign-in pages: a PNG or JPEG picture in base64",
     "tags": [
      "tenant"
     ],
@@ -12046,6 +12370,76 @@
      }
     ],
     "summary": "Create a tenant and invite its owner",
+    "tags": [
+     "tenants"
+    ],
+    "x-permission": "tenant:settings.write"
+   }
+  },
+  "/api/v1/tenants/{id}/limits": {
+   "put": {
+    "operationId": "put_tenants_id_limits",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "applications": {
+          "type": "integer"
+         },
+         "relationships": {
+          "type": "integer"
+         },
+         "requests_per_minute": {
+          "type": "integer"
+         },
+         "users": {
+          "type": "integer"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Limit what a tenant may use; 0 or absent means no limit",
     "tags": [
      "tenants"
     ],

@@ -32,7 +32,10 @@ const Columns = `s.id, s.user_id, s.amr, s.aal, s.risk, s.auth_time, s.created_a
 // Valid is the condition under which a session counts. Every reader uses it.
 const Valid = current + ` AND u.status = 'active'`
 
-const current = `s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(secs => s.idle_seconds)`
+const current = `s.revoked_at IS NULL AND ` + Running
+
+// Running is the part of Valid that time decides.
+const Running = `s.expires_at > now() AND s.last_seen_at > now() - make_interval(secs => s.idle_seconds)`
 
 // Count is the number of current sessions, as SQL. It asks for no users: suspending somebody ends theirs.
 const Count = `(SELECT count(*) FROM sessions s WHERE s.tenant_id = $1 AND ` + current + `)`
@@ -76,9 +79,24 @@ func Get(ctx context.Context, tx *db.Tx, token string) (Session, error) {
 	s, err := db.One[Session](ctx, tx, `SELECT `+Columns+` FROM sessions s JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
 		WHERE s.tenant_id = $1 AND s.hash = $2 AND `+Valid, tx.Tenant, secret.Hash(token))
 	if err == nil && time.Since(s.LastSeenAt) > time.Minute {
-		_, err = tx.Exec(ctx, `UPDATE sessions SET last_seen_at = now() WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL`, tx.Tenant, s.ID)
+		err = Seen(ctx, tx, s.ID)
 	}
 	return s, err
+}
+
+// Seen moves the idle limit. Applications count too: each refresh of their tokens is a sign that the person is there.
+func Seen(ctx context.Context, tx *db.Tx, id uuid.UUID) error {
+	_, err := tx.Exec(ctx, `UPDATE sessions SET last_seen_at = now() WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL AND last_seen_at < now() - interval '1 minute'`, tx.Tenant, id)
+	return err
+}
+
+// EndOver ends up to 200 sessions whose time is over, so that applications hear of it, and returns how many it was.
+func EndOver(ctx context.Context, tx *db.Tx) (int, error) {
+	ids, err := db.Column[uuid.UUID](ctx, tx, `SELECT s.id FROM sessions s WHERE s.tenant_id = $1 AND s.revoked_at IS NULL AND NOT (`+Running+`) LIMIT 200`, tx.Tenant)
+	if err != nil {
+		return 0, err
+	}
+	return len(ids), End(ctx, tx, "time", ids...)
 }
 
 // List returns a user's current sessions.
@@ -93,14 +111,23 @@ func End(ctx context.Context, tx *db.Tx, why string, ids ...uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil
 	}
+	if err := tx.BumpRevision(ctx); err != nil { // first, like everybody who takes the tenant's row
+		return err
+	}
 	ended, err := db.All[struct{ ID, UserID uuid.UUID }](ctx, tx, `UPDATE sessions SET revoked_at = now() WHERE tenant_id = $1 AND id = ANY($2) AND revoked_at IS NULL RETURNING id, user_id`, tx.Tenant, ids)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO outbox (tenant_id, kind, target, payload)
-		SELECT DISTINCT g.tenant_id, 'logout', g.client_id, jsonb_build_object('sub', g.user_id, 'sid', g.session_id, 'iss', g.data->>'iss')
-		FROM grants g JOIN clients c ON c.tenant_id = g.tenant_id AND c.id = g.client_id
-		WHERE g.tenant_id = $1 AND g.session_id = ANY($2) AND coalesce(c.settings->>'backchannel_logout_uri', '') <> ''`, tx.Tenant, ids); err != nil {
+	gone := make([]uuid.UUID, len(ended))
+	for i, s := range ended {
+		gone[i] = s.ID
+	}
+	if len(gone) > 0 { // agents stop believing the access tokens of these
+		if err := tx.Change(ctx, "sessions-", map[string]any{"ids": gone, "at": time.Now()}); err != nil {
+			return err
+		}
+	}
+	if err := Tell(ctx, tx, ids); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND session_id = ANY($2) AND NOT offline AND revoked_at IS NULL`, tx.Tenant, ids); err != nil {
@@ -112,6 +139,15 @@ func End(ctx context.Context, tx *db.Tx, why string, ids ...uuid.UUID) error {
 		}
 	}
 	return nil
+}
+
+// Tell queues a back-channel sign-out message for every application that took part in the sessions and wants one.
+func Tell(ctx context.Context, tx *db.Tx, ids []uuid.UUID) error {
+	_, err := tx.Exec(ctx, `INSERT INTO outbox (tenant_id, kind, target, payload)
+		SELECT DISTINCT g.tenant_id, 'logout', g.client_id, jsonb_build_object('sub', g.user_id, 'sid', g.session_id, 'iss', g.data->>'iss')
+		FROM grants g JOIN clients c ON c.tenant_id = g.tenant_id AND c.id = g.client_id
+		WHERE g.tenant_id = $1 AND g.session_id = ANY($2) AND coalesce(c.settings->>'backchannel_logout_uri', '') <> ''`, tx.Tenant, ids)
+	return err
 }
 
 // EndUser ends all sessions of a user except keep, and with everything also offline grants and

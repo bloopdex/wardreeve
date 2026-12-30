@@ -1,9 +1,12 @@
 package authn
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -300,6 +303,33 @@ func TestPasswordSignIn(t *testing.T) {
 	}
 }
 
+// With a directory, how long a refusal takes does not tell whether the account is here, there or nowhere.
+func TestRefusalsTakeEquallyLong(t *testing.T) {
+	f := setup(t, nil)
+	f.user("ana", goodPassword)
+	f.Outside = func(context.Context, uuid.UUID, string, string) (*Proven, error) {
+		time.Sleep(300 * time.Millisecond)
+		return nil, nil
+	}
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `INSERT INTO connections (tenant_id, slug, kind, name, settings) VALUES ($1, 'corp', 'ldap', 'Corp', '{}')`, tx.Tenant)
+		return err
+	})
+	tok, seconds := f.begin(Flow{}), []float64{}
+	for _, name := range []string{"ana", "nobody"} {
+		start := time.Now()
+		if err := f.Password(f.ctx, f.t, tok, name, "wrong"); err != ErrWrong {
+			t.Fatal(err)
+		}
+		seconds = append(seconds, time.Since(start).Seconds())
+	}
+	for _, s := range seconds {
+		if part := s - math.Floor(s); s < 1 || part > 0.15 {
+			t.Error("refusals come at", seconds, "seconds")
+		}
+	}
+}
+
 func TestOneFlowOneSession(t *testing.T) {
 	f := setup(t, nil)
 	f.user("ana", goodPassword)
@@ -503,11 +533,11 @@ func TestRecovery(t *testing.T) {
 	f.ok(err)
 
 	before := len(f.inbox())
-	f.ok(f.Recover(f.ctx, f.t, f.site, "nobody@example.com"))
+	f.ok(f.Recover(f.ctx, f.t, f.site, "nobody@example.com", ""))
 	if len(f.inbox()) != before {
 		t.Fatal("mail to an unknown address")
 	}
-	f.ok(f.Recover(f.ctx, f.t, f.site, "ana@example.com"))
+	f.ok(f.Recover(f.ctx, f.t, f.site, "ana@example.com", ""))
 	link := f.lastLink()
 	flow, _, err := f.OpenLink(f.ctx, f.t, link, "")
 	f.ok(err)
@@ -548,7 +578,7 @@ func TestRecovery(t *testing.T) {
 func TestLinksWorkOnceInParallel(t *testing.T) {
 	f := setup(t, nil)
 	f.user("ana", goodPassword)
-	f.ok(f.Recover(f.ctx, f.t, f.site, "ana"))
+	f.ok(f.Recover(f.ctx, f.t, f.site, "ana", ""))
 	link := f.lastLink()
 	var n atomic.Int64
 	var wg sync.WaitGroup
@@ -586,15 +616,14 @@ func TestInviteAndSignUp(t *testing.T) {
 	if u.Status != "active" || !u.EmailVerified {
 		t.Fatalf("%+v", u)
 	}
-	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed", "zed@example.com", "Zed", goodPassword))
-	_, done, err := f.OpenLink(f.ctx, f.t, f.lastLink(), "")
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed", "zed@example.com", "Zed", goodPassword, ""))
+	tok, done, err := f.OpenLink(f.ctx, f.t, f.lastLink(), "")
 	if err != nil || done == "" {
 		t.Fatal(err)
 	}
-	tok := f.begin(Flow{})
-	f.ok(f.Password(f.ctx, f.t, tok, "zed", goodPassword))
+	f.ok(f.Password(f.ctx, f.t, tok, "zed", goodPassword)) // the link has begun a sign-in, and still asks for the password
 	// A known address gives the same answer and tells only its owner.
-	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed2", "new@example.com", "", goodPassword))
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed2", "new@example.com", "", goodPassword, ""))
 	all := f.inbox()
 	if !strings.Contains(all[len(all)-1].Subject, "already have an account") {
 		t.Error(all[len(all)-1])
@@ -772,17 +801,17 @@ func TestNamesThatLookLikeAddresses(t *testing.T) {
 		}
 		return nil
 	})
-	if err := f.SignUp(f.ctx, f.t, f.site, "bob@example.com", "eve@example.com", "", goodPassword); err == nil {
+	if err := f.SignUp(f.ctx, f.t, f.site, "bob@example.com", "eve@example.com", "", goodPassword, ""); err == nil {
 		t.Error("somebody registers another's address as a name")
 	}
-	f.ok(f.SignUp(f.ctx, f.t, f.site, "Bob@example.com", "bob@example.com", "", goodPassword))
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "Bob@example.com", "bob@example.com", "", goodPassword, ""))
 	// A name that looks like an address, held by somebody without any.
 	f.do(func(tx *db.Tx) (err error) {
 		squatter.Username = "zoe@example.com"
 		squatter, err = f.Dir.UpdateUser(f.ctx, tx, squatter)
 		return err
 	})
-	f.ok(f.SignUp(f.ctx, f.t, f.site, "zoe", "zoe@example.com", "", goodPassword))
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "zoe", "zoe@example.com", "", goodPassword, ""))
 	if all := f.inbox(); all[len(all)-1].To != "zoe@example.com" {
 		t.Error(all[len(all)-1])
 	}
@@ -806,5 +835,20 @@ func TestMessagesAreCounted(t *testing.T) {
 	}
 	if !isThrottled(last) {
 		t.Error("six messages in a row to one name:", last)
+	}
+}
+
+func TestKeyID(t *testing.T) {
+	for _, id := range []KeyID{{}, {0xfb}, {0xff, 0xef}, {0xfb, 0xff, 0xbf}, bytes.Repeat([]byte{0xfb, 0xff}, 16)} {
+		out, _ := id.MarshalText()
+		for _, s := range []string{string(out), base64.StdEncoding.EncodeToString(id)} { // as earlier versions wrote it
+			var back KeyID
+			if err := back.UnmarshalText([]byte(s)); err != nil || !bytes.Equal(back, id) {
+				t.Errorf("%q: %x, not %x: %v", s, back, id, err)
+			}
+		}
+	}
+	if err := new(KeyID).UnmarshalText([]byte("a b")); err == nil {
+		t.Error("nonsense was read")
 	}
 }

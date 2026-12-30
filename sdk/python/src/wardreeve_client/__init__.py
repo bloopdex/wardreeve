@@ -404,17 +404,18 @@ class Client:
 
     # ---------------------------------------------------------------- sign-in
 
-    def begin(self, redirect: str, *, scope: str = "openid profile email", strong: bool = False, fresh: bool = False, max_age: int = 0, silent: bool = False, hint: str = "") -> tuple[str, Login]:
+    def begin(self, redirect: str, *, scope: str = "openid profile email", strong: bool = False, fresh: bool = False, max_age: int = 0, silent: bool = False, hint: str = "", create: bool = False) -> tuple[str, Login]:
         """Returns the address to send the browser to, and what to keep until it comes back. redirect is
         the application's address for the answer, as registered. strong asks for two factors, fresh for a
         new sign-in, max_age for one within so many seconds; silent fails with login_required instead of
-        showing a page; hint fills in a username or email address."""
+        showing a page; hint fills in a username or email address; create shows the registration
+        first, if the tenant allows it."""
         after = int(time.time()) if fresh else int(time.time()) - max_age if max_age else 0
         login = Login(secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(32), redirect, strong, after)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(login.verifier.encode()).digest()).decode().rstrip("=")
         q = {"response_type": "code", "client_id": self._id, "redirect_uri": redirect, "scope": scope, "state": login.state, "nonce": login.nonce, "code_challenge": challenge, "code_challenge_method": "S256"}
         q |= {"acr_values": "aal2"} if strong else {}
-        q |= {"prompt": "none"} if silent else {"prompt": "login"} if fresh else {}
+        q |= {"prompt": "none"} if silent else {"prompt": "create"} if create else {"prompt": "login"} if fresh else {}
         q |= {"max_age": str(max_age)} if max_age and not fresh else {}
         q |= {"login_hint": hint} if hint else {}
         return f"{self.issuer}/oauth/authorize?{urlencode(q)}", login
@@ -444,6 +445,13 @@ class Client:
         c |= info
         return Identity(c["sub"], c.get("sid", ""), c.get("preferred_username", ""), c.get("name", ""), c.get("email", ""), c.get("email_verified", False), c.get("groups") or [], c.get("roles") or [], c), tokens
 
-    def sign_out_url(self, back: str) -> str:
-        """The address that ends the person's session and then leads back."""
-        return f"{self.issuer}/oauth/logout?{urlencode({'client_id': self._id, 'post_logout_redirect_uri': back})}"
+    def sign_out_url(self, back: str, id_token: str = "") -> str:
+        """The address that ends the person's session and then leads back. With the ID token of the sign-in,
+        Wardreeve does not ask again whether they want that."""
+        q = {"client_id": self._id, "post_logout_redirect_uri": back} | ({"id_token_hint": id_token} if id_token else {})
+        return f"{self.issuer}/oauth/logout?{urlencode(q)}"
+
+    def account_url(self) -> str:
+        """The page where people manage passkeys, password, second factors and sessions. It leads back to the
+        home page that is registered for the client (client_uri)."""
+        return f"{self.issuer}/console/?{urlencode({'from': self._id})}#account/signin"

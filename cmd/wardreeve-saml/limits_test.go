@@ -154,25 +154,26 @@ func TestExpiry(t *testing.T) {
 			t.Error("a cookie that browsers drop")
 		}
 
-		o := newOnce()
-		early, late := o.put(answer{}), o.put(answer{})
-		if _, ok := o.get(early); !ok {
+		o, ctx := newMemory(), t.Context()
+		put := func() string { c, _ := o.put(ctx, answer{}); return c }
+		early, late := put(), put()
+		if _, ok := o.get(ctx, early); !ok {
 			t.Error("a new code")
 		}
 		time.Sleep(time.Minute + time.Second)
-		if _, ok := o.get(late); ok {
+		if _, ok := o.get(ctx, late); ok {
 			t.Error("an old code")
 		}
 		if o.Consume("a", time.Now().Add(time.Hour)) != nil || o.Consume("a", time.Now().Add(time.Hour)) == nil {
 			t.Error("an assertion is good once")
 		}
 		time.Sleep(59 * time.Minute)
-		o.put(answer{})
+		put()
 		if o.Consume("a", time.Now().Add(time.Hour)) == nil {
 			t.Error("forgotten too early")
 		}
 		time.Sleep(2 * time.Hour)
-		o.put(answer{})
+		put()
 		if len(o.until) != 1 || len(o.codes) != 1 {
 			t.Errorf("kept forever: %v", o.until)
 		}

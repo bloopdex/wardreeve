@@ -34,7 +34,7 @@ spec:
       securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: migrate
-          image: ghcr.io/bloopdex/wardreeve:1.0.0-beta.2
+          image: ghcr.io/bloopdex/wardreeve:1.0.0-beta.3
           args: [migrate]
           envFrom:
             - configMapRef: { name: wardreeve }
@@ -69,7 +69,7 @@ spec:
             matchLabels: { app: wardreeve }
       containers:
         - name: wardreeve
-          image: ghcr.io/bloopdex/wardreeve:1.0.0-beta.2
+          image: ghcr.io/bloopdex/wardreeve:1.0.0-beta.3
           envFrom:
             - configMapRef: { name: wardreeve }
             - secretRef: { name: wardreeve }

@@ -225,10 +225,13 @@ func put(ctx context.Context, tx *db.Tx, ts []Tuple) error {
 	if err := tx.SendBatch(ctx, b).Close(); err != nil {
 		return err
 	}
-	if len(ts) > 0 {
-		return tx.Change(ctx, "tuples+", ts)
+	if len(ts) == 0 {
+		return nil
 	}
-	return nil
+	if err := tx.Room(ctx, "relationships"); err != nil {
+		return err
+	}
+	return tx.Change(ctx, "tuples+", ts)
 }
 
 func drop(ctx context.Context, tx *db.Tx, ts []Tuple) error {

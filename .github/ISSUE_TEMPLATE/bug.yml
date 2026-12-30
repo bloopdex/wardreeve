@@ -7,7 +7,7 @@ body:
       value: "**A weakness in security? [Report it privately](https://github.com/bloopdex/wardreeve/security/advisories/new) instead.** Remove passwords, tokens and names of people from what you paste."
   - type: input
     id: version
-    attributes: { label: Version, description: "`wardreeve version`, or the tag of the image", placeholder: 1.0.0-beta.2 }
+    attributes: { label: Version, description: "`wardreeve version`, or the tag of the image", placeholder: 1.0.0-beta.3 }
     validations: { required: true }
   - type: dropdown
     id: where

@@ -110,5 +110,9 @@ class ContractTest {
 		assertTrue(s.url().startsWith("https://id.example.com/t/a/oauth/authorize?"));
 		for (var part : List.of("state=" + s.login().state(), "nonce=" + s.login().nonce(), "code_challenge_method=S256", "acr_values=aal2", "redirect_uri=https%3A%2F%2Fapp.test%2Fcallback")) assertTrue(s.url().contains(part), part);
 		assertFalse(s.url().contains(s.login().verifier()));
+		var c = connect(Map.of("issuer", "https://id.example.com/t/a"));
+		assertTrue(c.begin(new Login.Options("https://app.test/callback", null, false, false, 0, false, null, true)).url().contains("prompt=create"));
+		assertTrue(c.signOutUrl("https://app.test/", "x.y").endsWith("&id_token_hint=x.y"));
+		assertTrue(c.accountUrl().matches("https://id\\.example\\.com/t/a/console/\\?from=.+#account/signin"));
 	}
 }

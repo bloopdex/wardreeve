@@ -1,0 +1,53 @@
+name: fuzz
+# A day of fuzzing for each parser of foreign input: five machines, each four hours and 48 minutes, since a
+# job may take six hours. They start from what earlier runs found and keep what they find, so the days add up.
+# Once a month, by hand, and for a branch whose name begins with fuzz/.
+on:
+  schedule:
+    - cron: "11 1 2 * *"
+  workflow_dispatch:
+    inputs:
+      time: { description: "For each of the five parts", default: "288m" }
+  push:
+    branches: ["fuzz/**"]
+permissions:
+  contents: read
+concurrency:
+  group: fuzz-${{ github.ref }}
+env:
+  GOTOOLCHAIN: local
+jobs:
+  day:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 14 # the account may run twenty jobs at a time, and others wait
+      matrix:
+        target: [ "authz:FuzzCompile", "authz:FuzzNotation", "authz:FuzzReplica", "authn:FuzzHash", "safehttp:FuzzCheckURL", "api:FuzzSCIM", "secret:FuzzOpenFile" ]
+        part: [ 1, 2, 3, 4, 5 ]
+    env:
+      TARGET: ${{ matrix.target }}
+      TIME: ${{ inputs.time || '288m' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.27.5", cache: false }
+      - id: names
+        run: echo "key=${TARGET/:/-}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: corpus
+          key: corpus-${{ steps.names.outputs.key }}-${{ matrix.part }}-${{ github.run_id }}
+          restore-keys: |
+            corpus-${{ steps.names.outputs.key }}-
+      - run: |
+          mkdir -p corpus
+          echo "inputs kept from earlier runs: $(find corpus -type f | wc -l)"
+          go test "./internal/${TARGET%:*}" -run '^$' -fuzz "^${TARGET#*:}\$" -fuzztime "$TIME" -fuzzminimizetime 5s -test.fuzzcachedir "$PWD/corpus" | tee log | awk 'NR % 200 == 1'
+          tail -5 log
+          echo "| $TARGET | ${{ matrix.part }} | $(grep -o 'elapsed.*' log | tail -1) |" >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - if: failure()
+        run: tail -100 log; find internal -path '*testdata/fuzz*' -type f -newer go.mod -exec sh -c 'echo "$1"; cat "$1"' _ {} \;

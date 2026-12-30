@@ -15,7 +15,9 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +54,7 @@ type App struct {
 	pages   *web.Pages
 	api     func(http.ResponseWriter, *http.Request, oauth.Site)
 	limit   *limiter
+	tenants allowances
 	metrics metrics
 	started time.Time
 }
@@ -79,7 +82,7 @@ func Open(ctx context.Context, c Config, version string) (*App, error) {
 	if c.HashParallel == 0 {
 		c.HashParallel = runtime.GOMAXPROCS(0) // what a container may use, not what the machine has
 	}
-	client := safehttp.New(c.Outbound, c.Dev)
+	client := safehttp.New(c.Outbound, c.Dev, c.OutboundCAs)
 	eng := authz.NewEngine(d)
 	dir := &directory.Directory{Authz: eng}
 	an := &authn.Service{DB: d, Box: box, Dir: dir, Hash: authn.NewHasher(c.HashParallel), SMS: c.SMSURL != ""}
@@ -111,7 +114,7 @@ func senders(c Config, client *safehttp.Client) (email, sms mail.Sender, err err
 		if err != nil || u.Scheme != "smtp" && u.Scheme != "smtps" {
 			return nil, nil, errors.New("WARDREEVE_SMTP_URL: must begin with smtps:// or smtp://") // without the value, which has a password
 		}
-		email = mail.SMTP{URL: u, From: c.MailFrom}
+		email = mail.SMTP{URL: u, From: c.MailFrom, Roots: c.OutboundCAs}
 	}
 	if c.SMSURL != "" {
 		if err := client.CheckURL(c.SMSURL); err != nil {
@@ -169,7 +172,16 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 	own := host == a.Config.Public.Host || a.Config.MTLSURL != "" && "https://"+host == a.Config.MTLSURL
 	var t tenant.Tenant
 	var err error
-	origin, prefix := a.Config.Public.String(), ""
+	origin, prefix, name := a.Config.Public.String(), "", host
+	overdone := func() bool {
+		if a.tenants.take(name) {
+			return false
+		}
+		a.metrics.limited.Add(1)
+		w.Header().Set("Retry-After", strconv.Itoa(60-time.Now().Second()))
+		http.Error(w, "This tenant has used up its requests for this minute.", http.StatusTooManyRequests)
+		return true
+	}
 	if own {
 		// RFC 8414 puts the well-known part before the path of the issuer.
 		if name, rest, ok := strings.Cut(strings.TrimPrefix(path, "/.well-known/"), "/t/"); ok && strings.HasPrefix(path, "/.well-known/") && !strings.Contains(rest, "/") {
@@ -186,11 +198,16 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		prefix, path = "/t/"+slug, "/"+tail
+		if name = prefix; overdone() {
+			return
+		}
 		t, err = tenant.BySlug(r.Context(), a.DB, slug)
 	} else {
-		name := host
 		if h, _, e := net.SplitHostPort(host); e == nil {
 			name = h
+		}
+		if overdone() {
+			return
 		}
 		origin = a.Config.Public.Scheme + "://" + host
 		t, err = tenant.ByHost(r.Context(), a.DB, name)
@@ -203,6 +220,7 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Please try again.", http.StatusServiceUnavailable)
 		return
 	}
+	a.tenants.learn(name, t.ID, t.Limits.Requests)
 	note(r, "tenant", t.Slug)
 	site := a.at(t, origin, prefix)
 	u := *r.URL
@@ -299,6 +317,10 @@ func (a *App) outer(next http.Handler) http.Handler {
 		if len(theirs) > 100 || strings.ContainsFunc(theirs, func(c rune) bool { return c <= ' ' || c > '~' }) {
 			theirs = ""
 		}
+		trace := r.Header.Get("Traceparent")
+		if !traceRE.MatchString(trace) || strings.Trim(trace[3:35], "0") == "" || strings.Trim(trace[36:52], "0") == "" { // all zeros mean nothing
+			trace = ""
+		}
 		id := theirs
 		if !proxied || id == "" {
 			b := make([]byte, 12)
@@ -308,6 +330,9 @@ func (a *App) outer(next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("X-Request-Id", id)
 		notes := []any{"id", id, "method", r.Method, "path", r.URL.Path, "ip", ip} // never the query: it can hold codes
+		if trace != "" {
+			notes = append(notes, "trace", trace[3:35])
+		}
 		if theirs != "" && theirs != id {
 			notes = append(notes, "callers_id", theirs)      // the client libraries send the ID of the request that they serve
 			if strings.Contains(r.URL.Path, "/access/v1/") { // AuthZEN wants its own back
@@ -321,7 +346,7 @@ func (a *App) outer(next http.Handler) http.Handler {
 			h.Set("Strict-Transport-Security", "max-age=63072000")
 		}
 		ctx := context.WithValue(r.Context(), notesKey{}, &notes)
-		ctx = audit.WithRequest(audit.WithOrigin(ctx, "", ip, r.UserAgent()), id)
+		ctx = safehttp.WithTrace(audit.WithRequest(audit.WithOrigin(ctx, "", ip, r.UserAgent()), id), trace)
 		if c := a.certificate(r, proxied); c != nil {
 			ctx = oauth.WithClientCert(ctx, c)
 		}
@@ -354,6 +379,9 @@ func (a *App) outer(next http.Handler) http.Handler {
 		next.ServeHTTP(rec, r.WithContext(ctx))
 	})
 }
+
+// traceRE is a traceparent of W3C Trace Context, version 00.
+var traceRE = regexp.MustCompile(`^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$`)
 
 // area groups paths for the metrics, without letting callers invent new series.
 func area(p string) string {
@@ -434,15 +462,15 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	ls := []listener{{"public", c.Listen, a.Handler(), nil}}
 	if len(c.TLSCert) > 0 {
-		certs := &certificates{cert: c.TLSCert, key: c.TLSKey}
-		if _, err := certs.get(nil); err != nil {
+		t, err := TLS(c.TLSCert, c.TLSKey)
+		if err != nil {
 			return err
 		}
-		ls[0].tls = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.get, NextProtos: []string{"h2", "http/1.1"}}
+		ls[0].tls = t
 		if c.MTLSListen != "" {
 			// The certificate is only asked for here: browsers would bother people with it. Who signed
 			// it is checked where it is used, because self-signed ones have their place too.
-			t := ls[0].tls.Clone()
+			t = t.Clone()
 			t.ClientAuth = tls.RequestClientCert
 			ls = append(ls, listener{"mtls", c.MTLSListen, a.Handler(), t})
 		}
@@ -497,6 +525,13 @@ func (a *App) Run(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// TLS serves with certificates from files.
+func TLS(cert, key []string) (*tls.Config, error) {
+	certs := &certificates{cert: cert, key: key}
+	_, err := certs.get(nil)
+	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.get, NextProtos: []string{"h2", "http/1.1"}}, err
 }
 
 // certificates reads certificate files again when they change, so that renewal needs no restart.

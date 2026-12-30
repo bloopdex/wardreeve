@@ -1,7 +1,7 @@
 // The organization's settings, how people sign in, identity providers, webhooks, keys, audit log, and tenants.
 import { useState } from 'react';
 import { api, at, canAll, change, download, get, me, p, refresh, useData, type Paged } from './lib';
-import type { Checkpoint, ConnectionInfo, Delivery, Domain, Info, Report, Tenant, TenantInfo, TenantSettings, Webhook } from './types';
+import type { Checkpoint, ConnectionInfo, Delivery, Domain, Info, Report, Tenant, Limits, TenantSettings, Webhook } from './types';
 import { Events } from './account';
 import { Button, Copyable, Fields, Head, Json, Link, Load, Panel, Row, State, Table, Tag, Tags, Wait, When, act, ask, askThen, attempt, read, reveal, sureThen, toast, type Field } from './ui';
 
@@ -11,7 +11,7 @@ type Section = { title: string; note?: string; fields: Field[] };
 const sections = {
   organization: (s: TenantSettings): Section[] => [
     { title: 'Appearance', note: 'What people see on the sign-in pages. A button’s text turns black or white by itself, so that it can be read.', fields: [
-      { name: 'branding.color', label: 'Color of buttons', placeholder: '#0b5a77', value: s.branding?.color }, { name: 'branding.logo_url', label: 'Address of the logo', type: 'url', value: s.branding?.logo_url }, { name: 'branding.support', label: 'Whom to ask for help', help: 'Shown on the sign-in pages.', max: 200, value: s.branding?.support }] },
+      { name: 'branding.color', label: 'Color of buttons', placeholder: '#0b5a77', value: s.branding?.color }, { name: 'branding.support', label: 'Whom to ask for help', help: 'Shown on the sign-in pages.', max: 200, value: s.branding?.support }] },
     { title: 'Policies and records', fields: [
       { name: 'timezone', label: 'Time zone for policies', placeholder: 'Europe/Berlin', help: 'For rules about hours and weekdays. Empty means UTC.', value: s.timezone },
       { name: 'decisions.log_permits', label: 'Log permits too, not only refusals', type: 'check', value: s.decisions?.log_permits }, { name: 'decisions.log_inputs', label: 'Keep the questions, so that new policies can be tried on them', type: 'check', help: 'Questions can contain personal data.', value: s.decisions?.log_inputs },
@@ -63,6 +63,7 @@ export function Organization() {
   return <>
     <Head title="Organization" lead="A tenant of its own: its people, applications, policies and keys are seen by nobody outside it, administrators of the server’s platform tenant included." />
     <SettingsForm key={JSON.stringify(t)} name={t.name} of={sections.organization(t.settings as TenantSettings)} />
+    <Logo hash={(t.settings as TenantSettings).branding?.logo} />
     <Panel title="Host names" note="People can reach this organization under your own host name. Passkeys belong to the host name where they were made." actions={write && <Button onClick={add}>Add a host name</Button>}>
       <Table name="Host names" rows={domains.items} none="Only the address of this server." cols={[['Host', d => <code>{d.host}</code>],
         ['State', d => d.verified_at ? <Tag tone="good">verified</Tag> : <><Tag tone="warn">waiting</Tag><p className="small">Publish this TXT record, then verify: <code>_wardreeve-challenge.{d.host}</code> <code>{d.token}</code></p></>],
@@ -70,6 +71,20 @@ export function Organization() {
           <Button tone="danger" onClick={() => sureThen('Remove ' + d.host + '?', 'Passkeys that were made there stop working.', 'Remove', () => api('DELETE', p`domains/${d.host}`))}>Remove</Button></Row>]]} /></Panel>
     {canAll('tenant:export') && <Panel title="Export" note="Everything about the organization except secrets, as one JSON object per line."><Button onClick={() => attempt(() => download('export', me().tenant.slug + '.jsonl'), 'The export was saved.')}>Export</Button></Panel>}
   </>;
+}
+
+function Logo({ hash }: { hash?: string }) {
+  const write = canAll('tenant:settings.write');
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 256 * 1024) { toast('The picture is larger than 256 KiB.', true); return; }
+    const address = await new Promise<string>((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result as string); r.onerror = () => fail(r.error); r.readAsDataURL(file); });
+    act(() => api('PUT', 'tenant/logo', { image: address.slice(address.indexOf(',') + 1) }), 'The logo is on the sign-in pages.');
+  };
+  return <Panel title="Logo" note="On the sign-in pages, 40 pixels high. A PNG or JPEG picture of at most 256 KiB. It is stored here, so no other server sees who signs in.">
+    {hash ? <p><img src={me().tenant.base + '/logo/' + hash} alt="The logo" height={40} /></p> : <p>There is none; the pages show the organization’s name.</p>}
+    {write && <Row><label className="file">{hash ? 'Replace it' : 'Upload a picture'} <input type="file" accept="image/png,image/jpeg" onChange={ev => { upload(ev.currentTarget.files?.[0]); ev.currentTarget.value = ''; }} /></label>
+      {hash && <Button tone="danger" onClick={() => act(() => api('DELETE', 'tenant/logo'), 'The logo was removed.')}>Remove</Button>}</Row>}</Panel>;
 }
 
 export const Authentication = () => <>
@@ -161,7 +176,7 @@ export function Audit([type = '', actor = '', target = '', since = '', until = '
 // ------------------------------------------------------------------ tenants
 
 export function Tenants() {
-  const write = canAll('tenant:settings.write'), set = (t: TenantInfo, status: string) => api('PUT', p`tenants/${t.id}/status`, { status });
+  const write = canAll('tenant:settings.write'), set = (t: Tenant, status: string) => api('PUT', p`tenants/${t.id}/status`, { status });
   const add = async () => {
     const t = await ask({
       title: 'New tenant', submit: 'Create', run: v => api('POST', 'tenants', { slug: v.slug, name: v.name, owner: { username: v.username, ...(v.email && { email: v.email }) } }),
@@ -170,9 +185,14 @@ export function Tenants() {
     if (t?.link) await reveal('The invitation', 'Give this link to the owner of ' + t.name + '. It works once.', t.link);
     if (t) { toast(t.name + ' was created.'); refresh(); }
   };
+  const limit = (t: Tenant) => {
+    const field = (name: keyof Limits, label: string, help?: string): Field => ({ name, label, help, type: 'number', min: 0, value: t.limits?.[name] ?? 0 });
+    return askThen({ title: 'Limits of ' + t.name, text: 'So that one tenant cannot take everything from the others. 0 means no limit. What it has already stays.', submit: 'Save', run: v => api('PUT', p`tenants/${t.id}/limits`, v),
+      form: [field('requests_per_minute', 'Requests per minute', 'To each server. More are refused until the minute is over.'), field('users', 'Users'), field('applications', 'Applications'), field('relationships', 'Relationships')] });
+  };
   return <>
     <Head title="Tenants" lead="Each tenant has its own people, applications, policies and keys. Administrators here can create and suspend tenants, and cannot see into them.">{write && <Button tone="primary" onClick={add}>New tenant</Button>}</Head>
-    <Load of={() => get<Paged<TenantInfo & { status: string; created_at: string }>>('tenants')}>{q => <Table name="Tenants" rows={q.items} text={t => t.name + ' ' + t.slug} cols={[['Name', t => <strong>{t.name}</strong>], ['Short name', t => <code>{t.slug}</code>], ['State', t => <State of={t.status} />], ['Created', t => <When at={t.created_at} />],
-      ['', t => t.slug !== me().tenant.slug && write && (t.status === 'active' ? <Button tone="danger" onClick={() => sureThen('Suspend ' + t.name + '?', 'Nobody can sign in or be authorized there until you resume it.', 'Suspend', () => set(t, 'suspended'))}>Suspend</Button> : <Button onClick={() => act(() => set(t, 'active'))}>Resume</Button>)]]} />}</Load>
+    <Load of={() => get<Paged<Tenant>>('tenants')}>{q => <Table name="Tenants" rows={q.items} text={t => t.name + ' ' + t.slug} cols={[['Name', t => <strong>{t.name}</strong>], ['Short name', t => <code>{t.slug}</code>], ['State', t => <State of={t.status} />], ['Created', t => <When at={t.created_at} />],
+      ['', t => t.slug !== me().tenant.slug && write && <Row><Button onClick={() => limit(t)}>Limits</Button>{(t.status === 'active' ? <Button tone="danger" onClick={() => sureThen('Suspend ' + t.name + '?', 'Nobody can sign in or be authorized there until you resume it.', 'Suspend', () => set(t, 'suspended'))}>Suspend</Button> : <Button onClick={() => act(() => set(t, 'active'))}>Resume</Button>)}</Row>]]} />}</Load>
   </>;
 }

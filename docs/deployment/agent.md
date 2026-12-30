@@ -14,7 +14,7 @@ not need it; [measure first](../performance.md).
 | Access was taken away | The next check refuses | The next check after the change has arrived refuses | **Still permitted until the maximum age is reached** |
 | Access was given | The next check permits | As soon as the change has arrived | Refused until it is back |
 | A person was suspended or deleted | The next check refuses | As soon as the change has arrived | Not noticed until the maximum age |
-| A session ended, but the person may still sign in | Noticed at once | **Not noticed:** a signed access token counts until it expires, 5 minutes by default | The same |
+| A session was ended, but the person may still sign in | Noticed at once | As soon as the change has arrived: tokens of that session go to the server, which refuses them | Not noticed until the maximum age |
 | The question demands a certain state (`min_revision`) | Answered from it | If the copy is older, the server answers | Refused as `stale` if the copy is older |
 | After the maximum age | – | – | **Refuses everything**, as `stale` |
 
@@ -24,7 +24,8 @@ So:
   dismissed may keep their access if the network fails at that moment. Set it as low as you can bear outages.
 - Where a change must be visible in the next question, pass the revision that the change returned: `min_revision`. An agent that is behind then
   leaves the question to the server instead of answering from old data.
-- Where the end of a session must count at once, ask the server, or use opaque tokens: the agent leaves those to the server.
+- Where the end of a session must count at once, whatever happens, ask the server, or use opaque tokens: the agent leaves those to the server.
+  An agent of 1.0.0-beta.3 needs a server of at least that version: upgrade the servers first.
 - It never turns an error into a permit. It takes a copy only with a valid signature of its tenant, and never an older one than it has. Without a
   copy it asks the server, and refuses if that is away.
 - It decides with the same code as the server. `TestReplicaFollows` compares both on random worlds.
@@ -66,7 +67,8 @@ You need a running server and an application with an active policy.
 
 4. Check: `curl http://127.0.0.1:8181/readyz` answers 200, and the console shows it as *current* under *Status*.
 
-It listens on `127.0.0.1:8181`. On any other address it wants `WARDREEVE_AGENT_TOKEN`, and it has no TLS: keep it on the machine or in the pod.
+It listens on `127.0.0.1:8181`. On any other address it wants `WARDREEVE_AGENT_TOKEN`; then also give it a certificate (`WARDREEVE_AGENT_TLS_CERT` and
+`WARDREEVE_AGENT_TLS_KEY`), or the token and the questions cross the network readable. Best keep it on the machine or in the pod.
 Every setting: [configuration](configuration.md#agent).
 
 ## Looking after it

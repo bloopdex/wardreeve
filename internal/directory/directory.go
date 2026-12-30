@@ -143,6 +143,9 @@ func (d *Directory) CreateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	if err != nil {
 		return u, err
 	}
+	if err := tx.Room(ctx, "users"); err != nil {
+		return u, err
+	}
 	if err := changed(ctx, tx, out); err != nil {
 		return u, err
 	}

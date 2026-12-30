@@ -18,7 +18,7 @@ func TestLoad(t *testing.T) {
 		t.Errorf("%+v %v", c, err)
 	}
 	for _, more := range []string{"WARDREEVE_AGENT_LISTEN=0.0.0.0:8181", "WARDREEVE_AGENT_LISTEN=:8181", "WARDREEVE_AGENT_LISTEN=example.com:1", "WARDREEVE_AGENT_LISTEN=x", "WARDREEVE_AGENT_MAX_AGE=29", "WARDREEVE_AGENT_MAX_AGE=x", "WARDREEVE_AGENT_MAX_AGE=86401",
-		"WARDREEVE_AGENT_MAXAGE=60", "WARDREEVE_AGENT_CLIENT_SECRET=twice", "WARDREEVE_AGENT_TOKEN_FILE=/not/there"} {
+		"WARDREEVE_AGENT_MAXAGE=60", "WARDREEVE_AGENT_TLS_CERT=cert.pem", "WARDREEVE_AGENT_CLIENT_SECRET=twice", "WARDREEVE_AGENT_TOKEN_FILE=/not/there"} {
 		if _, err := Load(append(good, more)); err == nil {
 			t.Errorf("%s passes", more)
 		}

@@ -102,6 +102,17 @@ func (s *Server) administration() []Route {
 			}
 			return tenant.Get(c, c.Tx)
 		}, fresh),
+		route("PUT", "/api/v1/tenant/logo", "tenant:settings.write", "Upload the logo of the sign-in pages: a PNG or JPEG picture in base64", func(c *Call, in struct {
+			Image []byte `json:"image"`
+		}) (none, error) {
+			if len(in.Image) == 0 {
+				return none{}, bad("image is missing")
+			}
+			return none{}, tenant.SetLogo(c, c.Tx, in.Image)
+		}, fresh),
+		route("DELETE", "/api/v1/tenant/logo", "tenant:settings.write", "Remove the logo", func(c *Call, _ none) (none, error) {
+			return none{}, tenant.SetLogo(c, c.Tx, nil)
+		}, fresh),
 		route("GET", "/api/v1/domains", "tenant:read", "Host names of the tenant", func(c *Call, _ none) (Page[tenant.Domain], error) {
 			return all(tenant.Domains(c, c.Tx))
 		}),
@@ -301,6 +312,15 @@ func (s *Server) administration() []Route {
 				return none{}, err
 			}
 			return none{}, tenant.SetStatus(c, s.OAuth.DB, in.ID, in.Status)
+		}, noTx, fresh),
+		route("PUT", "/api/v1/tenants/{id}/limits", "tenant:settings.write", "Limit what a tenant may use; 0 or absent means no limit", func(c *Call, in struct {
+			ID uuid.UUID `path:"id"`
+			tenant.Limits
+		}) (none, error) {
+			if err := c.systemTenant(); err != nil {
+				return none{}, err
+			}
+			return none{}, tenant.SetLimits(c, s.OAuth.DB, in.ID, in.Limits)
 		}, noTx, fresh),
 	}
 }

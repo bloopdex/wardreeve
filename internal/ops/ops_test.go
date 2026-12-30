@@ -465,10 +465,32 @@ func TestRestored(t *testing.T) {
 	for _, x := range []CreatedTenant{a, b} {
 		f.in(x.ID, func(tx *db.Tx) (err error) { was[x.ID], err = authz.Revisions(f.ctx, tx); return err })
 	}
-	n, err := Restored(f.ctx, f.d)
+	f.in(a.ID, func(tx *db.Tx) error { // an application that wants to hear, an API token and recovery codes
+		_, err := tx.Exec(f.ctx, `WITH c AS (UPDATE clients SET settings = settings || '{"backchannel_logout_uri": "https://127.0.0.1/out"}' WHERE tenant_id = $1 RETURNING id),
+				g AS (INSERT INTO grants (tenant_id, client_id, user_id, session_id, scopes, auth_time, aal, amr, expires_at) SELECT $1, c.id, s.user_id, s.id, '{}', now(), 1, '{}', now() + interval '1 day' FROM c, sessions s WHERE s.tenant_id = $1),
+				r AS (INSERT INTO recovery_codes (tenant_id, user_id, hash) SELECT $1, user_id, 'x' FROM sessions WHERE tenant_id = $1 LIMIT 1)
+			INSERT INTO api_tokens (tenant_id, user_id, name, hash, scopes, expires_at) SELECT $1, user_id, 'x', 'x', '{admin}', now() + interval '1 day' FROM sessions WHERE tenant_id = $1 LIMIT 1`, tx.Tenant)
+		return err
+	})
+	left := func() (tokens, codes, told int) {
+		f.in(a.ID, func(tx *db.Tx) error {
+			return tx.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM api_tokens WHERE tenant_id = $1 AND name = 'x' AND revoked_at IS NULL), (SELECT count(*) FROM recovery_codes WHERE tenant_id = $1 AND hash = 'x'), (SELECT count(*) FROM outbox WHERE tenant_id = $1 AND kind = 'logout')`, tx.Tenant).Scan(&tokens, &codes, &told)
+		})
+		return
+	}
+	n, err := Restored(f.ctx, f.d, false)
 	f.ok(err)
-	if n != 2 {
-		t.Error("tenants:", n)
+	if len(n) != 2 || n[0].Tenant != "acme" || n[0].Tokens == 0 || n[0].Codes == 0 || n[0].Roles == 0 || time.Since(n[0].Until) > time.Minute {
+		t.Errorf("%+v", n)
+	}
+	if tokens, codes, told := left(); tokens != 1 || codes != 1 || told == 0 {
+		t.Error("nothing was lost, but this is left:", tokens, codes, told)
+	}
+	if _, err = Restored(f.ctx, f.d, true); err != nil {
+		t.Fatal(err)
+	}
+	if tokens, codes, _ := left(); tokens != 0 || codes != 0 {
+		t.Error("back to life:", tokens, codes)
 	}
 	for _, x := range []CreatedTenant{a, b} {
 		f.in(x.ID, func(tx *db.Tx) error {

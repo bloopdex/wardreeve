@@ -10,6 +10,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 )
 
@@ -189,6 +190,11 @@ func (s *Server) fromRefresh(ctx context.Context, tx *db.Tx, site Site, c Client
 			return nil, err
 		}
 	}
+	if !g.Offline && g.SessionID != nil {
+		if err := session.Seen(ctx, tx, *g.SessionID); err != nil {
+			return nil, err
+		}
+	}
 	if !c.Settings.KeepRefresh {
 		if _, err := tx.Exec(ctx, `UPDATE refresh_tokens SET consumed_at = now() WHERE tenant_id = $1 AND hash = $2`, tx.Tenant, hash); err != nil {
 			return nil, err
@@ -199,7 +205,7 @@ func (s *Server) fromRefresh(ctx context.Context, tx *db.Tx, site Site, c Client
 
 // own returns the scopes a client may use on its own behalf.
 func (c Client) own(asked string) ([]string, error) {
-	user := []string{ScopeOpenID, ScopeOffline, "profile", "email", "phone", "groups", "roles"}
+	user := []string{ScopeOpenID, ScopeOffline, ScopeAccount, "profile", "email", "phone", "groups", "roles"}
 	mine := slices.DeleteFunc(slices.Clone(c.Settings.Scopes), func(a string) bool { return slices.Contains(user, a) })
 	v := strings.Fields(asked)
 	if len(v) == 0 {

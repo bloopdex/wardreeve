@@ -76,6 +76,11 @@ func SaveApp(ctx context.Context, tx *db.Tx, a App) (App, error) {
 	case err != nil:
 		return a, err
 	}
+	if event == "application.created" {
+		if err := tx.Room(ctx, "applications"); err != nil {
+			return a, err
+		}
+	}
 	return a, audit.Record(ctx, tx, audit.Event{Type: event, Target: "application:" + a.ID.String(), Data: map[string]any{"slug": a.Slug, "audience": a.Audience, "settings": a.Settings}})
 }
 

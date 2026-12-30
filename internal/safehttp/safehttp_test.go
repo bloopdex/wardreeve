@@ -3,8 +3,11 @@ package safehttp
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -67,6 +70,31 @@ func TestNoRedirectsAndSizeLimit(t *testing.T) {
 	}
 	if _, err := c.Keys(context.Background(), s.URL+"/go", "x"); err == nil {
 		t.Error("a redirect was taken for a key set")
+	}
+}
+
+// Certificates of a private authority count only if the installation says so, and a trace goes along.
+func TestPrivateAuthorityAndTrace(t *testing.T) {
+	seen := ""
+	s := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { seen = r.Header.Get("Traceparent") }))
+	defer s.Close()
+	s.Config.ErrorLog = log.New(io.Discard, "", 0)
+	local, pool := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, x509.NewCertPool()
+	pool.AddCert(s.Certificate())
+	const trace = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	get := func(c *Client) error {
+		req, _ := http.NewRequestWithContext(WithTrace(context.Background(), trace), "GET", s.URL, nil)
+		_, _, _, err := c.Do(req)
+		return err
+	}
+	if err := get(New(local, false)); !errors.As(err, new(x509.UnknownAuthorityError)) {
+		t.Error("an unknown authority:", err)
+	}
+	if err := get(New(local, false, pool)); err != nil {
+		t.Error(err)
+	}
+	if len(seen) != len(trace) || seen[:36] != trace[:36] || seen[52:] != "-01" || seen == trace {
+		t.Error("trace:", seen)
 	}
 }
 

@@ -17,6 +17,7 @@ Versions follow [ADR-025](../adr/025-beta-until-examined.md): the number says ho
 | # | What | Done when | Waits for |
 |---|---|---|---|
 | 1 | ~~A name~~ | **Done in beta.2:** [searched, chosen](renaming-decision.md), everything renamed, repository public. Not cleared by a lawyer | |
+| – | ~~Limitations that can be solved from inside~~ | **Done in beta.3:** [report](limitation-resolution-report.md) | |
 | 2 | An outside examination of security | Report received; serious findings fixed and tested again | **The owner:** money or a volunteer |
 | 3 | A first real application | Runs for a month; what hurt is written down | **The owner** chooses it |
 | 4 | 1.0.0 | 2 and 3 done | |
@@ -26,14 +27,12 @@ Versions follow [ADR-025](../adr/025-beta-until-examined.md): the number says ho
 Each with tasks and an end that can be checked: the [plan](feature-roadmap.md). After 1.0, each only when somebody needs it:
 
 - Signing keys and the master key in a KMS or HSM.
-- OpenTelemetry traces.
 - FAPI 2.0 profile, run against the conformance suite; the parts are there.
 - Libraries for C# and Rust; adapters for Next.js and Spring Boot.
 - Importers for OpenFGA models and Casbin policies that name what they cannot convert.
-- Several stages of approval; quotas per tenant; other languages for the pages.
-- A disk cache for the agent.
+- Several stages of approval; other languages for the pages.
 
-Not planned: a second database, a second engine inside the server, plugins, several writable regions. Reasons in the
+Not planned: a second database, a second engine inside the server, plugins, several writable regions, a disk cache for the agent, spans ([why](../adr/035-what-was-examined-and-left-out.md)). Reasons in the
 [decisions](../adr/INDEX.md).
 
 ## History

@@ -108,6 +108,15 @@ func TestCommandLine(t *testing.T) {
 		t.Errorf("a suspended tenant answers %d", olga.code)
 	}
 	i.must("tenant", "resume", "acme")
+	i.must("tenant", "limits", "acme", "--users", "9", "--requests", "500")
+	i.must("tenant", "limits", "acme", "--users", "8", "--applications", "7")                                                                       // the others stay
+	if out := i.must("tenant", "limits", "acme"); !strings.Contains(out, "acme: 500 requests per minute and server, 8 users, 7 applications, 0 ") { // and looking changes nothing
+		t.Error(out)
+	}
+	if out, code := i.wardreeve("tenant", "limits", "acme", "--users", "-1"); code == 0 {
+		t.Error(out)
+	}
+	i.must("tenant", "limits", "acme", "--users", "0", "--requests", "0", "--applications", "0")
 	if out := i.must("tenant", "list"); !strings.Contains(out, "acme\tactive") {
 		t.Error(out)
 	}

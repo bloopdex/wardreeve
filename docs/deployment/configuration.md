@@ -26,6 +26,7 @@ start, so a misspelled one cannot pass in silence.
 | `WARDREEVE_SMS_URL` |  | HTTPS address of an SMS gateway that takes a JSON POST with to and text. Without it SMS codes are not offered. |
 | `WARDREEVE_SMS_TOKEN` |  | Bearer token for the SMS gateway. |
 | `WARDREEVE_OUTBOUND_ALLOW` |  | Private networks that Wardreeve may call, for directories, providers and webhooks inside your own network. |
+| `WARDREEVE_OUTBOUND_CA` |  | PEM file with certificate authorities of your own, trusted besides those of the system when Wardreeve calls providers, directories, webhooks and mail servers. |
 | `WARDREEVE_RATE_LIMIT` | `300` | Form posts per minute from one address on the sign-in pages. 0 switches it off. |
 | `WARDREEVE_HASH_PARALLEL` | `0` | Passwords hashed at the same time; each takes 32 MiB. 0 uses the number of processors. |
 | `WARDREEVE_DATABASE_CONNECTIONS` | `0` | Size of the connection pool. 0 uses four per processor. |
@@ -43,6 +44,8 @@ start, so a misspelled one cannot pass in silence.
 | `WARDREEVE_AGENT_CLIENT_SECRET` |  | Its secret; or WARDREEVE_AGENT_CLIENT_SECRET_FILE. Required. |
 | `WARDREEVE_AGENT_LISTEN` | `127.0.0.1:8181` | Address and port for the application. |
 | `WARDREEVE_AGENT_TOKEN` |  | What the application sends as a bearer token. Needed unless the address is local to the machine. |
+| `WARDREEVE_AGENT_TLS_CERT` |  | Certificate chain in a PEM file, to answer the application over HTTPS. A changed file is picked up by itself. |
+| `WARDREEVE_AGENT_TLS_KEY` |  | Its key file. |
 | `WARDREEVE_AGENT_MAX_AGE` | `60` | Seconds after which the copy no longer counts if the server cannot be reached. 30 to 86400. Access that was taken away can last this long during an outage. |
 
 The command line for people (`wardreeve login` and the commands after it) reads `WARDREEVE_ISSUER` and

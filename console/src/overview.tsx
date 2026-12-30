@@ -1,11 +1,11 @@
 // What an administrator sees first, and how the system is running.
 import type { ReactNode } from 'react';
-import { can, get, issuer, me, refresh, useData, words } from './lib';
+import { api, can, canAll, get, issuer, me, refresh, useData, words } from './lib';
 import type { AuditPage, AuditRow, Overview as Data, Status as Running } from './types';
 import { eventCols } from './account';
 import { Days } from './charts';
 import { Icon } from './icons';
-import { Ago, Button, Copyable, Facts, Head, Link, Out, Panel, State, Table, Tag, Tile, Wait, When, bytes, docs, number } from './ui';
+import { Ago, Button, sureThen, Copyable, Facts, Head, Link, Out, Panel, State, Table, Tag, Tile, Wait, When, bytes, docs, number } from './ui';
 
 const many = (n: number, one: string, more: string) => n === 1 ? '1 ' + one : number.format(n) + ' ' + more;
 /** What needs a person: how grave it is, in words, and where to do something about it. */
@@ -20,6 +20,7 @@ const notices: Record<string, [level: 'bad' | 'warn', text: (n: number) => strin
   deliveries_failing: ['warn', n => many(n, 'message', 'messages') + ' could not be delivered.', 'webhooks'],
   agents_silent: ['bad', n => many(n, 'agent has', 'agents have') + ' fallen silent.', 'status'],
   applications_without_policy: ['warn', n => many(n, 'application has', 'applications have') + ' no active policies: every question is refused.', 'apps'],
+  restored: ['bad', () => 'This installation was restored from a backup. Access that was taken away since then may be back.', 'status'],
   policies_in_review: ['warn', n => many(n, 'policy version waits', 'policy versions wait') + ' for review.', 'apps'],
   domains_unverified: ['warn', n => many(n, 'host name is', 'host names are') + ' not verified yet.', 'organization'],
 };
@@ -59,6 +60,7 @@ export function Status() {
   const q = useData(() => get<Running>('status'));
   if (!q.data) return <><Head title="Status" /><Wait on={q} /></>;
   const s = q.data, f = s.platform, silent = s.agents.filter(a => a.state === 'silent').length;
+  const r = s.restored;
   return <>
     <Head title="Status" lead={<>Version {s.version}. Looked at <When at={s.now} />, by the server that answered.</>}><Button onClick={refresh}>Look again</Button></Head>
     <ul className="checks">
@@ -70,6 +72,10 @@ export function Status() {
       <Check name="Agents" state={silent ? 'bad' : 'good'}>{s.agents.length ? s.agents.length - silent + ' of ' + s.agents.length + ' heard from' : 'none are used'}</Check>
       <Check name="Backup" state={old(s.backup?.at, 48 * 60) ? 'warn' : 'good'}>{s.backup ? <>{bytes(s.backup.bytes)}, <Ago at={s.backup.at} /></> : <>none was made with <code>wardreeve backup</code>. If you back up the database another way, that is not seen here.</>}</Check>
     </ul>
+    {r && <Panel title="Restored from a backup" note={<>On <When at={r.at} />. The data ends at <When at={r.until} />; what was changed after that is as it was before. Go through these with your audit export, or with what webhooks told others.</>}>
+      <Facts list={[['People', r.suspended + ' are suspended. Those dismissed since can sign in: suspend them again.'], ['Role assignments', number.format(r.roles) + ', as they were then'], ['Clients with a secret', number.format(r.secrets) + '. Replace those secrets that were replaced since.'],
+        ['API tokens', r.tokens + (r.voided ? ' were ended: make new ones' : ' still work')], ['Recovery codes', r.voided ? 'of ' + many(r.codes, 'person was', 'people were') + ' ended: they can make new ones' : 'of ' + many(r.codes, 'person', 'people') + ' still work'], ['Invited people', r.invited + ' need a new link']]} />
+      {canAll('tenant:settings.write') && <Button onClick={() => sureThen('Everything is in order?', 'The notice disappears. The audit log keeps who confirmed it.', 'Yes, it was gone through', () => api('DELETE', 'status/restored'))}>It was gone through</Button>}</Panel>}
     <Panel title="Agents" note={<>Each decides beside an application from a signed copy of the policies and relationships. The server is at revision <code>{s.revision}</code>. <Out href={docs + 'deployment/agent.md'}>What an agent can and cannot promise</Out></>}>
       <Table name="Agents" rows={s.agents} none="No agent has fetched a copy during the last day." cols={[['Application', a => a.application], ['Instance', a => <code>{a.instance || a.client_id}</code>], ['Version', a => a.version], ['Heard from', a => <Ago at={a.seen_at} />], ['Running since', a => <When at={a.started_at} />], ['Its copy', a => <><State of={a.state} /> <code>{a.revision}</code></>]]} /></Panel>
     {f && <>

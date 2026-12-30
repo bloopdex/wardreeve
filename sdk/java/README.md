@@ -1,8 +1,13 @@
 # wardreeve-client for Java and Kotlin
 
-```sh
-curl -LO https://github.com/bloopdex/wardreeve/releases/download/v1.0.0-beta.2/wardreeve-client-1.0.0-beta.2.jar
-mvn install:install-file -Dfile=wardreeve-client-1.0.0-beta.2.jar      # then io.github.bloopdex:wardreeve-client:1.0.0-beta.2
+From Maven Central:
+
+```xml
+<dependency>
+  <groupId>io.github.bloopdex</groupId>
+  <artifactId>wardreeve-client</artifactId>
+  <version>1.0.0-beta.3</version>
+</dependency>
 ```
 
 ```java

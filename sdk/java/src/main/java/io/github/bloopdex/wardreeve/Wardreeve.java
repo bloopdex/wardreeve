@@ -341,6 +341,7 @@ public final class Wardreeve {
 		if (p.fresh()) q.put("prompt", "login");
 		else if (p.maxAge() > 0) q.put("max_age", Long.toString(p.maxAge()));
 		if (p.silent()) q.put("prompt", "none");
+		else if (p.create()) q.put("prompt", "create");
 		if (p.hint() != null) q.put("login_hint", p.hint());
 		return new Login.Start(issuer + "/oauth/authorize?" + form(q), l);
 	}
@@ -375,4 +376,10 @@ public final class Wardreeve {
 
 	/** The address that ends the person's session and then leads back. */
 	public String signOutUrl(String back) { return issuer + "/oauth/logout?" + form(Map.of("client_id", o.clientId, "post_logout_redirect_uri", back)); }
+
+	/** The same with the ID token of the sign-in: Wardreeve does not ask again whether the person wants that. */
+	public String signOutUrl(String back, String idToken) { return signOutUrl(back) + "&" + form(Map.of("id_token_hint", idToken)); }
+
+	/** The page where people manage passkeys, password, second factors and sessions. It leads back to the home page that is registered for the client (client_uri). */
+	public String accountUrl() { return issuer + "/console/?" + form(Map.of("from", o.clientId)) + "#account/signin"; }
 }

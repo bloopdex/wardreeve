@@ -207,7 +207,7 @@ func SaveDraft(ctx context.Context, tx *db.Tx, app uuid.UUID, n int, v Version) 
 		return 0, invalid("the version is larger than 4 MiB")
 	}
 	if n > 0 {
-		c, err := tx.Exec(ctx, `UPDATE policy_versions SET model = $4, policies = $5, scenarios = $6, note = $7, created_by = $8
+		c, err := tx.Exec(ctx, `UPDATE policy_versions SET model = $4, policies = $5, scenarios = $6, note = $7, created_by = $8, editors = CASE WHEN $8 = ANY(editors || created_by) THEN editors || created_by ELSE editors || created_by || $8::text END
 			WHERE tenant_id = $1 AND app_id = $2 AND version = $3 AND state = 'draft'`, tx.Tenant, app, n, v.Model, v.Policies, v.Scenarios, v.Note, audit.Actor(ctx))
 		if err == nil && c.RowsAffected() == 0 {
 			return 0, invalid("version %d is not a draft", n)
@@ -278,15 +278,15 @@ func Submit(ctx context.Context, tx *db.Tx, app uuid.UUID, n int) error {
 	return audit.Record(ctx, tx, audit.Event{Type: "policy.submitted", Target: "application:" + app.String(), Data: map[string]any{"version": n}})
 }
 
-// Approve records the approval of a version by someone other than its author.
+// Approve records the approval of a version by someone who has not written any of it.
 func Approve(ctx context.Context, tx *db.Tx, app uuid.UUID, n int) error {
-	c, err := tx.Exec(ctx, `UPDATE policy_versions SET approved_by = $4 WHERE tenant_id = $1 AND app_id = $2 AND version = $3 AND state = 'review' AND created_by <> $4`,
+	c, err := tx.Exec(ctx, `UPDATE policy_versions SET approved_by = $4 WHERE tenant_id = $1 AND app_id = $2 AND version = $3 AND state = 'review' AND created_by <> $4 AND $4 <> ALL(editors)`,
 		tx.Tenant, app, n, audit.Actor(ctx))
 	if err != nil {
 		return err
 	}
 	if c.RowsAffected() == 0 {
-		return invalid("version %d is not in review, or you wrote it yourself", n)
+		return invalid("version %d is not in review, or you wrote some of it yourself", n)
 	}
 	return audit.Record(ctx, tx, audit.Event{Type: "policy.approved", Target: "application:" + app.String(), Data: map[string]any{"version": n}})
 }

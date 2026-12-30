@@ -38,7 +38,8 @@ party has examined this product ([policy](../../SECURITY.md)).
 | Code by SMS | Second factor | Off by default; only for people without a better one |
 | Another provider, LDAP | Level 1; level 2 if the provider says so and the connection trusts it | Found by issuer and subject, never by email address |
 
-- The answer and its duration are the same for known and unknown names, except where a tenant uses LDAP.
+- The answer and its duration are the same for known and unknown names. Where a tenant uses LDAP, a refusal comes on the next full second,
+  because the directory needs its own time.
 - Wrong attempts are counted before the secret is checked, so parallel guesses count too: 5 free ones, then a
   pause that doubles up to 15 minutes, and at 100 a day. A browser that the person has used before has its own count, so
   a stranger cannot lock them out. Addresses have their own count.
@@ -55,12 +56,12 @@ party has examined this product ([policy](../../SECURITY.md)).
 
 - A session is a row in the database; the cookie holds a random value, `__Host-`, `HttpOnly`, `Secure`,
   `SameSite=Lax`. Each sign-in and step-up makes a new one. It ends after 12 hours without use and 7 days at most, by default.
-- Ending a session ends the tokens that came from it, and tells the applications by back-channel logout. Suspending a person
+- Ending a session ends the tokens that came from it, and tells the applications by back-channel logout; so does its end for lack of use. [Who learns of it when](../adr/033-ends-reach-everybody.md). Suspending a person
   ends everything of theirs in the same transaction.
 - **Authorization codes** live 60 seconds, once, bound to client, redirect address, PKCE challenge and tenant. A second
   use revokes what the first one got.
-- **Access tokens** live 5 minutes by default, for one audience; signed (`at+jwt`) or opaque. A signed one stays valid
-  until then, whatever happens. Use opaque tokens or `check` where that is too long.
+- **Access tokens** live 5 minutes by default, for one audience; signed (`at+jwt`) or opaque. `check`, introspection and Wardreeve itself refuse them in the next
+  request after the session ended; an application that only checks the signature accepts a signed one until its end. Use opaque tokens or `check` where that is too long.
 - **Refresh tokens** change with every use; using an old one ends the whole family.
 - Tokens can be bound to a key of the client, by DPoP or a client certificate, and a client can require it.
 - **API tokens** have a scope and an end, at most a year. An administrator's token cannot do more than its scope.
@@ -72,8 +73,8 @@ stored as Argon2id hashes.
 
 - Requests from other sites that change something are refused by `Origin` and `Sec-Fetch-Site`; the console's API calls need a
   header that other sites cannot send.
-- `Content-Security-Policy: default-src 'none'; script-src 'self'`, no inline code, no framing. A tenant can choose a colour and a
-  logo, never markup.
+- `Content-Security-Policy: default-src 'none'; script-src 'self'`, no inline code, no framing. A tenant can choose a colour and
+  upload a logo, PNG or JPEG, never markup or an address to load from.
 - Redirect addresses are compared exactly; only the port of `127.0.0.1` and `[::1]` may differ.
 
 ## Tenants
@@ -81,6 +82,7 @@ stored as Argon2id hashes.
 The tenant of a request comes from its address, or from the authenticated caller. Every key, unique constraint and
 foreign key contains it; a test reads the source for queries that forget it; and PostgreSQL's row-level security, forced,
 shows nothing without it. Each tenant has its own issuer and signing keys, so tokens of one mean nothing to another.
+One tenant can take at most seven of eight of the connections to the database, and an operator can [limit](../administration/operations.md#limits-of-a-tenant) what it asks and keeps.
 Tenants that share a host name also share a browser origin: give tenants that do not trust each other their own host names.
 
 ## Outgoing requests
@@ -94,7 +96,8 @@ with `WARDREEVE_OUTBOUND_ALLOW`, for all tenants.
 The master key is outside the database. From it a key is derived per tenant and purpose, and signing keys, TOTP secrets,
 webhook secrets and passwords of connections are encrypted with AES-256-GCM, bound to their record: a value copied
 to another row cannot be decrypted. A copy of the database alone gives no password, token or key; what it does
-give is personal data, so protect backups anyway.
+give is personal data. That is why `wardreeve backup` encrypts the whole file, with a key derived from the master key: whoever has both has
+everything, so [keep them apart](../administration/operations.md#backup).
 
 - Several master keys can be given; `wardreeve rekey` moves everything to the first.
 - Signing keys change every 90 days, are published a day before use and verify for 7 more days. A leaked one can be
@@ -136,7 +139,7 @@ The master key and its safe copy; TLS; the list of trusted proxies; private netw
 
 ## How security is worked on
 
-- Before each release: every test in [testing](../testing.md), the conformance suite, `govulncheck`, fuzzing.
+- Before each release: every test in [testing](../testing.md), the conformance suite, `govulncheck`, fuzzing; each month a day of fuzzing for every parser.
 - Dependencies are pinned, the build uses no network code from npm, and releases come with checksums, an SBOM and
   a signed statement of how they were built.
-- A defect gets a regression test, an entry in the changelog and, if it could be used by others, an advisory.
+- A defect gets a regression test, an entry in the changelog and, if it could be used by others, an advisory. [Step by step, with a rehearsal](incident-response.md).

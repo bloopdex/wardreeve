@@ -6,13 +6,13 @@ For whoever continues: where the project stands, what is proven and by what, wha
 
 | | |
 |---|---|
-| Version | 1.0.0-beta.2 |
+| Version | 1.0.0-beta.3 |
 | Class | **Beta, for evaluation.** Complete against its requirements; nobody outside the project has examined it |
 | Repository | [`bloopdex/wardreeve`](https://github.com/bloopdex/wardreeve), public. Until 1.0.0-beta.1 it was `bloopdex/aegis`, private |
 | Releases | [Record](#release-record) |
-| Size | 26,000 lines of Go and 15,000 of tests; 2,600 lines of console; 2,200 of client libraries other than Go; three migrations |
+| Size | 27,500 lines of Go and 16,300 of tests; 2,600 lines of console; 2,200 of client libraries other than Go; four migrations |
 
-What was found before this version and what became of it: [assessment](evolution-assessment.md). It is not 4.0.0, which the first mandate allowed "if the architecture and evolution justify it". The capabilities of all four groups are built, but a version
+What became of the limitations of beta.2: [report](limitation-resolution-report.md). What was found before beta.2: [assessment](evolution-assessment.md). It is not 4.0.0, which the first mandate allowed "if the architecture and evolution justify it". The capabilities of all four groups are built, but a version
 number states maturity towards users, and there are none yet ([ADR-025](../adr/025-beta-until-examined.md), [roadmap](roadmap.md)).
 
 ## What there is
@@ -34,6 +34,7 @@ number states maturity towards users, and there are none yet ([ADR-025](../adr/0
 | Promises between versions | [Extending](../extending.md), [ADR-026](../adr/026-exact-schema-version.md), [upgrading](../deployment/upgrading.md). `TestUpgrade` starts from each published version |
 | Limits and risks | [Limitations](../limitations.md), [risk register](risk-register.md), [technical debt](technical-debt.md), [security readiness](security-readiness.md) |
 | What comes next | [Plan](feature-roadmap.md) |
+| A whole application to look at | [Fieldnote](../testing/local-full-stack-environment.md), in a private repository of its own: `bloopdex/fieldnote` |
 | What an operator must do | [Operations](../administration/operations.md): checklist, backup, alarms, keys |
 
 ## What blocks 1.0.0
@@ -43,8 +44,8 @@ Only the owner can remove these.
 1. **An examination of security by somebody else.** None has taken place. It costs money or needs a volunteer. [Where to begin](security-readiness.md#where-an-examiner-should-begin).
 2. **A first application** that depends on it for a month.
 3. Accounts and devices to try Entra ID, Okta, Google, GitHub, Active Directory, hardware keys and phones.
-4. Accounts at npm, PyPI and Maven Central, so that the libraries can be installed by name. Before that, a lawyer's look at the name, which was
-   [searched and not cleared](renaming-decision.md).
+4. An account at npm for the TypeScript library, and a lawyer's look at the name, which was [searched and not cleared](renaming-decision.md). Python and Java go to
+   PyPI and Maven Central by the [workflow](../../.github/workflows/publish.yml).
 
 ## Where to begin
 

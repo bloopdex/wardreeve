@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -189,12 +190,101 @@ func upgrade(t *testing.T, before, after string) {
 	}
 	works("before")
 
+	inside := *admin.Config()
+	inside.Database = name
+	look, err := pgx.ConnectConfig(t.Context(), &inside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer look.Close(context.Background())
+	// rows is how much there is of everything.
+	rows := func() map[string]int {
+		t.Helper()
+		out := map[string]int{}
+		r, _ := look.Query(t.Context(), `SELECT relname, (xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM public.' || quote_ident(relname), false, true, '')))[1]::text::int
+			FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace`)
+		var table string
+		var n int
+		if _, err := pgx.ForEachRow(r, []any{&table, &n}, func() error { out[table] = n; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	// Three people who only used an application for the last two days, where 12 hours without use end a session.
+	// One whose client changes its refresh tokens, which shows the use; one whose client keeps them, which does not; one who used nothing.
+	for _, q := range []string{
+		`INSERT INTO clients (tenant_id, id, app_id, settings) SELECT tenant_id, x.id, a.id, x.settings::jsonb FROM applications a, (VALUES ('changes', '{}'), ('keeps', '{"keep_refresh": true}')) x(id, settings) WHERE a.slug = 'docs'`,
+		`INSERT INTO sessions (tenant_id, hash, user_id, amr, aal, last_seen_at, idle_seconds, expires_at, user_agent)
+			SELECT s.tenant_id, x.name::bytea, s.user_id, s.amr, s.aal, now() - interval '2 days', 43200, now() + interval '5 days', x.name FROM (SELECT * FROM sessions LIMIT 1) s, (VALUES ('changes'), ('keeps'), ('nothing')) x(name)`,
+		`INSERT INTO grants (tenant_id, client_id, user_id, session_id, scopes, auth_time, aal, amr, expires_at)
+			SELECT tenant_id, user_agent, user_id, id, '{openid}', now(), 1, '{pwd}', now() + interval '5 days' FROM sessions WHERE user_agent IN ('changes', 'keeps')`,
+		`INSERT INTO refresh_tokens (tenant_id, hash, grant_id, created_at, expires_at)
+			SELECT tenant_id, client_id::bytea, id, now() - CASE client_id WHEN 'keeps' THEN interval '2 days' ELSE interval '1 hour' END, now() + interval '5 days' FROM grants WHERE client_id IN ('changes', 'keeps')`} {
+		if _, err := look.Exec(t.Context(), q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	had0 := rows()
+	if _, changes, _ := db.Version(t.Context(), login("owner")); had0["schema_migrations"] < changes {
+		// The new program says what is missing, and does nothing with tables that are not its own.
+		if out, err := command(after, "WARDREEVE_", "serve").CombinedOutput(); err == nil || !bytes.Contains(out, []byte("run `wardreeve migrate`")) {
+			t.Errorf("the new server on the old tables: %v %s", err, out)
+		}
+		// Something else uses the tables: the change gives up soon, instead of making everybody wait behind it.
+		tx, err := look.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(t.Context(), "LOCK TABLE tenants IN ACCESS SHARE MODE"); err != nil { // as pg_dump does
+			t.Fatal(err)
+		}
+		if out, err := command(after, "WARDREEVE_", "migrate").CombinedOutput(); err == nil || !bytes.Contains(out, []byte("Nothing was changed")) {
+			t.Errorf("a change of tables in use: %v %s", err, out)
+		}
+		// The program is killed in the middle.
+		c := command(after, "WARDREEVE_", "migrate")
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		for n, waits := 0, false; !waits; n++ {
+			if n > 200 {
+				t.Fatal("the change does not begin")
+			}
+			time.Sleep(20 * time.Millisecond)
+			if err := admin.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = $1 AND usename = $2 AND wait_event_type = 'Lock')", name, name+"_owner").Scan(&waits); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c.Process.Kill()
+		c.Wait()
+		if err := tx.Rollback(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if have, _, err := db.Version(t.Context(), login("owner")); err != nil || have != had0["schema_migrations"] {
+			t.Errorf("after a change that was cut off the tables are version %d: %v", have, err)
+		}
+		works("after a change that was cut off")
+	}
+
 	// The tables are brought up while the old server runs, with the settings under their old names.
 	migrated := do(after, oldPrefix, "migrate")
 	if !had.MatchString(migrated) {
 		t.Error(migrated)
 	}
 	works("old server, new tables")
+	var on string
+	if err := look.QueryRow(t.Context(), "SELECT coalesce(string_agg(user_agent, ' ' ORDER BY user_agent), '') FROM sessions WHERE user_agent IN ('changes', 'keeps', 'nothing') AND revoked_at IS NULL").Scan(&on); err != nil || on != "changes keeps" {
+		t.Errorf("still signed in: %q %v", on, err)
+	}
+	for table, n := range rows() {
+		if n < had0[table] {
+			t.Errorf("%s had %d rows and has %d", table, had0[table], n)
+		}
+		delete(had0, table)
+	}
+	if len(had0) > 0 {
+		t.Error("tables are gone: ", had0)
+	}
 	stop()
 	serve(after, "WARDREEVE_")
 	works("after") // with the session from before

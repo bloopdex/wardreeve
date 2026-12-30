@@ -433,7 +433,7 @@ func testPolicy(app, dir string) error {
 	if err != nil {
 		return err
 	}
-	_, outcomes, problems := authz.Inspect(app, 0, p.Model, p.Policies, p.Scenarios)
+	set, outcomes, problems := authz.Inspect(app, 0, p.Model, p.Policies, p.Scenarios)
 	failed := len(problems) > 0
 	for _, x := range problems {
 		fmt.Println("PROBLEM", x)
@@ -444,6 +444,13 @@ func testPolicy(app, dir string) error {
 		} else {
 			failed = true
 			fmt.Printf("FAIL    %s: %+v\n", o.Name, o)
+		}
+	}
+	if set != nil {
+		for _, x := range set.Policies() {
+			if x.Everybody {
+				fmt.Printf("NOTE    %s lets in everybody who meets its conditions, related to the object or not. For people who have access anyway, begin the condition with context.sys.granted\n", x.ID)
+			}
 		}
 	}
 	if failed {

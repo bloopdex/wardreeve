@@ -31,6 +31,12 @@ type Question struct {
 	Explain    bool           `json:"explain,omitempty"`
 }
 
+// subject is who a token stands for, and for a token for this API the application whose client got it.
+type subject struct {
+	oauth.Claims
+	app uuid.UUID
+}
+
 const maxQuestions = 200
 
 // errType is a type of objects that nothing defines.
@@ -80,11 +86,24 @@ func (c *Call) ask(q Question, apps map[string]authz.App) (authz.Request, error)
 		}
 		return r, nil
 	}
-	t, err := c.OAuth.Inspect(c, c.Tx, c.Site, q.Token)
-	if errors.Is(err, oauth.ErrToken) || err == nil && owned && t.Audience != app.Audience {
+	t, known := c.people[q.Token]
+	if !known {
+		var err error
+		if t.Claims, err = c.OAuth.Inspect(c, c.Tx, c.Site, q.Token); err == nil && t.Audience == c.Site.API() && slices.Contains(strings.Fields(t.Scope), oauth.ScopeAccount) {
+			err = c.Tx.QueryRow(c, `SELECT app_id FROM clients WHERE tenant_id = $1 AND id = $2`, c.Tx.Tenant, t.Client).Scan(&t.app)
+		}
+		if err != nil && !errors.Is(err, oauth.ErrToken) {
+			return r, err
+		}
+		if c.people == nil {
+			c.people = map[string]subject{}
+		}
+		c.people[q.Token] = t // a list of 200 questions about one person is one look
+	}
+	// A token for another application is refused, so that it cannot pretend to have the person there. One
+	// for this API counts if a client of the application got it to show people their account: it needs only one.
+	if t.Subject == "" || owned && t.Audience != app.Audience && t.app != app.ID {
 		return r, problem(400, "invalid_subject_token", "The person's token is not valid for this application.")
-	} else if err != nil {
-		return r, err
 	}
 	if q.Principal != "" && q.Principal != t.Subject {
 		return r, bad("the token belongs to another principal")

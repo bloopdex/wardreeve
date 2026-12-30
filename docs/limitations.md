@@ -1,26 +1,25 @@
 # Limitations
 
 What this version does not do, does only partly, or does in a way that may surprise. Status of every protocol and product:
-[compatibility](compatibility.md).
+[compatibility](compatibility.md). What was removed from this list in 1.0.0-beta.3, how, and what stays for which reason: [report](project/limitation-resolution-report.md).
 
 ## Assurance
 
 - **Nobody outside the project has examined it.** No penetration test, no audit, no certification. This is why it is a beta.
 - Never tried with real accounts or devices: Entra ID, Okta, Google, GitHub, Active Directory, hardware security keys, phones as passkeys,
-  SCIM clients of other vendors, managed PostgreSQL. They are built from documentation.
-- It has not run in production anywhere. [Measurements](performance.md) come from one machine.
-- The name was [searched, not cleared](project/renaming-decision.md) by a lawyer. The libraries are attached to releases, and in no public registry.
+  SCIM clients of other vendors, managed PostgreSQL. They are built from documentation, and tested with stand-ins.
+- It has not run in production anywhere. [Measurements](performance.md) come from single machines.
+- The name was [searched, not cleared](project/renaming-decision.md) by a lawyer.
 
 ## Access
 
-- Signed access tokens work until they expire, 5 minutes by default, whatever happens to the session or person.
-- An [agent](deployment/agent.md#what-it-can-and-cannot-guarantee) is never as fresh as the server, and uses its copy until the maximum age when it is cut off. It does
-  not notice that a session ended before its access token does. It has no disk cache and no TLS.
-- Wardreeve cannot see whether an application enforces an answer or carries out an obligation, and trusts the attributes that it sends.
+- **A signed access token works until it expires**, 5 minutes by default, for everybody who only checks its signature. `check`, introspection and Wardreeve's own API refuse it in the next
+  request after its session ended. [Who learns it when](adr/033-ends-reach-everybody.md).
+- An [agent](deployment/agent.md#what-it-can-and-cannot-guarantee) is never as fresh as the server. When it is cut off it uses its copy until the maximum age, 60 seconds by default, and
+  does not hear of ended sessions or suspended people in that time. Without a copy it refuses.
+- Wardreeve cannot see whether an application enforces an answer or carries out an obligation, and trusts the attributes of objects that it sends.
 - The role `owner` includes the data of all applications. Use `admin` for people who manage only Wardreeve.
 - If a group managed by SCIM has a role, the other system decides who gets it.
-- Whoever may change users can change attributes that policies read.
-- "Someone else must approve" compares with the last editor of a policy version, not with everybody who ever changed it.
 - Emergency access is recorded and reviewed, not prevented.
 - AuthZEN: attributes of the subject and of the action are accepted and not used. The answer names them.
 
@@ -30,38 +29,43 @@ What this version does not do, does only partly, or does in a way that may surpr
 - SMS and mail codes are as weak as phone numbers and mailboxes. They are off by default.
 - Whoever knows an address can use up its three messages, after which codes and recovery links for it wait up to 15 minutes. Passwords and
   passkeys are not affected.
-- With LDAP, the duration of an answer can reveal whether a local account exists.
+- Where a tenant uses LDAP, wrong passwords are answered on full seconds. If the directory needs longer than a second, how many seconds it took can still tell a known name from an
+  unknown one.
 - A provider that gives an address away again gives the account to the next person only if you use the address as the SAML name: use a lasting ID.
 - Signing out of Wardreeve does not sign out of the provider that somebody came from.
-- A session that ends for lack of use, unlike one that is ended, takes nothing with it: applications are not told, and their refresh tokens go
-  on until their own end. Use the settings of the client to limit those.
 - There is one language, English, for pages and mail.
-- Ordinary people cannot search for others when they delegate; they need the ID.
+- Whoever delegates must know the other person's exact username or address. There is no search, on purpose; whoever is signed in
+  can still try one name after the other.
 
 ## Tenants
 
-- There are no quotas per tenant. One busy tenant can slow the others.
+- The limit of requests is counted by each server for itself: with two servers a tenant can send twice as many. It protects the neighbours and is no measure to bill by.
 - Tenants on one host name share a browser origin. Give tenants that do not trust each other their own host names.
-- The logo of a tenant loads from the address that its administrator gave, which sees the visitors of the sign-in page.
-- No fact is cached, so each request reads the tenant from the database.
+- All tenants share one database. If they must not, run several installations.
 
 ## Running it
 
-- PostgreSQL is the single point whose failure stops sign-in and central decisions. High availability is your PostgreSQL's job; [what was tested
-  and how long it takes](reliability.md). No tool that promotes a standby by itself was tried.
+- PostgreSQL is the single point whose failure stops sign-in and central decisions, for as long as it takes to promote a standby: half a minute [with Patroni](deployment/high-availability.md)
+  in our test. Setting it up and watching it is the operator's job.
 - Only PostgreSQL 18 and newer. One writable region.
 - After a migration old servers keep running, but do not start again ([ADR-026](adr/026-exact-schema-version.md)).
-- A restore brings back what was removed since the backup: API tokens, client secrets, roles, suspended people, used recovery codes.
-  Applications are not told that sessions ended, and people who were invited need a new link.
-- One instance of `wardreeve-saml`; it forgets used assertions when it restarts, and they stay valid for a few minutes.
-- Private certificate authorities for outgoing calls only through the trust store of the system.
-- No traces, no Helm chart, no KMS or HSM.
-- `wardreeve backup` writes one file at one moment. For a loss of minutes at most you need archiving by a tool of PostgreSQL.
+- After a restore, roles, suspensions and client secrets are as they were at the time of the backup. The command and the console say so and how many there are; only an audit log or receiver
+  outside knows which were changed later.
+- Copies for [recovery to a moment](administration/operations.md#to-a-moment) are made with PostgreSQL's tools and not encrypted by Wardreeve.
+- One instance of `wardreeve-saml`, and a restart that forgets used assertions, unless you give it a [database](deployment/README.md#the-saml-bridge).
+- Traces: the caller's trace is in the logs and passed on. There are no spans.
+- No Helm chart. No KMS or HSM: the master key is a file or variable that your platform supplies.
 
 ## OpenID Connect
 
 - No `claims` parameter, `address` scope, request objects, or pairwise subject identifiers. Discovery says so.
 - Registration of clients needs a token.
+
+[Why these were left out](adr/035-what-was-examined-and-left-out.md), and when to look again.
+
+## Client libraries
+
+- An error while renewing a token is not the end of the session. Only `invalid_grant` is; with any other, such as `server_error`, keep the session and try again.
 
 ## Known shortcuts in the code
 

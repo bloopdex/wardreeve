@@ -9,10 +9,11 @@ New here? [Getting started](getting-started/README.md) takes you from nothing to
 | Decide who may do what | [Authorization](authorization/README.md), and [working on policies](authorization/policies.md) |
 | Connect your code | [Integrations](integrations/README.md), [client libraries](../sdk/README.md), [API](api/README.md) |
 | Work from a terminal or a pipeline | [Command line](cli/README.md), [every command](cli/reference.md) |
-| Run it | [Deployment](deployment/README.md), [Docker](deployment/docker.md), [the agent](deployment/agent.md), [every setting](deployment/configuration.md), [upgrading](deployment/upgrading.md) |
+| Run it | [Deployment](deployment/README.md), [Docker](deployment/docker.md), [Podman](deployment/podman.md), [high availability](deployment/high-availability.md), [the agent](deployment/agent.md), [every setting](deployment/configuration.md), [upgrading](deployment/upgrading.md) |
 | Look after it | [Administration](administration/README.md), [operations](administration/operations.md), [what happens when something breaks](reliability.md) |
+| See it in a whole application | [Local environment](testing/local-full-stack-environment.md), [its accounts](testing/test-accounts.md), [passkeys](testing/passkey-testing.md), [roles and permissions](testing/role-and-permission-testing.md) |
 | Find out what is wrong | [Troubleshooting](troubleshooting/README.md) |
-| Judge whether it is safe enough | [Security](security/README.md), [threat model](security/threat-model.md), [conformance](security/conformance.md), **[limitations](limitations.md)** |
+| Judge whether it is safe enough | [Security](security/README.md), [threat model](security/threat-model.md), [conformance](security/conformance.md), [when a defect is reported](security/incident-response.md), **[limitations](limitations.md)** |
 
 For reference: [what is supported](compatibility.md), [performance](performance.md), [testing](testing.md), [architecture](architecture.md),
 [decisions](adr/INDEX.md), [requirements](requirements.md), [extending](extending.md), [maintenance](maintenance.md),

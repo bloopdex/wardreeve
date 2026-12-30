@@ -44,12 +44,26 @@ func (p *Pages) openLink(w http.ResponseWriter, r *http.Request, site oauth.Site
 		return
 	}
 	setCookie(w, site, "flow", flow, time.Hour)
-	http.Redirect(w, r, site.Base+"/login", http.StatusSeeOther)
+	to := "/login"
+	if done != "" {
+		to += "?ready"
+	}
+	http.Redirect(w, r, site.Base+to, http.StatusSeeOther)
+}
+
+// client is the application whose sign-in this browser has begun, or "".
+func (p *Pages) client(r *http.Request, site oauth.Site) (id string) {
+	p.in(r, site, func(tx *db.Tx) error {
+		st, err := p.OAuth.Authn.Next(r.Context(), tx, cookie(r, site, "flow"))
+		id = st.Flow.Client
+		return err
+	})
+	return id
 }
 
 func (p *Pages) recover(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	login := strings.TrimSpace(r.PostForm.Get("login"))
-	if err := p.OAuth.Authn.Recover(r.Context(), site.Tenant.ID, site.Site, login); err != nil {
+	if err := p.OAuth.Authn.Recover(r.Context(), site.Tenant.ID, site.Site, login, p.client(r, site)); err != nil {
 		status, text := explain(r, err)
 		p.show(w, r, site, status, "recover", view{Title: "Recover your account", Login: login, Error: text})
 		return
@@ -57,20 +71,25 @@ func (p *Pages) recover(w http.ResponseWriter, r *http.Request, site oauth.Site)
 	p.show(w, r, site, http.StatusOK, "message", view{Title: "Look into your mailbox", Notice: "If the account exists and has a confirmed address, a link is on its way. It works for one hour."})
 }
 
+// signupStep tells the page how long a password must be.
+func signupStep(site oauth.Site) authn.Step {
+	return authn.Step{MinPassword: authn.MinPassword(site.Tenant.Settings, authn.Factors{})}
+}
+
 func (p *Pages) showSignup(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	if !site.Tenant.Settings.Login.SignUp {
 		p.Problem(w, r, site, http.StatusNotFound, "Registration is closed.")
 		return
 	}
-	p.show(w, r, site, http.StatusOK, "signup", view{Title: "Create an account"})
+	p.show(w, r, site, http.StatusOK, "signup", view{Title: "Create an account", Step: signupStep(site)})
 }
 
 func (p *Pages) signup(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	f := r.PostForm
-	err := p.OAuth.Authn.SignUp(r.Context(), site.Tenant.ID, site.Site, strings.TrimSpace(f.Get("username")), strings.TrimSpace(f.Get("email")), strings.TrimSpace(f.Get("name")), f.Get("password"))
+	err := p.OAuth.Authn.SignUp(r.Context(), site.Tenant.ID, site.Site, strings.TrimSpace(f.Get("username")), strings.TrimSpace(f.Get("email")), strings.TrimSpace(f.Get("name")), f.Get("password"), p.client(r, site))
 	if err != nil {
 		status, text := explain(r, err)
-		p.show(w, r, site, status, "signup", view{Title: "Create an account", Error: text, Login: f.Get("username"), Email: f.Get("email"), Name: f.Get("name")})
+		p.show(w, r, site, status, "signup", view{Title: "Create an account", Step: signupStep(site), Error: text, Login: f.Get("username"), Email: f.Get("email"), Name: f.Get("name")})
 		return
 	}
 	p.show(w, r, site, http.StatusOK, "message", view{Title: "Look into your mailbox", Notice: "A link to finish your registration is on its way."})

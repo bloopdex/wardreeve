@@ -72,8 +72,20 @@ type Factors struct {
 // Second reports whether the user has a real second factor. A recovery code alone is not one.
 func (f Factors) Second() bool { return len(f.Passkeys)+len(f.TOTPs) > 0 }
 
+// KeyID is the ID of a passkey, written as WebAuthn does: base64url. Earlier versions wrote standard base64, which is still read.
+type KeyID []byte
+
+func (k KeyID) MarshalText() ([]byte, error) {
+	return []byte(base64.RawURLEncoding.EncodeToString(k)), nil
+}
+
+func (k *KeyID) UnmarshalText(t []byte) (err error) {
+	*k, err = base64.RawURLEncoding.DecodeString(strings.NewReplacer("+", "-", "/", "_", "=", "").Replace(string(t)))
+	return err
+}
+
 type Passkey struct {
-	ID         []byte     `json:"id"`
+	ID         KeyID      `json:"id"`
 	Name       string     `json:"name"`
 	Synced     bool       `json:"synced"`
 	CreatedAt  time.Time  `json:"created_at"`

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/url"
 	"os"
 	"os/exec"
@@ -335,6 +337,33 @@ func TestBackupAndRestore(t *testing.T) {
 	if left, _ := filepath.Glob(file + ".*"); len(left) > 0 {
 		t.Error("left behind: ", left)
 	}
+	raw, _ := os.ReadFile(file)
+	if bytes.Contains(raw, []byte("PGDMP")) || bytes.Contains(raw, []byte("olga")) || !bytes.Contains(raw[:300], []byte(`"tenants":`)) {
+		t.Errorf("not encrypted, or without its line: %.300q", raw)
+	}
+	if out := i.must("backup", "--check", file); !strings.Contains(out, "is complete") {
+		t.Error(out)
+	}
+	// pg_dump that died halfway, in front of --seal or without it.
+	dump, _, _ := i.apart(string(raw), "backup", "--open")
+	sealed, _, _ := i.apart(dump[:len(dump)-100], "backup", "--seal")
+	for _, half := range []string{dump[:len(dump)/2], dump[:len(dump)-100], sealed} {
+		cut := filepath.Join(t.TempDir(), "half")
+		os.WriteFile(cut, []byte(half), 0o600)
+		if out, code := i.wardreeve("backup", "--check", cut); code != 1 || strings.Contains(out, "is complete") {
+			t.Errorf("a dump of %d bytes, of %d: %d %s", len(half), len(dump), code, out)
+		}
+	}
+	// In a directory it names the files itself, and removes only its own.
+	kept := t.TempDir()
+	for _, name := range []string{"wardreeve-20250101T000000Z.backup", "wardreeve-20250102T000000Z.backup", "wardreeve-20250101T000000Z.backup.txt", "mine.backup"} {
+		os.WriteFile(filepath.Join(kept, name), nil, 0o600)
+	}
+	i.must("backup", "--keep", "2", kept)
+	names, _ := os.ReadDir(kept)
+	if len(names) != 4 || names[0].Name() != "mine.backup" || names[1].Name() != "wardreeve-20250101T000000Z.backup.txt" || names[2].Name() != "wardreeve-20250102T000000Z.backup" {
+		t.Error("kept: ", names)
+	}
 
 	t.Setenv("WARDREEVE_DATABASE_URL", testkit.URL(name))
 	t.Setenv("WARDREEVE_OWNER_DATABASE_URL", owner(name))
@@ -342,12 +371,15 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Errorf("an empty database: %d %s", code, out)
 	}
 	broken := filepath.Join(t.TempDir(), "broken.dump")
-	raw, _ := os.ReadFile(file)
-	os.WriteFile(broken, raw[:len(raw)/50], 0o600)
-	if out, code := i.wardreeve("restore", broken); code != 1 {
-		t.Errorf("a broken file: %d %s", code, out)
+	altered := bytes.Clone(raw)
+	altered[len(raw)/2] ^= 1
+	for _, bad := range [][]byte{raw[:len(raw)/50], raw[:len(raw)-1], altered, []byte("hello")} {
+		os.WriteFile(broken, bad, 0o600)
+		if out, code := i.wardreeve("restore", broken); code != 1 || !strings.Contains(out, "Nothing was changed") {
+			t.Errorf("a broken file of %d bytes: %d %s", len(bad), code, out)
+		}
 	}
-	if out := i.must("restore", file); !strings.Contains(out, "People sign in again") {
+	if out := i.must("restore", file); !strings.Contains(out, "People sign in again") || !strings.Contains(out, "were ended, because some may have been withdrawn") {
 		t.Error(out)
 	}
 	i.must("migrate", "status")
@@ -369,5 +401,37 @@ func TestBackupAndRestore(t *testing.T) {
 	conn.Close(context.Background())
 	if sessions != 0 {
 		t.Error("sessions from before the backup go on")
+	}
+}
+
+// The server's login gets its rights in development too, where it can be another one than the owner's.
+func TestMigrateGrantsInDevelopment(t *testing.T) {
+	i := &installation{T: t, ctx: t.Context(), log: slog.Default()}
+	admin, err := pgx.Connect(t.Context(), os.Getenv("WARDREEVE_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close(context.Background())
+	name := "wardreeve_dev_" + uuid.NewString()[:8]
+	for _, sql := range []string{"CREATE ROLE " + name + " LOGIN PASSWORD 'x'", "CREATE DATABASE " + name} {
+		if _, err := admin.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() {
+		admin.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
+		admin.Exec(context.Background(), "DROP ROLE "+name)
+	}()
+	u, _ := url.Parse(testkit.URL(name))
+	u.User = url.UserPassword(name, "x")
+	t.Setenv("WARDREEVE_DEV", "true")
+	t.Setenv("WARDREEVE_PUBLIC_URL", "http://localhost:8080")
+	t.Setenv("WARDREEVE_MASTER_KEYS", strings.TrimSpace(i.must("genkey")))
+	t.Setenv("WARDREEVE_OWNER_DATABASE_URL", testkit.URL(name))
+	t.Setenv("WARDREEVE_DATABASE_URL", u.String())
+	i.must("migrate")
+	var may bool
+	if err := admin.QueryRow(t.Context(), "SELECT pg_has_role($1, 'wardreeve_runtime', 'MEMBER')", name).Scan(&may); err != nil || !may {
+		t.Error("the login of the server got no rights: ", err)
 	}
 }

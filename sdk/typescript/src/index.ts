@@ -103,6 +103,8 @@ export interface LoginOptions {
   silent?: boolean;
   /** a username or email address to fill in */
   hint?: string;
+  /** show the registration first, if the tenant allows it */
+  create?: boolean;
 }
 /**
  * A sign-in on its way. Keep it for this one browser, on the server or in an encrypted cookie, and
@@ -305,6 +307,7 @@ export class Client {
     if (o.fresh) { q.set('prompt', 'login'); login.after = now(); }
     else if (o.maxAge) { q.set('max_age', String(Math.floor(o.maxAge))); login.after = now() - Math.floor(o.maxAge); }
     if (o.silent) q.set('prompt', 'none');
+    else if (o.create) q.set('prompt', 'create');
     if (o.hint) q.set('login_hint', o.hint);
     return { url: `${this.issuer}/oauth/authorize?${q}`, login };
   }
@@ -327,9 +330,14 @@ export class Client {
     return { identity: { ...c, ...info } as unknown as Identity, tokens };
   }
 
-  /** The address that ends the person's session and then leads back. */
-  signOutURL(back: string): string {
-    return `${this.issuer}/oauth/logout?${new URLSearchParams({ client_id: this.#o.clientID ?? '', post_logout_redirect_uri: back })}`;
+  /** The address that ends the person's session and then leads back. With the ID token of the sign-in, Wardreeve does not ask again whether they want that. */
+  signOutURL(back: string, idToken?: string): string {
+    return `${this.issuer}/oauth/logout?${new URLSearchParams({ client_id: this.#o.clientID ?? '', post_logout_redirect_uri: back, ...(idToken && { id_token_hint: idToken }) })}`;
+  }
+
+  /** The page where people manage passkeys, password, second factors and sessions. It leads back to the home page that is registered for the client (client_uri). */
+  accountURL(): string {
+    return `${this.issuer}/console/?${new URLSearchParams({ from: this.#o.clientID ?? '' })}#account/signin`;
   }
 
   // ---------------------------------------------------------------- Express, Connect and node:http

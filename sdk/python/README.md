@@ -1,7 +1,9 @@
 # wardreeve-client for Python
 
+Sign people in and ask who may do what, with [Wardreeve](https://github.com/bloopdex/wardreeve). Beta, for evaluation: nobody outside the project has examined it.
+
 ```sh
-pip install https://github.com/bloopdex/wardreeve/releases/download/v1.0.0-beta.2/wardreeve_client-1.0.0b2-py3-none-any.whl
+pip install wardreeve-client==1.0.0b3      # with FastAPI: "wardreeve-client[fastapi]==1.0.0b3"
 ```
 
 ```python

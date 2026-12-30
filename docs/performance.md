@@ -84,6 +84,25 @@ about 6 seconds and still answers as many as before; until then every request wa
 The pages of the console, one after the other with 100,000 people and 500,000 sessions, on such a runner, 95 % within: overview 0.6 s, sessions 0.6 s, analysis 0.5 s,
 search for a person 14 ms, status 5 ms, audit log 6 ms.
 
+## 1.0.0-beta.3 against beta.2
+
+In turns on the same runner of GitHub, three rounds each, on two runners with **4 processors** that did everything ([run](https://github.com/bloopdex/wardreeve/actions/runs/52659883909)):
+
+| | beta.2 | beta.3 |
+|---|---|---|
+| Checks, as many as possible, per second, first runner | 1216, 1113, 1103 | 1107, 1075, 1135 |
+| the same, second runner | 633, 634, 630 | 632, 628, 636 |
+| Change of one relationship, 100 per second, 95 % within | 4.2, 4.1, 4.4 and 5.9, 5.7, 5.7 ms | 4.4, 4.4, 3.8 and 5.9, 5.9, 5.9 ms |
+| Sign-in with a password, five a second, 95 % within | 57, 89, 62 and 91, 81, 77 ms | 59, 66, 82 and 81, 76, 78 ms |
+| Twice as many checks as possible: half of the callers know after | 5.1, 5.3, 5.4 and 5.3, 5.5, 5.2 s | 3.0, 3.0, 3.0 and 3.0, 3.1, 3.1 s |
+| Checks answered in that time, per second | 1750, 1685, 1597 and 933, 942, 918 | 1219, 1157, 1332 and 705, 724, 712 |
+
+**In ordinary use there is no difference.** With more work than can be done, beta.3 lets a request wait for three seconds in all instead of up to six, because a tenant queues for its share of
+the connections before it queues for the database. Callers learn sooner that they must try again, the queue is half as long, and so fewer of those who waited are still answered when the rush is
+over. The most memory of a server was the same with both: 384 to 460 MiB on the second runner.
+
+A share of three quarters of the connections per tenant was measured too, and was neither faster nor slower than seven of eight.
+
 ## What costs what
 
 A check is one transaction of indexed queries, about a dozen short messages between server and PostgreSQL; evaluating the policies takes microseconds. So the

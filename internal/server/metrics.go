@@ -11,9 +11,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/api"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -28,8 +30,9 @@ type series struct {
 }
 
 type metrics struct {
-	mu sync.Mutex
-	by map[string]*series
+	limited atomic.Int64
+	mu      sync.Mutex
+	by      map[string]*series
 }
 
 func (m *metrics) request(area string, status int, took time.Duration) {
@@ -74,6 +77,7 @@ func (a *App) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	a.metrics.mu.Unlock()
 
+	one("wardreeve_tenant_limited_total", "counter", "Requests refused because their tenant had used up its limit.", a.metrics.limited.Load())
 	p := a.DB.Pool.Stat()
 	one("wardreeve_db_connections", "gauge", "Open connections to the database.", p.TotalConns())
 	one("wardreeve_db_connections_busy", "gauge", "Connections in use.", p.AcquiredConns())
@@ -158,6 +162,48 @@ type limiter struct {
 	mu     sync.Mutex
 	minute int64
 	seen   map[netip.Prefix]int
+}
+
+// allowances counts the requests of each tenant against what its operator allows. Tenants are known by the
+// names they are reached under, so that a request too many is refused before it costs a query.
+type allowances struct {
+	mu     sync.Mutex
+	minute int64
+	names  map[string]uuid.UUID
+	of     map[uuid.UUID]*allowance
+}
+
+type allowance struct{ max, used int }
+
+// take counts a request to a name, and reports whether it is within the limit as last learned.
+func (l *allowances) take(name string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if now := time.Now().Unix() / 60; now != l.minute {
+		l.minute = now
+		for _, a := range l.of {
+			a.used = 0
+		}
+	}
+	a := l.of[l.names[name]]
+	if a == nil {
+		return true
+	}
+	a.used++
+	return a.max == 0 || a.used <= a.max
+}
+
+// learn notes a name that exists and its limit.
+func (l *allowances) learn(name string, id uuid.UUID, max int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.of == nil || len(l.names) > 100000 {
+		l.names, l.of = map[string]uuid.UUID{}, map[uuid.UUID]*allowance{}
+	}
+	if l.of[id] == nil {
+		l.of[id] = &allowance{used: 1}
+	}
+	l.names[name], l.of[id].max = id, max
 }
 
 func newLimiter(max int) *limiter { return &limiter{max: max} }

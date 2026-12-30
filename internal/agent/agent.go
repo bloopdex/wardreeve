@@ -39,12 +39,15 @@ var Settings = []struct{ Name, Default, Help string }{
 	{"AGENT_CLIENT_SECRET", "", "Its secret; or WARDREEVE_AGENT_CLIENT_SECRET_FILE. Required."},
 	{"AGENT_LISTEN", "127.0.0.1:8181", "Address and port for the application."},
 	{"AGENT_TOKEN", "", "What the application sends as a bearer token. Needed unless the address is local to the machine."},
+	{"AGENT_TLS_CERT", "", "Certificate chain in a PEM file, to answer the application over HTTPS. A changed file is picked up by itself."},
+	{"AGENT_TLS_KEY", "", "Its key file."},
 	{"AGENT_MAX_AGE", "60", "Seconds after which the copy no longer counts if the server cannot be reached. 30 to 86400. Access that was taken away can last this long during an outage."},
 }
 
 // Config is what the settings say.
 type Config struct {
 	Issuer, Application, ClientID, ClientSecret, Listen, Token string
+	TLSCert, TLSKey                                            string
 	MaxAge                                                     time.Duration
 	Version                                                    string       // for the server's status
 	HTTP                                                       *http.Client // for connections to the server; default: one with a timeout of 55 seconds
@@ -76,9 +79,12 @@ func Load(env []string) (c Config, err error) {
 		given[name], vars[name] = true, v
 	}
 	get := func(name string) string { return vars[name] }
-	c = Config{Issuer: strings.TrimRight(get("ISSUER"), "/"), Application: get("AGENT_APPLICATION"), ClientID: get("AGENT_CLIENT_ID"), ClientSecret: get("AGENT_CLIENT_SECRET"), Listen: get("AGENT_LISTEN"), Token: get("AGENT_TOKEN")}
+	c = Config{Issuer: strings.TrimRight(get("ISSUER"), "/"), Application: get("AGENT_APPLICATION"), ClientID: get("AGENT_CLIENT_ID"), ClientSecret: get("AGENT_CLIENT_SECRET"), Listen: get("AGENT_LISTEN"), Token: get("AGENT_TOKEN"), TLSCert: get("AGENT_TLS_CERT"), TLSKey: get("AGENT_TLS_KEY")}
 	if c.Issuer == "" || c.Application == "" || c.ClientID == "" || c.ClientSecret == "" {
 		err = errors.Join(err, errors.New("WARDREEVE_ISSUER, WARDREEVE_AGENT_APPLICATION, WARDREEVE_AGENT_CLIENT_ID and WARDREEVE_AGENT_CLIENT_SECRET are needed"))
+	}
+	if (c.TLSCert == "") != (c.TLSKey == "") {
+		err = errors.Join(err, errors.New("WARDREEVE_AGENT_TLS_CERT and WARDREEVE_AGENT_TLS_KEY belong together"))
 	}
 	n, e := strconv.Atoi(get("AGENT_MAX_AGE"))
 	if e != nil || n < 30 || n > 86400 {
@@ -186,7 +192,7 @@ func (a *Agent) sync(ctx context.Context) error {
 	start := time.Now()
 	var b api.SignedBundle
 	wait := int(min(a.c.MaxAge/3, 20*time.Second).Seconds())
-	if _, err := a.api.Do(ctx, http.MethodGet, "/api/v1/applications/"+url.PathEscape(a.c.Application)+"/bundle?"+url.Values{"after": {have}, "wait": {strconv.Itoa(wait)}, "instance": {a.instance}, "version": {a.c.Version}}.Encode(), nil, &b); err != nil {
+	if _, err := a.api.Do(ctx, http.MethodGet, "/api/v1/applications/"+url.PathEscape(a.c.Application)+"/bundle?"+url.Values{"after": {have}, "wait": {strconv.Itoa(wait)}, "instance": {a.instance}, "version": {a.c.Version}, "sessions": {"true"}}.Encode(), nil, &b); err != nil {
 		return err
 	}
 	var m api.BundleManifest
@@ -313,7 +319,7 @@ func (a *Agent) decide(ctx context.Context, in asked) ([]authz.Request, []authz.
 	a.mu.RLock()
 	tokens := a.tokens
 	a.mu.RUnlock()
-	qs := make([]authz.Request, len(in.Requests))
+	qs, sessions := make([]authz.Request, len(in.Requests)), []string{}
 	for i, q := range in.Requests {
 		r := authz.Request{Principal: q.Principal, Action: q.Action, Resource: q.Resource, Context: q.Context, Supports: q.Supports, Capability: q.Capability, OnBehalfOf: q.OnBehalfOf, Explain: q.Explain,
 			Session: authz.Session{Client: a.c.ClientID}}
@@ -327,6 +333,7 @@ func (a *Agent) decide(ctx context.Context, in asked) ([]authz.Request, []authz.
 				return nil, nil, authz.ReasonUnreachable
 			}
 			r.Principal, r.Session = cl.Subject, authz.Session{Client: cl.Client}
+			sessions = append(sessions, cl.Session)
 			if cl.AuthTime > 0 {
 				r.Session = authz.Session{AAL: 1, AMR: cl.AMR, AuthAt: time.Unix(cl.AuthTime, 0), Client: cl.Client, Present: true}
 				if cl.ACR == "aal2" {
@@ -342,6 +349,9 @@ func (a *Agent) decide(ctx context.Context, in asked) ([]authz.Request, []authz.
 	defer a.mu.RUnlock()
 	if time.Since(a.fresh) > a.c.MaxAge || in.MinRevision != "" && !authz.AtLeast(a.r.Revision, in.MinRevision) {
 		return nil, nil, authz.ReasonStale
+	}
+	if slices.ContainsFunc(sessions, a.r.Ended) { // most of these tokens are worth nothing now; the server knows the exceptions
+		return nil, nil, authz.ReasonUnreachable
 	}
 	now := time.Now()
 	out := make([]authz.Decision, len(qs))

@@ -4,6 +4,10 @@ package safehttp
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +29,7 @@ type Client struct {
 	HTTP    *http.Client
 	private []netip.Prefix
 	plain   bool
+	roots   *x509.CertPool
 
 	mu   sync.Mutex
 	jwks map[string]*jwksEntry
@@ -36,9 +41,12 @@ const maxBody = 1 << 20
 var ErrBlocked = errors.New("the address is private, local or reserved")
 
 // New allows the public internet and the given extra networks, for example a company's own.
-// plainHTTP permits http:// and is meant for tests and development.
-func New(allow []netip.Prefix, plainHTTP bool) *Client {
+// plainHTTP permits http:// and is meant for tests and development. Without roots, the system's authorities count.
+func New(allow []netip.Prefix, plainHTTP bool, roots ...*x509.CertPool) *Client {
 	c := &Client{private: allow, plain: plainHTTP, jwks: map[string]*jwksEntry{}}
+	if len(roots) > 0 {
+		c.roots = roots[0]
+	}
 	d := &net.Dialer{Timeout: 5 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
 		a, err := netip.ParseAddrPort(address)
 		if err != nil {
@@ -51,7 +59,7 @@ func New(allow []netip.Prefix, plainHTTP bool) *Client {
 	}}
 	c.HTTP = &http.Client{
 		Timeout: 10 * time.Second,
-		Transport: &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 8 * time.Second,
+		Transport: &http.Transport{DialContext: d.DialContext, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: c.roots}, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 8 * time.Second,
 			MaxResponseHeaderBytes: 64 << 10, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second, ForceAttemptHTTP2: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
@@ -97,10 +105,28 @@ func (c *Client) CheckURL(s string) error {
 	return nil
 }
 
+// Roots are the authorities that sign the certificates of others; nil means those of the system.
+func (c *Client) Roots() *x509.CertPool { return c.roots }
+
+type traceKey struct{}
+
+// WithTrace remembers the trace (W3C Trace Context) that the caller's request belongs to.
+func WithTrace(ctx context.Context, parent string) context.Context {
+	if parent == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, traceKey{}, parent)
+}
+
 // Do sends a request and returns the status and at most 1 MiB of the body.
 func (c *Client) Do(req *http.Request) (int, http.Header, []byte, error) {
 	if err := c.CheckURL(req.URL.String()); err != nil {
 		return 0, nil, nil, err
+	}
+	if parent, ok := req.Context().Value(traceKey{}).(string); ok {
+		span := make([]byte, 8)
+		rand.Read(span)
+		req.Header.Set("Traceparent", parent[:36]+hex.EncodeToString(span)+parent[len(parent)-3:])
 	}
 	res, err := c.HTTP.Do(req)
 	if err != nil {

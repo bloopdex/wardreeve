@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/base64"
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/authn"
@@ -12,8 +11,6 @@ import (
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 )
-
-func unbase64(s string) ([]byte, error) { return base64.RawURLEncoding.DecodeString(s) }
 
 // IDs are made here (ID-01), so that nobody can take over what an earlier object left behind.
 var errOwnID = bad("the id cannot be chosen; use external_id for an ID of your own")
@@ -79,6 +76,11 @@ func (s *Server) directory() []Route {
 			if in.ID != uuid.Nil {
 				return out, errOwnID
 			}
+			if len(in.Attributes) > 0 {
+				if err := c.may("tenant:users.attributes", c.tenant()); err != nil {
+					return out, err
+				}
+			}
 			if out.User, err = d.CreateUser(c, c.Tx, in); err != nil {
 				return out, err
 			}
@@ -100,6 +102,11 @@ func (s *Server) directory() []Route {
 				return u, err
 			}
 			u.ID = in.User
+			if in.has("attributes") {
+				if err := c.may("tenant:users.attributes", c.tenant()); err != nil {
+					return u, err
+				}
+			}
 			// A new address is not confirmed because the old one was.
 			if !in.has("email_verified") && value(u.Email) != value(old.Email) {
 				u.EmailVerified = false

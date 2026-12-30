@@ -14,6 +14,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -43,7 +44,7 @@ var moved = []struct {
 	name   string
 	secret []string
 }{
-	{"tenants", nil}, {"tenant_domains", []string{"token"}}, {"users", nil}, {"groups", nil},
+	{"tenants", nil}, {"logos", nil}, {"tenant_domains", []string{"token"}}, {"users", nil}, {"groups", nil},
 	{"passwords", []string{"hash"}}, {"passkeys", nil}, {"totps", []string{"secret"}}, {"recovery_codes", []string{"*"}}, {"api_tokens", []string{"hash"}}, {"devices", []string{"hash"}},
 	{"roles", nil}, {"sod_rules", nil}, {"applications", nil}, {"policy_versions", nil}, {"clients", []string{"secrets"}}, {"consents", nil},
 	{"signing_keys", []string{"private"}}, {"connections", []string{"secret"}}, {"external_identities", nil},
@@ -252,28 +253,85 @@ func reseal(ctx context.Context, tx *db.Tx, box *secret.Box, onlyCheck bool) (n 
 	return n, nil
 }
 
+// Comeback says what a restored backup has brought back to one tenant.
+type Comeback struct {
+	Tenant    string    `json:"-"`
+	Until     time.Time `json:"until"` // the last thing in the backup; what happened later is unknown
+	Voided    bool      `json:"voided"`
+	Tokens    int       `json:"tokens"` // API tokens, and people with recovery codes: ended if Voided
+	Codes     int       `json:"codes"`
+	Secrets   int       `json:"secrets"` // clients with a secret
+	Suspended int       `json:"suspended"`
+	Invited   int       `json:"invited"` // their links are gone
+	Roles     int       `json:"roles"`   // role assignments
+}
+
+func (c Comeback) String() string {
+	ended := "still work; if one was withdrawn after the backup, withdraw it again"
+	if c.Voided {
+		ended = "were ended, because some may have been withdrawn or used after the backup: make new ones"
+	}
+	return fmt.Sprintf(`  The data ends at %s. What was changed after that is as it was before:
+  - %d API tokens and the recovery codes of %d people %s.
+  - %d clients have the secrets of then. Replace those that were replaced since.
+  - %d role assignments and %d suspensions are as they were then. People dismissed since then can sign in: suspend them again.
+  - %d invited people need a new link.
+  Until somebody confirms on the overview of the console that this was gone through, it is shown there.
+`, c.Until.UTC().Format(time.RFC3339), c.Tokens, c.Codes, ended, c.Secrets, c.Roles, c.Suspended, c.Invited)
+}
+
 // Restored must run after a restore from backup. Revisions repeat, so old consistency tokens and remote
 // copies must stop being accepted; and the backup holds sessions, tokens and links that were ended or
-// used after it was made. People sign in again, as after a move.
-func Restored(ctx context.Context, d *db.DB) (int, error) {
+// used after it was made. People sign in again, as after a move, and applications are told. If changes were lost, API tokens
+// and recovery codes end too: some may have been withdrawn or used since, and nobody can tell which.
+func Restored(ctx context.Context, d *db.DB, lost bool) (all []Comeback, err error) {
 	ts, err := tenant.List(ctx, d)
+	if err != nil {
+		return nil, err
+	}
 	for _, t := range ts {
+		var c Comeback
 		if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) error {
-			for _, q := range []string{
+			c = Comeback{Tenant: t.Slug, Voided: lost}
+			if err := tx.QueryRow(ctx, `SELECT (SELECT coalesce(max(at), now()) FROM audit_events WHERE tenant_id = $1 AND type <> 'tenant.restored'),
+				(SELECT count(*) FROM api_tokens WHERE tenant_id = $1 AND revoked_at IS NULL AND expires_at > now()),
+				(SELECT count(DISTINCT user_id) FROM recovery_codes WHERE tenant_id = $1 AND consumed_at IS NULL),
+				(SELECT count(*) FROM clients WHERE tenant_id = $1 AND enabled AND secrets <> '[]'),
+				(SELECT count(*) FROM users WHERE tenant_id = $1 AND status = 'suspended'),
+				(SELECT count(*) FROM users WHERE tenant_id = $1 AND status = 'invited'),
+				(SELECT count(*) FROM tuples WHERE tenant_id = $1 AND relation LIKE 'role.%')`, tx.Tenant).Scan(&c.Until, &c.Tokens, &c.Codes, &c.Secrets, &c.Suspended, &c.Invited, &c.Roles); err != nil {
+				return err
+			}
+			running, err := db.Column[uuid.UUID](ctx, tx, `SELECT id FROM sessions WHERE tenant_id = $1 AND revoked_at IS NULL`, tx.Tenant)
+			if err != nil {
+				return err
+			}
+			if err := session.Tell(ctx, tx, running); err != nil {
+				return err
+			}
+			do := []string{
 				`UPDATE tenants SET epoch = epoch + 1 WHERE id = $1`,
 				`DELETE FROM access_tokens WHERE tenant_id = $1`, `DELETE FROM refresh_tokens WHERE tenant_id = $1`, `DELETE FROM auth_codes WHERE tenant_id = $1`,
 				`DELETE FROM device_codes WHERE tenant_id = $1`, `DELETE FROM pushed_requests WHERE tenant_id = $1`, `DELETE FROM login_flows WHERE tenant_id = $1`,
 				`DELETE FROM grants WHERE tenant_id = $1`, `DELETE FROM sessions WHERE tenant_id = $1`, `DELETE FROM one_time_tokens WHERE tenant_id = $1`,
 				`DELETE FROM outbox WHERE tenant_id = $1 AND kind IN ('email', 'sms') AND done_at IS NULL`, // the links in them are gone
-			} {
+			}
+			if lost {
+				do = append(do, `UPDATE api_tokens SET revoked_at = now() WHERE tenant_id = $1 AND revoked_at IS NULL`, `DELETE FROM recovery_codes WHERE tenant_id = $1`)
+			}
+			for _, q := range do {
 				if _, err := tx.Exec(ctx, q, tx.Tenant); err != nil {
 					return err
 				}
 			}
-			return audit.Record(ctx, tx, audit.Event{Type: "tenant.restored", Target: "tenant:" + tx.Tenant.String()})
+			if _, err := tx.Exec(ctx, `INSERT INTO marks (tenant_id, name, data) VALUES ($1, 'restored', $2) ON CONFLICT (tenant_id, name) DO UPDATE SET at = now(), data = excluded.data`, tx.Tenant, c); err != nil {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Event{Type: "tenant.restored", Target: "tenant:" + tx.Tenant.String(), Data: map[string]any{"brought_back": c}})
 		}); err != nil {
-			return 0, fmt.Errorf("tenant %s: %w", t.Slug, err)
+			return all, fmt.Errorf("tenant %s: %w", t.Slug, err)
 		}
+		all = append(all, c)
 	}
-	return len(ts), err
+	return all, nil
 }

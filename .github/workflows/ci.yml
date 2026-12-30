@@ -151,12 +151,30 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: conformance, path: .dev/conformance.log, if-no-files-found: ignore }
-      - name: Failover to a standby, when the primary dies, falls silent, and disappears from the network
+
+  recovery:
+    if: github.event_name != 'push' && github.event_name != 'pull_request' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.27.5" }
+      - name: PostgreSQL, Patroni and etcd from their packages
         run: |
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
-          sudo apt-get install -y -q postgresql-18 >/dev/null
+          sudo apt-get install -y -q postgresql-18 patroni etcd-server >/dev/null
+          sudo systemctl stop etcd patroni postgresql || true
+          patroni --version; etcd --version | head -1; /usr/lib/postgresql/18/bin/postgres --version
           sudo -n iptables -L INPUT >/dev/null
-          PATH=/usr/lib/postgresql/18/bin:$PATH WARDREEVE_TEST_FAILOVER=1 go test -count=1 ./cmd/wardreeve -run TestFailover -v -timeout 15m
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      - name: Failover to a standby, when the primary dies, falls silent, and disappears from the network
+        run: WARDREEVE_TEST_FAILOVER=1 go test -count=1 ./cmd/wardreeve -run TestFailover -v -timeout 15m
+      - name: Patroni promotes the standby by itself
+        run: WARDREEVE_TEST_PATRONI=1 go test -count=1 ./cmd/wardreeve -run TestPatroni -v -timeout 15m
+      - name: Recovery to a moment, from archived WAL
+        run: WARDREEVE_TEST_FAILOVER=1 go test -count=1 ./cmd/wardreeve -run TestPointInTime -v -timeout 5m
 
   load:
     # Four shared processors for everything: for comparing one version with another, not for what is possible.
@@ -185,7 +203,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [ "authz:FuzzCompile", "authz:FuzzNotation", "authz:FuzzReplica", "authn:FuzzHash", "safehttp:FuzzCheckURL" ]
+        target: [ "authz:FuzzCompile", "authz:FuzzNotation", "authz:FuzzReplica", "authn:FuzzHash", "safehttp:FuzzCheckURL", "api:FuzzSCIM", "secret:FuzzOpenFile" ]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -193,7 +211,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version: "1.27.5" }
-      # half an hour each, once a week; before a release less, since the weekly run has done it
+      # half an hour each, once a week; before a release less, since the weekly run has done it. fuzz.yml: a day each
       - run: go test "./internal/${TARGET%:*}" -run '^$' -fuzz "^${TARGET#*:}\$" -fuzztime "$TIME"
         env: { TARGET: "${{ matrix.target }}", TIME: "${{ github.event_name == 'schedule' && '30m' || '3m' }}" }
 

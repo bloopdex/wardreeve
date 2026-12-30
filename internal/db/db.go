@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,7 +33,12 @@ const minServerVersion = 180000
 // ErrNotFound is returned by One when no row matches.
 var ErrNotFound = errors.New("not found")
 
-type DB struct{ Pool *pgxpool.Pool }
+type DB struct {
+	Pool *pgxpool.Pool
+
+	share int      // connections that one tenant may hold at a time: all but one in eight, so that the others always find one
+	held  sync.Map // tenant to chan struct{} of that size
+}
 
 // Tx is a transaction bound to one tenant.
 type Tx struct {
@@ -79,7 +85,7 @@ func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &DB{pool}
+	d := &DB{Pool: pool, share: max(1, int(cfg.MaxConns)-max(1, int(cfg.MaxConns)/8))}
 	if err := d.check(ctx); err != nil {
 		pool.Close()
 		return nil, err
@@ -154,6 +160,10 @@ func Migrate(ctx context.Context, ownerURL string) (from, to int, err error) {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(748120931)`); err != nil {
 			return err
 		}
+		// Whoever waits for a table makes everybody after it wait, so a running pg_dump would stop the servers for as long as it takes.
+		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
+			return err
+		}
 		// Roles are shared by all databases of the server.
 		if err := EnsureRole(ctx, tx, "wardreeve_runtime"); err != nil {
 			return err
@@ -181,6 +191,9 @@ func Migrate(ctx context.Context, ownerURL string) (from, to int, err error) {
 		to = len(names)
 		return nil
 	})
+	if e := new(pgconn.PgError); errors.As(err, &e) && e.Code == "55P03" {
+		err = fmt.Errorf("something uses the tables, such as a running backup or an open transaction. Nothing was changed; try again when it has ended: %w", err)
+	}
 	return from, to, err
 }
 
@@ -216,6 +229,19 @@ func (d *DB) Consistent(ctx context.Context, tenant uuid.UUID, fn func(*Tx) erro
 func (d *DB) run(ctx context.Context, tenant uuid.UUID, begin string, fn func(*Tx) error) error {
 	if tenant == uuid.Nil {
 		return errors.New("db: no tenant")
+	}
+	places, ok := d.held.Load(tenant)
+	if !ok {
+		places, _ = d.held.LoadOrStore(tenant, make(chan struct{}, d.share))
+	}
+	mine := places.(chan struct{})
+	soon, cancel := context.WithTimeout(ctx, turn)
+	defer cancel()
+	select {
+	case mine <- struct{}{}:
+		defer func() { <-mine }()
+	case <-soon.Done():
+		return fmt.Errorf("the tenant uses all the connections it may have: %w", soon.Err())
 	}
 	for attempt := 0; ; attempt++ {
 		err := d.transaction(ctx, begin+"; set local app.tenant = '"+tenant.String()+"'", func(tx pgx.Tx) error { return fn(&Tx{Tx: tx, Tenant: tenant}) })
@@ -272,6 +298,31 @@ func (t *Tx) BumpRevision(ctx context.Context) error {
 		return nil
 	}
 	return t.QueryRow(ctx, `UPDATE tenants SET revision = revision + 1 WHERE id = $1 RETURNING revision`, t.Tenant).Scan(&t.Revision)
+}
+
+// Full means that a tenant has as much of something as the platform's operator allows it.
+type Full struct {
+	What string
+	Max  int
+}
+
+func (f Full) Error() string {
+	return fmt.Sprintf("this tenant may have %d %s, and has them; the platform's administrators can raise the limit", f.Max, f.What)
+}
+
+// limited names what can be counted, and where it is.
+var limited = map[string]string{"users": "users", "applications": "applications", "relationships": "tuples"}
+
+// Room fails if the tenant has more of something than it may. It is called after adding.
+func (t *Tx) Room(ctx context.Context, what string) error {
+	var most *int
+	var over bool
+	err := t.QueryRow(ctx, `SELECT m, m IS NOT NULL AND (SELECT count(*) FROM (SELECT 1 FROM `+limited[what]+` WHERE tenant_id = $1 LIMIT m::bigint + 1)) > m
+		FROM (SELECT (limits->>$2)::int AS m FROM tenants WHERE id = $1)`, t.Tenant, what).Scan(&most, &over)
+	if err != nil || !over {
+		return err
+	}
+	return Full{what, *most}
 }
 
 // Savepoint runs fn so that its error undoes only what fn did.

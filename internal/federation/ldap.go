@@ -76,7 +76,7 @@ func (s *Service) dial(l *LDAP) (*ldap.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg := &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12}
+	cfg := &tls.Config{ServerName: u.Hostname(), RootCAs: s.Net.Roots(), MinVersion: tls.VersionTLS12}
 	if l.CA != "" {
 		cfg.RootCAs = x509.NewCertPool()
 		cfg.RootCAs.AppendCertsFromPEM([]byte(l.CA))

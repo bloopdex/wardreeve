@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,7 +83,10 @@ type fixture struct {
 	log  bytes.Buffer
 	file string // the configuration
 	conf m
+	h    atomic.Pointer[http.Handler]
 }
+
+func (f *fixture) use(b *bridge) { h := b.handler(); f.h.Store(&h) }
 
 func setup(t *testing.T, more m, slugs ...string) *fixture {
 	t.Helper()
@@ -94,8 +98,7 @@ func setup(t *testing.T, more m, slugs ...string) *fixture {
 		}
 		return name
 	}
-	var h http.Handler
-	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
+	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*f.h.Load()).ServeHTTP(w, r) }))
 	t.Cleanup(f.srv.Close)
 	if err := keygen(dir); err != nil {
 		t.Fatal(err)
@@ -130,7 +133,8 @@ func setup(t *testing.T, more m, slugs ...string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.bridge, h = b, b.handler()
+	f.bridge = b
+	f.use(b)
 	for s, c := range f.corp {
 		c.sp = b.ups[s].sp.Metadata()
 	}

@@ -227,6 +227,7 @@ func (s *suite) module(p *person, plan, name string, variant m) (result, log str
 		s.Fatalf("the test does not start: %d", st)
 	}
 	var info struct{ Status, Result string }
+	waited := 0
 	for end := time.Now().Add(3 * time.Minute); ; time.Sleep(200 * time.Millisecond) {
 		s.call("GET", "/api/info/"+run.ID, nil, nil, &info)
 		if info.Status == "FINISHED" || info.Status == "INTERRUPTED" || time.Now().After(end) {
@@ -247,6 +248,9 @@ func (s *suite) module(p *person, plan, name string, variant m) (result, log str
 				if up, _ := e["upload"].(string); up != "" { // a picture of an error page, for a human to judge
 					src, _ := e["src"].(string)
 					if want, known := shown[src]; !known || !strings.Contains(text(p.page), want) || want == "" && s.signed < 2 {
+						if waited++; known && waited < 25 { // the suite asks for the picture and then names the address to visit; it may be between the two
+							continue
+						}
 						s.Errorf("%v: %v\nnot shown at %s: %s", src, e["msg"], p.at, text(p.page))
 					}
 					s.call("POST", "/api/log/"+run.ID+"/images/"+up, nil, []byte("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), nil)

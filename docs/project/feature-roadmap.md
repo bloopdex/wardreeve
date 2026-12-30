@@ -1,6 +1,6 @@
 # Plan
 
-What comes after 1.0.0-beta.2, in phases, each with an end that can be checked. The state of the capability groups is in the [roadmap](roadmap.md); why some things
+What comes after 1.0.0-beta.3, in phases, each with an end that can be checked. The state of the capability groups is in the [roadmap](roadmap.md); why some things
 are not planned is there too. Order: security, correctness, reliability, ease of use, then features.
 
 An idea gets in when somebody needs it and it fits one graph, one engine, one database. Counting features is not a goal.
@@ -40,11 +40,12 @@ An idea gets in when somebody needs it and it fits one graph, one engine, one da
 - **Security:** two owners, an alarm for each [metric](../administration/operations.md#what-to-watch). **Performance:** compare with [measurements](../performance.md).
 - **Done when** the month is over and its list is empty or in the issues. Then **1.0.0**.
 
-## Phase 3: easy to install
+## Phase 3: easy to install (Python and Java: beta.3)
 
 - **Objective:** the usual command of each language installs its library.
-- **Needs first:** accounts at npm, PyPI and Maven Central that belong to the owner; the name should have been looked at by a lawyer before.
-- **Tasks:** publish from the release workflow without stored secrets (trusted publishing); a Helm chart if somebody asks; the first adapter that somebody asks for.
+- **State:** the [workflow](../../.github/workflows/publish.yml) publishes a released version to PyPI and Maven Central and installs it again; state of each in the [release record](HANDOFF.md#release-record).
+- **Needs first, for npm:** an account that belongs to the owner. The name has not been looked at by a lawyer.
+- **Tasks:** npm in the same workflow (trusted publishing); a Helm chart if somebody asks; the first adapter that somebody asks for.
 - **Tests:** the release check installs from the registries. **Documents:** two lines in [client libraries](../../sdk/README.md#installing).
 - **Security:** only the workflow may publish; two-factor on the accounts. **Performance:** none.
 - **Done when** `npm install wardreeve-client` works on a new machine.
@@ -60,8 +61,8 @@ An idea gets in when somebody needs it and it fits one graph, one engine, one da
 
 ## Phase 5: when somebody needs it
 
-Each with its own decision record: signing keys in a KMS or HSM; OpenTelemetry traces; the FAPI 2.0 profile; libraries for C# and Rust; importers for OpenFGA and
-Casbin; quotas per tenant; several stages of approval; other languages for the pages; a disk cache for the agent.
+Each with its own decision record: signing keys in a KMS or HSM; the FAPI 2.0 profile; libraries for C# and Rust; importers for OpenFGA and
+Casbin; several stages of approval; other languages for the pages.
 
 - **Objective:** one user's named need. **Needs first:** that user.
 - **Tests, documents, security, performance:** as for everything in [contributing](../../CONTRIBUTING.md); a feature that touches decisions goes through the second evaluator, and

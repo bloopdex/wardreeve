@@ -63,7 +63,7 @@ func TestReplicaFollows(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			b, err := authz.MakeBundle(ctx, tx, a, after)
+			b, err := authz.MakeBundle(ctx, tx, a, after, true)
 			if err == nil {
 				raw, err = json.Marshal(b)
 			}

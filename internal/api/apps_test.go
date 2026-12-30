@@ -272,6 +272,15 @@ func TestPolicyLifecycle(t *testing.T) {
 		t.Error(a.raw)
 	}
 	f.ok(sp, sid, "POST", vs+"/1/activate", nil) // back
+	// Nobody who wrote part of a version approves it, whoever saved it last.
+	f.ok(sp, o, "POST", vs, m{"model": mod, "policies": "", "note": "olga's"})
+	f.ok(sp, sid, "PUT", vs+"/3", m{"model": mod, "policies": "", "note": "anna's"})
+	f.ok(sp, o, "POST", vs+"/3/submit", nil)
+	f.no(sp, o, "POST", vs+"/3/approve", nil, 400, "invalid")
+	f.no(sp, sid, "POST", vs+"/3/approve", nil, 400, "invalid")
+	third := f.person(sp, "tara")
+	f.assign(sp, third, "owner", sp.tenant())
+	f.ok(sp, f.login(sp, third, 2), "POST", vs+"/3/approve", nil)
 	// Four eyes can only be switched off by who could have set the application up.
 	dev := f.person(sp, "dev")
 	f.assign(sp, dev, "app_admin", authz.Ref{Type: "application", ID: sp.app.ID.String()})
@@ -382,10 +391,71 @@ func TestClientAuthority(t *testing.T) {
 		f.no(sp, sid, "POST", docs, service(scope), 403, "")
 		f.no(sp, sid, "PATCH", docs+"/"+id, m{"settings": m{"scopes": []string{scope}}}, 403, "")
 	}
+	// Sight of where everybody is signed in belongs to those who look after people, not after one application.
+	account := func(scopes ...string) m {
+		return m{"client_name": "x", "redirect_uris": []string{"https://x.test/back"}, "scopes": append(scopes, "openid")}
+	}
+	f.ok(sp, sid, "POST", docs, account())
+	f.no(sp, sid, "POST", docs, account("account"), 403, "")
+	seeing := docs + "/" + f.ok(sp, sp.ownerSID, "POST", docs, account("account")).str("client_id")
+	f.no(sp, sid, "PATCH", seeing, m{"settings": m{"redirect_uris": []string{"https://evil.test/back"}}}, 403, "")
+	f.no(sp, sid, "POST", seeing+"/secret", m{"overlap_minutes": 0}, 403, "")
+	f.ok(sp, sp.ownerSID, "POST", seeing+"/secret", m{"overlap_minutes": 0})
 	f.ok(sp, sid, "POST", docs+"/"+id+"/secret", m{"overlap_minutes": 0})
 	// Once its account may do more, its secret is worth more than its keeper.
-	account := f.ok(sp, sp.ownerSID, "GET", docs+"/"+id, nil).str("service_account_id")
-	f.assign(sp, directory.User{ID: uuid.MustParse(account)}, "auditor", sp.tenant())
+	robot := f.ok(sp, sp.ownerSID, "GET", docs+"/"+id, nil).str("service_account_id")
+	f.assign(sp, directory.User{ID: uuid.MustParse(robot)}, "auditor", sp.tenant())
 	f.no(sp, sid, "POST", docs+"/"+id+"/secret", m{"overlap_minutes": 0}, 403, "")
 	f.no(sp, sid, "PATCH", docs+"/"+id, m{"settings": m{"client_name": "y"}}, 403, "")
+}
+
+// A service that also manages keeps what its scopes give for its own application, and gets nothing in another.
+func TestMoreScopesNeverMeanLess(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications", m{"slug": "wiki", "name": "Wiki"})
+	c := f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications/docs/clients", m{"client_name": "S", "grant_types": []string{"client_credentials"}, "scopes": []string{"admin", "authz.check", "authz.write"}})
+	svc := "auth Bearer " + f.token(sp, c.str("client_id"), c.str("client_secret"), sp.site.API())
+	ask := func(typ string) m {
+		return m{"requests": []any{m{"principal": sp.user.ID, "action": "read", "resource": m{"type": typ, "id": "1"}}}}
+	}
+	f.ok(sp, svc, "POST", "/api/v1/check", ask("docs.document"))
+	f.no(sp, svc, "POST", "/api/v1/check", ask("wiki.page"), 403, "")
+	f.no(sp, svc, "GET", "/api/v1/users", nil, 403, "")
+}
+
+// People name each other; a name that nobody has never turns into a token for whoever holds it.
+func TestDelegateByName(t *testing.T) {
+	f := setup(t)
+	sp, mine := &f.acme, "/api/v1/me/delegations"
+	d := func(more m) m {
+		out := m{"actions": []string{"read"}, "object_type": "docs.document", "object_id": "1", "expires_at": time.Now().Add(time.Hour)}
+		maps.Copy(out, more)
+		return out
+	}
+	for _, name := range []string{"ulf", "ulf@acme.test"} {
+		a := f.ok(sp, sp.ownerSID, "POST", mine, d(m{"delegatee": name}))
+		if a.str("delegatee_id") != sp.user.ID.String() || a.str("token") != "" {
+			t.Errorf("%s: %s", name, a.raw)
+		}
+	}
+	for _, bad := range []m{{"delegatee": "nobody"}, {"delegatee": "olga@other.test"}, {"delegatee": "ulf", "delegatee_id": sp.owner.ID}} {
+		f.no(sp, sp.ownerSID, "POST", mine, d(bad), 400, "")
+	}
+	a := f.ok(sp, sp.userSID, "GET", mine, nil)
+	if len(a.items()) != 2 || !strings.Contains(a.raw, "olga") {
+		t.Error(a.raw)
+	}
+}
+
+// The account page leads back only to an application of this tenant, and tells nothing else about it.
+func TestHomeOfClient(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	id := f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications/docs/clients", m{"client_name": "Docs web", "client_uri": "https://docs.test/", "redirect_uris": []string{"https://docs.test/back"}, "scopes": []string{"openid"}}).str("client_id")
+	if a := f.ok(sp, sp.userSID, "GET", "/api/v1/me/clients/"+id, nil); a.str("client_uri") != "https://docs.test/" || a.str("name") != "Docs web" || len(a.body) != 2 {
+		t.Error(a.raw)
+	}
+	f.no(&f.other, f.other.userSID, "GET", "/api/v1/me/clients/"+id, nil, 404, "")
+	f.no(sp, sp.userSID, "GET", "/api/v1/me/clients/nothing", nil, 404, "")
 }
