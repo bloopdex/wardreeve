@@ -386,7 +386,7 @@ func (c *Call) loginStep(cl oauth.Client, flow string, codes []string) (LoginSte
 		offer(len(buttons) > 0, "provider")
 		out.SignUp = set.SignUp && !fixed
 		for _, b := range buttons {
-			out.Providers = append(out.Providers, Provider{b.ID, b.Slug, b.Name})
+			out.Providers = append(out.Providers, Provider{b.ID, b.Slug, b.Name, b.Provider()})
 		}
 	case "second":
 		offer(keys && len(st.Factors.Passkeys) > 0, "passkey")

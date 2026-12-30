@@ -53,12 +53,13 @@ type Role struct {
 	Settings    RoleSettings `json:"settings"`
 }
 
-// RoleSettings say how the role can be requested (just-in-time access).
+// RoleSettings say what the role is called and how the role can be requested (just-in-time access).
 type RoleSettings struct {
-	Requestable bool `json:"requestable,omitempty"`
-	Approvals   int  `json:"approvals,omitempty"`
-	MaxMinutes  int  `json:"max_minutes,omitempty"`
-	Emergency   bool `json:"emergency,omitempty"` // may be taken at once with emergency.use, and is reviewed afterwards
+	Title       string `json:"title,omitempty"` // what people see instead of the name
+	Requestable bool   `json:"requestable,omitempty"`
+	Approvals   int    `json:"approvals,omitempty"`
+	MaxMinutes  int    `json:"max_minutes,omitempty"`
+	Emergency   bool   `json:"emergency,omitempty"` // may be taken at once with emergency.use, and is reviewed afterwards
 }
 
 // BuiltinRoles are created with every tenant and cannot be changed.
@@ -121,6 +122,9 @@ func (e *Engine) PutRole(ctx context.Context, tx *db.Tx, r Role) error {
 	if (r.Settings.Requestable || r.Settings.Emergency) && (r.Settings.MaxMinutes < 1 || r.Settings.MaxMinutes > 60*24*365) || r.Settings.Approvals < 0 || r.Settings.Approvals > 10 {
 		return invalid("a role that can be requested needs max_minutes of at most a year, and at most 10 approvals")
 	}
+	if r.Settings.Title = strings.TrimSpace(r.Settings.Title); len(r.Settings.Title) > 100 || strings.ContainsFunc(r.Settings.Title, func(c rune) bool { return c < ' ' || c == 0x7f }) {
+		return invalid("the title of a role has at most 100 bytes and no control characters")
+	}
 	if err := tx.BumpRevision(ctx); err != nil {
 		return err
 	}
@@ -155,6 +159,7 @@ func (e *Engine) PutRole(ctx context.Context, tx *db.Tx, r Role) error {
 	}
 	// Widening a role hands its new permissions to everyone who holds it.
 	added := slices.DeleteFunc(slices.Clone(changed[r.Name]), func(p string) bool { return slices.Contains(before, p) })
+	rules.Title = r.Settings.Title
 	if r.Settings != rules && (r.Settings.Requestable || r.Settings.Emergency) {
 		added = changed[r.Name] // so does letting people take it for a while
 	}

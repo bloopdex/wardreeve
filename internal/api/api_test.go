@@ -19,7 +19,7 @@ import (
 // Every endpoint names a permission of the table, or is on this list for a reason.
 func TestEveryRouteHasAPermission(t *testing.T) {
 	f := setup(t)
-	open := []string{"/api/v1/permissions", "/api/v1/requests", "/api/v1/applications"} // these filter what they show
+	open := []string{"/api/v1/permissions", "/api/v1/names", "/api/v1/requests", "/api/v1/applications"} // these filter what they show
 	seen := map[string]bool{}
 	for _, rt := range f.Routes() {
 		name := rt.Method + " " + rt.Path
@@ -94,6 +94,7 @@ func TestTwoTenants(t *testing.T) {
 	// Objects of tenant b for every kind of ID. Nothing below may read or change them.
 	made := map[string]string{}
 	made["/webhooks/"] = f.ok(b, b.ownerSID, "POST", "/api/v1/webhooks", m{"url": "http://127.0.0.1:1/x", "events": []string{"*"}, "enabled": true}).str("id")
+	made["/deliveries/"] = f.ok(b, b.ownerSID, "POST", "/api/v1/webhooks/"+made["/webhooks/"]+"/test", nil).str("id")
 	made["/connections/"] = f.ok(b, b.ownerSID, "POST", "/api/v1/connections", m{"slug": "corp", "kind": "github", "name": "Corp", "settings": m{"client_id": "x"}, "secret": "y", "enabled": true}).str("id")
 	made["/sod-rules/"] = f.ok(b, b.ownerSID, "POST", "/api/v1/sod-rules", m{"name": "x", "roles": []string{"auditor", "approver"}, "max_held": 1}).str("id")
 	made["/me/tokens/"] = f.ok(b, b.ownerSID, "POST", "/api/v1/me/tokens", m{"name": "x", "scopes": []string{"admin"}, "days": 1}).str("id")

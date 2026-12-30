@@ -48,7 +48,7 @@ var moved = []struct {
 	{"passwords", []string{"hash"}}, {"passkeys", nil}, {"totps", []string{"secret"}}, {"recovery_codes", []string{"*"}}, {"api_tokens", []string{"hash"}}, {"devices", []string{"hash"}},
 	{"roles", nil}, {"sod_rules", nil}, {"applications", nil}, {"policy_versions", nil}, {"clients", []string{"secrets"}}, {"consents", nil},
 	{"signing_keys", []string{"private"}}, {"connections", []string{"secret"}}, {"external_identities", nil},
-	{"tuples", nil}, {"delegations", []string{"token_hash"}}, {"access_requests", nil}, {"approvals", nil}, {"reviews", nil}, {"review_items", nil}, {"permission_usage", nil},
+	{"tuples", nil}, {"object_names", nil}, {"delegations", []string{"token_hash"}}, {"access_requests", nil}, {"approvals", nil}, {"reviews", nil}, {"review_items", nil}, {"permission_usage", nil},
 	{"audit_events", nil}, {"audit_personal", nil}, {"audit_seals", nil}, {"webhooks", []string{"secret"}},
 }
 

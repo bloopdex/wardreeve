@@ -38,6 +38,7 @@ type Service struct {
 
 // Settings of a connection. Fields that a kind does not use must be empty.
 type Settings struct {
+	Provider   string               `json:"provider,omitempty"`      // which entry of the catalog it was made from
 	Domains    []string             `json:"domains,omitempty"`       // email domains this provider speaks for
 	TrustEmail bool                 `json:"trust_email,omitempty"`   // take its addresses in these domains as verified even if it does not say so
 	Hidden     bool                 `json:"hidden,omitempty"`        // no button on the sign-in page
@@ -98,6 +99,9 @@ func (s *Service) check(c *Connection) error {
 	if set.MFA != "" && set.MFA != "claim" && set.MFA != "always" {
 		return invalid("mfa is claim or always")
 	}
+	if set.Provider != "" && !offered(set.Provider, c.Kind) {
+		return invalid("there is no provider %q for connections of the kind %q", set.Provider, c.Kind)
+	}
 	switch c.Kind {
 	case "github":
 		if set.Issuer == "" {
@@ -139,6 +143,16 @@ func (c Connection) identity() string {
 		l = *c.Settings.LDAP
 	}
 	b, _ := json.Marshal([]any{c.Kind, c.Settings.Issuer, l.URL, l.CA, l.BaseDN, l.Filter, l.ID})
+	return string(b)
+}
+
+// secretGoes is where the secret is sent. Who may change that must not learn the secret by it.
+func (c Connection) secretGoes() string {
+	l := LDAP{}
+	if c.Settings.LDAP != nil {
+		l = *c.Settings.LDAP
+	}
+	b, _ := json.Marshal([]any{c.Kind, c.Settings.Issuer, l.URL, l.CA, l.StartTLS})
 	return string(b)
 }
 
@@ -197,6 +211,9 @@ func (s *Service) Save(ctx context.Context, tx *db.Tx, c Connection, plain *stri
 			return c, err
 		}
 	}
+	if plain == nil && old.HasSecret && c.secretGoes() != old.secretGoes() {
+		return c, errOtherPlace
+	}
 	var sealed []byte
 	if plain != nil && *plain != "" {
 		var err error
@@ -215,6 +232,8 @@ func (s *Service) Save(ctx context.Context, tx *db.Tx, c Connection, plain *stri
 	}
 	return out, audit.Record(ctx, tx, audit.Event{Type: event, Target: "connection:" + c.ID.String(), Data: map[string]any{"kind": c.Kind, "slug": c.Slug, "enabled": c.Enabled, "domains": c.Settings.Domains, "issuer": c.Settings.Issuer, "secret_changed": plain != nil}})
 }
+
+var errOtherPlace = invalid("Enter the secret again: the address of the provider changed, and the old secret was not meant for it.")
 
 func sameJSON(a, b map[string]string) bool {
 	x, _ := json.Marshal(a)

@@ -233,18 +233,9 @@ func clip(s string) string {
 
 func (s *Service) exchange(ctx context.Context, c Connection, m metadata, u upstream, password, code, callback string) (Identity, error) {
 	v := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {callback}, "code_verifier": {u.Verifier}, "client_id": {c.Settings.ClientID}}
-	post := slices.Contains(m.Auth, "client_secret_post") && !slices.Contains(m.Auth, "client_secret_basic")
-	if post && password != "" {
-		v.Set("client_secret", password)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.Token, strings.NewReader(v.Encode()))
+	req, err := tokenRequest(ctx, c, m, password, v)
 	if err != nil {
 		return Identity{}, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	if !post && password != "" {
-		req.SetBasicAuth(url.QueryEscape(c.Settings.ClientID), url.QueryEscape(password))
 	}
 	status, _, body, err := s.Net.Do(req)
 	if err != nil {

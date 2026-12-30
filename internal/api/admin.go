@@ -1,6 +1,8 @@
 package api
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // TenantChange is what administrators can change about their tenant.
@@ -42,10 +45,17 @@ type connectionPatch struct {
 type ConnectionInfo struct {
 	federation.Connection
 	Callback string `json:"callback_url,omitempty"` // to register at the provider
+	Provider string `json:"provider"`               // its entry in the catalog
+}
+
+// Catalog lists the providers. Callback is the redirect address of a connection, for its short name.
+type Catalog struct {
+	Items    []federation.Offer `json:"items"`
+	Callback string             `json:"callback_url"`
 }
 
 func (c *Call) connection(x federation.Connection) ConnectionInfo {
-	out := ConnectionInfo{Connection: x}
+	out := ConnectionInfo{Connection: x, Provider: x.Provider()}
 	if x.Kind != "ldap" {
 		out.Callback = federation.CallbackURL(c.Site.Site, x.Slug)
 	}
@@ -169,6 +179,16 @@ func (s *Server) administration() []Route {
 			}
 			return all(out, err)
 		}),
+		route("GET", "/api/v1/connections/catalog", "tenant:connections.read", "The providers that can be connected, what each needs, and how far it was tried", func(c *Call, _ none) (Catalog, error) {
+			return Catalog{Items: federation.Offers, Callback: federation.CallbackURL(c.Site.Site, "{slug}")}, nil
+		}),
+		route("POST", "/api/v1/connections/check", "tenant:connections.write", "Try settings with the provider before they are saved. With id, the saved secret is used if none is given and the address is the same", func(c *Call, in struct {
+			ID uuid.UUID `json:"id,omitempty"`
+			ConnectionInput
+		}) (Page[federation.Trial], error) {
+			ts, err := s.Fed.Try(c, c.Site.Tenant.ID, federation.Connection{ID: in.ID, Slug: in.Slug, Kind: in.Kind, Name: in.Name, Settings: in.Settings}, in.Secret, federation.CallbackURL(c.Site.Site, in.Slug))
+			return Page[federation.Trial]{Items: ts}, err
+		}, noTx, fresh),
 		route("POST", "/api/v1/connections", "tenant:connections.write", "Add an identity provider", func(c *Call, in ConnectionInput) (ConnectionInfo, error) {
 			x, err := s.Fed.Save(c, c.Tx, federation.Connection{Slug: in.Slug, Kind: in.Kind, Name: in.Name, Settings: in.Settings, Enabled: in.Enabled}, in.Secret)
 			return c.connection(x), err
@@ -233,14 +253,10 @@ func (s *Server) administration() []Route {
 			}
 			var refs []authz.Ref
 			for _, r := range rows {
-				for _, s := range []string{r.Actor, r.Target} {
-					if typ, id, ok := strings.Cut(s, ":"); ok {
-						refs = append(refs, authz.Ref{Type: typ, ID: id})
-					}
-				}
+				refs = append(refs, refsOf(r.Actor, r.Target)...)
 			}
 			out := AuditPage{Page: page(rows, n, func(r audit.Row) string { return r.ID.String() })}
-			out.Names, err = c.names(refs)
+			out.Names, err = c.names(refs, false)
 			return out, err
 		}),
 		route("GET", "/api/v1/audit/checkpoint", "tenant:audit.read", "The end of the sealed chain; keep it outside Wardreeve", func(c *Call, _ none) (audit.Checkpoint, error) {
@@ -290,7 +306,7 @@ func (s *Server) administration() []Route {
 			}
 			return w, audit.Record(c, c.Tx, audit.Event{Type: "webhook.updated", Target: "webhook:" + in.ID.String(), Data: map[string]any{"url": in.URL, "events": in.Events, "enabled": in.Enabled}})
 		}, fresh),
-		route("DELETE", "/api/v1/webhooks/{id}", "tenant:webhooks.write", "Remove a webhook and what it has not received yet", func(c *Call, in byID) (none, error) {
+		route("DELETE", "/api/v1/webhooks/{id}", "tenant:webhooks.write", "Remove a webhook with its history and what it has not received yet", func(c *Call, in byID) (none, error) {
 			n, err := c.Tx.Exec(c, `DELETE FROM webhooks WHERE tenant_id = $1 AND id = $2`, c.Tx.Tenant, in.ID)
 			if err != nil {
 				return none{}, err
@@ -298,13 +314,89 @@ func (s *Server) administration() []Route {
 			if n.RowsAffected() == 0 {
 				return none{}, db.ErrNotFound
 			}
-			if _, err := c.Tx.Exec(c, `DELETE FROM outbox WHERE tenant_id = $1 AND kind = 'webhook' AND target = $2 AND done_at IS NULL`, c.Tx.Tenant, in.ID.String()); err != nil {
+			if _, err := c.Tx.Exec(c, `DELETE FROM outbox WHERE tenant_id = $1 AND kind = 'webhook' AND target = $2`, c.Tx.Tenant, in.ID.String()); err != nil {
 				return none{}, err
 			}
 			return none{}, audit.Record(c, c.Tx, audit.Event{Type: "webhook.deleted", Target: "webhook:" + in.ID.String()})
 		}),
+		route("GET", "/api/v1/events", "tenant:read", "Every type of event there is, with what a webhook gets for it", func(c *Call, _ none) (Page[audit.Kind], error) {
+			return Page[audit.Kind]{Items: audit.Catalog()}, nil
+		}),
+		route("POST", "/api/v1/webhooks/{id}/secret", "tenant:webhooks.write", "Give a webhook a new secret, which is shown once. With overlap_minutes, messages are signed with the old one too for so long", func(c *Call, in struct {
+			ID      uuid.UUID `path:"id"`
+			Overlap int       `json:"overlap_minutes,omitempty"`
+		}) (Webhook, error) {
+			if in.Overlap < 0 || in.Overlap > 7*24*60 {
+				return Webhook{}, bad("overlap_minutes is at most a week")
+			}
+			var kept []byte
+			err := c.Tx.QueryRow(c, `SELECT secret FROM webhooks WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, c.Tx.Tenant, in.ID).Scan(&kept)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return Webhook{}, db.ErrNotFound
+			} else if err != nil {
+				return Webhook{}, err
+			}
+			if kept, err = s.Box.Open(c, "webhook", c.Tx.Tenant, in.ID.String(), kept); err != nil {
+				return Webhook{}, err
+			}
+			plain := secret.Token()
+			sealed, err := s.Box.Seal(c, "webhook", c.Tx.Tenant, in.ID.String(), ops.NextWebhookSecret(kept, plain, time.Duration(in.Overlap)*time.Minute))
+			if err != nil {
+				return Webhook{}, err
+			}
+			if _, err := c.Tx.Exec(c, `UPDATE webhooks SET secret = $3 WHERE tenant_id = $1 AND id = $2`, c.Tx.Tenant, in.ID, sealed); err != nil {
+				return Webhook{}, err
+			}
+			w, err := db.One[Webhook](c, c.Tx, webhookSQL+`AND w.id = $2`, c.Tx.Tenant, in.ID)
+			if err != nil {
+				return w, err
+			}
+			w.Secret = ops.WebhookSecret(plain)
+			return w, audit.Record(c, c.Tx, audit.Event{Type: "webhook.secret_rotated", Target: "webhook:" + in.ID.String(), Data: map[string]any{"overlap_minutes": in.Overlap}})
+		}, fresh),
+		route("POST", "/api/v1/webhooks/{id}/test", "tenant:webhooks.write", "Send a message of the type webhook.test. The history of the webhook shows whether it arrived", func(c *Call, in byID) (Delivery, error) {
+			w, err := db.One[Webhook](c, c.Tx, webhookSQL+`AND w.id = $2`, c.Tx.Tenant, in.ID)
+			if err != nil {
+				return Delivery{}, err
+			}
+			if !w.Enabled {
+				return Delivery{}, bad("the webhook is switched off")
+			}
+			id := uuid.Must(uuid.NewV7())
+			return db.One[Delivery](c, c.Tx, `INSERT INTO outbox (tenant_id, id, kind, target, payload) VALUES ($1,$2,'webhook',$3,
+				jsonb_build_object('id', $2::uuid, 'type', 'webhook.test', 'actor', $4::text, 'target', 'webhook:' || $3::text, 'outcome', 'ok', 'data', '{}'::jsonb, 'at', now())) RETURNING `+deliveryColumns,
+				c.Tx.Tenant, id, in.ID.String(), audit.Actor(c))
+		}, created),
+		route("GET", "/api/v1/webhooks/{id}/deliveries", "tenant:webhooks.write", "What a webhook was sent in the last 30 days, and what waits, newest first", func(c *Call, in struct {
+			ID    uuid.UUID `path:"id"`
+			State string    `query:"state"` // waiting, delivered or failed; empty: all
+			Type  string    `query:"type"`  // of the event, a prefix
+			After uuid.UUID `query:"after"`
+			Limit int       `query:"limit"`
+		}) (Page[Delivery], error) {
+			n := limited(in.Limit)
+			if in.After == uuid.Nil {
+				in.After = uuid.Max
+			}
+			if _, err := db.One[Webhook](c, c.Tx, webhookSQL+`AND w.id = $2`, c.Tx.Tenant, in.ID); err != nil {
+				return Page[Delivery]{}, err
+			}
+			if !slices.Contains([]string{"", "waiting", "delivered", "failed"}, in.State) {
+				return Page[Delivery]{}, bad("state is waiting, delivered or failed")
+			}
+			rows, err := db.All[Delivery](c, c.Tx, `SELECT `+deliveryColumns+` FROM outbox WHERE tenant_id = $1 AND kind = 'webhook' AND target = $2 AND id < $3 AND starts_with(coalesce(payload->>'type', ''), $5)
+				AND ($4 = '' OR $4 = CASE WHEN done_at IS NULL THEN 'waiting' WHEN error = '' THEN 'delivered' ELSE 'failed' END) ORDER BY id DESC LIMIT $6`, c.Tx.Tenant, in.ID.String(), in.After, in.State, in.Type, n)
+			if rows == nil {
+				rows = []Delivery{}
+			}
+			return page(rows, n, func(d Delivery) string { return d.ID.String() }), err
+		}),
+		route("POST", "/api/v1/deliveries/{id}/retry", "tenant:webhooks.write", "Send a message again, or now instead of later. Receivers see the same ID", func(c *Call, in byID) (Delivery, error) {
+			return db.One[Delivery](c, c.Tx, `UPDATE outbox SET next_at = now(), attempts = CASE WHEN done_at IS NULL THEN attempts ELSE 0 END, done_at = NULL
+				WHERE tenant_id = $1 AND id = $2 AND (done_at IS NULL OR kind = 'webhook' AND payload <> '{}') RETURNING `+deliveryColumns, c.Tx.Tenant, in.ID)
+		}),
 		route("GET", "/api/v1/deliveries", "tenant:webhooks.write", "Messages that were not delivered yet, or never", func(c *Call, _ none) (Page[Delivery], error) {
-			return all(db.All[Delivery](c, c.Tx, `SELECT id, kind, target, attempts, next_at, error, created_at, done_at IS NOT NULL AS given_up FROM outbox
+			return all(db.All[Delivery](c, c.Tx, `SELECT `+deliveryColumns+` FROM outbox
 				WHERE tenant_id = $1 AND (done_at IS NULL OR error <> '') ORDER BY created_at DESC LIMIT 200`, c.Tx.Tenant))
 		}),
 
@@ -359,14 +451,20 @@ type host struct {
 	Host string `path:"host"`
 }
 
-// Delivery is a message that has not arrived.
+// Delivery is a message to an address outside. What letters say is not in it.
 type Delivery struct {
-	ID        uuid.UUID `json:"id"`
-	Kind      string    `json:"kind"`
-	Target    string    `json:"target"`
-	Attempts  int       `json:"attempts"`
-	NextAt    time.Time `json:"next_at"`
-	Error     string    `json:"error"`
-	CreatedAt time.Time `json:"created_at"`
-	GivenUp   bool      `json:"given_up"`
+	ID        uuid.UUID       `json:"id"`
+	Kind      string          `json:"kind"`
+	Target    string          `json:"target"`
+	Attempts  int             `json:"attempts"`
+	NextAt    time.Time       `json:"next_at"`
+	Error     string          `json:"error"` // of the last attempt
+	CreatedAt time.Time       `json:"created_at"`
+	DoneAt    *time.Time      `json:"done_at,omitempty"` // when it arrived or was given up
+	GivenUp   bool            `json:"given_up"`
+	Type      string          `json:"type,omitempty"`    // of the event, for webhooks
+	Payload   json.RawMessage `json:"payload,omitempty"` // what a webhook gets
 }
+
+const deliveryColumns = `id, kind, target, attempts, next_at, error, created_at, done_at, done_at IS NOT NULL AND error <> '' AS given_up,
+	CASE WHEN kind = 'webhook' THEN coalesce(payload->>'type', '') ELSE '' END AS type, CASE WHEN kind = 'webhook' AND payload <> '{}' THEN payload END AS payload`

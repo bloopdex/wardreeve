@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -254,7 +255,7 @@ func (s *Server) me() []Route {
 			cs, err := federation.Buttons(c, c.Tx)
 			out := make([]Provider, len(cs))
 			for i, x := range cs {
-				out[i] = Provider{x.ID, x.Slug, x.Name}
+				out[i] = Provider{x.ID, x.Slug, x.Name, x.Provider()}
 			}
 			return Page[Provider]{Items: out}, err
 		}, manage),
@@ -306,8 +307,35 @@ func (s *Server) me() []Route {
 					who = append(who, authz.Ref{Type: "user", ID: d.DelegateeID.String()})
 				}
 			}
-			names, err := c.names(who)
-			return MyDelegations{append([]authz.Delegation{}, ds...), names}, err
+			names, err := c.names(who, true)
+			if err != nil {
+				return MyDelegations{}, err
+			}
+			// What an object is called is for those who may use it, so ask for whoever let somebody act.
+			var asked []authz.Request
+			for _, d := range ds {
+				if d.ObjectID != "*" && d.DelegatorID == c.Caller.User && len(asked) < maxQuestions {
+					asked = append(asked, authz.Request{Principal: d.DelegatorID.String(), Action: d.Actions[0], Resource: authz.Resource{Ref: authz.Ref{Type: d.ObjectType, ID: d.ObjectID}}, Session: c.Caller.Auth})
+				}
+			}
+			if len(asked) > 0 {
+				answers, err := c.OAuth.Authz.CheckTx(c, c.Tx, asked, authz.Options{})
+				if err != nil {
+					return MyDelegations{}, err
+				}
+				var mine []authz.Ref
+				for i, a := range answers {
+					if a.Allowed {
+						mine = append(mine, asked[i].Resource.Ref)
+					}
+				}
+				more, err := c.names(mine, true)
+				if err != nil {
+					return MyDelegations{}, err
+				}
+				maps.Copy(names, more)
+			}
+			return MyDelegations{append([]authz.Delegation{}, ds...), names}, nil
 		}, scope(oauth.ScopeAccount)),
 		route("POST", "/api/v1/me/delegations", "", "Let someone else, or the holder of a token, use part of your authority", func(c *Call, in struct {
 			authz.Delegation
@@ -386,6 +414,7 @@ type Provider struct {
 	ID   uuid.UUID `json:"id"`
 	Slug string    `json:"slug"`
 	Name string    `json:"name"`
+	Kind string    `json:"provider"` // its entry in the catalog, such as google: for an icon
 }
 
 // keep is the session that the caller is in, which stays when the others end.

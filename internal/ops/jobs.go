@@ -270,15 +270,17 @@ func (w *Worker) one(ctx context.Context, t uuid.UUID) (more bool, err error) {
 	if ctx.Err() != nil {
 		return false, ctx.Err() // stopped, not refused
 	}
+	// Letters hold links and codes. Events hold nothing secret, and stay for the history and another try.
+	const done = `done_at = now(), payload = CASE WHEN kind = 'webhook' THEN payload ELSE '{}' END`
 	set, note := `next_at = next_at`, ""
 	switch {
 	case sendErr == nil:
 		w.Delivered.Add(1)
-		set = `done_at = now(), payload = '{}'`
+		set = done
 	case errors.Is(sendErr, errFinal) || m.Attempts >= maxAttempts:
 		w.GaveUp.Add(1)
 		slog.WarnContext(ctx, "message given up", "tenant", t, "kind", m.Kind, "id", m.ID, "attempts", m.Attempts, "error", sendErr)
-		set, note = `done_at = now(), payload = '{}'`, sendErr.Error()
+		set, note = done, sendErr.Error()
 	default:
 		w.Failed.Add(1)
 		note = sendErr.Error()
@@ -336,10 +338,12 @@ func (w *Worker) send(ctx context.Context, t uuid.UUID, m queued) error {
 				Enabled bool
 			}](ctx, tx, `SELECT url, secret, enabled FROM webhooks WHERE tenant_id = $1 AND id = $2::uuid`, tx.Tenant, m.Target)
 			return err
-		}); errors.Is(err, db.ErrNotFound) || err == nil && !hook.Enabled {
-			return nil // removed or switched off since
+		}); errors.Is(err, db.ErrNotFound) {
+			return nil // removed since
 		} else if err != nil {
 			return err
+		} else if !hook.Enabled {
+			return fmt.Errorf("%w: the webhook was switched off", errFinal)
 		}
 		plain, err := w.Box.Open(ctx, "webhook", t, m.Target, hook.Secret)
 		if err != nil {
@@ -350,7 +354,7 @@ func (w *Worker) send(ctx context.Context, t uuid.UUID, m queued) error {
 		if err := json.Unmarshal(m.Payload, &e); err != nil {
 			return err
 		}
-		return w.post(ctx, hook.URL, "application/json", m.Payload, map[string]string{"webhook-id": e.ID, "webhook-timestamp": now, "webhook-signature": SignWebhook(plain, e.ID, now, m.Payload)})
+		return w.post(ctx, hook.URL, "application/json", m.Payload, map[string]string{"webhook-id": e.ID, "webhook-timestamp": now, "webhook-signature": signAll(plain, e.ID, now, m.Payload)})
 	}
 	return fmt.Errorf("%w: unknown kind %q", errFinal, m.Kind)
 }
@@ -384,6 +388,29 @@ func SignWebhook(key []byte, id, timestamp string, body []byte) string {
 	m.Write([]byte(id + "." + timestamp + "."))
 	m.Write(body)
 	return "v1," + base64.StdEncoding.EncodeToString(m.Sum(nil))
+}
+
+// signAll signs with the secret and, for a day after a change, also with the one before it. Receivers
+// accept a message if one of the signatures is right.
+func signAll(kept []byte, id, timestamp string, body []byte) string {
+	now, before, _ := strings.Cut(string(kept), "\n")
+	out := SignWebhook([]byte(now), id, timestamp, body)
+	if old, until, ok := strings.Cut(before, "\n"); ok {
+		if end, err := strconv.ParseInt(until, 10, 64); err == nil && time.Now().Unix() < end {
+			out += " " + SignWebhook([]byte(old), id, timestamp, body)
+		}
+	}
+	return out
+}
+
+// NextWebhookSecret is what to keep for a webhook when its secret changes: the new one, and the one
+// before it with its end. One encrypted value holds both, so that nothing can lose one of them.
+func NextWebhookSecret(kept []byte, token string, overlap time.Duration) []byte {
+	now, _, _ := strings.Cut(string(kept), "\n")
+	if overlap <= 0 {
+		return []byte(token)
+	}
+	return []byte(token + "\n" + now + "\n" + strconv.FormatInt(time.Now().Add(overlap).Unix(), 10))
 }
 
 // WebhookSecret writes a webhook's key the way libraries for Standard Webhooks expect it.

@@ -86,10 +86,10 @@ type Status struct {
 	Platform   *Platform     `json:"platform,omitempty"`
 }
 
-// AuditPage also names the people and groups in the events, as far as they still exist.
+// AuditPage also names whom and what the events are about, as far as it still exists.
 type AuditPage struct {
 	Page[audit.Row]
-	Names map[string]string `json:"names"` // of users and groups, by ID
+	Names map[string]string `json:"names"` // of users and groups by ID, of everything else by "type:id"
 }
 
 type Backup struct {
@@ -452,24 +452,49 @@ func (s *Server) insight() []Route {
 				}
 			}, nil
 		}, fresh),
-		route("POST", "/api/v1/simulate", "body", "How answers would change if relationships were added or removed, or another version of the policies decided. Nothing is changed and nothing is logged", func(c *Call, in struct {
-			Requests []Question     `json:"requests"`
-			Remove   []authz.Tuple  `json:"remove,omitempty"`
-			Add      []authz.Tuple  `json:"add,omitempty"`
+		route("POST", "/api/v1/simulate", "body", "How answers would change if relationships, roles, attributes or the policies were different. Nothing is changed and nothing is logged", func(c *Call, in struct {
+			Requests []Question `json:"requests"`
+			Instead  []Question `json:"instead,omitempty"` // the same questions with other attributes or context, for the answers afterwards
+			authz.Supposed
 			Versions map[string]int `json:"versions,omitempty"` // by short name of the application
 			Who      *who           `json:"who,omitempty"`      // also compare who may do this to an object
 		}) (out Simulation, err error) {
 			out = Simulation{Before: []authz.Decision{}, After: []authz.Decision{}, Lost: []authz.SubjectEntry{}, Gained: []authz.SubjectEntry{}, Whole: true}
-			if len(in.Requests) > maxQuestions || len(in.Remove)+len(in.Add) > 100 || len(in.Requests) == 0 && in.Who == nil {
+			if len(in.Requests) > maxQuestions || len(in.Remove)+len(in.Add)+len(in.Roles)+len(in.People) > 100 || len(in.Instead) > 0 && len(in.Instead) != len(in.Requests) || len(in.Requests) == 0 && in.Who == nil {
 				return out, bad("ask between 1 and %d questions, about at most 100 changes", maxQuestions)
 			}
 			if in.Who != nil && len(in.Versions) > 0 {
 				return out, bad("who can be asked about relationships, not about versions")
 			}
-			apps, reqs := map[string]authz.App{}, make([]authz.Request, len(in.Requests))
-			for i, q := range in.Requests {
-				q.Explain = true // which also asks for the right to see explanations
-				if reqs[i], err = c.ask(q, apps); err != nil {
+			apps := map[string]authz.App{}
+			read := func(qs []Question) ([]authz.Request, error) {
+				reqs := make([]authz.Request, len(qs))
+				for i, q := range qs {
+					q.Explain = true // which also asks for the right to see explanations
+					var err error
+					if reqs[i], err = c.ask(q, apps); err != nil {
+						return nil, err
+					}
+				}
+				return reqs, nil
+			}
+			reqs, err := read(in.Requests)
+			if err != nil {
+				return out, err
+			}
+			then := reqs
+			if len(in.Instead) > 0 {
+				if then, err = read(in.Instead); err != nil {
+					return out, err
+				}
+			}
+			if len(in.Roles) > 0 {
+				if err := c.may("tenant:read", c.tenant()); err != nil {
+					return out, err
+				}
+			}
+			if len(in.People) > 0 {
+				if err := c.may("tenant:users.read", c.tenant()); err != nil {
 					return out, err
 				}
 			}
@@ -489,7 +514,7 @@ func (s *Server) insight() []Route {
 				}
 			}
 			e := s.OAuth.Authz
-			look := func(tx *db.Tx, opt authz.Options) (ds []authz.Decision, users map[string]authz.SubjectEntry, whole bool, err error) {
+			look := func(tx *db.Tx, reqs []authz.Request, opt authz.Options) (ds []authz.Decision, users map[string]authz.SubjectEntry, whole bool, err error) {
 				if len(reqs) > 0 {
 					if ds, err = e.CheckTx(c, tx, reqs, opt); err != nil {
 						return nil, nil, false, err
@@ -510,13 +535,13 @@ func (s *Server) insight() []Route {
 					return out, err
 				}
 			}
-			before, had, whole, err := look(c.Tx, authz.Options{})
+			before, had, whole, err := look(c.Tx, reqs, authz.Options{})
 			if err != nil {
 				return out, err
 			}
 			out.Before = append(out.Before, before...)
-			err = e.Suppose(c, c.Tx, in.Remove, in.Add, func(tx *db.Tx) error {
-				after, have, w, err := look(tx, authz.Options{Sets: sets})
+			err = e.Suppose(c, c.Tx, in.Supposed, func(tx *db.Tx) error {
+				after, have, w, err := look(tx, then, authz.Options{Sets: sets})
 				if err != nil {
 					return err
 				}

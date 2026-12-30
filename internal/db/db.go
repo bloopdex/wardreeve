@@ -311,14 +311,15 @@ func (f Full) Error() string {
 }
 
 // limited names what can be counted, and where it is.
-var limited = map[string]string{"users": "users", "applications": "applications", "relationships": "tuples"}
+var limited = map[string]struct{ limit, table string }{"users": {"users", "users"}, "applications": {"applications", "applications"}, "relationships": {"relationships", "tuples"},
+	"names of objects": {"relationships", "object_names"}}
 
 // Room fails if the tenant has more of something than it may. It is called after adding.
 func (t *Tx) Room(ctx context.Context, what string) error {
 	var most *int
 	var over bool
-	err := t.QueryRow(ctx, `SELECT m, m IS NOT NULL AND (SELECT count(*) FROM (SELECT 1 FROM `+limited[what]+` WHERE tenant_id = $1 LIMIT m::bigint + 1)) > m
-		FROM (SELECT (limits->>$2)::int AS m FROM tenants WHERE id = $1)`, t.Tenant, what).Scan(&most, &over)
+	err := t.QueryRow(ctx, `SELECT m, m IS NOT NULL AND (SELECT count(*) FROM (SELECT 1 FROM `+limited[what].table+` WHERE tenant_id = $1 LIMIT m::bigint + 1)) > m
+		FROM (SELECT (limits->>$2)::int AS m FROM tenants WHERE id = $1)`, t.Tenant, limited[what].limit).Scan(&most, &over)
 	if err != nil || !over {
 		return err
 	}

@@ -101,6 +101,9 @@ func (e *Engine) DeleteApp(ctx context.Context, tx *db.Tx, id uuid.UUID) error {
 	if err := drop(ctx, tx, ts); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `DELETE FROM object_names WHERE tenant_id = $1 AND split_part(object_type, '.', 1) = $2`, tx.Tenant, a.Slug); err != nil {
+		return err
+	}
 	if err := tx.Change(ctx, "policy", map[string]any{"app": a.Slug, "version": 0}); err != nil {
 		return err
 	}

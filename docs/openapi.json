@@ -107,6 +107,30 @@
     },
     "type": "object"
    },
+   "ApiRequestPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Request"
+      },
+      "type": "array"
+     },
+     "names": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "names"
+    ],
+    "type": "object"
+   },
    "App": {
     "properties": {
      "active_version": {
@@ -447,6 +471,24 @@
     },
     "type": "object"
    },
+   "Catalog": {
+    "properties": {
+     "callback_url": {
+      "type": "string"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Offer"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "items",
+     "callback_url"
+    ],
+    "type": "object"
+   },
    "Checkpoint": {
     "properties": {
      "at": {
@@ -669,6 +711,9 @@
      "name": {
       "type": "string"
      },
+     "provider": {
+      "type": "string"
+     },
      "settings": {
       "$ref": "#/components/schemas/FederationSettings"
      },
@@ -684,7 +729,8 @@
      "settings",
      "enabled",
      "has_secret",
-     "created_at"
+     "created_at",
+     "provider"
     ],
     "type": "object"
    },
@@ -988,6 +1034,10 @@
       "format": "date-time",
       "type": "string"
      },
+     "done_at": {
+      "format": "date-time",
+      "type": "string"
+     },
      "error": {
       "type": "string"
      },
@@ -1005,7 +1055,11 @@
       "format": "date-time",
       "type": "string"
      },
+     "payload": {},
      "target": {
+      "type": "string"
+     },
+     "type": {
       "type": "string"
      }
     },
@@ -1284,6 +1338,9 @@
      "mfa": {
       "type": "string"
      },
+     "provider": {
+      "type": "string"
+     },
      "scopes": {
       "items": {
        "type": "string"
@@ -1294,6 +1351,49 @@
       "type": "boolean"
      }
     },
+    "type": "object"
+   },
+   "Field": {
+    "properties": {
+     "advanced": {
+      "type": "boolean"
+     },
+     "goes": {
+      "type": "string"
+     },
+     "help": {
+      "type": "string"
+     },
+     "key": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "pattern": {
+      "type": "string"
+     },
+     "placeholder": {
+      "type": "string"
+     },
+     "required": {
+      "type": "boolean"
+     },
+     "type": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "goes",
+     "label",
+     "help",
+     "placeholder",
+     "type",
+     "required",
+     "advanced",
+     "pattern"
+    ],
     "type": "object"
    },
    "Finding": {
@@ -1639,6 +1739,55 @@
      "items": {
       "items": {
        "$ref": "#/components/schemas/Info"
+      },
+      "type": "array"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   },
+   "Kind": {
+    "properties": {
+     "category": {
+      "type": "string"
+     },
+     "example": {
+      "additionalProperties": {},
+      "type": "object"
+     },
+     "name": {
+      "type": "string"
+     },
+     "sensitive": {
+      "type": "boolean"
+     },
+     "type": {
+      "type": "string"
+     },
+     "when": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "name",
+     "category",
+     "when",
+     "sensitive",
+     "example"
+    ],
+    "type": "object"
+   },
+   "KindPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Kind"
       },
       "type": "array"
      },
@@ -2071,6 +2220,20 @@
     ],
     "type": "object"
    },
+   "Names": {
+    "properties": {
+     "names": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object"
+     }
+    },
+    "required": [
+     "names"
+    ],
+    "type": "object"
+   },
    "NewClient": {
     "properties": {
      "app": {
@@ -2351,6 +2514,25 @@
     ],
     "type": "object"
    },
+   "Object": {
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "id",
+     "name"
+    ],
+    "type": "object"
+   },
    "ObjectList": {
     "properties": {
      "all": {
@@ -2409,6 +2591,23 @@
     ],
     "type": "object"
    },
+   "ObjectPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Object"
+      },
+      "type": "array"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   },
    "Obligation": {
     "properties": {
      "args": {
@@ -2423,6 +2622,69 @@
     },
     "required": [
      "kind"
+    ],
+    "type": "object"
+   },
+   "Offer": {
+    "properties": {
+     "console": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "fields": {
+      "items": {
+       "$ref": "#/components/schemas/Field"
+      },
+      "type": "array"
+     },
+     "issuer": {
+      "type": "string"
+     },
+     "key": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "ldap": {
+      "$ref": "#/components/schemas/LDAP"
+     },
+     "name": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "scopes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "status": {
+      "type": "string"
+     },
+     "steps": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "key",
+     "name",
+     "description",
+     "kind",
+     "status",
+     "note",
+     "issuer",
+     "scopes",
+     "console",
+     "steps",
+     "fields"
     ],
     "type": "object"
    },
@@ -2598,6 +2860,75 @@
     ],
     "type": "object"
    },
+   "Permission": {
+    "properties": {
+     "application": {
+      "type": "string"
+     },
+     "category": {
+      "type": "string"
+     },
+     "constraint": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "relations": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "resource": {
+      "type": "string"
+     },
+     "scopes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "sensitive": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "description",
+     "category",
+     "resource",
+     "scopes",
+     "constraint",
+     "sensitive",
+     "application"
+    ],
+    "type": "object"
+   },
+   "PermissionPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Permission"
+      },
+      "type": "array"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   },
    "Platform": {
     "properties": {
      "configured": {
@@ -2769,6 +3100,9 @@
      "name": {
       "type": "string"
      },
+     "provider": {
+      "type": "string"
+     },
      "slug": {
       "type": "string"
      }
@@ -2776,7 +3110,8 @@
     "required": [
      "id",
      "slug",
-     "name"
+     "name",
+     "provider"
     ],
     "type": "object"
    },
@@ -3396,6 +3731,70 @@
     ],
     "type": "object"
    },
+   "RoleRow": {
+    "properties": {
+     "assignments": {
+      "type": "integer"
+     },
+     "builtin": {
+      "type": "boolean"
+     },
+     "description": {
+      "type": "string"
+     },
+     "effective": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "includes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "name": {
+      "type": "string"
+     },
+     "permissions": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "settings": {
+      "$ref": "#/components/schemas/RoleSettings"
+     }
+    },
+    "required": [
+     "name",
+     "description",
+     "permissions",
+     "includes",
+     "effective",
+     "builtin",
+     "settings"
+    ],
+    "type": "object"
+   },
+   "RoleRowPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/RoleRow"
+      },
+      "type": "array"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   },
    "RoleSettings": {
     "properties": {
      "approvals": {
@@ -3409,6 +3808,9 @@
      },
      "requestable": {
       "type": "boolean"
+     },
+     "title": {
+      "type": "string"
      }
     },
     "type": "object"
@@ -4047,6 +4449,46 @@
     ],
     "type": "object"
    },
+   "SupposedRole": {
+    "properties": {
+     "add": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "name": {
+      "type": "string"
+     },
+     "remove": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
+   "SupposedUser": {
+    "properties": {
+     "attributes": {
+      "additionalProperties": {},
+      "type": "object"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "attributes"
+    ],
+    "type": "object"
+   },
    "TOTP": {
     "properties": {
      "created_at": {
@@ -4299,6 +4741,42 @@
     "required": [
      "active",
      "kind"
+    ],
+    "type": "object"
+   },
+   "Trial": {
+    "properties": {
+     "detail": {
+      "type": "string"
+     },
+     "result": {
+      "type": "string"
+     },
+     "what": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "what",
+     "result",
+     "detail"
+    ],
+    "type": "object"
+   },
+   "TrialPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Trial"
+      },
+      "type": "array"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items"
     ],
     "type": "object"
    },
@@ -6246,6 +6724,151 @@
     "x-permission": "depends on the objects named in the request"
    }
   },
+  "/api/v1/applications/{app}/objects": {
+   "get": {
+    "operationId": "get_applications_app_objects",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "type",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ObjectPage"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "authz.write"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Search the objects of an application by name",
+    "tags": [
+     "applications"
+    ],
+    "x-permission": "depends on the objects named in the request"
+   },
+   "put": {
+    "operationId": "put_applications_app_objects",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "objects": {
+          "items": {
+           "$ref": "#/components/schemas/Object"
+          },
+          "type": "array"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "authz.write"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Say what objects are called, so that people can find and recognize them. An empty name forgets it",
+    "tags": [
+     "applications"
+    ],
+    "x-permission": "depends on the objects named in the request"
+   }
+  },
   "/api/v1/applications/{app}/objects/{type}/{id}": {
    "delete": {
     "operationId": "delete_applications_app_objects_type_id",
@@ -8074,6 +8697,124 @@
     "x-permission": "tenant:connections.write"
    }
   },
+  "/api/v1/connections/catalog": {
+   "get": {
+    "operationId": "get_connections_catalog",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Catalog"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "The providers that can be connected, what each needs, and how far it was tried",
+    "tags": [
+     "connections"
+    ],
+    "x-permission": "tenant:connections.read"
+   }
+  },
+  "/api/v1/connections/check": {
+   "post": {
+    "operationId": "post_connections_check",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "enabled": {
+          "type": "boolean"
+         },
+         "id": {
+          "format": "uuid",
+          "type": "string"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "secret": {
+          "type": "string"
+         },
+         "settings": {
+          "$ref": "#/components/schemas/FederationSettings"
+         },
+         "slug": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TrialPage"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Try settings with the provider before they are saved. With id, the saved secret is used if none is given and the address is the same",
+    "tags": [
+     "connections"
+    ],
+    "x-permission": "tenant:connections.write"
+   }
+  },
   "/api/v1/connections/{id}": {
    "delete": {
     "operationId": "delete_connections_id",
@@ -8409,6 +9150,59 @@
     "x-permission": "tenant:webhooks.write"
    }
   },
+  "/api/v1/deliveries/{id}/retry": {
+   "post": {
+    "operationId": "post_deliveries_id_retry",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Delivery"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Send a message again, or now instead of later. Receivers see the same ID",
+    "tags": [
+     "deliveries"
+    ],
+    "x-permission": "tenant:webhooks.write"
+   }
+  },
   "/api/v1/domains": {
    "get": {
     "operationId": "get_domains",
@@ -8594,6 +9388,48 @@
      "domains"
     ],
     "x-permission": "tenant:settings.write"
+   }
+  },
+  "/api/v1/events": {
+   "get": {
+    "operationId": "get_events",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/KindPage"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Every type of event there is, with what a webhook gets for it",
+    "tags": [
+     "events"
+    ],
+    "x-permission": "tenant:read"
    }
   },
   "/api/v1/export": {
@@ -11660,6 +12496,65 @@
     ]
    }
   },
+  "/api/v1/names": {
+   "post": {
+    "operationId": "post_names",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "refs": {
+          "items": {
+           "$ref": "#/components/schemas/Ref"
+          },
+          "type": "array"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Names"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Readable names of people, groups, applications, clients, objects of applications and so on. What you may not see is absent",
+    "tags": [
+     "names"
+    ]
+   }
+  },
   "/api/v1/overview": {
    "get": {
     "operationId": "get_overview",
@@ -11749,6 +12644,48 @@
     ]
    }
   },
+  "/api/v1/permissions/catalog": {
+   "get": {
+    "operationId": "get_permissions_catalog",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PermissionPage"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Every permission in words: Wardreeve's own, and those of the active models of applications",
+    "tags": [
+     "permissions"
+    ],
+    "x-permission": "tenant:read"
+   }
+  },
   "/api/v1/requests": {
    "get": {
     "operationId": "get_requests",
@@ -11775,7 +12712,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/RequestPage"
+         "$ref": "#/components/schemas/ApiRequestPage"
         }
        }
       },
@@ -12350,7 +13287,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/RolePage"
+         "$ref": "#/components/schemas/RoleRowPage"
         }
        }
       },
@@ -12583,6 +13520,18 @@
           },
           "type": "array"
          },
+         "instead": {
+          "items": {
+           "$ref": "#/components/schemas/Question"
+          },
+          "type": "array"
+         },
+         "people": {
+          "items": {
+           "$ref": "#/components/schemas/SupposedUser"
+          },
+          "type": "array"
+         },
          "remove": {
           "items": {
            "$ref": "#/components/schemas/Tuple"
@@ -12592,6 +13541,12 @@
          "requests": {
           "items": {
            "$ref": "#/components/schemas/Question"
+          },
+          "type": "array"
+         },
+         "roles": {
+          "items": {
+           "$ref": "#/components/schemas/SupposedRole"
           },
           "type": "array"
          },
@@ -12643,7 +13598,7 @@
       "session": []
      }
     ],
-    "summary": "How answers would change if relationships were added or removed, or another version of the policies decided. Nothing is changed and nothing is logged",
+    "summary": "How answers would change if relationships, roles, attributes or the policies were different. Nothing is changed and nothing is logged",
     "tags": [
      "simulate"
     ],
@@ -14565,7 +15520,7 @@
       "session": []
      }
     ],
-    "summary": "Remove a webhook and what it has not received yet",
+    "summary": "Remove a webhook with its history and what it has not received yet",
     "tags": [
      "webhooks"
     ],
@@ -14641,6 +15596,213 @@
      }
     ],
     "summary": "Change a webhook",
+    "tags": [
+     "webhooks"
+    ],
+    "x-permission": "tenant:webhooks.write"
+   }
+  },
+  "/api/v1/webhooks/{id}/deliveries": {
+   "get": {
+    "operationId": "get_webhooks_id_deliveries",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "state",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "type",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DeliveryPage"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "What a webhook was sent in the last 30 days, and what waits, newest first",
+    "tags": [
+     "webhooks"
+    ],
+    "x-permission": "tenant:webhooks.write"
+   }
+  },
+  "/api/v1/webhooks/{id}/secret": {
+   "post": {
+    "operationId": "post_webhooks_id_secret",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "overlap_minutes": {
+          "type": "integer"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Webhook"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Give a webhook a new secret, which is shown once. With overlap_minutes, messages are signed with the old one too for so long",
+    "tags": [
+     "webhooks"
+    ],
+    "x-permission": "tenant:webhooks.write"
+   }
+  },
+  "/api/v1/webhooks/{id}/test": {
+   "post": {
+    "operationId": "post_webhooks_id_test",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Delivery"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Send a message of the type webhook.test. The history of the webhook shows whether it arrived",
     "tags": [
      "webhooks"
     ],
