@@ -45,7 +45,7 @@ release.
 
 ## Fuzzing
 
-In three sizes: the known inputs in every run; half an hour per parser weekly and before a release; and a
+In three sizes: the known inputs in every run; three minutes per parser before a release, and half an hour weekly; and a
 **day per parser** on the first of each month and by hand ([workflow](../.github/workflows/fuzz.yml)). A day is five machines for almost five hours each, because a job may last six hours at
 most. What they find interesting is kept for the next time. A crash fails the run, and its input becomes a test in the repository.
 

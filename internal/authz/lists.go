@@ -216,7 +216,7 @@ func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit i
 		out.Everyone = true
 		users = slices.Delete(users, i, i+1)
 	}
-	names, err := db.All[SubjectEntry](ctx, tx, `SELECT id::text, username, name, false AS conditional FROM users WHERE tenant_id = $1 AND id::text = ANY($2)`, tx.Tenant, users)
+	names, err := db.All[SubjectEntry](ctx, tx, `SELECT id::text, username, name, false AS conditional FROM users WHERE tenant_id = $1 AND id = ANY($2)`, tx.Tenant, db.UUIDs(users))
 	if err != nil {
 		return out, err
 	}

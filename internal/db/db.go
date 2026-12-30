@@ -410,3 +410,14 @@ func Severity(ctx context.Context) slog.Level {
 	}
 	return slog.LevelError
 }
+
+// UUIDs are the IDs among texts, to compare with a column of that type: as text, no index helps.
+func UUIDs(texts []string) []uuid.UUID {
+	out := []uuid.UUID{}
+	for _, t := range texts {
+		if id, err := uuid.Parse(t); err == nil && id.String() == t {
+			out = append(out, id)
+		}
+	}
+	return out
+}

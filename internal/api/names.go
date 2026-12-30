@@ -25,16 +25,16 @@ type Names struct {
 
 // named says where names are, and which permission lets somebody see them.
 var named = map[string]struct{ need, sql string }{
-	"user":        {"tenant:users.read", `SELECT id::text, CASE WHEN kind = 'service' AND name <> '' THEN name ELSE username END FROM users WHERE tenant_id = $1 AND id::text = ANY($2)`},
-	"group":       {"tenant:groups.read", `SELECT id::text, name FROM groups WHERE tenant_id = $1 AND id::text = ANY($2)`},
-	"tenant":      {"tenant:read", `SELECT id::text, name FROM tenants WHERE id = $1 AND id::text = ANY($2)`},
-	"application": {"tenant:read", `SELECT id::text, name FROM applications WHERE tenant_id = $1 AND id::text = ANY($2)`},
+	"user":        {"tenant:users.read", `SELECT id::text, CASE WHEN kind = 'service' AND name <> '' THEN name ELSE username END FROM users WHERE tenant_id = $1 AND id = ANY($2::uuid[])`},
+	"group":       {"tenant:groups.read", `SELECT id::text, name FROM groups WHERE tenant_id = $1 AND id = ANY($2::uuid[])`},
+	"tenant":      {"tenant:read", `SELECT id::text, name FROM tenants WHERE id = $1 AND id = ANY($2::uuid[])`},
+	"application": {"tenant:read", `SELECT id::text, name FROM applications WHERE tenant_id = $1 AND id = ANY($2::uuid[])`},
 	"client":      {"tenant:read", `SELECT id, settings->>'client_name' FROM clients WHERE tenant_id = $1 AND id = ANY($2)`},
 	"role":        {"tenant:read", `SELECT name, coalesce(nullif(settings->>'title', ''), name) FROM roles WHERE tenant_id = $1 AND name = ANY($2)`},
-	"connection":  {"tenant:connections.read", `SELECT id::text, name FROM connections WHERE tenant_id = $1 AND id::text = ANY($2)`},
-	"webhook":     {"tenant:webhooks.write", `SELECT id::text, url FROM webhooks WHERE tenant_id = $1 AND id::text = ANY($2)`},
-	"review":      {"tenant:access.read", `SELECT id::text, name FROM reviews WHERE tenant_id = $1 AND id::text = ANY($2)`},
-	"sod_rule":    {"tenant:access.read", `SELECT id::text, name FROM sod_rules WHERE tenant_id = $1 AND id::text = ANY($2)`},
+	"connection":  {"tenant:connections.read", `SELECT id::text, name FROM connections WHERE tenant_id = $1 AND id = ANY($2::uuid[])`},
+	"webhook":     {"tenant:webhooks.write", `SELECT id::text, url FROM webhooks WHERE tenant_id = $1 AND id = ANY($2::uuid[])`},
+	"review":      {"tenant:access.read", `SELECT id::text, name FROM reviews WHERE tenant_id = $1 AND id = ANY($2::uuid[])`},
+	"sod_rule":    {"tenant:access.read", `SELECT id::text, name FROM sod_rules WHERE tenant_id = $1 AND id = ANY($2::uuid[])`},
 }
 
 // names finds readable names. With known, the caller has already been found to be allowed to see
@@ -94,6 +94,9 @@ func (c *Call) names(refs []authz.Ref, known bool) (map[string]string, error) {
 			continue
 		}
 		args := []any{c.Tx.Tenant, list}
+		if strings.Contains(sql, "::uuid[]") {
+			args[1] = db.UUIDs(list)
+		}
 		if prefix != "" && strings.Contains(typ, ".") {
 			args = append(args, typ)
 		}

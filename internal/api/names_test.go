@@ -16,6 +16,27 @@ import (
 	"github.com/google/uuid"
 )
 
+// IDs compared as text would read everybody in the tenant for each page of the console.
+func TestNamesUseTheKeys(t *testing.T) {
+	f := setup(t)
+	f.in(&f.acme, func(tx *db.Tx) error {
+		for typ, n := range named {
+			var ids any = []string{"x"}
+			if strings.Contains(n.sql, "::uuid[]") {
+				ids = db.UUIDs([]string{uuid.NewString()})
+			}
+			plan, err := db.Column[string](f.ctx, tx, "EXPLAIN "+n.sql, tx.Tenant, ids)
+			if err != nil {
+				return err
+			}
+			if s := strings.Join(plan, "\n"); strings.Contains(s, "(id)::text") {
+				t.Errorf("%s:\n%s", typ, s)
+			}
+		}
+		return nil
+	})
+}
+
 func TestNames(t *testing.T) {
 	f := setup(t)
 	sp := &f.acme
@@ -58,7 +79,7 @@ func TestNames(t *testing.T) {
 	client := f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications/docs/clients", m{"client_name": "Web", "redirect_uris": []string{"https://x.test/cb"}}).str("client_id")
 	f.ok(sp, sp.ownerSID, "PUT", "/api/v1/roles/helper", m{"description": "", "permissions": []string{"group:read"}, "includes": []string{}, "settings": m{"title": "Helping hand"}})
 	refs := []m{{"type": "user", "id": sp.user.ID}, {"type": "user", "id": sp.owner.ID}, {"type": "group", "id": sp.group.ID}, {"type": "application", "id": sp.app.ID}, {"type": "client", "id": client}, {"type": "webhook", "id": hook},
-		{"type": "role", "id": "helper"}, {"type": "tenant", "id": sp.site.Tenant.ID}, {"type": "docs.document", "id": "1"}, {"type": "docs.document", "id": "unnamed-9"}, {"type": "nope.document", "id": "1"}, {"type": "session", "id": "1"}, {"type": "user", "id": "not a uuid"}}
+		{"type": "role", "id": "helper"}, {"type": "tenant", "id": sp.site.Tenant.ID}, {"type": "docs.document", "id": "1"}, {"type": "docs.document", "id": "unnamed-9"}, {"type": "nope.document", "id": "1"}, {"type": "session", "id": "1"}, {"type": "user", "id": "not a uuid"}, {"type": "user", "id": "urn:uuid:" + sp.user.ID.String()}}
 	got := f.ok(sp, sp.ownerSID, "POST", "/api/v1/names", m{"refs": refs}).body["names"].(m)
 	want := m{sp.user.ID.String(): "ulf", sp.owner.ID.String(): "olga", sp.group.ID.String(): "Staff", "application:" + sp.app.ID.String(): "Documents", "client:" + client: "Web", "webhook:" + hook: "http://127.0.0.1:1/x",
 		"role:helper": "Helping hand", "tenant:" + sp.site.Tenant.ID.String(): "ACME", "docs.document:1": "Budget 2027"}
