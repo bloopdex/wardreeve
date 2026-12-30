@@ -15,7 +15,7 @@ refuse; lets something else use the tables during the update; kills the update i
 
 ## From 1.0.0-beta.3
 
-Not released yet. Nothing has to be done: people stay signed in, and applications go on as they are.
+Nothing has to be done for people and applications: they stay signed in and go on as they are.
 
 | What | What to do |
 |---|---|

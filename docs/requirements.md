@@ -150,7 +150,7 @@ These are **starting targets**, not measurements. Reference deployment (RD): two
 
 ## State
 
-As of 1.0.0-beta.3. *Met* means that the acceptance above is checked by the named test in the pipeline.
+As of 1.0.0-beta.4. *Met* means that the acceptance above is checked by the named test in the pipeline.
 
 | ID | State | Test |
 |---|---|---|

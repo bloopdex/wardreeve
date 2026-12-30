@@ -142,7 +142,7 @@ jobs:
       - name: Keycloak, OpenID Connect and SAML in both directions
         run: |
           mkdir -p .dev/kc && cd .dev/kc
-          curl -fsSLO https://github.com/keycloak/keycloak/releases/download/26.8.4/keycloak-26.8.4.zip
+          curl -fsSLO --retry 6 --retry-all-errors https://github.com/keycloak/keycloak/releases/download/26.8.4/keycloak-26.8.4.zip
           echo "4e9aad1a4beed29335f2b4e0880cbf63409c9e87ec99ae2de89a44870e88b1d0  keycloak-26.8.4.zip" | sha256sum -c -
           unzip -q keycloak-26.8.4.zip && cd ../..
           WARDREEVE_TEST_KEYCLOAK=$PWD/.dev/kc/keycloak-26.8.4 go test -count=1 ./cmd/wardreeve -run TestKeycloak -v -timeout 10m

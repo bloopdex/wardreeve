@@ -1,6 +1,6 @@
 # Report: the console designed anew
 
-What the redesign of 2026-12-30 changed, how it was checked, and what is left. **Not published:** the newest release is still 1.0.0-beta.3.
+What the redesign of 2026-12-30 changed, how it was checked, and what is left. Published with 1.0.0-beta.4.
 
 | Before | After |
 |---|---|

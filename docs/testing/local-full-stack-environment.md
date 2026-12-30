@@ -47,8 +47,7 @@ Then: [who can sign in](test-accounts.md), [passkeys](passkey-testing.md), [role
 
 The scripts end only processes that they started, and delete only inside the folder. Passkeys stay in your browser or device; remove them there.
 
-Fieldnote with pages of its own needs a Wardreeve that is newer than 1.0.0-beta.3. Until the next release it is on the branch `own-pages` of its repository, with a program built from here; `main` uses beta.3 and the
-hosted pages.
+Fieldnote with pages of its own needs Wardreeve 1.0.0-beta.4 or newer.
 
 ## Tests
 

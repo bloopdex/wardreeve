@@ -4,7 +4,7 @@
 people, groups, objects and policies. Written in Go, stores everything in PostgreSQL, Apache-2.0.
 
 > [!WARNING]
-> **1.0.0-beta.3 is a beta for evaluation.** All features listed here are built and tested, but **no independent penetration test has taken place**, and
+> **1.0.0-beta.4 is a beta for evaluation.** All features listed here are built and tested, but **no independent penetration test has taken place**, and
 > connections to some identity providers (Entra ID, Okta, Google, Active Directory) have not been tried against the real ones. Do not treat it as
 > production-certified security infrastructure, and do not put other people's accounts on it yet. [What it does not do](docs/limitations.md) ·
 > [security policy](SECURITY.md)

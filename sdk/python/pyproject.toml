@@ -1,6 +1,6 @@
 [project]
 name = "wardreeve-client"
-version = "1.0.0b3"
+version = "1.0.0b4"
 description = "Client for Wardreeve: tokens, decisions, relationships and sign-in"
 license = "Apache-2.0"
 requires-python = ">=3.10"

@@ -13,7 +13,7 @@ No file holds a password. The pipeline starts each of them from nothing for ever
 
 ## The image
 
-`ghcr.io/bloopdex/wardreeve:1.0.0-beta.3`, for amd64 and arm64. It holds the programs `/wardreeve` and `/wardreeve-saml`, certificate authorities and
+`ghcr.io/bloopdex/wardreeve:1.0.0-beta.4`, for amd64 and arm64. It holds the programs `/wardreeve` and `/wardreeve-saml`, certificate authorities and
 licences, and nothing else: no shell, no package manager.
 
 | | |

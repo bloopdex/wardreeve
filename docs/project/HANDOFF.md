@@ -6,7 +6,7 @@ For whoever continues: where the project stands, what is proven and by what, wha
 
 | | |
 |---|---|
-| Version | 1.0.0-beta.3. After it, not published: sign-in on applications' own pages ([report](application-owned-auth-report.md)) and the console designed anew ([report](redesign-report.md)), on the branch `app-owned-auth` |
+| Version | 1.0.0-beta.4: sign-in on applications' own pages ([report](application-owned-auth-report.md)) and the console designed anew ([report](redesign-report.md)) |
 | Class | **Beta, for evaluation.** Complete against its requirements; nobody outside the project has examined it |
 | Repository | [`bloopdex/wardreeve`](https://github.com/bloopdex/wardreeve), public. Until 1.0.0-beta.1 it was `bloopdex/aegis`, private |
 | Releases | [Record](#release-record) |

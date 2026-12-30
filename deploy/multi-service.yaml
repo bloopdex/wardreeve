@@ -42,7 +42,7 @@ services:
   # A sidecar: it shares the network of the application, so nobody else can ask it.
   docs-agent:
     profiles: [apps]
-    image: ${WARDREEVE_IMAGE:-ghcr.io/bloopdex/wardreeve:1.0.0-beta.3}
+    image: ${WARDREEVE_IMAGE:-ghcr.io/bloopdex/wardreeve:1.0.0-beta.4}
     command: [agent]
     restart: unless-stopped
     depends_on: [docs]

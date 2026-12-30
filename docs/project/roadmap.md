@@ -18,7 +18,7 @@ Versions follow [ADR-025](../adr/025-beta-until-examined.md): the number says ho
 |---|---|---|---|
 | 1 | ~~A name~~ | **Done in beta.2:** [searched, chosen](renaming-decision.md), everything renamed, repository public. Not cleared by a lawyer | |
 | – | ~~Limitations that can be solved from inside~~ | **Done in beta.3:** [report](limitation-resolution-report.md) | |
-| – | ~~Pages of applications, and a console by names~~ | **Done, not published:** [report](application-owned-auth-report.md). A beta.4 needs the owner's word | **The owner** |
+| – | ~~Pages of applications, and a console by names~~ | **Done in 1.0.0-beta.4:** [report](application-owned-auth-report.md) | – |
 | 2 | An outside examination of security | Report received; serious findings fixed and tested again | **The owner:** money or a volunteer |
 | 3 | A first real application | Runs for a month; what hurt is written down | **The owner** chooses it |
 | 4 | 1.0.0 | 2 and 3 done | |

@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0-beta.4] - 2026-12-30
+
 Applications can have sign-in and account pages of their own, and the console speaks of people and things by their names. Nothing that worked before works differently for applications
 ([upgrade guide](docs/deployment/upgrading.md#from-100-beta3)).
 
@@ -172,7 +174,8 @@ by anybody outside the project**: use it to evaluate, not for other people's acc
 - **The console** for administrators, policy authors and people themselves.
 - **Libraries** for Go, TypeScript, Python and Java, and an OpenAPI 3.1 description of the interface.
 
-[Unreleased]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.3...HEAD
+[Unreleased]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.4...HEAD
+[1.0.0-beta.4]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.3...v1.0.0-beta.4
 [1.0.0-beta.3]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.2...v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.1...v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/bloopdex/wardreeve/releases/tag/v1.0.0-beta.1

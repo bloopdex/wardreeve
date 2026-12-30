@@ -10,9 +10,9 @@
 ## Installing
 
 ```sh
-go get github.com/bloopdex/wardreeve/client@v1.0.0-beta.3             # Go
-pip install wardreeve-client==1.0.0b3                                 # Python, from PyPI; with FastAPI: "wardreeve-client[fastapi]==1.0.0b3"
-npm install https://github.com/bloopdex/wardreeve/releases/download/v1.0.0-beta.3/wardreeve-client-1.0.0-beta.3.tgz   # TypeScript, JavaScript: not in npm yet
+go get github.com/bloopdex/wardreeve/client@v1.0.0-beta.4             # Go
+pip install wardreeve-client==1.0.0b4                                 # Python, from PyPI; with FastAPI: "wardreeve-client[fastapi]==1.0.0b4"
+npm install https://github.com/bloopdex/wardreeve/releases/download/v1.0.0-beta.4/wardreeve-client-1.0.0-beta.4.tgz   # TypeScript, JavaScript: not in npm yet
 ```
 
 Java and Kotlin, from Maven Central:
@@ -21,13 +21,13 @@ Java and Kotlin, from Maven Central:
 <dependency>
   <groupId>io.github.bloopdex</groupId>
   <artifactId>wardreeve-client</artifactId>
-  <version>1.0.0-beta.3</version>
+  <version>1.0.0-beta.4</version>
 </dependency>
 ```
 
-Python writes `1.0.0b3` for `1.0.0-beta.3`. Every file is also attached to the [release](https://github.com/bloopdex/wardreeve/releases), with checksums and a signed statement of origin; the
+Python writes `1.0.0b4` for `1.0.0-beta.4`. Every file is also attached to the [release](https://github.com/bloopdex/wardreeve/releases), with checksums and a signed statement of origin; the
 registries got the same files ([how](../docs/adr/036-libraries-in-registries.md)). For machines without the registries: `pip install FILE.whl`, and
-`mvn install:install-file -Dfile=wardreeve-client-1.0.0-beta.3.jar`.
+`mvn install:install-file -Dfile=wardreeve-client-1.0.0-beta.4.jar`.
 
 Take the version of your server. Each version of the libraries is tested with the server of the same version; within 1.x a newer server answers an older
 library ([what may change](../docs/api/README.md#compatibility)). During the beta, read the [changelog](../CHANGELOG.md) before you update.

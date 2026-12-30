@@ -78,5 +78,4 @@ On 2026-12-30, on Windows 11 with PostgreSQL 18, and then on Linux, Windows and 
 
 ## Release
 
-Everything is on the branch `app-owned-auth`. The changes add to the interface, and updating from beta.3 is [one migration](../deployment/upgrading.md). By [ADR-025](../adr/025-beta-until-examined.md) the next
-version is 1.0.0-beta.4. **Publishing it needs the owner's word.** After that, Fieldnote takes the published program instead of a build.
+Published with 1.0.0-beta.4. The changes add to the interface, and updating from beta.3 is [one migration](../deployment/upgrading.md). Fieldnote takes the published program.
