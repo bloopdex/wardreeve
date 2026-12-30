@@ -60,6 +60,8 @@ type Client struct {
 
 	keys  keySet
 	agent *Client // nil: ask the server
+
+	browser Browser // that an Account is used from
 }
 
 // New makes a client. issuer is the address of the tenant, as in its tokens.
@@ -278,6 +280,12 @@ func (c *Client) send(ctx context.Context, again bool, method, path string, in, 
 			if id := c.o.RequestID(ctx); id != "" {
 				r.Header.Set("X-Request-Id", id)
 			}
+		}
+		if c.browser.IP != "" {
+			r.Header.Set("X-Browser-IP", c.browser.IP)
+		}
+		if c.browser.UserAgent != "" {
+			r.Header.Set("X-Browser-Agent", c.browser.UserAgent)
 		}
 		start := time.Now()
 		status, head, raw, err := c.roundTrip(r)

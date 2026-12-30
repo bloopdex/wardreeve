@@ -12,7 +12,6 @@ asyncio.to_thread.
 from __future__ import annotations
 
 import base64
-import hashlib
 import hmac
 import json
 import random
@@ -27,7 +26,9 @@ from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit
 import httpx
 import jwt
 
-__all__ = ["WardreeveError", "Client", "Decision", "Exchange", "Identity", "Login", "OAuthError", "Obligation", "Objects", "Question", "Ref", "Resource", "Subject", "TokenError", "Tuple"]
+from ._own import Account, Attempt, Browser, Opened, Provider, SignIn, Stage, challenge, confirm
+
+__all__ = ["Account", "Attempt", "Browser", "Client", "Decision", "Exchange", "Identity", "Login", "OAuthError", "Objects", "Obligation", "Opened", "Provider", "Question", "Ref", "Resource", "SignIn", "Stage", "Subject", "TokenError", "Tuple", "WardreeveError", "confirm"]
 
 _SKEW = 30  # seconds that clocks may differ
 
@@ -261,7 +262,7 @@ class Client:
         older data refuses."""
         qs = _lean(list(questions))
         body = {"requests": qs, **({"min_revision": min_revision} if min_revision else {})}
-        out, _ = self._send(True, "POST", "/api/v1/check", body, self._agent)
+        out, _ = self._send(True, "POST", "/api/v1/check", body, self._agent, self._agent_token if self._agent else None)
         ds = out.get("decisions") if isinstance(out, dict) else None
         if not isinstance(ds, list) or len(ds) != len(qs):
             raise ValueError("wardreeve: the server did not answer every question")
@@ -287,16 +288,26 @@ class Client:
         revision. POST and PATCH are not repeated."""
         return self._send(method not in ("POST", "PATCH"), method, path, body)
 
+    def sign_in(self, browser: Browser) -> SignIn:
+        """The sign-in on the application's own pages, for one browser."""
+        return SignIn(self, browser, self._person)
+
+    def account(self, token: str, browser: Browser | None = None) -> Account:
+        """The account of the person whose access token this is, for the application's own account pages."""
+        browser = browser or Browser()
+        extra = {k: v for k, v in (("X-Browser-IP", browser.ip), ("X-Browser-Agent", browser.user_agent)) if v}
+        return Account(browser, lambda method, path, body: self._send(method not in ("POST", "PATCH"), method, path, body, by=token, extra=extra)[0])
+
     # ---------------------------------------------------------------- transport
 
-    def _send(self, again: bool, method: str, path: str, body: Any = None, agent: str = "") -> tuple[Any, str]:
+    def _send(self, again: bool, method: str, path: str, body: Any = None, agent: str = "", by: str | None = None, extra: Mapping[str, str] | None = None) -> tuple[Any, str]:
         renewed, n = False, 0
         while True:
             n += 1
-            token = self._agent_token if agent else self._access()
+            token = self._access() if by is None else by
             wait = ""
             failure: Exception
-            headers = {"Authorization": f"Bearer {token}"}
+            headers = {**(extra or {}), "Authorization": f"Bearer {token}"}
             if self._request_id and (caller := self._request_id()):
                 headers["X-Request-Id"] = caller
             start = time.monotonic()
@@ -313,7 +324,7 @@ class Client:
                 if r.status_code < 300:
                     return (r.json() if r.content else None), r.headers.get("X-Authz-Revision", "")
                 failure, wait = WardreeveError(r.status_code, _object(r.text), answered), r.headers.get("Retry-After", "")
-                if r.status_code == 401 and not (renewed or agent or self._api_token):
+                if r.status_code == 401 and not (renewed or by is not None or self._api_token):
                     renewed = True  # revoked or expired early: one more try
                     with self._lock:
                         if self._token == token:
@@ -412,8 +423,7 @@ class Client:
         first, if the tenant allows it."""
         after = int(time.time()) if fresh else int(time.time()) - max_age if max_age else 0
         login = Login(secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(32), redirect, strong, after)
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(login.verifier.encode()).digest()).decode().rstrip("=")
-        q = {"response_type": "code", "client_id": self._id, "redirect_uri": redirect, "scope": scope, "state": login.state, "nonce": login.nonce, "code_challenge": challenge, "code_challenge_method": "S256"}
+        q = {"response_type": "code", "client_id": self._id, "redirect_uri": redirect, "scope": scope, "state": login.state, "nonce": login.nonce, "code_challenge": challenge(login.verifier), "code_challenge_method": "S256"}
         q |= {"acr_values": "aal2"} if strong else {}
         q |= {"prompt": "none"} if silent else {"prompt": "create"} if create else {"prompt": "login"} if fresh else {}
         q |= {"max_age": str(max_age)} if max_age and not fresh else {}
@@ -431,19 +441,22 @@ class Client:
         if "error" in q:
             raise OAuthError(q["error"], q.get("error_description", ""))
         tokens = self.grant({"grant_type": "authorization_code", "code": q.get("code", ""), "redirect_uri": login.redirect, "code_verifier": login.verifier})
+        return self._person(tokens, login.nonce, login.strong, login.after), tokens
+
+    def _person(self, tokens: dict[str, Any], nonce: str, strong: bool, after: int) -> Identity:
         c = self._open(tokens.get("id_token", ""), "jwt", self._id)
-        if not login.nonce or c.get("nonce") != login.nonce:
+        if not nonce or c.get("nonce") != nonce:
             raise ValueError("wardreeve: the ID token belongs to another sign-in")
-        if login.strong and c.get("acr") != "aal2":
+        if strong and c.get("acr") != "aal2":
             raise ValueError("wardreeve: the person did not use two factors")
-        if login.after and c.get("auth_time", 0) < login.after - _SKEW:
+        if after and c.get("auth_time", 0) < after - _SKEW:
             raise ValueError("wardreeve: the person did not sign in again")
         r = self._http.get(self.issuer + "/oauth/userinfo", headers={"Authorization": "Bearer " + tokens["access_token"]})
         info = _object(r.text) if r.status_code == 200 else {}
         if not c.get("sub") or info.get("sub") != c["sub"]:  # OpenID Connect Core §5.3.2
             raise ValueError("wardreeve: the user information cannot be had")
         c |= info
-        return Identity(c["sub"], c.get("sid", ""), c.get("preferred_username", ""), c.get("name", ""), c.get("email", ""), c.get("email_verified", False), c.get("groups") or [], c.get("roles") or [], c), tokens
+        return Identity(c["sub"], c.get("sid", ""), c.get("preferred_username", ""), c.get("name", ""), c.get("email", ""), c.get("email_verified", False), c.get("groups") or [], c.get("roles") or [], c)
 
     def sign_out_url(self, back: str, id_token: str = "") -> str:
         """The address that ends the person's session and then leads back. With the ID token of the sign-in,
@@ -452,6 +465,7 @@ class Client:
         return f"{self.issuer}/oauth/logout?{urlencode(q)}"
 
     def account_url(self) -> str:
-        """The page where people manage passkeys, password, second factors and sessions. It leads back to the
-        home page that is registered for the client (client_uri)."""
-        return f"{self.issuer}/console/?{urlencode({'from': self._id})}#account/signin"
+        """Wardreeve's own page where people manage passkeys, password, second factors and sessions, for
+        applications without one; see account. It leads back to the home page that is registered for the client
+        (client_uri)."""
+        return f"{self.issuer}/account/?{urlencode({'from': self._id})}"

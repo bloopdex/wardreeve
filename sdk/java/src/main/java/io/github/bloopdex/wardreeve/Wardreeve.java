@@ -149,7 +149,7 @@ public final class Wardreeve {
 	 * @param minRevision what a change returned, so that older data refuses; or null
 	 */
 	public List<Decision> checkAll(List<Question> qs, String minRevision) {
-		var a = send(true, "POST", "/api/v1/check", Json.object("requests", qs.stream().map(Question::json).toList(), "min_revision", minRevision), agent);
+		var a = send(true, "POST", "/api/v1/check", Json.object("requests", qs.stream().map(Question::json).toList(), "min_revision", minRevision), agent == null ? null : new By(agent, o.agentToken, null));
 		var ds = a.body == null ? List.<Map<String, Object>>of() : Json.list(a.body.get("decisions"));
 		if (ds.size() != qs.size()) throw new WardreeveException("the server did not answer every question");
 		return ds.stream().map(Decision::of).toList();
@@ -173,11 +173,22 @@ public final class Wardreeve {
 	 */
 	public Answer call(String method, String path, Map<String, Object> body) { return send(!method.equals("POST") && !method.equals("PATCH"), method, path, body, null); }
 
+	/** The sign-in on the application's own pages, for one browser. */
+	public SignIn signIn(Browser browser) { return new SignIn(this, browser); }
+
+	/** The account of the person whose access token this is, for the application's own account pages. */
+	public Account account(String token, Browser browser) { return new Account(this, token, browser); }
+
+	Map<String, Object> as(String token, Browser browser, String method, String path, Map<String, Object> body) { return send(!method.equals("POST") && !method.equals("PATCH"), method, path, body, new By(issuer, token, browser)).body; }
+
 	// ---------------------------------------------------------------- transport
+
+	/** Whom to ask, and with what, instead of the server with the client's own token. */
+	private record By(String base, String token, Browser browser) {}
 
 	private static String encode(String s) { return URLEncoder.encode(s, StandardCharsets.UTF_8); }
 
-	private static String segment(String s) { return encode(s).replace("+", "%20"); }
+	static String segment(String s) { return encode(s).replace("+", "%20"); }
 
 	private static String form(Map<String, String> m) { return m.entrySet().stream().map(e -> encode(e.getKey()) + "=" + encode(e.getValue())).collect(Collectors.joining("&")); }
 
@@ -203,16 +214,20 @@ public final class Wardreeve {
 		if (o.observer != null) o.observer.accept(e);
 	}
 
-	private Answer send(boolean again, String method, String path, Map<String, Object> body, String agent) {
+	private Answer send(boolean again, String method, String path, Map<String, Object> body, By by) {
 		boolean renewed = false;
 		for (int n = 1;; n++) {
-			var token = agent == null ? access() : o.agentToken;
+			var token = by == null ? access() : by.token;
 			WardreeveException failure;
 			var wait = "";
 			long start = System.nanoTime();
 			try {
-				var r = HttpRequest.newBuilder(URI.create((agent == null ? issuer : agent) + path)).header("Authorization", "Bearer " + token);
+				var r = HttpRequest.newBuilder(URI.create((by == null ? issuer : by.base) + path)).header("Authorization", "Bearer " + token);
 				if (body != null) r.header("Content-Type", "application/json");
+				if (by != null && by.browser != null) {
+					if (by.browser.ip() != null) r.header("X-Browser-IP", by.browser.ip());
+					if (by.browser.userAgent() != null) r.header("X-Browser-Agent", by.browser.userAgent());
+				}
 				var caller = o.requestId == null ? null : o.requestId.get();
 				if (caller != null && !caller.isEmpty()) r.header("X-Request-Id", caller);
 				var a = fetch(r.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(JSONObjectUtils.toJSONString(body))));
@@ -226,7 +241,7 @@ public final class Wardreeve {
 				}
 				failure = new WardreeveException(status, json == null ? Map.of() : json, answered);
 				wait = a.headers().firstValue("Retry-After").orElse("");
-				if (status == 401 && !renewed && agent == null && o.apiToken == null) { // revoked or expired early: one more try
+				if (status == 401 && !renewed && by == null && o.apiToken == null) { // revoked or expired early: one more try
 					renewed = true;
 					synchronized (this) {
 						if (this.token.equals(token)) this.token = "";
@@ -321,10 +336,18 @@ public final class Wardreeve {
 
 	// ---------------------------------------------------------------- sign-in
 
-	private static String random() {
+	static String random() {
 		var b = new byte[32];
 		RANDOM.nextBytes(b);
 		return BASE64.encodeToString(b);
+	}
+
+	static String challenge(String verifier) {
+		try {
+			return BASE64.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
+		} catch (GeneralSecurityException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	/** Returns the address to send the browser to, and what to keep until it comes back. */
@@ -332,11 +355,7 @@ public final class Wardreeve {
 		long now = System.currentTimeMillis() / 1000;
 		var l = new Login(random(), random(), random(), p.redirect(), p.strong(), p.fresh() ? now : p.maxAge() > 0 ? now - p.maxAge() : 0);
 		var q = new LinkedHashMap<>(Map.of("response_type", "code", "client_id", o.clientId, "redirect_uri", p.redirect(), "scope", p.scope() == null ? "openid profile email" : p.scope(), "state", l.state(), "nonce", l.nonce(), "code_challenge_method", "S256"));
-		try {
-			q.put("code_challenge", BASE64.encodeToString(MessageDigest.getInstance("SHA-256").digest(l.verifier().getBytes(StandardCharsets.US_ASCII))));
-		} catch (GeneralSecurityException e) {
-			throw new IllegalStateException(e);
-		}
+		q.put("code_challenge", challenge(l.verifier()));
 		if (p.strong()) q.put("acr_values", "aal2");
 		if (p.fresh()) q.put("prompt", "login");
 		else if (p.maxAge() > 0) q.put("max_age", Long.toString(p.maxAge()));
@@ -356,11 +375,15 @@ public final class Wardreeve {
 		if (l.state() == null || l.state().isEmpty() || !MessageDigest.isEqual(l.state().getBytes(StandardCharsets.UTF_8), q.getOrDefault("state", "").getBytes(StandardCharsets.UTF_8))) throw new WardreeveException("the answer does not belong to this sign-in");
 		if (!issuer.equals(q.get("iss"))) throw new WardreeveException("the answer comes from another server");
 		if (q.containsKey("error")) throw new WardreeveException.OAuth(q.get("error"), q.getOrDefault("error_description", ""));
-		var t = grant(Map.of("grant_type", "authorization_code", "code", q.getOrDefault("code", ""), "redirect_uri", l.redirect(), "code_verifier", l.verifier()));
+		return person(grant(Map.of("grant_type", "authorization_code", "code", q.getOrDefault("code", ""), "redirect_uri", l.redirect(), "code_verifier", l.verifier())), l.nonce(), l.strong(), l.after());
+	}
+
+	/** Checks the ID token of a sign-in and reads who it is. */
+	Identity person(Map<String, Object> t, String nonce, boolean strong, long after) {
 		var c = open(Json.text(t, "id_token"), "JWT", o.clientId);
-		if (l.nonce() == null || l.nonce().isEmpty() || !l.nonce().equals(c.getClaim("nonce"))) throw new WardreeveException("the ID token belongs to another sign-in");
-		if (l.strong() && !"aal2".equals(c.getClaim("acr"))) throw new WardreeveException("the person did not use two factors");
-		if (l.after() > 0 && !(c.getClaim("auth_time") instanceof Number at && at.longValue() >= l.after() - SKEW)) throw new WardreeveException("the person did not sign in again");
+		if (nonce == null || nonce.isEmpty() || !nonce.equals(c.getClaim("nonce"))) throw new WardreeveException("the ID token belongs to another sign-in");
+		if (strong && !"aal2".equals(c.getClaim("acr"))) throw new WardreeveException("the person did not use two factors");
+		if (after > 0 && !(c.getClaim("auth_time") instanceof Number at && at.longValue() >= after - SKEW)) throw new WardreeveException("the person did not sign in again");
 		Map<String, Object> info;
 		try {
 			var a = fetch(HttpRequest.newBuilder(URI.create(issuer + "/oauth/userinfo")).header("Authorization", "Bearer " + t.get("access_token")));
@@ -380,6 +403,6 @@ public final class Wardreeve {
 	/** The same with the ID token of the sign-in: Wardreeve does not ask again whether the person wants that. */
 	public String signOutUrl(String back, String idToken) { return signOutUrl(back) + "&" + form(Map.of("id_token_hint", idToken)); }
 
-	/** The page where people manage passkeys, password, second factors and sessions. It leads back to the home page that is registered for the client (client_uri). */
-	public String accountUrl() { return issuer + "/console/?" + form(Map.of("from", o.clientId)) + "#account/signin"; }
+	/** Wardreeve's own page where people manage passkeys, password, second factors and sessions, for applications without one; see account. It leads back to the home page that is registered for the client (client_uri). */
+	public String accountUrl() { return issuer + "/account/?" + form(Map.of("from", o.clientId)); }
 }

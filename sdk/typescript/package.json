@@ -5,7 +5,10 @@
   "description": "Client for Wardreeve: tokens, decisions, relationships and sign-in",
   "license": "Apache-2.0",
   "type": "module",
-  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./browser": { "types": "./dist/browser.d.ts", "default": "./dist/browser.js" }
+  },
   "files": ["dist"],
   "engines": { "node": ">=22" },
   "scripts": {

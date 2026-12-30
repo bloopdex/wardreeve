@@ -64,15 +64,19 @@ func random() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+func challenge(verifier string) string {
+	h := sha256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(h[:])
+}
+
 // Begin returns the address to send the browser to, and what to keep until it comes back.
 func (c *Client) Begin(o LoginOptions) (string, Login) {
 	l := Login{State: random(), Nonce: random(), Verifier: random(), Redirect: o.Redirect, Strong: o.Strong}
-	h := sha256.Sum256([]byte(l.Verifier))
 	if o.Scope == "" {
 		o.Scope = "openid profile email"
 	}
 	q := url.Values{"response_type": {"code"}, "client_id": {c.o.ClientID}, "redirect_uri": {o.Redirect}, "scope": {o.Scope}, "state": {l.State}, "nonce": {l.Nonce},
-		"code_challenge": {base64.RawURLEncoding.EncodeToString(h[:])}, "code_challenge_method": {"S256"}}
+		"code_challenge": {challenge(l.Verifier)}, "code_challenge_method": {"S256"}}
 	if o.Strong {
 		q.Set("acr_values", "aal2")
 	}
@@ -110,35 +114,43 @@ func (c *Client) Finish(ctx context.Context, l Login, q url.Values) (id Identity
 	if t, err = c.Grant(ctx, url.Values{"grant_type": {"authorization_code"}, "code": {q.Get("code")}, "redirect_uri": {l.Redirect}, "code_verifier": {l.Verifier}}); err != nil {
 		return id, Tokens{}, err
 	}
+	if id, err = c.person(ctx, t, l.Nonce, l.Strong, l.After); err != nil {
+		return id, Tokens{}, err
+	}
+	return id, t, nil
+}
+
+// person checks the ID token of a sign-in and reads who it is.
+func (c *Client) person(ctx context.Context, t Tokens, nonce string, strong bool, after time.Time) (Identity, error) {
 	var cl struct {
 		Identity
 		Nonce string `json:"nonce"`
 	}
 	if err := c.signed(ctx, t.IDToken, "jwt", &cl); err != nil {
-		return id, Tokens{}, err
+		return Identity{}, err
 	}
 	switch {
-	case cl.Nonce != l.Nonce:
-		return id, Tokens{}, errors.New("wardreeve: the ID token belongs to another sign-in")
-	case l.Strong && cl.ACR != "aal2":
-		return id, Tokens{}, errors.New("wardreeve: the person did not use two factors")
-	case time.Unix(cl.AuthTime, 0).Before(l.After.Add(-30 * time.Second)):
-		return id, Tokens{}, errors.New("wardreeve: the person did not sign in again")
+	case cl.Nonce != nonce:
+		return Identity{}, errors.New("wardreeve: the ID token belongs to another sign-in")
+	case strong && cl.ACR != "aal2":
+		return Identity{}, errors.New("wardreeve: the person did not use two factors")
+	case time.Unix(cl.AuthTime, 0).Before(after.Add(-30 * time.Second)):
+		return Identity{}, errors.New("wardreeve: the person did not sign in again")
 	}
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, c.issuer+"/oauth/userinfo", nil)
 	if err != nil {
-		return id, Tokens{}, err
+		return Identity{}, err
 	}
 	r.Header.Set("Authorization", "Bearer "+t.AccessToken)
 	status, _, raw, err := c.roundTrip(r)
-	id = cl.Identity
+	id := cl.Identity
 	if err != nil {
-		return Identity{}, Tokens{}, err
+		return Identity{}, err
 	}
 	if status != http.StatusOK || json.Unmarshal(raw, &id) != nil || id.Subject != cl.Subject { // OpenID Connect Core §5.3.2
-		return Identity{}, Tokens{}, errors.New("wardreeve: the user information cannot be had")
+		return Identity{}, errors.New("wardreeve: the user information cannot be had")
 	}
-	return id, t, nil
+	return id, nil
 }
 
 // SignOutURL returns the address that ends the person's session and then leads back. With the ID token
@@ -151,10 +163,10 @@ func (c *Client) SignOutURL(back string, idToken ...string) string {
 	return c.issuer + "/oauth/logout?" + q.Encode()
 }
 
-// AccountURL returns the page where people manage passkeys, password, second factors and sessions. It
-// leads back to the home page that is registered for the client (client_uri).
+// AccountURL returns Wardreeve's own page where people manage passkeys, password, second factors and
+// sessions, for applications without one; see Account. It leads back to the home page that is registered for the client (client_uri).
 func (c *Client) AccountURL() string {
-	return c.issuer + "/console/?" + url.Values{"from": {c.o.ClientID}}.Encode() + "#account/signin"
+	return c.issuer + "/account/?" + url.Values{"from": {c.o.ClientID}}.Encode()
 }
 
 // SignedOut reads the message of a back-channel logout (the form field logout_token). End the

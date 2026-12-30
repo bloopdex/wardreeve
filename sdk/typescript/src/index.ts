@@ -112,6 +112,53 @@ export interface LoginOptions {
  */
 export interface Login { state: string; nonce: string; verifier: string; redirect: string; strong?: boolean; after?: number }
 
+/** The browser that the application serves. Limits, risk rules, mails and the audit log go by it. */
+export interface Browser {
+  ip?: string; user_agent?: string;
+  /** a random value of at least 20 characters that the application keeps in a cookie of this browser */
+  device?: string;
+}
+/** A sign-in on the application's own pages. Keep it on the server, or in an encrypted cookie, for this one browser. */
+export interface Attempt { flow: string; nonce: string; verifier: string; strong?: boolean }
+export type Method = 'password' | 'passkey' | 'email' | 'provider' | 'totp' | 'sms' | 'recovery' | 'new_password' | 'enroll_passkey' | 'enroll_totp';
+/** Where such a sign-in stands, for the application's page to show. */
+export interface Stage {
+  /** absent when it is over */
+  attempt?: Attempt;
+  step: 'identify' | 'second' | 'confirm_email' | 'password' | 'enroll' | 'blocked' | 'done' | 'linked';
+  /** what answer takes now */
+  methods: Method[];
+  kind?: 'login' | 'invite' | 'recover';
+  /** once it is known who it is */
+  user?: { username: string; name?: string };
+  providers?: Provider[];
+  /** people can register themselves */
+  sign_up?: boolean;
+  min_password?: number;
+  /** of a new second factor: show them once */
+  recovery_codes?: string[];
+  /** when it is done */
+  person?: { identity: Identity; tokens: Tokens };
+}
+export interface Provider { id: string; slug: string; name: string }
+export interface Wanted {
+  /** default "openid profile email" */
+  scope?: string;
+  /** with two factors */
+  strong?: boolean;
+  /** the API that the access token is for, if not the application's own */
+  resource?: string;
+}
+export interface Answer {
+  method: Method; login?: string; password?: string; code?: string;
+  /** what wardreeve-client/browser returned */
+  response?: unknown;
+  /** of a new passkey */
+  name?: string;
+  /** what came to return_to */
+  query?: Record<string, string>;
+}
+
 /** A refusal by the server (RFC 9457). */
 export class WardreeveError extends Error {
   status: number; code: string; required: Obligation[]; findings: unknown;
@@ -137,6 +184,7 @@ const skew = 30; // seconds that clocks may differ
 const now = () => Math.floor(Date.now() / 1000);
 const base64 = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const random = () => base64(crypto.getRandomValues(new Uint8Array(32)));
+const challenge = async (verifier: string) => base64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
 const object = (s: string): Record<string, unknown> | undefined => { try { const v = JSON.parse(s); return v && typeof v === 'object' ? v : undefined; } catch { return undefined; } };
 
 function address(s: string): string {
@@ -171,7 +219,7 @@ export class Client {
 
   /** Up to 200 questions, answered from the same state. With a revision that a change returned, older data refuses. */
   async checkAll(questions: Question[], minRevision?: string, signal?: AbortSignal): Promise<Decision[]> {
-    const { body } = await this.#send(true, 'POST', '/api/v1/check', { requests: questions, min_revision: minRevision }, signal, this.#agent);
+    const { body } = await this.#send(true, 'POST', '/api/v1/check', { requests: questions, min_revision: minRevision }, signal, this.#agent ? { base: this.#agent, token: this.#o.agentToken ?? '' } : undefined);
     const ds = (body as { decisions?: Decision[] } | undefined)?.decisions;
     if (!Array.isArray(ds) || ds.length !== questions.length) throw new Error('wardreeve: the server did not answer every question');
     return ds;
@@ -197,6 +245,17 @@ export class Client {
     return this.#send(method !== 'POST' && method !== 'PATCH', method, path, body, signal);
   }
 
+  /** The sign-in on the application's own pages, for one browser. The client needs the scope login, here in options.scopes and in its registration. */
+  signIn(browser: Browser): SignIn {
+    return new SignIn(this, browser, tokens => this.#person(tokens));
+  }
+
+  /** The account of the person whose access token this is, for the application's own account pages. */
+  account(token: string, browser: Browser = {}): Account {
+    const headers = { ...(browser.ip && { 'x-browser-ip': browser.ip }), ...(browser.user_agent && { 'x-browser-agent': browser.user_agent }) };
+    return new Account(browser, async (method, path, body) => (await this.#send(method !== 'POST' && method !== 'PATCH', method, path, body, undefined, { token, headers })).body);
+  }
+
   // ---------------------------------------------------------------- transport
 
   async #fetch(url: string, init: RequestInit, signal?: AbortSignal): Promise<{ status: number; headers: Headers; text: string }> {
@@ -205,23 +264,23 @@ export class Client {
     return { status: r.status, headers: r.headers, text: await r.text() };
   }
 
-  async #send(again: boolean, method: string, path: string, body?: unknown, signal?: AbortSignal, agent?: string) {
+  async #send(again: boolean, method: string, path: string, body?: unknown, signal?: AbortSignal, by?: { base?: string; token: string; headers?: Record<string, string> }) {
     let renewed = false;
     for (let n = 1; ; n++) {
-      const token = agent ? this.#o.agentToken ?? '' : await this.#access();
+      const token = by ? by.token : await this.#access();
       let failure: unknown, wait: string | null = null;
       const caller = this.#o.requestID?.(), start = performance.now();
       const observe = (status: number, requestID: string, error?: unknown) => this.#o.observe?.({ method, path, attempt: n, status, requestID, milliseconds: performance.now() - start, error });
       let answered = '';
       try {
-        const r = await this.#fetch((agent ?? this.issuer) + path, {
-          method, headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { 'content-type': 'application/json' }), ...(caller && { 'x-request-id': caller }) }, ...(body !== undefined && { body: JSON.stringify(body) }),
+        const r = await this.#fetch((by?.base ?? this.issuer) + path, {
+          method, headers: { ...by?.headers, authorization: `Bearer ${token}`, ...(body !== undefined && { 'content-type': 'application/json' }), ...(caller && { 'x-request-id': caller }) }, ...(body !== undefined && { body: JSON.stringify(body) }),
         }, signal).catch((e: unknown) => { observe(0, '', e); throw e; });
         observe(r.status, answered = r.headers.get('x-request-id') ?? '');
         if (r.status < 300) return { body: r.text ? JSON.parse(r.text) as unknown : undefined, revision: r.headers.get('x-authz-revision') ?? '' };
         failure = new WardreeveError(r.status, object(r.text) ?? {}, answered);
         wait = r.headers.get('retry-after');
-        if (r.status === 401 && !renewed && !agent && !this.#o.apiToken) { // revoked or expired early: one more try
+        if (r.status === 401 && !renewed && !by && !this.#o.apiToken) { // revoked or expired early: one more try
           renewed = true;
           if (this.#token?.value === token) this.#token = undefined;
           continue;
@@ -301,8 +360,7 @@ export class Client {
   /** Returns the address to send the browser to, and what to keep until it comes back. */
   async begin(o: LoginOptions): Promise<{ url: string; login: Login }> {
     const login: Login = { state: random(), nonce: random(), verifier: random(), redirect: o.redirect, ...(o.strong && { strong: true }) };
-    const challenge = base64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(login.verifier))));
-    const q = new URLSearchParams({ response_type: 'code', client_id: this.#o.clientID ?? '', redirect_uri: o.redirect, scope: o.scope ?? 'openid profile email', state: login.state, nonce: login.nonce, code_challenge: challenge, code_challenge_method: 'S256' });
+    const q = new URLSearchParams({ response_type: 'code', client_id: this.#o.clientID ?? '', redirect_uri: o.redirect, scope: o.scope ?? 'openid profile email', state: login.state, nonce: login.nonce, code_challenge: await challenge(login.verifier), code_challenge_method: 'S256' });
     if (o.strong) q.set('acr_values', 'aal2');
     if (o.fresh) { q.set('prompt', 'login'); login.after = now(); }
     else if (o.maxAge) { q.set('max_age', String(Math.floor(o.maxAge))); login.after = now() - Math.floor(o.maxAge); }
@@ -320,6 +378,10 @@ export class Client {
     const error = q.get('error');
     if (error) throw new OAuthError(error, q.get('error_description') ?? '');
     const tokens = await this.grant({ grant_type: 'authorization_code', code: q.get('code') ?? '', redirect_uri: login.redirect, code_verifier: login.verifier });
+    return { identity: await this.#person({ ...login, tokens }), tokens };
+  }
+
+  async #person({ tokens, ...login }: { tokens: Tokens; nonce: string; strong?: boolean; after?: number }): Promise<Identity> {
     const c = await this.#open(tokens.id_token ?? '', 'JWT', this.#o.clientID ?? '');
     if (!login.nonce || c['nonce'] !== login.nonce) throw new Error('wardreeve: the ID token belongs to another sign-in');
     if (login.strong && c['acr'] !== 'aal2') throw new Error('wardreeve: the person did not use two factors');
@@ -327,7 +389,7 @@ export class Client {
     const r = await this.#fetch(this.issuer + '/oauth/userinfo', { headers: { authorization: `Bearer ${tokens.access_token}` } });
     const info = r.status === 200 ? object(r.text) : undefined;
     if (!info || !c.sub || info['sub'] !== c.sub) throw new Error('wardreeve: the user information cannot be had'); // OpenID Connect Core §5.3.2
-    return { identity: { ...c, ...info } as unknown as Identity, tokens };
+    return { ...c, ...info } as unknown as Identity;
   }
 
   /** The address that ends the person's session and then leads back. With the ID token of the sign-in, Wardreeve does not ask again whether they want that. */
@@ -335,9 +397,9 @@ export class Client {
     return `${this.issuer}/oauth/logout?${new URLSearchParams({ client_id: this.#o.clientID ?? '', post_logout_redirect_uri: back, ...(idToken && { id_token_hint: idToken }) })}`;
   }
 
-  /** The page where people manage passkeys, password, second factors and sessions. It leads back to the home page that is registered for the client (client_uri). */
+  /** Wardreeve's own page where people manage passkeys, password, second factors and sessions, for applications without one. It leads back to the home page that is registered for the client (client_uri). */
   accountURL(): string {
-    return `${this.issuer}/console/?${new URLSearchParams({ from: this.#o.clientID ?? '' })}#account/signin`;
+    return `${this.issuer}/account/?${new URLSearchParams({ from: this.#o.clientID ?? '' })}`;
   }
 
   // ---------------------------------------------------------------- Express, Connect and node:http
@@ -377,6 +439,146 @@ export class Client {
       next();
     };
   }
+}
+
+const json = (r: { body: unknown }) => r.body as never;
+
+/**
+ * Signs people in, registers them and gets them back in on the application's own pages. Everything here
+ * happens on the application's server; the browser sees only what the application shows.
+ *
+ *     let at = await wardreeve.signIn(browser).begin({ scope: 'openid profile email account account.manage' });
+ *     // keep at.attempt for this browser, show at.methods, and with what the person gave:
+ *     at = await wardreeve.signIn(browser).answer(at.attempt!, { method: 'password', login, password });
+ *     if (at.person) ...   // signed in; otherwise show at.step, such as "second"
+ *
+ * A WardreeveError has the code "wrong" if the answer was, "throttled" after too many, and
+ * "login_expired" if the person has to begin again.
+ */
+export class SignIn {
+  #c: Client; #browser: Browser; #person: (l: { tokens: Tokens; nonce: string; strong?: boolean }) => Promise<Identity>;
+  /** @internal */
+  constructor(c: Client, browser: Browser, person: (l: { tokens: Tokens; nonce: string; strong?: boolean }) => Promise<Identity>) { this.#c = c; this.#browser = browser; this.#person = person; }
+
+  async #post(path: string, body: object): Promise<never> { return json(await this.#c.do('POST', '/api/v1/login' + path, { ...body, browser: this.#browser })); }
+
+  async #wanted(w: Wanted): Promise<{ body: object; attempt: Attempt }> {
+    const attempt = { flow: '', nonce: random(), verifier: random(), ...(w.strong && { strong: true }) };
+    return { attempt, body: { scope: w.scope ?? 'openid profile email', nonce: attempt.nonce, code_challenge: await challenge(attempt.verifier), ...(w.strong && { acr_values: 'aal2' }), ...(w.resource && { resource: w.resource }) } };
+  }
+
+  async #stage(attempt: Attempt, s: Omit<Stage, 'attempt'> & { flow?: string; code?: string }): Promise<Stage> {
+    const { flow, code, ...stage } = s;
+    if (stage.step === 'linked') return stage;
+    if (stage.step !== 'done') return { ...stage, attempt: { ...attempt, flow: flow ?? attempt.flow } };
+    const tokens = await this.#c.grant({ grant_type: 'authorization_code', code: code ?? '', code_verifier: attempt.verifier });
+    return { ...stage, person: { tokens, identity: await this.#person({ tokens, nonce: attempt.nonce, ...(attempt.strong && { strong: true }) }) } };
+  }
+
+  /** Begins. With the access token of somebody who is signed in they confirm that it is them, and their session goes on: for Account.confirm. */
+  async begin(w: Wanted & { /** a username or email address */ hint?: string; accessToken?: string } = {}): Promise<Stage> {
+    const { attempt, body } = await this.#wanted(w);
+    return this.#stage(attempt, await this.#post('', { ...body, ...(w.hint && { login_hint: w.hint }), ...(w.accessToken && { access_token: w.accessToken }) }));
+  }
+
+  /** Where it stands, for a page that was loaded again. */
+  async step(attempt: Attempt): Promise<Stage> { return this.#stage(attempt, await this.#post('/step', { flow: attempt.flow })); }
+
+  /**
+   * What a method needs first: options for a passkey, a key for an authenticator app, a code that goes out by mail or SMS, or
+   * the address of a provider to send the browser to. For provider give its slug, or a login to find the one of that
+   * domain (without one, location is absent), and return_to, a redirect address of the client.
+   */
+  prepare(attempt: Attempt, method: Method, more: { login?: string; provider?: string; return_to?: string } = {}): Promise<{ options?: unknown; key?: string; uri?: string; qr?: string; location?: string }> {
+    return this.#post('/prepare', { flow: attempt.flow, method, ...more });
+  }
+
+  /** Answers the step with one of its methods. */
+  async answer(attempt: Attempt, answer: Answer): Promise<Stage> { return this.#stage(attempt, await this.#post('/answer', { flow: attempt.flow, ...answer })); }
+
+  /** Registers somebody. A link to finish it goes to their address; the answer is the same if they already have an account. */
+  async register(p: { username: string; email: string; name?: string; password: string }): Promise<void> { await this.#post('/register', p); }
+
+  /** Sends a recovery link, if there is such an account. The answer does not say. */
+  async recover(login: string): Promise<void> { await this.#post('/recover', { login }); }
+
+  /** What a link from a mail is for. Ask this when the page opens, and open the link after a click: mail scanners visit links too. */
+  async look(token: string): Promise<'invite' | 'recover' | 'signup' | 'verify'> { return (await this.#post('/link', { token }) as { purpose: never }).purpose; }
+
+  /** Opens a link from a mail, once. done says what happened; stage is how it goes on, if it does. */
+  async open(token: string, w: Wanted = {}): Promise<{ purpose: string; done?: string; stage?: Stage }> {
+    const { attempt, body } = await this.#wanted(w);
+    const { login, ...out } = await this.#post('/link', { ...body, token, open: true }) as { purpose: string; done?: string; login?: Omit<Stage, 'attempt'> };
+    return { ...out, ...(login && { stage: await this.#stage(attempt, login) }) };
+  }
+
+  /** Signs out: ends the session (sid of the identity), here and in other applications. */
+  async end(session: string): Promise<void> { await this.#post('/end', { session }); }
+}
+
+/** How somebody signs in. */
+export interface Factors {
+  password: boolean;
+  passkeys: { id: string; name: string; created_at: string; last_used_at?: string; synced: boolean }[] | null;
+  totps: { id: string; name: string; created_at: string; last_used_at?: string }[] | null;
+  recovery_codes_left: number;
+}
+export interface Person { id: string; username: string; email?: string; email_verified: boolean; name: string; phone?: string }
+export interface Session { id: string; created_at: string; last_seen_at: string; expires_at: string; ip: string; user_agent: string; amr: string[]; aal: number }
+export interface Linked { connection_id: string; connection: string; subject: string; created_at: string; last_login_at?: string }
+
+/**
+ * Somebody's own account. Reading needs the scope account of the person's token, changing how they sign in
+ * account.manage, and a sign-in within the last hour with their second factor, if they have one: if confirm(error)
+ * is not undefined, let them confirm with signIn(browser).begin({ accessToken, ... }) and try again.
+ */
+export class Account {
+  #browser: Browser; #do: (method: string, path: string, body?: unknown) => Promise<unknown>;
+  /** @internal */
+  constructor(browser: Browser, send: (method: string, path: string, body?: unknown) => Promise<unknown>) { this.#browser = browser; this.#do = send; }
+
+  /** Any other request of the API as this person. */
+  do(method: string, path: string, body?: unknown): Promise<unknown> { return this.#do(method, path, body); }
+  #me(method: string, path = '', body?: unknown): Promise<never> { return this.#do(method, '/api/v1/me' + path, body) as Promise<never>; }
+
+  /** What the person has to do before the change, if the error says so: strong means with two factors. */
+  static confirm(e: unknown): { strong: boolean } | undefined {
+    const kinds = e instanceof WardreeveError && e.code === 'step_up_required' ? e.required.map(o => o.kind) : [];
+    return kinds.length ? { strong: kinds.includes('require_aal') } : undefined;
+  }
+
+  get(): Promise<{ user: Person; factors: Factors; min_password: number; session?: Session }> { return this.#me('GET'); }
+  rename(name: string): Promise<Person> { return this.#me('PATCH', '', { name }); }
+  /** A link to confirm the new address goes there. */
+  setEmail(email: string): Promise<Person> { return this.#me('PUT', '/email', { email }); }
+  verifyEmail(): Promise<void> { return this.#me('POST', '/email/verify', {}); }
+  /** Ends all other sessions. */
+  setPassword(password: string): Promise<void> { return this.#me('PUT', '/password', { password }); }
+  /** A passkey must remain. */
+  removePassword(): Promise<void> { return this.#me('DELETE', '/password'); }
+  beginPasskey(): Promise<{ ceremony: string; options: unknown }> { return this.#me('POST', '/passkeys/options', {}); }
+  /** The first second factor brings recovery codes, to be shown once. */
+  addPasskey(p: { ceremony: string; name: string; response: unknown }): Promise<{ recovery_codes?: string[] }> { return this.#me('POST', '/passkeys', p); }
+  removePasskey(id: string): Promise<void> { return this.#me('DELETE', '/passkeys/' + encodeURIComponent(id)); }
+  beginTOTP(): Promise<{ key: string; uri: string; qr: string }> { return this.#me('POST', '/totp', {}); }
+  addTOTP(p: { name: string; code: string }): Promise<{ recovery_codes?: string[] }> { return this.#me('POST', '/totp/confirm', p); }
+  removeTOTP(id: string): Promise<void> { return this.#me('DELETE', '/totp/' + encodeURIComponent(id)); }
+  newRecoveryCodes(): Promise<{ recovery_codes: string[] }> { return this.#me('POST', '/recovery-codes', {}); }
+  async sessions(): Promise<Session[]> { return (await this.#me('GET', '/sessions') as { items: Session[] }).items; }
+  endSession(id: string): Promise<void> { return this.#me('DELETE', '/sessions/' + encodeURIComponent(id)); }
+  /** Ends every session and token but this one. */
+  endOtherSessions(): Promise<void> { return this.#me('DELETE', '/sessions'); }
+  /** Accounts elsewhere that sign this person in. */
+  async linked(): Promise<Linked[]> { return (await this.#me('GET', '/identities') as { items: Linked[] }).items; }
+  /** Providers that can be connected. */
+  async providers(): Promise<Provider[]> { return (await this.#me('GET', '/connections') as { items: Provider[] }).items; }
+  /** Begins connecting an account elsewhere: keep the attempt, send the browser to location, and give what comes back to SignIn.answer with the method provider. */
+  async link(provider: string, returnTo: string): Promise<{ attempt: Attempt; location: string }> {
+    const { flow, location } = await this.#me('POST', '/identities', { provider, return_to: returnTo, browser: this.#browser }) as { flow: string; location: string };
+    return { attempt: { flow, nonce: '', verifier: '' }, location };
+  }
+  /** @param connection the connection_id of what linked returned */
+  unlink(connection: string): Promise<void> { return this.#me('DELETE', '/identities/' + encodeURIComponent(connection)); }
 }
 
 /** A request that authenticate let through. */

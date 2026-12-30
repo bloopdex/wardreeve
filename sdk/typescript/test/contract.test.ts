@@ -1,7 +1,7 @@
 // The cases that every client library must pass. Run: go run ./sdk/contract sdk/typescript npm test
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { WardreeveError, Client, OAuthError, TokenError, type Exchange } from '../src/index.ts';
+import { Account, WardreeveError, Client, OAuthError, TokenError, type Exchange } from '../src/index.ts';
 
 const base = process.env['WARDREEVE_CONTRACT'];
 if (!base) throw new Error('WARDREEVE_CONTRACT is not set; see the first line of this file');
@@ -30,6 +30,17 @@ for (const x of cases.finish) test('finish: ' + x.name, async () => {
   } else await assert.rejects(p, e => (e instanceof OAuthError ? e.code : '') === x.code);
 });
 
+for (const x of cases.own) test('own pages: ' + x.name, async () => {
+  const c = connect(x.issuer), browser = { ip: '198.51.100.7', user_agent: 'Test Browser' };
+  const at = await c.signIn(browser).begin({ strong: x.strong });
+  assert.deepEqual([at.step, at.methods, at.person], ['identify', ['password'], undefined]);
+  const p = c.signIn(browser).answer(at.attempt!, { method: 'password', login: 'ulf', password: x.password });
+  if (!x.ok) return assert.rejects(p, e => (e instanceof WardreeveError ? e.code : '') === x.code);
+  const done = await p;
+  assert.deepEqual([done.step, done.attempt, done.person!.identity.name], ['done', undefined, 'Ulf Ü']);
+  assert.equal((await c.account(done.person!.tokens.access_token, browser).get()).user.username, 'ulf');
+});
+
 for (const x of cases.calls) test('call: ' + x.name, async () => {
   const heard: Exchange[] = [];
   const c = connect(x.issuer, x.agent, e => heard.push(e));
@@ -48,6 +59,13 @@ test('a caller who hangs up', async () => {
   await assert.rejects(connect(x.issuer).check({ principal: 'p', action: 'read', resource: { type: 'docs.document', id: '1' } }, AbortSignal.abort()));
 });
 
+test('what must be confirmed', () => {
+  assert.equal(Account.confirm(new Error()), undefined);
+  assert.equal(Account.confirm(new WardreeveError(403, { code: 'forbidden' })), undefined);
+  assert.deepEqual(Account.confirm(new WardreeveError(403, { code: 'step_up_required', required: [{ kind: 'require_aal', args: ['2'] }] })), { strong: true });
+  assert.deepEqual(Account.confirm(new WardreeveError(403, { code: 'step_up_required', required: [{ kind: 'reauthenticate', args: ['3600'] }] })), { strong: false });
+});
+
 test('addresses', () => {
   for (const bad of ['', 'id.example.com', 'http://id.example.com/t/a', 'ftp://localhost']) assert.throws(() => new Client(bad, {}));
   assert.throws(() => new Client('https://id.example.com/t/a', { agent: 'http://agent:8181' }));
@@ -63,5 +81,5 @@ test('begin', async () => {
   assert.match((await c.begin({ redirect: 'https://app.test/callback', create: true })).url, /prompt=create/);
   assert.match(c.signOutURL('https://app.test/', 'x.y'), /&id_token_hint=x\.y$/);
   assert.ok(!c.signOutURL('https://app.test/').includes('hint'));
-  assert.match(c.accountURL(), /^https:\/\/id\.example\.com\/t\/a\/console\/\?from=.+#account\/signin$/);
+  assert.match(c.accountURL(), /^https:\/\/id\.example\.com\/t\/a\/account\/\?from=.+$/);
 });
