@@ -25,7 +25,8 @@ comparison with the naive evaluator decides.
    tries it on three systems.
 5. The libraries: *Actions*, *publish*, *Run workflow* with the version ([how it is guarded](adr/036-libraries-in-registries.md)). It takes the files of the release, sends them to PyPI and
    Maven Central, and installs them from there on a new machine. It needs the environments `pypi` (a trusted publisher at PyPI: this repository, `publish.yml`, environment `pypi`) and
-   `maven-central` with the secrets `CENTRAL_USERNAME`, `CENTRAL_PASSWORD` (a user token from central.sonatype.com), `GPG_KEY` and `GPG_PASSPHRASE`.
+   `maven-central` with the secrets `CENTRAL_USERNAME`, `CENTRAL_PASSWORD` (a user token from central.sonatype.com), `GPG_KEY` and `GPG_PASSPHRASE`. The key
+   ends on 2029-12-29; the owner has it, and its public half is at keyserver.ubuntu.com.
 6. Write a record in [`docs/project`](project/HANDOFF.md).
 
 A published version is never changed. A bad one gets a successor and a note.

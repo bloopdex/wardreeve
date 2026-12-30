@@ -44,8 +44,8 @@ Only the owner can remove these.
 1. **An examination of security by somebody else.** None has taken place. It costs money or needs a volunteer. [Where to begin](security-readiness.md#where-an-examiner-should-begin).
 2. **A first application** that depends on it for a month.
 3. Accounts and devices to try Entra ID, Okta, Google, GitHub, Active Directory, hardware keys and phones.
-4. An account at npm for the TypeScript library, and a lawyer's look at the name, which was [searched and not cleared](renaming-decision.md). Python and Java go to
-   PyPI and Maven Central by the [workflow](../../.github/workflows/publish.yml).
+4. An account at npm for the TypeScript library, and a lawyer's look at the name, which was [searched and not cleared](renaming-decision.md). Python and Java are at
+   PyPI and Maven Central.
 
 ## Where to begin
 
@@ -72,6 +72,6 @@ They are `internal` on purpose: copy them, or move them to a module of their own
 |---|---|---|---|
 | 1.0.0-beta.3 | 2026-12-30 | [Limitations worked through](limitation-resolution-report.md); one [advisory](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-r9vr-5f3g-hjmf) published with it | The same as 1.0.0-beta.2 (conformance suite 240 passed, 16 for review, 12 skipped, 4 warnings), and Patroni, recovery to a moment, updates from both earlier versions, killed in the middle; then downloaded and tried on four systems, and the image: [run 52665791561](https://github.com/bloopdex/wardreeve/actions/runs/52665791561). [Fieldnote](../testing/local-full-stack-environment.md) with the downloaded program on Windows: 42 of 42 tests. **A day of fuzzing per parser** was still going on at the release: [run 52658670046](https://github.com/bloopdex/wardreeve/actions/runs/52658670046) |
 | Python library 1.0.0b3 | 2026-12-30 | [PyPI](https://pypi.org/project/wardreeve-client/1.0.0b3/), by trusted publishing: the files of the release | Installed from PyPI on a new machine: [run 52667598615](https://github.com/bloopdex/wardreeve/actions/runs/52667598615) |
-| Java library 1.0.0-beta.3 | – | **Not yet at Maven Central:** the workflow is ready and needs a user token and a signing key ([what](../maintenance.md#releasing)) | – |
+| Java library 1.0.0-beta.3 | 2026-12-30 | [Maven Central](https://central.sonatype.com/artifact/io.github.bloopdex/wardreeve-client/1.0.0-beta.3): the file of the release, signed with the key `A1640D473390B94289A87834A9A1E40A08856C68` | Installed from Maven Central on a new machine: [run 52668978898](https://github.com/bloopdex/wardreeve/actions/runs/52668978898); signature and checksum compared with the release |
 | 1.0.0-beta.2 | 2026-12-29 | New name, new console, more on the command line, faster return after a lost database; the first on the public repository | The same as 1.0.0-beta.1 (conformance suite 240 passed, 16 for review, 12 skipped, 4 warnings), and failover to a standby, load, every example for Docker and a code scan; then downloaded and tried on four systems, and the image: [run 52590702668](https://github.com/bloopdex/wardreeve/actions/runs/52590702668). The origin of the files can be checked with `gh attestation verify` |
 | 1.0.0-beta.1 | 2026-12-29 | First release, on the private repository | All tests on Linux, Windows and macOS, Keycloak, the conformance suite (240 passed, 16 for review, 12 skipped, 4 warnings), Compose and Kubernetes; then downloaded and tried on four systems, and the image: [run 52538162080](https://github.com/bloopdex/wardreeve/actions/runs/52538162080) |

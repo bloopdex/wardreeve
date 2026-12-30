@@ -39,7 +39,7 @@ As of 1.0.0-beta.3. The numbers are those of the [plan](limitation-resolution-pl
 | # | Now | What is left, and for whom |
 |---|---|---|
 | L5 | A [whole application](../testing/local-full-stack-environment.md) runs on it, with registration, passkeys, roles and policies, tried in a real browser. Building it found L44 to L48. Load is measured on Linux too | A month with real people: the owner chooses an application |
-| L7 | The packages are complete and signed by the pipeline, which publishes them and installs them again from the registry ([maintenance](../maintenance.md)). State of each: [release record](HANDOFF.md#release-record) | Accounts of the owner |
+| L7 | Python is at PyPI and Java at Maven Central, published and installed again by the pipeline ([release record](HANDOFF.md#release-record)). Go needs no registry | TypeScript: an account at npm. Until then its file is at the release |
 | L33 | Patroni promoted a standby by itself after 26 seconds, with no confirmed change lost and no wrong answer (`TestPatroni`, `TestFailover`) | It stays the single point, for half a minute. The operator sets it up |
 | L36 | `wardreeve restored` ends sessions, tokens, links, API tokens and recovery codes, and says what else is as it was, until an administrator confirms (`TestRestored`) | Which roles and suspensions were changed after the backup, only an audit log kept elsewhere knows |
 | L39 | The caller's trace is in the logs and goes on with the requests that Wardreeve makes for it (`TestTrace`, `TestPrivateAuthorityAndTrace`) | Spans: left out, [ADR-035](../adr/035-what-was-examined-and-left-out.md) |

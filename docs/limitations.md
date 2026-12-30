@@ -65,6 +65,7 @@ What this version does not do, does only partly, or does in a way that may surpr
 
 ## Client libraries
 
+- The TypeScript library is not in npm; install the file of the [release](https://github.com/bloopdex/wardreeve/releases).
 - An error while renewing a token is not the end of the session. Only `invalid_grant` is; with any other, such as `server_error`, keep the session and try again.
 
 ## Known shortcuts in the code

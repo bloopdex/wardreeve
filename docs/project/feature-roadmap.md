@@ -43,7 +43,7 @@ An idea gets in when somebody needs it and it fits one graph, one engine, one da
 ## Phase 3: easy to install (Python and Java: beta.3)
 
 - **Objective:** the usual command of each language installs its library.
-- **State:** the [workflow](../../.github/workflows/publish.yml) publishes a released version to PyPI and Maven Central and installs it again; state of each in the [release record](HANDOFF.md#release-record).
+- **State:** the [workflow](../../.github/workflows/publish.yml) published 1.0.0-beta.3 to PyPI and Maven Central and installed it from there.
 - **Needs first, for npm:** an account that belongs to the owner. The name has not been looked at by a lawyer.
 - **Tasks:** npm in the same workflow (trusted publishing); a Helm chart if somebody asks; the first adapter that somebody asks for.
 - **Tests:** the release check installs from the registries. **Documents:** two lines in [client libraries](../../sdk/README.md#installing).
