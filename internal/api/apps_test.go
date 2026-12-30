@@ -397,7 +397,10 @@ func TestClientAuthority(t *testing.T) {
 	}
 	f.ok(sp, sid, "POST", docs, account())
 	f.no(sp, sid, "POST", docs, account("account"), 403, "")
-	f.ok(sp, sp.ownerSID, "POST", docs, account("account"))
+	seeing := docs + "/" + f.ok(sp, sp.ownerSID, "POST", docs, account("account")).str("client_id")
+	f.no(sp, sid, "PATCH", seeing, m{"settings": m{"redirect_uris": []string{"https://evil.test/back"}}}, 403, "")
+	f.no(sp, sid, "POST", seeing+"/secret", m{"overlap_minutes": 0}, 403, "")
+	f.ok(sp, sp.ownerSID, "POST", seeing+"/secret", m{"overlap_minutes": 0})
 	f.ok(sp, sid, "POST", docs+"/"+id+"/secret", m{"overlap_minutes": 0})
 	// Once its account may do more, its secret is worth more than its keeper.
 	robot := f.ok(sp, sp.ownerSID, "GET", docs+"/"+id, nil).str("service_account_id")

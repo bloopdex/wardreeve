@@ -39,9 +39,11 @@ BEGIN
     -- The address of a logo is no longer loaded; it has to be uploaded once.
     UPDATE tenants SET settings = settings #- '{branding,logo_url}' WHERE id = t AND settings #> '{branding,logo_url}' IS NOT NULL;
     -- Use of an application counts as use of the session from now on. Without this, everybody who has only used
-    -- applications for the idle time would be signed out of them by the upgrade.
+    -- applications for the idle time would be signed out of them by the upgrade. Where a client keeps its refresh
+    -- token, nobody wrote down when it was last used: those get the benefit of the doubt once.
     UPDATE sessions s SET last_seen_at = g.at
-      FROM (SELECT g.session_id, max(r.created_at) AS at FROM grants g JOIN refresh_tokens r ON r.tenant_id = g.tenant_id AND r.grant_id = g.id
+      FROM (SELECT g.session_id, max(CASE WHEN c.settings->>'keep_refresh' = 'true' AND r.consumed_at IS NULL AND r.expires_at > now() THEN now() ELSE r.created_at END) AS at
+            FROM grants g JOIN refresh_tokens r ON r.tenant_id = g.tenant_id AND r.grant_id = g.id JOIN clients c ON c.tenant_id = g.tenant_id AND c.id = g.client_id
             WHERE g.tenant_id = t AND NOT g.offline AND g.revoked_at IS NULL GROUP BY 1) g
       WHERE s.tenant_id = t AND s.id = g.session_id AND s.revoked_at IS NULL AND s.last_seen_at < g.at;
     -- Those that were over already stay silent: nobody needs a message now about last month.

@@ -642,12 +642,17 @@ type Merge[T any] struct{ raw json.RawMessage }
 func (m *Merge[T]) UnmarshalJSON(b []byte) error { m.raw = slices.Clone(b); return nil }
 func (Merge[T]) of() reflect.Type                { return reflect.TypeFor[T]() }
 
-// has reports whether the patch names a field.
+// has reports whether the patch names a field, in any spelling that Into takes for it:
+// encoding/json does not mind upper and lower case.
 func (m Merge[T]) has(field string) bool {
 	var f map[string]json.RawMessage
 	json.Unmarshal(m.raw, &f)
-	_, ok := f[field]
-	return ok
+	for k := range f {
+		if strings.EqualFold(k, field) {
+			return true
+		}
+	}
+	return false
 }
 
 // Into applies the patch to a value.

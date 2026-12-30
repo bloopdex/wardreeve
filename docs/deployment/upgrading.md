@@ -24,7 +24,7 @@ refuse; lets something else use the tables during the update; kills the update i
 | A session that ends for lack of use now also ends its refresh tokens and tells the applications | Applications that need to work without the person ask for `offline_access`, as before. Using a refresh token counts as use |
 | `wardreeve backup` encrypts with the master key | Scripts that give the file to `pg_restore` need `backup --open` or `--plain`. Old files can be restored |
 | A restore also ends API tokens and recovery codes | `--nothing-lost` keeps them, if nothing happened after the backup |
-| Agents hear of ended sessions | Servers first, then agents: an agent of this version refuses to work with an older server |
+| Agents hear of ended sessions | Servers first, then agents: an agent of this version refuses to work with an older server. While old and new servers run side by side, agents of the old version may fetch their whole copy more often |
 | With an LDAP directory, a wrong password is answered on the next full second | Nothing. It hides whether an account exists |
 
 ## From 1.0.0-beta.1

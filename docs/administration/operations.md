@@ -43,7 +43,7 @@ wardreeve tenant limits acme --requests 6000 --users 5000 --applications 20 --re
 wardreeve tenant limits acme                                                                          # shows them
 ```
 
-`requests` is per minute and server: more get 429. The others are checked when something is added: 409 `limit_reached`. 0 takes a limit away. The tenant can see them and not change them.
+`requests` is per minute and server: more get 429. The others are checked when something is added: 409 `limit_reached`. 0 takes a limit away. With a limit on relationships, each change counts them first, at most up to the limit: leave it out where there are many millions and changes must be fast. The tenant can see them and not change them.
 
 ## Backup
 

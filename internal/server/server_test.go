@@ -266,7 +266,8 @@ func TestTrace(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&b, nil)))
 	defer slog.SetDefault(old)
 	for parent, want := range map[string]bool{"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01": true, "00-00000000000000000000000000000000-00f067aa0ba902b7-01": false,
-		"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01 x=y": false, "ff": false, "": false} {
+		"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01 x=y": false, "ff": false, "": false, "00-1-1-01": false,
+		"00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01": false, "00-4bf92f3577b34da6a3ce929d0e0e47360-00f067aa0ba902b-01": false} {
 		b.Reset()
 		get(a, "http://localhost:8080/healthz", func(r *http.Request) { r.Header.Set("Traceparent", parent) })
 		if strings.Contains(b.String(), "trace=4bf92f3577b34da6a3ce929d0e0e4736") != want {

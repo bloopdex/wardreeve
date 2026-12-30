@@ -344,6 +344,16 @@ func TestBackupAndRestore(t *testing.T) {
 	if out := i.must("backup", "--check", file); !strings.Contains(out, "is complete") {
 		t.Error(out)
 	}
+	// pg_dump that died halfway, in front of --seal or without it.
+	dump, _, _ := i.apart(string(raw), "backup", "--open")
+	sealed, _, _ := i.apart(dump[:len(dump)-100], "backup", "--seal")
+	for _, half := range []string{dump[:len(dump)/2], dump[:len(dump)-100], sealed} {
+		cut := filepath.Join(t.TempDir(), "half")
+		os.WriteFile(cut, []byte(half), 0o600)
+		if out, code := i.wardreeve("backup", "--check", cut); code != 1 || strings.Contains(out, "is complete") {
+			t.Errorf("a dump of %d bytes, of %d: %d %s", len(half), len(dump), code, out)
+		}
+	}
 	// In a directory it names the files itself, and removes only its own.
 	kept := t.TempDir()
 	for _, name := range []string{"wardreeve-20250101T000000Z.backup", "wardreeve-20250102T000000Z.backup", "wardreeve-20250101T000000Z.backup.txt", "mine.backup"} {

@@ -210,6 +210,20 @@ func upgrade(t *testing.T, before, after string) {
 		}
 		return out
 	}
+	// Three people who only used an application for the last two days, where 12 hours without use end a session.
+	// One whose client changes its refresh tokens, which shows the use; one whose client keeps them, which does not; one who used nothing.
+	for _, q := range []string{
+		`INSERT INTO clients (tenant_id, id, app_id, settings) SELECT tenant_id, x.id, a.id, x.settings::jsonb FROM applications a, (VALUES ('changes', '{}'), ('keeps', '{"keep_refresh": true}')) x(id, settings) WHERE a.slug = 'docs'`,
+		`INSERT INTO sessions (tenant_id, hash, user_id, amr, aal, last_seen_at, idle_seconds, expires_at, user_agent)
+			SELECT s.tenant_id, x.name::bytea, s.user_id, s.amr, s.aal, now() - interval '2 days', 43200, now() + interval '5 days', x.name FROM (SELECT * FROM sessions LIMIT 1) s, (VALUES ('changes'), ('keeps'), ('nothing')) x(name)`,
+		`INSERT INTO grants (tenant_id, client_id, user_id, session_id, scopes, auth_time, aal, amr, expires_at)
+			SELECT tenant_id, user_agent, user_id, id, '{openid}', now(), 1, '{pwd}', now() + interval '5 days' FROM sessions WHERE user_agent IN ('changes', 'keeps')`,
+		`INSERT INTO refresh_tokens (tenant_id, hash, grant_id, created_at, expires_at)
+			SELECT tenant_id, client_id::bytea, id, now() - CASE client_id WHEN 'keeps' THEN interval '2 days' ELSE interval '1 hour' END, now() + interval '5 days' FROM grants WHERE client_id IN ('changes', 'keeps')`} {
+		if _, err := look.Exec(t.Context(), q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
 	had0 := rows()
 	if _, changes, _ := db.Version(t.Context(), login("owner")); had0["schema_migrations"] < changes {
 		// The new program says what is missing, and does nothing with tables that are not its own.
@@ -258,6 +272,10 @@ func upgrade(t *testing.T, before, after string) {
 		t.Error(migrated)
 	}
 	works("old server, new tables")
+	var on string
+	if err := look.QueryRow(t.Context(), "SELECT coalesce(string_agg(user_agent, ' ' ORDER BY user_agent), '') FROM sessions WHERE user_agent IN ('changes', 'keeps', 'nothing') AND revoked_at IS NULL").Scan(&on); err != nil || on != "changes keeps" {
+		t.Errorf("still signed in: %q %v", on, err)
+	}
 	for table, n := range rows() {
 		if n < had0[table] {
 			t.Errorf("%s had %d rows and has %d", table, had0[table], n)

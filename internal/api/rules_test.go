@@ -357,7 +357,9 @@ func TestAttributesNeedTheirOwnPermission(t *testing.T) {
 	f.assign(sp, help, "helpdesk", sp.tenant())
 	h, ulf := f.login(sp, help, 2), "/api/v1/users/"+sp.user.ID.String()
 	f.ok(sp, h, "PATCH", ulf, m{"name": "Ulf"})
-	f.no(sp, h, "PATCH", ulf, m{"attributes": m{"clearance": 9}}, 403, "forbidden")
+	for _, spelled := range []string{"attributes", "Attributes", "ATTRIBUTES", "attribute\u017f"} { // encoding/json takes them all
+		f.no(sp, h, "PATCH", ulf, m{spelled: m{"clearance": 9}}, 403, "forbidden")
+	}
 	f.no(sp, h, "POST", "/api/v1/users", m{"username": "new", "attributes": m{"clearance": 9}}, 403, "forbidden")
 	f.ok(sp, h, "POST", "/api/v1/users", m{"username": "new"})
 	if a := f.ok(sp, o, "PATCH", ulf, m{"attributes": m{"clearance": 1}}); a.body["attributes"].(m)["clearance"] != 1.0 {

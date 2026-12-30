@@ -318,7 +318,7 @@ func (a *App) outer(next http.Handler) http.Handler {
 			theirs = ""
 		}
 		trace := r.Header.Get("Traceparent")
-		if !traceRE.MatchString(trace) {
+		if !traceRE.MatchString(trace) || strings.Trim(trace[3:35], "0") == "" || strings.Trim(trace[36:52], "0") == "" { // all zeros mean nothing
 			trace = ""
 		}
 		id := theirs
@@ -380,8 +380,8 @@ func (a *App) outer(next http.Handler) http.Handler {
 	})
 }
 
-// traceRE is a traceparent of W3C Trace Context, version 00, without the values that mean nothing.
-var traceRE = regexp.MustCompile(`^00-[0-9a-f]*[1-9a-f][0-9a-f]*-[0-9a-f]*[1-9a-f][0-9a-f]*-[0-9a-f]{2}$`)
+// traceRE is a traceparent of W3C Trace Context, version 00.
+var traceRE = regexp.MustCompile(`^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$`)
 
 // area groups paths for the metrics, without letting callers invent new series.
 func area(p string) string {

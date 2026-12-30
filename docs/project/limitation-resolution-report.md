@@ -74,4 +74,8 @@ killed in the middle changes nothing (`TestUpgrade`).
 - `wardreeve tenant limits` without options removed all limits in an early form, never released. Without options it shows them.
 - A share of three quarters of the connections per tenant was tried before seven eighths ([performance](../performance.md)).
 
+- **The change was read once more before the release**, by a second AI agent that had not written it. It found five defects in what was new, none of them ever released: a role without the permission for
+  attributes could change them by writing the field as `Attributes`; a malformed trace header ended the connection; whoever runs one application could have sent the sign-ins of a client with
+  the scope `account` elsewhere; the update would have signed people out whose client keeps its refresh token; `backup --check` called a dump complete whose end was missing. Each has a test now.
+
 This is a report of the authors about their own work. It is not an audit, and nothing here is certified.

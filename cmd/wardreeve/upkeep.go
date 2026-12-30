@@ -130,6 +130,21 @@ func backup(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
+		// Once more with all rows: a dump that was cut off, and then encrypted or not, has a good beginning.
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		_, r, err := contents(box, f)
+		if err != nil {
+			return err
+		}
+		all, err := pg(ctx, "pg_restore", "", "--file=-")
+		if err != nil {
+			return err
+		}
+		if all.Stdin = r; all.Run() != nil {
+			return errors.New("the file ends too early or is damaged: not everything in it can be read")
+		}
 		fmt.Printf("%s. The file is complete.\n", what.about)
 		return nil
 	case unseal: // for pg_restore on another machine

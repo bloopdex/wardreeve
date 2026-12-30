@@ -286,8 +286,9 @@ func (s *Server) mayChange(ctx context.Context, tx *db.Tx, app uuid.UUID, old Cl
 			return err
 		}
 	}
-	// With this scope an application sees where people are signed in, and can end that.
-	if slices.Contains(set.Scopes, ScopeAccount) && !slices.Contains(old.Settings.Scopes, ScopeAccount) {
+	// With this scope an application sees where people are signed in, and can end that. So whoever could send
+	// its sign-ins elsewhere, or make a new secret for it, needs the same right as who gives it the scope.
+	if slices.Contains(set.Scopes, ScopeAccount) || slices.Contains(old.Settings.Scopes, ScopeAccount) {
 		if err := s.Authz.MayGive(ctx, tx, []string{"tenant:users.read", "tenant:users.write"}, authz.Ref{Type: "tenant", ID: tx.Tenant.String()}, nil); err != nil {
 			return err
 		}
