@@ -84,6 +84,22 @@ about 6 seconds and still answers as many as before; until then every request wa
 The pages of the console, one after the other with 100,000 people and 500,000 sessions, on such a runner, 95 % within: overview 0.6 s, sessions 0.6 s, analysis 0.5 s,
 search for a person 14 ms, status 5 ms, audit log 6 ms.
 
+## 1.0.0-beta.3
+
+One run each on a runner of GitHub with **4 processors**, everything on it, before the release of beta.2 ([run](https://github.com/bloopdex/wardreeve/actions/runs/52590702668)) and of beta.3
+([run](https://github.com/bloopdex/wardreeve/actions/runs/52660893786)):
+
+| | beta.2 | beta.3 |
+|---|---|---|
+| Checks, as many as possible, per second | 1113 | 1294 |
+| Checks answered per second when twice as many are asked as possible | 1220 | 1145 |
+| Change of one relationship, 100 per second, 95 % within | 4.7 ms | 4.0 ms |
+| Sign-in with a password, five a second, 95 % within | 78 ms | 66 ms |
+| Most memory of one server, after everything | 516 MiB | 559 MiB |
+
+**No difference that can be told from chance.** Before it was released, beta.3 gave one tenant three quarters of the connections instead of seven of eight. That run answered 957 checks per second and
+had slow moments when writing (112 ms). One run does not prove the cause; the larger share costs the neighbours nothing in the tests, so it stayed.
+
 ## What costs what
 
 A check is one transaction of indexed queries, about a dozen short messages between server and PostgreSQL; evaluating the policies takes microseconds. So the
