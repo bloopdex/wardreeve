@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -81,7 +82,7 @@ func Open(ctx context.Context, c Config, version string) (*App, error) {
 	if c.HashParallel == 0 {
 		c.HashParallel = runtime.GOMAXPROCS(0) // what a container may use, not what the machine has
 	}
-	client := safehttp.New(c.Outbound, c.Dev)
+	client := safehttp.New(c.Outbound, c.Dev, c.OutboundCAs)
 	eng := authz.NewEngine(d)
 	dir := &directory.Directory{Authz: eng}
 	an := &authn.Service{DB: d, Box: box, Dir: dir, Hash: authn.NewHasher(c.HashParallel), SMS: c.SMSURL != ""}
@@ -113,7 +114,7 @@ func senders(c Config, client *safehttp.Client) (email, sms mail.Sender, err err
 		if err != nil || u.Scheme != "smtp" && u.Scheme != "smtps" {
 			return nil, nil, errors.New("WARDREEVE_SMTP_URL: must begin with smtps:// or smtp://") // without the value, which has a password
 		}
-		email = mail.SMTP{URL: u, From: c.MailFrom}
+		email = mail.SMTP{URL: u, From: c.MailFrom, Roots: c.OutboundCAs}
 	}
 	if c.SMSURL != "" {
 		if err := client.CheckURL(c.SMSURL); err != nil {
@@ -316,6 +317,10 @@ func (a *App) outer(next http.Handler) http.Handler {
 		if len(theirs) > 100 || strings.ContainsFunc(theirs, func(c rune) bool { return c <= ' ' || c > '~' }) {
 			theirs = ""
 		}
+		trace := r.Header.Get("Traceparent")
+		if !traceRE.MatchString(trace) {
+			trace = ""
+		}
 		id := theirs
 		if !proxied || id == "" {
 			b := make([]byte, 12)
@@ -325,6 +330,9 @@ func (a *App) outer(next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("X-Request-Id", id)
 		notes := []any{"id", id, "method", r.Method, "path", r.URL.Path, "ip", ip} // never the query: it can hold codes
+		if trace != "" {
+			notes = append(notes, "trace", trace[3:35])
+		}
 		if theirs != "" && theirs != id {
 			notes = append(notes, "callers_id", theirs)      // the client libraries send the ID of the request that they serve
 			if strings.Contains(r.URL.Path, "/access/v1/") { // AuthZEN wants its own back
@@ -338,7 +346,7 @@ func (a *App) outer(next http.Handler) http.Handler {
 			h.Set("Strict-Transport-Security", "max-age=63072000")
 		}
 		ctx := context.WithValue(r.Context(), notesKey{}, &notes)
-		ctx = audit.WithRequest(audit.WithOrigin(ctx, "", ip, r.UserAgent()), id)
+		ctx = safehttp.WithTrace(audit.WithRequest(audit.WithOrigin(ctx, "", ip, r.UserAgent()), id), trace)
 		if c := a.certificate(r, proxied); c != nil {
 			ctx = oauth.WithClientCert(ctx, c)
 		}
@@ -371,6 +379,9 @@ func (a *App) outer(next http.Handler) http.Handler {
 		next.ServeHTTP(rec, r.WithContext(ctx))
 	})
 }
+
+// traceRE is a traceparent of W3C Trace Context, version 00, without the values that mean nothing.
+var traceRE = regexp.MustCompile(`^00-[0-9a-f]*[1-9a-f][0-9a-f]*-[0-9a-f]*[1-9a-f][0-9a-f]*-[0-9a-f]{2}$`)
 
 // area groups paths for the metrics, without letting callers invent new series.
 func area(p string) string {

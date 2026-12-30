@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -298,6 +299,33 @@ func TestPasswordSignIn(t *testing.T) {
 		f.do(func(tx *db.Tx) error { _, err := f.Dir.UpdateUser(f.ctx, tx, u); return err })
 		if get(cookie) != db.ErrNotFound {
 			t.Fatal("the session survived while the user is", status)
+		}
+	}
+}
+
+// With a directory, how long a refusal takes does not tell whether the account is here, there or nowhere.
+func TestRefusalsTakeEquallyLong(t *testing.T) {
+	f := setup(t, nil)
+	f.user("ana", goodPassword)
+	f.Outside = func(context.Context, uuid.UUID, string, string) (*Proven, error) {
+		time.Sleep(300 * time.Millisecond)
+		return nil, nil
+	}
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `INSERT INTO connections (tenant_id, slug, kind, name, settings) VALUES ($1, 'corp', 'ldap', 'Corp', '{}')`, tx.Tenant)
+		return err
+	})
+	tok, seconds := f.begin(Flow{}), []float64{}
+	for _, name := range []string{"ana", "nobody"} {
+		start := time.Now()
+		if err := f.Password(f.ctx, f.t, tok, name, "wrong"); err != ErrWrong {
+			t.Fatal(err)
+		}
+		seconds = append(seconds, time.Since(start).Seconds())
+	}
+	for _, s := range seconds {
+		if part := s - math.Floor(s); s < 1 || part > 0.15 {
+			t.Error("refusals come at", seconds, "seconds")
 		}
 	}
 }

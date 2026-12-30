@@ -6,9 +6,12 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -562,6 +565,42 @@ func TestLDAPEncrypted(t *testing.T) {
 		if conn, err := setup(t).dial(&l); !errors.As(err, &name) {
 			t.Errorf("the certificate of another host: %v %v", conn, err)
 		}
+	})
+	t.Run("expired", func(t *testing.T) {
+		// The directory server of these tests refuses to start with such a certificate, so this one only shakes hands.
+		key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		form := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-48 * time.Hour), NotAfter: time.Now().Add(-time.Hour), IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, IsCA: true, BasicConstraintsValid: true}
+		der, err := x509.CreateCertificate(rand.Reader, form, form, key.Public(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		go func() {
+			if c, err := ln.Accept(); err == nil {
+				c.(*tls.Conn).Handshake()
+				c.Close()
+			}
+		}()
+		l := LDAP{URL: "ldaps://" + ln.Addr().String(), CA: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))}
+		var over x509.CertificateInvalidError
+		if conn, err := setup(t).dial(&l); !errors.As(err, &over) || over.Reason != x509.Expired {
+			t.Errorf("a certificate that is over: %v %v", conn, err)
+		}
+	})
+	t.Run("an authority of the installation", func(t *testing.T) {
+		f, pool := setup(t), x509.NewCertPool()
+		pool.AppendCertsFromPEM([]byte(ca))
+		l := LDAP{URL: strings.Replace(ldapServer(t, with(store, "--useSSL")...), "ldap:", "ldaps:", 1)}
+		f.Net = safehttp.New([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, true, pool)
+		conn, err := f.dial(&l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.Close()
 	})
 }
 

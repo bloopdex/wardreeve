@@ -314,11 +314,22 @@ func knownDevice(ctx context.Context, tx *db.Tx, user uuid.UUID, device string) 
 const decoy = "$argon2id$v=19$m=32768,t=3,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
 // Password checks username and password as the first factor.
-func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, password string) error {
+func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, password string) (err error) {
 	var user directory.User
 	var hash, key string
-	noPassword := false
-	err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
+	noPassword, directories, start := false, false, time.Now()
+	// A directory is asked only about people without a password here, and answers at its own pace. So that a refusal
+	// does not tell who has an account where, it comes on a full second.
+	defer func() {
+		if directories && errors.Is(err, ErrWrong) {
+			took := time.Since(start)
+			select {
+			case <-time.After(took.Truncate(time.Second) + time.Second - took):
+			case <-ctx.Done():
+			}
+		}
+	}()
+	err = s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		f, _, err := load(ctx, tx, token)
 		if err != nil {
 			return err
@@ -328,6 +339,9 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 			return err
 		}
 		noPassword = set.Settings.Login.NoPassword
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM connections WHERE tenant_id = $1 AND kind = 'ldap' AND enabled)`, tx.Tenant).Scan(&directories); err != nil {
+			return err
+		}
 		if f.Fixed {
 			user, err = directory.GetUser(ctx, tx, f.User)
 		} else {

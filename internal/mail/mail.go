@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -115,8 +116,9 @@ type Sender interface {
 // SMTP sends email over TLS. URL form: smtps://user:password@host:465 or smtp://user:password@host:587
 // (STARTTLS required). Only smtp://localhost may be unencrypted.
 type SMTP struct {
-	URL  *url.URL
-	From string
+	URL   *url.URL
+	From  string
+	Roots *x509.CertPool // nil: the system's
 }
 
 func (s SMTP) Send(ctx context.Context, m Message) error {
@@ -132,7 +134,7 @@ func (s SMTP) Send(ctx context.Context, m Message) error {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(30 * time.Second))
-	conf := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	conf := &tls.Config{ServerName: host, RootCAs: s.Roots, MinVersion: tls.VersionTLS12}
 	if s.URL.Scheme == "smtps" {
 		conn = tls.Client(conn, conf)
 	}

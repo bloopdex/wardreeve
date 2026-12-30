@@ -37,6 +37,7 @@ var Settings = []struct{ Name, Default, Help string }{
 	{"SMS_URL", "", "HTTPS address of an SMS gateway that takes a JSON POST with to and text. Without it SMS codes are not offered."},
 	{"SMS_TOKEN", "", "Bearer token for the SMS gateway."},
 	{"OUTBOUND_ALLOW", "", "Private networks that Wardreeve may call, for directories, providers and webhooks inside your own network."},
+	{"OUTBOUND_CA", "", "PEM file with certificate authorities of your own, trusted besides those of the system when Wardreeve calls providers, directories, webhooks and mail servers."},
 	{"RATE_LIMIT", "300", "Form posts per minute from one address on the sign-in pages. 0 switches it off."},
 	{"HASH_PARALLEL", "0", "Passwords hashed at the same time; each takes 32 MiB. 0 uses the number of processors."},
 	{"DATABASE_CONNECTIONS", "0", "Size of the connection pool. 0 uses four per processor."},
@@ -55,6 +56,7 @@ type Config struct {
 	TLSCert, TLSKey            []string
 	MTLSURL                    string
 	ClientCAs                  *x509.CertPool
+	OutboundCAs                *x509.CertPool // nil: those of the system
 	Proxies, Outbound          []netip.Prefix
 	SMTP                       string
 	MailFrom, SMSURL, SMSToken string
@@ -183,6 +185,15 @@ func Load(env []string) (Config, error) {
 		b, err := os.ReadFile(f)
 		if c.ClientCAs = x509.NewCertPool(); err != nil || !c.ClientCAs.AppendCertsFromPEM(b) {
 			bad("CLIENT_CA", "%s holds no certificate (%v)", f, err)
+		}
+	}
+	if f := get("OUTBOUND_CA"); f != "" {
+		b, err := os.ReadFile(f)
+		if c.OutboundCAs, _ = x509.SystemCertPool(); c.OutboundCAs == nil {
+			c.OutboundCAs = x509.NewCertPool()
+		}
+		if err != nil || !c.OutboundCAs.AppendCertsFromPEM(b) {
+			bad("OUTBOUND_CA", "%s holds no certificate (%v)", f, err)
 		}
 	}
 	c.Proxies, c.Outbound = nets("TRUSTED_PROXIES"), nets("OUTBOUND_ALLOW")
