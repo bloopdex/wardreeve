@@ -57,9 +57,11 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T5 | A code or link used twice, also at once | One conditional statement per use | `TestSecondFactorCodesWorkOnce`, `TestLinksWorkOnceInParallel` |
 | T6 | A session planted or stolen | New value at each sign-in and step-up; `__Host-` cookie; ends at once | `TestSessionLimits`, `TestOneFlowOneSession` |
 | T7 | Forms sent from another site; framing | `Origin` and `Sec-Fetch-Site`, `SameSite`, `frame-ancestors 'none'` | `TestSignInPages`, `TestCallers` |
-| T8 | Finding out who has an account | Same answer and same work for known and unknown | `TestPasswordSignIn`, `TestRecovery` |
+| T8 | Finding out who has an account | Same answer and same work for known and unknown; with LDAP, refusals on full seconds | `TestPasswordSignIn`, `TestRecovery`, `TestRefusalsTakeEquallyLong` |
 | T40 | Recovery used to get past the second factor | Recovery replaces the password only; the person is told; all sessions end | `TestRecovery` |
 | T41 | A stolen phone number or mailbox opens a strong account | Mail is level 1; SMS only without a better method and only if the tenant allows it | `TestEmailCodes`, `TestSecondFactorCodesWorkOnce` |
+| T60 | A lost device keeps its passkey, because removing it fails | The ID in the list is the one that is accepted. **Failed in beta.1 and beta.2** ([advisory](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-r9vr-5f3g-hjmf)) | `TestRemovePasskey`, `TestKeyID` |
+| T61 | A forgotten browser: the session ends unused, its refresh tokens do not | Every end has the same effect | `TestIdleSession` |
 | T42 | A copied security key | A counter that goes back refuses the sign-in and is recorded | `TestPasskeys` |
 
 ## OAuth, tokens, other providers
@@ -78,7 +80,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T43 | A code on another device entered for an attacker (device flow) | The page shows the application and the code, warns, and asks; codes last 10 minutes and work once | `TestDeviceFlow`, `TestCommandLine` |
 | T44 | A service turns a token it received into more rights | Exchange only of tokens meant for that service, to registered targets; for the same service only scopes that the person gave | `TestIntrospectionRevocationExchange` |
 | T45 | An administrator of connections makes a provider that signs in owners | Whoever changes a connection needs the rights that its groups and attributes give; only an owner changes the issuer once accounts hang on it or it speaks for domains or attributes | `TestConnectionAuthority` |
-| T46 | SAML: signature wrapping, comments in names, replay, wrong audience | Separate program; only signed elements are read; each assertion once | `TestUpstreamRefuses` |
+| T46 | SAML: signature wrapping, comments in names, replay, wrong audience | Separate program; only signed elements are read; each assertion once, also across restarts and instances with a shared memory | `TestUpstreamRefuses`, `TestSeveralBridges` |
 | T47 | An empty password accepted by a directory as anonymous; special characters in a search | Refused before the bind; values are escaped | `TestLDAP` |
 | T48 | A stolen client certificate header | Read only from listed proxies | `TestClientCertificate` |
 
@@ -95,9 +97,11 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T24 | Delegating or granting more than one has | Checked against the giver, at the decision for delegations | `TestDelegation`, `TestNoEscalation`, `TestApplicationAdminCannotEscalate` |
 | T25 | An explanation tells secrets | Own permission; others get the reason and the message of the policy | `TestDecisions`, `TestCallerRules` |
 | T26 | Two allowed changes break a rule together | They wait for each other on the tenant's row | `TestLastOwnerStays`, `TestSeparationOfDutiesUnderConcurrency` |
-| T49 | Approving one's own request, or approving twice | Never the requester; one vote per person | `TestApprovalRaces`, `TestRequestRules` |
+| T62 | A policy lets everybody in and looks harmless | Marked in the console and by `wardreeve policy test`; the starting policy is tried with strangers; a missing fact refuses | `TestStarterLetsNoStrangerIn`, `TestWhatIsMissingRefuses` |
+| T63 | Somebody who may edit people gives them attributes that open something | A permission of its own | `TestAttributesNeedTheirOwnPermission` |
+| T49 | Approving one's own request, or approving twice | Never the requester; one vote per person; for policies, nobody who wrote a part | `TestApprovalRaces`, `TestRequestRules`, `TestPolicyLifecycle` |
 | T50 | Emergency access that nobody notices | Approvers are told at once; it stays open until another person has looked at it | `TestEmergency` |
-| T51 | An agent serves old or forged state | Signed by the tenant's key, bound to application and order; refuses past its age | `TestAgent`, `TestReplicaFollows`, `FuzzReplica` |
+| T51 | An agent serves old or forged state | Signed by the tenant's key, bound to application and order; refuses past its age; hears of ended sessions | `TestAgent`, `TestReplicaFollows`, `TestAgentAndEndedSessions`, `FuzzReplica` |
 | T52 | An agent used by another program on the machine | Token of 32 characters or more unless it listens locally | `TestCallers`, `TestLoad` |
 
 ## Tenants
@@ -107,8 +111,8 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T27 | A query that forgets the tenant | Tenant in every key; the source is searched for queries without it; row-level security, forced | `TestTenantInEveryKey`, `TestEveryQueryNamesTheTenant`, `TestRowSecurity` |
 | T28 | A tenant named in a header | Address or authenticated caller only | `TestRouting`, `TestCallerAddress` |
 | T29 | A token of one tenant used in another | Own issuer and keys | `TestTwoTenants`, `TestTenantsDoNotMix` |
-| T30 | One tenant slows the others | Limits per address and question; **no quota per tenant** ([limitations](../limitations.md)) | `TestLimitAndMetrics` |
-| T31 | Script of a tenant on a shared address | No markup from tenants; strict policy | `TestSignInPages`, `TestConsole` |
+| T30 | One tenant slows the others | Limits per address and question; a tenant cannot hold all database connections; limits per tenant if the operator sets them | `TestLimitAndMetrics`, `TestOneTenantLeavesRoom`, `TestNoisyTenant`, `TestTenantLimits` |
+| T31 | Script of a tenant on a shared address | No markup from tenants; strict policy; logos are pictures kept here, no SVG | `TestSignInPages`, `TestConsole`, `TestLogo`, `TestLogoUpload` |
 | T53 | A host name claimed that belongs to somebody else | Proof by DNS before it works; an unproven claim keeps nobody out | `TestRouting`, `TestDomainsBelongToWhoProvesThem` |
 
 ## Platform
@@ -116,13 +120,13 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | # | Threat | What is done | Test |
 |---|---|---|---|
 | T32 | A signing key is stolen | Encrypted at rest; changed by itself; withdrawn at once by hand | `TestLifecycle`, `TestBoxBinding` |
-| T33 | A backup is stolen | Master key kept apart; tokens as hashes, secrets encrypted; short codes under a slow hash | `TestSecondFactorCodesWorkOnce`, `TestExportAndImport` |
+| T33 | A backup is stolen or changed | Encrypted and authenticated with a key from the master key, which is kept apart; tokens as hashes, secrets encrypted; short codes under a slow hash | `TestSecondFactorCodesWorkOnce`, `TestExportAndImport`, `TestBackupAndRestore`, `FuzzOpenFile` |
 | T34 | Audit events changed or deleted | The server's role can only add; chain; checkpoint kept elsewhere | `TestAppendOnly`, `TestChain` |
 | T35 | An administrator is taken over | Second factor required by default for whoever administers; the person is told of changes | `TestPolicyRequiresSecondFactor`, `TestCallerRules` |
 | T36 | A malicious dependency or build | Few and pinned; nothing from npm in the product; checksums, SBOM and provenance for releases | `scripts/release-smoke.sh` |
 | T37 | Secrets in logs | Paths are logged without their query; errors hide passwords; the logs of the tests are searched | `TestSignInPages` and all others with a server, `TestSenders` |
 | T38 | A forged `Host` in links | Addresses come from the configuration | `TestRouting` |
-| T39 | Restoring a backup brings back access | `wardreeve restored` ends sessions, tokens and links and starts a new epoch | `TestRestored`, `scripts/compose-test.sh` |
+| T39 | Restoring a backup brings back access | `wardreeve restored` ends sessions, tokens, API tokens, recovery codes and links, starts a new epoch, and says what else is as it was until somebody has confirmed it | `TestRestored`, `scripts/compose-test.sh` |
 | T54 | A token of SCIM used against administrators | Without the right to change everybody it reaches only people it created; addresses of administrators cannot be changed by it | `TestSCIMAndAdministrators` |
 | T57 | Somebody takes another's address as a username | A proven address wins over a name; at registration a name with `@` must be the person's own address | `TestNamesThatLookLikeAddresses` |
 | T58 | Sending somebody any number of messages | Counted per person, per network, and per person who asks for approval | `TestMessagesAreCounted`, `TestRequestsInARow` |
@@ -133,8 +137,8 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 ## What remains
 
 - The operator and the database superuser can read and change everything, except what a checkpoint kept elsewhere proves.
-- Signed access tokens work until they expire.
+- Signed access tokens work until they expire, for whoever only checks the signature.
 - Wardreeve cannot see whether an application enforces an answer or carries out an obligation.
 - An agent that is cut off uses old state until its maximum age.
-- One tenant can use up capacity that others need.
+- A tenant can slow the others within its share of the connections, if the operator sets no limits.
 - The same hands wrote, tested and reviewed this.

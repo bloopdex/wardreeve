@@ -5,6 +5,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0-beta.3] - 2026-12-30
+
+Most of the [limitations](docs/limitations.md) of beta.2 are gone ([report](docs/project/limitation-resolution-report.md)). Several of them were found by building an
+[application](docs/testing/local-full-stack-environment.md) on the public interfaces.
+**Read the [upgrade guide](docs/deployment/upgrading.md#from-100-beta2) before you upgrade.**
+
+### Security
+
+- **Removing one's own passkey works** ([GHSA-r9vr-5f3g-hjmf](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-r9vr-5f3g-hjmf)). In 1.0.0-beta.1 and beta.2 the account page and
+  the API answered "There is no such object" when people removed one of their passkeys, so a lost device could still sign in until an administrator reset the sign-in methods of the
+  account. The ID of a passkey is now written as base64url; the earlier spelling is still understood.
+- **A session that ends for lack of use ends completely**, like one that is ended: its refresh tokens stop, and applications are told.
+- **Agents hear when a session ends.** Its tokens are no longer answered from the copy; they go to the server, which refuses them.
+- **The SAML bridge can remember used assertions in PostgreSQL** (`store_file`): across restarts, and between several instances.
+- **Backups are encrypted** with the master key, and every changed byte is found before a restore begins.
+- **A restore brings nothing back silently.** It also ends API tokens and recovery codes, and the command and the console say what is as it was at the time of the backup, until an administrator
+  confirms that it was gone through.
+- "Somebody else must approve" looks at everybody who ever wrote a part of the version, not only at the last.
+- Attributes of people, which policies read, need a permission of their own: `tenant:users.attributes`.
+- The logo of a tenant is a picture that Wardreeve keeps. The sign-in page loads nothing from addresses that an administrator typed.
+- Where a tenant uses LDAP, a refusal no longer takes noticeably longer or shorter for names that exist.
+- Policies that let in everybody who meets a condition, related to the object or not, are marked in the console and by `wardreeve policy test`. The wrong example of beta.1 was one.
+
 ### Added
 
 - **For applications:** `prompt=create` begins with the registration. After registering or recovering, people go on to the application they came from
@@ -13,16 +36,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   ([ADR-031](docs/adr/031-account-scope-and-way-back.md)).
 - Signing out from an application no longer asks again if it passes the ID token of the sign-in; every library can (`signOutURL(back, idToken)`).
 - Delegation takes a username or a confirmed address (`delegatee`), and the account page shows names instead of IDs.
+- **Limits per tenant**: requests per minute, people, applications, relationships; in the console, the API and `wardreeve tenant limits`. One tenant can no longer take all database connections
+  ([ADR-032](docs/adr/032-room-for-every-tenant.md)).
+- `wardreeve backup` into a directory with `--keep`, `--check`, and `--seal` and `--open` for other tools ([ADR-034](docs/adr/034-backups-that-nobody-can-read.md)).
+- `WARDREEVE_OUTBOUND_CA`: private certificate authorities for providers, webhooks, LDAP and mail.
+- The caller's `traceparent` is in the log lines and passed on.
+- An agent can serve HTTPS (`WARDREEVE_AGENT_TLS_CERT`, `WARDREEVE_AGENT_TLS_KEY`).
+- The Python library is at PyPI and the Java library at Maven Central.
+- Guides: [high availability with Patroni](docs/deployment/high-availability.md), [recovery to a moment](docs/administration/operations.md#to-a-moment), [Podman](docs/deployment/podman.md),
+  [incident response](docs/security/incident-response.md), and a [whole application to try](docs/testing/local-full-stack-environment.md).
+- Tests: a failover that Patroni does by itself, recovery to a moment, updates that are killed in the middle, a day of fuzzing for each parser every month.
+
+### Changed
+
+- `branding.logo_url` is gone; upload the picture again.
+- `wardreeve migrate` gives up after five seconds if something else uses the tables, instead of making everybody wait behind it.
 - The registration page says how long a password must be.
-- **Agents hear when a session ends.** The tokens of an ended session are no longer answered from the copy; they go to the server, which refuses them.
-  An agent can serve HTTPS (`WARDREEVE_AGENT_TLS_CERT`, `WARDREEVE_AGENT_TLS_KEY`).
-- **The SAML bridge can remember used assertions in PostgreSQL** (`store_file`): across restarts, and between several instances.
 
 ### Fixed
 
-- **Removing a passkey works.** In 1.0.0-beta.1 and beta.2 the account page and the API answered "There is no such object" when people removed
-  one of their passkeys, so a lost device could still sign in until an administrator reset the sign-in methods of the account. The ID of a
-  passkey is now written as base64url; the earlier spelling is still understood.
 - `setup` and `migrate` give the server's own database login its rights in development mode too.
 - A service that has the scope `admin` besides others can use what the others give it. More scopes never mean less.
 
@@ -92,6 +124,7 @@ by anybody outside the project**: use it to evaluate, not for other people's acc
 - **The console** for administrators, policy authors and people themselves.
 - **Libraries** for Go, TypeScript, Python and Java, and an OpenAPI 3.1 description of the interface.
 
-[Unreleased]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.2...HEAD
+[Unreleased]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.3...HEAD
+[1.0.0-beta.3]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.2...v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.1...v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/bloopdex/wardreeve/releases/tag/v1.0.0-beta.1

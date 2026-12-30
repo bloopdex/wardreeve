@@ -1,6 +1,6 @@
 # Risk register
 
-As of 2026-12-29. Probability and impact are judgements: L low, M medium, H high. Attacks are in the [threat model](../security/threat-model.md); this is about the
+As of 2026-12-30. Probability and impact are judgements: L low, M medium, H high. Attacks are in the [threat model](../security/threat-model.md); this is about the
 project. IDs are those of Phase 0; new ones follow.
 
 ## Open
@@ -11,10 +11,10 @@ project. IDs are those of Phase 0; new ones follow.
 | R3 | Nobody uses it, the owner included | H | M | Four libraries, examples, guides | A first application |
 | R4 | A flaw in sign-in, tokens or tenants compromises every application | M | H | Conformance suite, twin evaluator, races, two tenants, fuzzing, switched-off guards | The unknown ones |
 | R6 | No outside examination | H | H | Called a beta everywhere it is offered | **Critical.** Money or a volunteer |
-| R7 | Reports of defects arrive faster than one person can answer | M | H | Private reporting; one supported version | A rehearsal |
+| R7 | Reports of defects arrive faster than one person can answer | M | H | Private reporting; one supported version; a [procedure](../security/incident-response.md), rehearsed with a real defect | A second person |
 | R8 | `cedar-go` falls behind | L | M | Used in one package; compared with a second evaluator | |
-| R12 | PostgreSQL is a single point of failure | M | H | Documented; agents bridge decisions; moving to a standby is [tested weekly](../reliability.md) | The operator's standby |
-| R17 | The master key is lost, or stored with the backup | M | H | Said by `init.sh` and in the checklist; several keys can be given | People |
+| R12 | PostgreSQL is a single point of failure | M | H | Documented; agents bridge decisions; moving to a standby is [tested weekly](../reliability.md), also by itself with Patroni: half a minute | The operator sets it up |
+| R17 | The master key is lost, or stored with the backup | M | H | Said by `init.sh`, by `wardreeve backup` and in the checklist; several keys can be given. Since beta.3 a lost key also means a lost backup | People |
 | R18 | An update breaks sign-in for everybody | M | H | One transaction; exact version; `TestUpgrade` from each published version | |
 | R22 | Other providers differ from the standard | M | M | Conformance; Keycloak | Entra, Okta, Google |
 | R24 | A dependency is compromised or abandoned | M | H | Fourteen, pinned; scans; SBOM; checksums | `crewjam/saml` has few maintainers |
@@ -22,7 +22,8 @@ project. IDs are those of Phase 0; new ones follow.
 | R26 | The name leads to confusion or a claim | L | M | A name that a search found nowhere ([decision](renaming-decision.md)) | A lawyer's look, before the registries |
 | R29 | People use the public beta for accounts that matter | M | H | Said at the top of the README, in the security policy and in each release | People |
 | R30 | The suggested policy or an example is wrong, and many copy it | M | H | Happened once, found by its own test scenario. Examples are run by tests | Eyes of others |
-| R28 | Everything was written and reviewed by the same hands | H | H | Tests against foreign implementations wherever possible | Same as R6 |
+| R31 | An account at PyPI, Maven Central or GitHub is taken over, and a false library is published | L | H | Only the pipeline publishes, from a released version, after a rebuild that must be the same; no stored password for PyPI | Two factors on the accounts of the owner |
+| R28 | Everything was written and reviewed by the same hands | H | H | Tests against foreign implementations wherever possible; an application built only on what is published, which found a defect in security at once | Same as R6 |
 
 ## Closed
 

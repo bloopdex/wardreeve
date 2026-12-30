@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-As of 1.0.0-beta.2. An item is called supported only if a test uses it against something real, or against a stand-in written from the
+As of 1.0.0-beta.3. An item is called supported only if a test uses it against something real, or against a stand-in written from the
 standard. The table says which.
 
 | Status | Meaning |
@@ -49,7 +49,7 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Client registration | Limited | RFC 7591 | T | Only with a token; no RFC 7592 |
 | FAPI 2.0 | Planned | | | Its parts are here: PAR, DPoP, mTLS, `private_key_jwt`. The profile was not run |
 | CIBA, OpenID4VCI, OpenID4VP | Not supported | | | No user needs them yet |
-| SAML 2.0, both roles | Limited | SAML 2.0 Web SSO | K | In [`wardreeve-saml`](deployment/README.md#the-saml-bridge). No single logout, no artifact binding, one instance |
+| SAML 2.0, both roles | Limited | SAML 2.0 Web SSO | K | In [`wardreeve-saml`](deployment/README.md#the-saml-bridge). No single logout, no artifact binding. Several instances with a [shared memory](deployment/README.md#the-saml-bridge) |
 | WS-Federation, Kerberos, RADIUS | Not supported | | | |
 
 ## Identity providers
@@ -96,11 +96,12 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Linux amd64 | Supported | Every run |
 | Windows, macOS | Limited | Weekly runs; meant for development |
 | Linux arm64 | Limited | Built, not run |
+| Podman, without root | Supported | The [local application](testing/local-full-stack-environment.md) in a pipeline on Linux ([guide](deployment/podman.md)). Podman on Windows and macOS was not tried |
 | Container; Docker Compose | Supported | Every run: development, one server with backup and restore, several services with an agent |
 | Kubernetes | Supported | Weekly, in `kind`. No Helm chart, no operator |
 | Several servers | Supported | `TestLoad` runs two; the job lock is tested |
-| Failover to a PostgreSQL standby | Supported | Weekly, with a synchronous standby that the test promotes ([times](reliability.md#measured)). Patroni and the like were not tried |
-| Agent beside the application | Supported | `TestAgent`, `TestReplicaFollows`. [What it does not guarantee](deployment/agent.md#what-it-can-and-cannot-guarantee) |
+| Failover to a PostgreSQL standby | Supported | Weekly, with a synchronous standby, promoted by the test, and by Patroni 4 with etcd by itself ([times](reliability.md#measured), [guide](deployment/high-availability.md)) |
+| Agent beside the application, also over HTTPS | Supported | `TestAgent`, `TestReplicaFollows`, `TestAgentHTTPS`. [What it does not guarantee](deployment/agent.md#what-it-can-and-cannot-guarantee) |
 | Several active regions, offline for days | Not supported | |
 | PostgreSQL 18 | Supported | Every run |
 | Managed PostgreSQL (RDS, Cloud SQL, Azure) | Limited | Needs only two roles and no extension; never tried |
@@ -124,12 +125,14 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Tenants with own issuer, keys, policies, audit | Supported | Every route is tried by a second tenant |
 | Host names of tenants; branding | Supported | T |
 | Organizations, departments, teams | Supported | Groups of a kind, nested |
-| Quotas per tenant, a database per tenant | Not supported | Run separate installations |
+| Limits per tenant: requests, people, applications, relationships | Supported | `TestTenantLimits`, `TestNoisyTenant`. Requests are counted by each server for itself |
+| A database per tenant | Not supported | Run separate installations |
 | REST, OpenAPI, webhooks, command line | Supported | T |
 | gRPC, GraphQL, message brokers, Terraform | Not supported | |
 | Audit log with proof of integrity | Supported | T |
 | Prometheus metrics, JSON logs | Supported | T |
-| OpenTelemetry traces | Planned | |
-| Backup, restore, export and import of a tenant | Supported | Every run |
+| Traces | Limited | `TestTrace`: the caller's W3C trace is in the logs and passed on. No spans |
+| Encrypted backup, restore, export and import of a tenant | Supported | Every run |
+| Recovery to a moment | Supported | Weekly, `TestPointInTime`, with tools of PostgreSQL |
 | Keys in a KMS or HSM | Planned | |
 | Languages of the pages | English only | |

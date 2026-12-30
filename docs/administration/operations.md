@@ -3,8 +3,8 @@
 ## Before going live
 
 1. `wardreeve doctor` finds nothing.
-2. **The master key is stored outside the server and apart from the backups.** Without it a backup is useless; with it, a
-   backup can be read.
+2. **The master key is stored outside the server and apart from the backups.** Without it a backup cannot be opened at all; with it, by
+   anybody.
 3. A backup runs, and you have restored it once.
 4. `WARDREEVE_OWNER_DATABASE_URL` is not among the settings of the running server.
 5. `WARDREEVE_TRUSTED_PROXIES` names your proxy and nothing else.
@@ -27,23 +27,74 @@ separate address.
 | `wardreeve_outbox_oldest_seconds` | above 600: mail or webhooks are stuck |
 | `wardreeve_deliveries_given_up_total` | grows: see *Webhooks*, *Not delivered* in the console |
 | `time() - wardreeve_jobs_last_success_timestamp_seconds` | above 300: expired data stays, new audit events are not sealed |
+| `wardreeve_tenant_limited_total` | grows: a tenant asks more than it may ([limits](#limits-of-a-tenant)) |
 | `wardreeve_decision_log_dropped_total` | grows: the decision log is incomplete (decisions are not affected) |
 
 Agents have their own `/metrics`; alert when one cannot refresh for longer than half its maximum age. Logs are JSON lines on
-standard error, one per request, without queries, bodies, tokens or names; each has the ID that the answer carried in `X-Request-Id`.
+standard error, one per request, without queries, bodies, tokens or names; each has the ID that the answer carried in `X-Request-Id`. If the caller sent a
+[`traceparent`](https://www.w3.org/TR/trace-context/), its trace is in the line as `trace`, and requests that Wardreeve sends for it carry the trace on.
+
+## Limits of a tenant
+
+A tenant never holds more than seven of eight of a server's database connections, so the others go on. If you run tenants for others, also set numbers, in the console under *Tenants*, or:
+
+```sh
+wardreeve tenant limits acme --requests 6000 --users 5000 --applications 20 --relationships 1000000
+wardreeve tenant limits acme                                                                          # shows them
+```
+
+`requests` is per minute and server: more get 429. The others are checked when something is added: 409 `limit_reached`. 0 takes a limit away. The tenant can see them and not change them.
 
 ## Backup
 
 Everything is in PostgreSQL, except the settings and the master key.
 
 ```sh
-wardreeve backup wardreeve-$(date +%F).dump       # with WARDREEVE_OWNER_DATABASE_URL; needs pg_dump
+wardreeve backup --keep 14 /backups          # with WARDREEVE_OWNER_DATABASE_URL and WARDREEVE_MASTER_KEYS; needs pg_dump
 ```
 
-This writes one consistent file, reads it back, and tells the server, so that *Status* in the console shows how old the last backup is.
+This writes one consistent file, **encrypted with the master key**, reads it back, and tells the server, so that *Status* in the console shows how old the last backup is. In a
+directory it chooses the name, and `--keep` removes the oldest of its own files. Run it from cron or a timer once a day or more often, and copy the files to another place.
 Whoever makes it needs a role that sees all rows (`ALTER ROLE wardreeve_owner BYPASSRLS`); the command says so if it does not. With Compose, use
-[`backup.sh`](../deployment/docker.md#one-server). What happened after the last file is lost with the database. For a loss of minutes at most, use continuous
-archiving (`pg_basebackup` with WAL, or a tool such as pgBackRest), and tell the server with `wardreeve backup --record BYTES`.
+[`backup.sh`](../deployment/docker.md#one-server).
+
+```sh
+wardreeve backup --check /backups/wardreeve-20261230T020000Z.backup      # opens it completely, on any machine with the key; no database
+head -c 300 /backups/wardreeve-20261230T020000Z.backup                   # what it is: time, version, tenants. Readable without the key
+wardreeve backup --open < FILE > plain.dump                              # for pg_restore. Protect the result
+```
+
+- **A file without its master key is lost.** After changing the key, old files still need the old one.
+- **A file that cannot be restored is no backup.** `--check` finds every changed byte; only a [restore](#restoring) on another machine shows the rest. Do it every few months.
+- Raise an alarm when the last backup is older than two days: `wardreeve api GET /api/v1/status` has its time.
+
+### To a moment
+
+What happened after the last file is lost with the database. PostgreSQL can also keep every change, so that you can go back to any moment, for example the one before a mistake. In
+`postgresql.conf` of the primary:
+
+```
+archive_mode = on
+archive_command = 'test ! -f "/archive/%f" && cp "%p" "/archive/%f"'
+archive_timeout = 60        # at most a minute is lost
+```
+
+`/archive` must be another machine. Now and then a copy to start from, and a note for the console:
+
+```sh
+pg_basebackup -d 'postgres://...' -D /copies/$(date +%F) -c fast && wardreeve backup --record "$(du -sb /copies/$(date +%F) | cut -f1)"
+```
+
+To go back, stop everything, take the newest copy that is older than the moment as the data directory, and add to its `postgresql.conf`:
+
+```
+restore_command = 'cp "/archive/%f" "%p"'
+recovery_target_time = '2027-01-31 14:05:00+01'
+recovery_target_action = promote
+```
+
+Then `touch recovery.signal` in it, start PostgreSQL, wait until `SELECT pg_is_in_recovery()` says no, and go on with step 4 of [restoring](#restoring). `TestPointInTime` does exactly
+this. **These copies and the archive are not encrypted by Wardreeve**: use an encrypted disk, or a tool that encrypts, such as pgBackRest, which also removes what is no longer needed.
 
 Export a checkpoint of each audit log to another place now and then:
 
@@ -55,14 +106,15 @@ wardreeve api GET /api/v1/audit/checkpoint > acme-$(date +%F).json
 
 1. Stop all servers. Agents go on until their maximum age and then refuse.
 2. On a new machine: create the roles and an empty database as in [deployment](../deployment/README.md#by-hand).
-3. `wardreeve restore wardreeve-2027-01-31.dump` puts the file into an empty database, brings its statistics up to date, and ends every
-   session, token and unused link, because those that were revoked after the backup would work again.
+3. `wardreeve restore FILE` opens the whole file first and changes nothing if a byte is wrong. Then it puts it into an empty database and brings its statistics up to date.
+   **It ends every session, token, unused link, API token and recovery code**, because those that were withdrawn or used after the backup would work again. If you know that nothing happened
+   after it, for example when moving to another machine, `--nothing-lost` keeps API tokens and recovery codes.
 4. **With another tool** (`pg_restore`, archiving), do the last two yourself, before any server starts: `ANALYZE` in the database, then
-   **`wardreeve restored`**.
+   **`wardreeve restored`**, with the same option.
 5. Start the version that restored, with the master key of the backup. `wardreeve restore` of a newer version brings the tables up to date. `wardreeve doctor`.
-6. **Go through what was changed since the backup.** People suspended and roles, API tokens and client secrets taken away since then
-   are back as they were; recovery codes used since then can be used again. An audit export or webhook receiver outside tells
-   you which.
+6. **Go through what was changed since the backup.** Nobody can know it from the backup: people suspended, roles taken away and client secrets replaced since then are back as they were. The
+   command prints for each tenant the moment at which its data ends, and how many of these there are. The overview of the console shows the same to every administrator until one confirms that it was gone through. An
+   audit export or webhook receiver outside tells you what happened after that moment.
 
 `scripts/compose-test.sh` rehearses this for every change to the program.
 
@@ -71,8 +123,9 @@ wardreeve api GET /api/v1/audit/checkpoint > acme-$(date +%F).json
 Read the changelog first. Migrations only add within a major version.
 
 1. Back up.
-2. `wardreeve migrate` with the new program and the owner's address. It is one transaction: it happens or it does not.
-3. Replace the servers one after the other.
+2. `wardreeve migrate` with the new program and the owner's address. It is one transaction: it happens or it does not, also if the program is killed in the middle. If something else
+   uses the tables, such as a running backup, it gives up after five seconds, so that nobody waits behind it.
+3. Replace the servers one after the other, then agents.
 
 Servers of the old version keep working after step 2, but do not start again: a program runs only with its own version of the
 tables. There is no way back except the backup, so try an update on a copy first. PostgreSQL's own minor updates matter too: row-level

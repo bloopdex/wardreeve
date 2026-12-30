@@ -5,12 +5,27 @@ Read the [changelog](../../CHANGELOG.md) first: it names every change that needs
 1. Back up the database with `wardreeve backup`, and keep the master keys apart from it ([operations](../administration/operations.md#backup)).
 2. Run `wardreeve migrate` of the new version; `wardreeve migrate status` shows what it would do. All of it happens in one transaction, or nothing. Servers of the old version go on while it runs and
    afterwards, but do not start again ([ADR-026](../adr/026-exact-schema-version.md)).
-3. Replace the servers one after the other, then run `wardreeve doctor`.
+3. Replace the servers one after the other, then run `wardreeve doctor`. Agents last: a new agent needs a server that is as new.
 
 To go back, restore the backup with the old version. There is no way back without it.
 
 `TestUpgrade` does this in every run with each published version: it installs the old program with two database logins, uses it, brings up the tables
-while it runs, replaces it, and checks that sessions, passkeys, tokens, decisions and the audit log are still right.
+while it runs, replaces it, and checks that sessions, passkeys, tokens, decisions and the audit log are still right. It also starts the new program on the old tables and the old one on the new, which both must
+refuse; lets something else use the tables during the update; kills the update in the middle; and counts the rows of every table before and after.
+
+## From 1.0.0-beta.2
+
+| What | What to do |
+|---|---|
+| **People could not remove their own passkeys** ([advisory](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-r9vr-5f3g-hjmf)) | Tell people who lost a device to remove its passkey again |
+| Logos of tenants were addresses | They are gone. Upload the picture under *Organization*, PNG or JPEG up to 256 KiB. `branding.logo_url` is no longer accepted |
+| Attributes of people have a permission of their own, `tenant:users.attributes` | Roles that had `tenant:users.write` got it. Take it from those that should not change what policies read |
+| "Somebody else must approve" now means somebody who wrote nothing of the version | If two people always edit together, a third must approve |
+| A session that ends for lack of use now also ends its refresh tokens and tells the applications | Applications that need to work without the person ask for `offline_access`, as before. Using a refresh token counts as use |
+| `wardreeve backup` encrypts with the master key | Scripts that give the file to `pg_restore` need `backup --open` or `--plain`. Old files can be restored |
+| A restore also ends API tokens and recovery codes | `--nothing-lost` keeps them, if nothing happened after the backup |
+| Agents hear of ended sessions | Servers first, then agents: an agent of this version refuses to work with an older server |
+| With an LDAP directory, a wrong password is answered on the next full second | Nothing. It hides whether an account exists |
 
 ## From 1.0.0-beta.1
 

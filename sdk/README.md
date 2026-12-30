@@ -9,17 +9,25 @@
 
 ## Installing
 
-They are attached to each [release](https://github.com/bloopdex/wardreeve/releases), and not in npm, PyPI or Maven Central yet. Go needs nothing else.
-
 ```sh
-V=1.0.0-beta.2; FILES=https://github.com/bloopdex/wardreeve/releases/download/v$V
-
-go get github.com/bloopdex/wardreeve/client@v$V                       # Go
-npm install $FILES/wardreeve-client-$V.tgz                            # TypeScript, JavaScript
-pip install $FILES/wardreeve_client-1.0.0b2-py3-none-any.whl          # Python
-curl -LO $FILES/wardreeve-client-$V.jar                               # Java, Kotlin
-mvn install:install-file -Dfile=wardreeve-client-$V.jar               # then io.github.bloopdex:wardreeve-client in your pom.xml
+go get github.com/bloopdex/wardreeve/client@v1.0.0-beta.3             # Go
+pip install wardreeve-client==1.0.0b3                                 # Python, from PyPI; with FastAPI: "wardreeve-client[fastapi]==1.0.0b3"
+npm install https://github.com/bloopdex/wardreeve/releases/download/v1.0.0-beta.3/wardreeve-client-1.0.0-beta.3.tgz   # TypeScript, JavaScript: not in npm yet
 ```
+
+Java and Kotlin, from Maven Central:
+
+```xml
+<dependency>
+  <groupId>io.github.bloopdex</groupId>
+  <artifactId>wardreeve-client</artifactId>
+  <version>1.0.0-beta.3</version>
+</dependency>
+```
+
+Python writes `1.0.0b3` for `1.0.0-beta.3`. Every file is also attached to the [release](https://github.com/bloopdex/wardreeve/releases), with checksums and a signed statement of origin; the
+registries got the same files ([how](../docs/adr/036-libraries-in-registries.md)). For machines without the registries: `pip install FILE.whl`, and
+`mvn install:install-file -Dfile=wardreeve-client-1.0.0-beta.3.jar`.
 
 Take the version of your server. Each version of the libraries is tested with the server of the same version; within 1.x a newer server answers an older
 library ([what may change](../docs/api/README.md#compatibility)). During the beta, read the [changelog](../CHANGELOG.md) before you update.
@@ -60,6 +68,8 @@ In other languages use an OpenID Connect library for sign-in, and [plain HTTP](.
   did not name is turned into a refusal by the server.
 - **An agent** beside the application answers `check` faster and bridges short outages: set `agent`. Its answers can be older than the
   server's ([what it guarantees](../docs/deployment/agent.md#what-it-can-and-cannot-guarantee)).
+- **When renewing fails.** Only the error `invalid_grant` means that the session is over. With any other, such as `server_error` or no answer, keep the refresh token and try
+  again later: signing people out because the server restarted is a mistake that is easily made.
 - Addresses must use `https`, except on the same machine.
 
 ## Options

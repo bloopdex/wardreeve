@@ -5,6 +5,7 @@
 | Every change | The pipeline: format, `vet`, `staticcheck`, `govulncheck`, all tests with the race detector, libraries, Compose |
 | Weekly | The rest of the pipeline; dependency updates by Dependabot |
 | Before each release | A release candidate: *Actions*, *release*, *Run workflow* with the version. It does everything except publish |
+| Monthly | A day of fuzzing for each parser (`fuzz.yml`) |
 | Each year | The standards in [compatibility](compatibility.md): new revisions, new advice, withdrawn algorithms. The list of common passwords |
 
 ## Dependencies
@@ -22,16 +23,16 @@ comparison with the naive evaluator decides.
 3. Run a release candidate. Then tag: `git tag -s vVERSION && git push origin vVERSION`.
 4. The pipeline checks again, builds for six systems, writes checksums, an SBOM and a statement of origin, publishes, downloads what it published and
    tries it on three systems.
-5. Write a record in [`docs/project`](project/HANDOFF.md).
+5. The libraries: *Actions*, *publish*, *Run workflow* with the version ([how it is guarded](adr/036-libraries-in-registries.md)). It takes the files of the release, sends them to PyPI and
+   Maven Central, and installs them from there on a new machine. It needs the environments `pypi` (a trusted publisher at PyPI: this repository, `publish.yml`, environment `pypi`) and
+   `maven-central` with the secrets `CENTRAL_USERNAME`, `CENTRAL_PASSWORD` (a user token from central.sonatype.com), `GPG_KEY` and `GPG_PASSPHRASE`.
+6. Write a record in [`docs/project`](project/HANDOFF.md).
 
 A published version is never changed. A bad one gets a successor and a note.
 
 ## A reported defect in security
 
-1. Answer within 7 days. Reproduce it in a test on a private branch.
-2. Look for the same mistake elsewhere: other routes, the agent, the libraries, the bridge.
-3. Fix, release, publish an advisory with what was affected, since when, and what to do. Name who found it, if they want.
-4. Update the [threat model](security/threat-model.md) with the test.
+Seven steps with their times, and what a rehearsal showed: [incident response](security/incident-response.md).
 
 ## Changing stored data
 

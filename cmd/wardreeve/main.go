@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -74,7 +75,7 @@ func init() {
 		"genkey":      {"", "Make a master key", func(context.Context, []string) error { fmt.Println(secret.NewKey()); return nil }},
 		"rekey":       {"", "Encrypt all secrets under the first master key", rekey},
 		"restored":    {"[--nothing-lost]", "Must run after restoring a backup with another tool than wardreeve restore: ends sessions, tokens, recovery codes, links and remote copies from before it", restored},
-		"tenant":      {"list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | limits SLUG [--requests N] [--users N] [--applications N] [--relationships N] | export SLUG [--secrets] | import", "Manage tenants on this server", tenants},
+		"tenant":      {"list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | limits SLUG [--requests N] [--users N] [--applications N] [--relationships N] | export SLUG [--secrets] | import", "Manage tenants on this server. limits changes the limits that are named and shows all; 0 takes one away", tenants},
 		"version":     {"", "Print the version", func(context.Context, []string) error { fmt.Println(versionText()); return nil }},
 
 		"completion": {"bash|zsh|fish|powershell", "Print a script that completes commands in your shell", completion},
@@ -355,13 +356,16 @@ func invited(name, email, link string) {
 
 func tenants(ctx context.Context, args []string) error {
 	var in ops.NewTenant
-	var limits tenant.Limits
+	limits := map[string]int{}
 	secrets := false
 	rest, err := parse(args, 1, 4, func(f *flag.FlagSet) {
-		f.IntVar(&limits.Requests, "requests", 0, "")
-		f.IntVar(&limits.Users, "users", 0, "")
-		f.IntVar(&limits.Applications, "applications", 0, "")
-		f.IntVar(&limits.Relationships, "relationships", 0, "")
+		for _, name := range []string{"requests", "users", "applications", "relationships"} {
+			f.Func(name, "", func(s string) error {
+				n, err := strconv.Atoi(s)
+				limits[name] = n
+				return err
+			})
+		}
 		f.StringVar(&in.Owner.Username, "owner", "", "")
 		f.StringVar(&in.Owner.Email, "email", "", "")
 		f.StringVar(&in.Name, "name", "", "")
@@ -414,11 +418,19 @@ func tenants(ctx context.Context, args []string) error {
 			invited(rest[2], email, link)
 		}
 		return err
-	case "limits": // all of them at once; what is not named has no limit
-		if err := tenant.SetLimits(system(ctx), a.DB, t.ID, limits); err != nil {
-			return err
+	case "limits": // changes those that are named, and shows all
+		l := t.Limits
+		for name, field := range map[string]*int{"requests": &l.Requests, "users": &l.Users, "applications": &l.Applications, "relationships": &l.Relationships} {
+			if n, named := limits[name]; named {
+				*field = n
+			}
 		}
-		fmt.Printf("%s: %d requests per minute and server, %d users, %d applications, %d relationships. 0 means no limit.\n", t.Slug, limits.Requests, limits.Users, limits.Applications, limits.Relationships)
+		if len(limits) > 0 {
+			if err := tenant.SetLimits(system(ctx), a.DB, t.ID, l); err != nil {
+				return err
+			}
+		}
+		fmt.Printf("%s: %d requests per minute and server, %d users, %d applications, %d relationships. 0 means no limit.\n", t.Slug, l.Requests, l.Users, l.Applications, l.Relationships)
 		return nil
 	case "suspend":
 		return tenant.SetStatus(system(ctx), a.DB, t.ID, "suspended")

@@ -1,7 +1,7 @@
 # wardreeve-client for TypeScript and JavaScript
 
 ```sh
-npm install https://github.com/bloopdex/wardreeve/releases/download/v1.0.0-beta.2/wardreeve-client-1.0.0-beta.2.tgz
+npm install https://github.com/bloopdex/wardreeve/releases/download/v1.0.0-beta.3/wardreeve-client-1.0.0-beta.3.tgz
 ```
 
 ```ts

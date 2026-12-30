@@ -1,6 +1,6 @@
 # Docker and Docker Compose
 
-Three installations are ready to use. All need Docker Compose 2.24 or newer.
+Three installations are ready to use. All need Docker Compose 2.24 or newer. With Podman: [what is different](podman.md).
 
 | | For | Files |
 |---|---|---|
@@ -13,7 +13,7 @@ No file holds a password. The pipeline starts each of them from nothing for ever
 
 ## The image
 
-`ghcr.io/bloopdex/wardreeve:1.0.0-beta.2`, for amd64 and arm64. It holds the programs `/wardreeve` and `/wardreeve-saml`, certificate authorities and
+`ghcr.io/bloopdex/wardreeve:1.0.0-beta.3`, for amd64 and arm64. It holds the programs `/wardreeve` and `/wardreeve-saml`, certificate authorities and
 licences, and nothing else: no shell, no package manager.
 
 | | |
@@ -67,22 +67,22 @@ docker compose up -d
 The server logs into the database as a role that owns nothing and cannot step around the separation of tenants. The role that owns the tables is
 used by `setup`, `migrate` and backups only.
 
-**Backup.** `backup.sh` writes one file, checks that it can be read, and notes the time, which the console shows under *Status*. Run it from
+**Backup.** `backup.sh` writes one file, encrypted with the master key, checks that all of it can be read, and notes the time, which the console shows under *Status*. Run it from
 cron, and copy the file to another machine:
 
 ```sh
-./backup.sh /backups/wardreeve-$(date +%F).dump
+./backup.sh /backups/wardreeve-$(date +%F).backup
 ```
 
 **Restore**, on a new machine or after `docker compose down -v`, with the old `secrets/master_keys`. It refuses if there is data:
 
 ```sh
 ./init.sh id.example.com        # on a new machine; then replace secrets/master_keys
-./restore.sh /backups/wardreeve-2026-12-29.dump
+./restore.sh /backups/wardreeve-2026-12-29.backup
 docker compose up -d
 ```
 
-People sign in again afterwards. Read [what a restore brings back](../administration/operations.md#restoring).
+People sign in again afterwards, scripts need new API tokens, and everybody makes new recovery codes. Read [what a restore brings back](../administration/operations.md#restoring).
 
 **Update.** Read the [changelog](../../CHANGELOG.md), make a backup, change the version in `compose.yaml`, then:
 

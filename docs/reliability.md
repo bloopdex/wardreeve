@@ -13,6 +13,7 @@ What happens when something breaks, how that was tested, how long it takes to be
 | A server is told to stop | It finishes what it has begun, 20 seconds at most, then ends | The same | | `TestRun` |
 | PostgreSQL restarts, or a standby takes over | 503 meanwhile | 503; what was confirmed is kept | By itself, [in seconds](#measured) | `TestFailover` |
 | There is more work than can be done | What gets no connection to PostgreSQL within 3 seconds gets 503; the rest is answered | The same. The client libraries try again | By itself | `TestTooMuchWork`, `TestLoad` |
+| One tenant asks without end | The others are answered: a tenant holds seven of eight connections at most, and [can be limited](administration/operations.md#limits-of-a-tenant) | The same | By itself | `TestOneTenantLeavesRoom`, `TestNoisyTenant` |
 | PostgreSQL is slow | Slow, and right | The same; after 45 seconds 503 | By itself | `TestSlowDatabase` |
 | PostgreSQL falls silent | None within 3 to 10 seconds, then 503. `/readyz` says 503 after 2 | The same | By itself | `TestSlowDatabase` |
 | The server is out of reach of an [agent](deployment/agent.md) | From its copy until the maximum age, then refused | Not possible | By itself | `TestAgent` |
@@ -29,8 +30,8 @@ There is no circuit breaker: the only dependency of a decision is PostgreSQL, an
 
 ## High availability
 
-Wardreeve has no state of its own: run two or more behind a load balancer that asks `/readyz`. The database is the part to make available, with your provider or a
-tool such as Patroni. Then tell Wardreeve where to look:
+Wardreeve has no state of its own: run two or more behind a load balancer that asks `/readyz`. The database is the part to make available, with your provider or
+[with Patroni, step by step](deployment/high-availability.md). Then tell Wardreeve where to look:
 
 - **One address that moves** (a proxy, a virtual address, the name of a managed database): nothing else to do.
 - **Several addresses:** `postgres://…@db1:5432,db2:5432/wardreeve?target_session_attrs=read-write`. The one that accepts changes is used.
@@ -40,8 +41,9 @@ run [`wardreeve restored`](administration/operations.md#restoring) as after a re
 
 ## Measured
 
-`TestFailover` runs a primary with a synchronous standby under constant load, takes the primary away, and promotes the standby. It counts wrong
-answers, lost changes, and time. Weekly, and before each release.
+`TestFailover` runs a primary with a synchronous standby under constant load, takes the primary away, and promotes the standby. `TestPatroni` leaves the promotion to
+[Patroni](deployment/high-availability.md) with its default settings, and lets the old primary come back. Both count wrong answers, lost changes, changes that happened twice, and time.
+Weekly, and before each release.
 
 | How the primary goes | Service is back after the standby answers | Last failed request | Wrong answers | Confirmed changes lost |
 |---|---|---|---|---|
@@ -49,16 +51,32 @@ answers, lost changes, and time. Weekly, and before each release.
 | Its process dies, two addresses | 0.1 s | None after | 0 | 0 of about 2000 |
 | The connection falls silent, as when a machine loses power | 2.8 s | 4.7 s (callers that gave up after 10 s) | 0 | 0 of 2045 |
 | The machine is gone from the network, on Linux | 2.7 s | 4.7 s | 0 | 0 of 1718 |
+| **Its machine dies, and Patroni promotes the standby by itself** | 0.3 s | 0.2 s | 0 | 0 of 1829 |
 
-Windows 11, and Linux on a runner of GitHub, each all on one machine, 29 December 2026. **How long until the standby is promoted depends on your tool**, usually ten to thirty seconds, and
-comes on top.
+Windows 11, and Linux on a runner of GitHub, each all on one machine, 29 and 30 December 2026.
+
+**How long nobody gets an answer** is that plus the time until the standby is promoted. With Patroni and its default settings the standby was promoted **26.3 seconds** after the primary had
+died, so service was back after less than 27 seconds, with nobody doing anything. All requests in between got an error, none a permit. The old primary followed as a synchronous standby 31 seconds after its
+machine came back. A shorter `ttl` makes this faster, and a slow network more often a reason for a needless change.
+
+Changes that were cut off in the middle, and repeated by the caller, happened once: as many people as were asked for, each with one entry in the audit log.
 
 | Restoring from a file | |
 |---|---|
 | 100,000 people, 920,000 relationships, 500,000 sessions | Backup 5 s, 35 MiB; `wardreeve restore` until a server may start: 37 s; on a runner with two processors 23 s |
 
-Add the time to notice, to decide and to make a new machine. What happened since the backup is lost; [archiving](administration/operations.md#backup) makes that
-minutes or less.
+Add the time to notice, to decide and to make a new machine. What happened since the backup is lost; [archiving](administration/operations.md#to-a-moment) makes that a minute or
+less. `TestPointInTime` destroys a table and brings the database back to the moment before, with what was done since the copy: about a second for a small one, more with the size of the copy and
+of the changes since.
+
+| | Loses at most | Back after |
+|---|---|---|
+| One server dies | Nothing | Nothing to do |
+| The primary database dies, synchronous standby and Patroni | Nothing that was confirmed | Half a minute |
+| Both databases, or a mistake that both have; with archiving | `archive_timeout`, a minute | The time to restore the copy and replay |
+| The same with `wardreeve backup` once a day | A day | The time to restore, above |
+
+These are what the tests showed on the machines named here, not a promise about yours.
 
 ## What the first failover test found
 
@@ -71,8 +89,8 @@ confirmed anything for 10 seconds.
 
 | # | What | Done when |
 |---|---|---|
-| 1 | A tool that promotes by itself, such as Patroni, in the test | The total time is measured, not only our part |
-| 2 | Recovery to a moment by archived WAL | A guide that was followed once, with its time |
+| 1 | ~~A tool that promotes by itself in the test~~ | Done in 1.0.0-beta.3: Patroni, above |
+| 2 | ~~Recovery to a moment by archived WAL~~ | Done in 1.0.0-beta.3: [guide](administration/operations.md#to-a-moment) and test |
 | 3 | A week under constant load | Memory, connections and tables do not grow without reason |
 | 4 | A full disk and a database in read-only mode | What happens is known, and written in the table above |
 | 5 | A managed PostgreSQL with its own failover | An entry in [compatibility](compatibility.md) |

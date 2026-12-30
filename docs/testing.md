@@ -17,7 +17,8 @@ skipped, unless `WARDREEVE_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 | `WARDREEVE_TEST_KEYCLOAK` | A directory with Keycloak, for `TestKeycloak` |
 | `WARDREEVE_TEST_CONFORMANCE` | The address of the OpenID conformance suite, for `TestConformance` ([how](security/conformance.md)) |
 | `WARDREEVE_TEST_LOAD` | `TestLoad`, about ten minutes ([performance](performance.md)). `WARDREEVE_TEST_LOAD_CHECKS` is how many checks a second, 1000 unless set |
-| `WARDREEVE_TEST_FAILOVER` | `TestFailover`, about three minutes ([reliability](reliability.md)). Needs the programs of a PostgreSQL 18 server in the `PATH`, and for one of its cases Linux with `sudo iptables` |
+| `WARDREEVE_TEST_FAILOVER` | `TestFailover`, about three minutes ([reliability](reliability.md)). Needs the programs of a PostgreSQL 18 server in the `PATH`, and for one of its cases Linux with `sudo iptables`. Also `TestPointInTime`: a table is destroyed and the database brought back to the moment before |
+| `WARDREEVE_TEST_PATRONI` | `TestPatroni`: a directory with the programs `patroni` and `etcd` ([how the pipeline gets them](../.github/workflows/ci.yml)) |
 
 ## What is tested how
 
@@ -28,8 +29,10 @@ skipped, unless `WARDREEVE_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 | Everything against a second tenant | Each route is called with the rights and the IDs of another tenant; a route without this fails the build | `TestTwoTenants`, `TestEveryRouteHasAPermission` |
 | Against a naive twin | Random worlds, decided by the engine and by a simple evaluator written separately; the same for lists and agents | `TestEngineAgreesWithReference`, `TestDatabaseAgreesWithReference`, `TestReplicaFollows` |
 | At the same time | Every one-time credential is used in parallel; guesses, approvals, owners and duties race | `TestParallelRedemption`, `TestLinksWorkOnceInParallel`, `TestSeparationOfDutiesUnderConcurrency` |
-| When something breaks | Broken policies, limits, agent without server, damaged bundles, restore; a database that is lost, slow, silent, or replaced by its standby | `TestLimitsAndFailuresRefuse`, `TestAgent`, `TestRestored`, `TestSlowDatabase`, `TestFailover` |
-| Foreign input | Fuzzing of policies, notation, agents' bundles, addresses, password hashes | `FuzzCompile`, `FuzzReplica`, `FuzzCheckURL` |
+| When something breaks | Broken policies, limits, agent without server, damaged bundles, restore; a database that is lost, slow, silent, or replaced by its standby; an update killed in the middle | `TestLimitsAndFailuresRefuse`, `TestAgent`, `TestRestored`, `TestSlowDatabase`, `TestFailover`, `TestPatroni`, `TestUpgrade` |
+| When nothing was said | Everything that can be missing from a question is left out once: the answer must be no. The policy that every new application starts with is tried with strangers | `TestWhatIsMissingRefuses`, `TestStarterLetsNoStrangerIn` |
+| Too much of one tenant | One tenant asks without end while another works | `TestNoisyTenant`, `TestOneTenantLeavesRoom` |
+| Foreign input | Fuzzing of policies, notation, agents' bundles, addresses, password hashes, SCIM, backups | `FuzzCompile`, `FuzzReplica`, `FuzzCheckURL`, `FuzzSCIM`, `FuzzOpenFile` |
 | The source itself | Every query names the tenant; every table has it in its keys; every table is in the export or named as left out | `TestEveryQueryNamesTheTenant`, `TestTenantInEveryKey`, `TestEveryTableIsAccountedFor` |
 | The console | A real browser goes through the main tasks and through what goes wrong: slow and failing answers, ended sessions, missing rights, two people at once. axe-core checks every page for WCAG 2.2 AA in light, dark and on a narrow screen. Its types are made from `openapi.json`, and its built files must equal the source | `TestConsole`, `TestConsoleTrouble`, `npm run check` in `console` |
 | The command line | Used as in a script, with its exit codes and JSON; wrong use of every command; completion in real shells | `TestManageFromScripts`, `TestWrongUse`, `TestCompletion` |
@@ -39,6 +42,17 @@ skipped, unless `WARDREEVE_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 
 Tests with a race detector run on Linux for every change; Windows, macOS, conformance, Keycloak, Kubernetes, failover, load and longer fuzzing weekly and before each
 release.
+
+## Fuzzing
+
+In three sizes: the known inputs in every run; half an hour per parser weekly and before a release; and a
+**day per parser** on the first of each month and by hand ([workflow](../.github/workflows/fuzz.yml)). A day is five machines for almost five hours each, because a job may last six hours at
+most. What they find interesting is kept for the next time. A crash fails the run, and its input becomes a test in the repository.
+
+## A real application
+
+[Fieldnote](testing/local-full-stack-environment.md) uses Wardreeve only as others would: through published files, the TypeScript library and a browser. Its own tests sign in, register, use passkeys
+of a virtual authenticator, and compare what nine accounts can do with what the policy says.
 
 ## Do the tests notice?
 
