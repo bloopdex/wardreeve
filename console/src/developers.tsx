@@ -1,8 +1,9 @@
 // For developers: from registering an application to a program that gets answers.
 import { useState, type ReactNode } from 'react';
-import { api, base, can, canAll, get, issuer, me, p, useData, type Paged } from './lib';
-import type { App, Client, TokenReport } from './types';
+import { api, base, can, canAll, get, issuer, me, nameKey, p, technical, useData, wrong, type Paged } from './lib';
+import type { App, Client, Names, Ref, TokenReport } from './types';
 import { newClient } from './apps';
+import { Named, Thing } from './names';
 import { Button, Copyable, Empty, Facts, Form, Head, Json, Link, Load, Out, Panel, Row, Table, Tabs, Tag, Tags, Wait, When, docs } from './ui';
 
 /** The programs of the examples directories, which are run in the tests; put in by build.mjs. */
@@ -12,9 +13,9 @@ type Language = 'go' | 'typescript' | 'python' | 'java';
 const python = VERSION.replace(/-beta\./, 'b'), files = 'https://github.com/bloopdex/wardreeve/releases/download/v' + VERSION;
 const languages: Record<Language, { name: string; needs: string; install: string; run: string; more: string }> = {
   typescript: { name: 'TypeScript', needs: 'Node.js 22, or another runtime with fetch and Web Crypto', install: `npm install ${files}/wardreeve-client-${VERSION}.tgz`, run: 'node quickstart.ts', more: 'sdk/typescript' },
-  python: { name: 'Python', needs: 'Python 3.10', install: `pip install ${files}/wardreeve_client-${python}-py3-none-any.whl`, run: 'python quickstart.py', more: 'sdk/python' },
+  python: { name: 'Python', needs: 'Python 3.10', install: `pip install wardreeve-client==${python}`, run: 'python quickstart.py', more: 'sdk/python' },
   go: { name: 'Go', needs: 'Go 1.27', install: `go get github.com/bloopdex/wardreeve/client@v${VERSION}`, run: 'go run .', more: 'client' },
-  java: { name: 'Java', needs: 'Java 17; Kotlin works too', install: `curl -LO ${files}/wardreeve-client-${VERSION}.jar\nmvn install:install-file -Dfile=wardreeve-client-${VERSION}.jar\n\n<dependency>\n  <groupId>io.github.bloopdex</groupId>\n  <artifactId>wardreeve-client</artifactId>\n  <version>${VERSION}</version>\n</dependency>`, run: 'java Quickstart.java', more: 'sdk/java' },
+  java: { name: 'Java', needs: 'Java 17; Kotlin works too', install: `<dependency>\n  <groupId>io.github.bloopdex</groupId>\n  <artifactId>wardreeve-client</artifactId>\n  <version>${VERSION}</version>\n</dependency>`, run: 'java Quickstart.java', more: 'sdk/java' },
 };
 const source = 'https://github.com/bloopdex/wardreeve/tree/main/';
 
@@ -46,7 +47,7 @@ export function Connect({ app, client: c }: { app: App; client: Client }) {
 
 const parts: Record<string, [string, (rest: string[]) => ReactNode]> = {
   start: ['Quick start', ([app]) => <Start chosen={app} />], libraries: ['Libraries', () => <Libraries />], cli: ['Command line', () => <CommandLine />], api: ['API reference', () => <Reference />],
-  tokens: ['Tokens', () => <TokensPart />], webhooks: ['Webhooks', () => <WebhooksPart />], errors: ['Errors', () => <Errors />],
+  tokens: ['Tokens', () => <TokensPart />], webhooks: ['Webhooks', () => <WebhooksPart />], errors: ['Errors', () => <Errors />], identifiers: ['Identifiers', () => <Identifiers />],
 };
 export function Developers([part = 'start', ...rest]: string[]) {
   return <><Head title="Developers" lead="Everything to connect an application to this organization, with its real addresses." />
@@ -80,7 +81,7 @@ function Libraries() {
   const [language, set] = useState<Language>('typescript'), x = languages[language];
   return <><Panel title="Client libraries" note={'Beta, like the server. Version ' + VERSION + ' is made and tested together with the server of the same version.'}>
     <Languages now={language} set={set} /><Facts list={[['Needs', x.needs], ['Source', <Out href={source + x.more}>{x.more}</Out>]]} />
-    <h3>Install</h3><Copyable label="Installing" text={x.install} /><p className="small">The libraries are published with each release, not in the package registries yet.</p>
+    <h3>Install</h3><Copyable label="Installing" text={x.install} /><p className="small">Python comes from PyPI, Java from Maven Central, and Go from this repository. The TypeScript library is attached to each release; it is not in the npm registry yet.</p>
     <h3>First question</h3><Copyable label="Example" text={QUICKSTART[language]} /></Panel>
     <Panel title="What all of them do"><Table name="Features" rows={[['Decide', 'One question or up to 200 from one state; an error is never a yes'], ['List', 'Which objects may somebody act on, as a filter for your own query'], ['Relationships', 'Write and remove, with a revision that later questions can demand'], ['Sign-in', 'Code flow with PKCE, nonce and state; checks everything'], ['Tokens', 'Check access tokens on your own server; fetch and renew the client’s own'], ['Failures', 'Time limits, and repeated tries only for what is safe to repeat'], ['Tracing', 'The ID of your own request goes into the server’s log, and the ID in the answer finds what happened in the audit log; a hook hears of every request, for your metrics']]} cols={[['', r => <strong>{r[0]}</strong>], ['What it does', r => r[1]]]} />
       <p className="small">For other languages, use a certified OpenID Connect library, and the <a href={base + '/api/v1/openapi.json'}>OpenAPI document</a> or <Out href="https://openid.net/specs/authorization-api-1_0.html">AuthZEN</Out>.</p></Panel></>;
@@ -109,13 +110,29 @@ function TokensPart() {
   return <><Panel title="Look into a token" note="Access tokens and API tokens of this organization. The token is sent to this server, checked, and not kept. Never paste a token that is not yours to use.">
     <Form list={[{ name: 'token', label: 'Token', type: 'textarea', rows: 4, required: true }]} submit="Look" run={async v => show(await api('POST', 'tokens/inspect', { token: v.token.trim() }))} />
     <div aria-live="polite">{r && <>{r.active ? <p className="notice">This {r.kind === 'api_token' ? 'API token' : 'access token'} is valid now.</p> : <p className="error">This token is not valid here: it has expired, was revoked, belongs to another organization, or is no token.</p>}
-      {r.active && <Facts list={[r.name && ['Name', r.name], ['Person or service', r.user_id ?? r.claims?.sub], ['Scopes', <Tags of={r.scopes ?? r.claims?.scope.split(' ')} />], r.claims && ['For', <code>{r.claims.aud}</code>], r.claims && ['Client', <code>{r.claims.client_id}</code>], r.claims?.acr && ['Assurance', r.claims.acr], ['Ends', r.expires_at ? <When at={r.expires_at} /> : time(r.claims?.exp)]]} />}
+      {r.active && <Facts list={[r.name && ['Name', r.name], ['Person or service', <Named of={{ type: 'user', id: (r.user_id ?? r.claims?.sub)! }} />], ['Scopes', <Tags of={r.scopes ?? r.claims?.scope.split(' ')} />], r.claims && ['For', <code>{r.claims.aud}</code>], r.claims && ['Client', <Named of={{ type: 'client', id: r.claims.client_id }} />], r.claims?.acr && ['Assurance', r.claims.acr], ['Ends', r.expires_at ? <When at={r.expires_at} /> : time(r.claims?.exp)]]} />}
       {r.claims && <Json of={r.claims} />}</>}</div></Panel>
     <Panel title="Kinds of tokens"><Table name="Kinds of tokens" rows={[
       ['Access token', 'Your application, for a person or for itself', 'Minutes', 'Signed (JWT, type at+jwt) for the audience of the application; check it with verify'], ['ID token', 'Your application, after signing somebody in', 'Once', 'Says who signed in. It is not for calling APIs'],
       ['Refresh token', 'Your server', 'Days, new after each use', 'Keep it on the server; using an old one twice ends the whole chain'], ['API token', 'Scripts and the command line', 'You choose', 'Begins with agt_. Carries the rights of its owner that you picked'],
     ]} cols={[['Kind', r => <strong>{r[0]}</strong>], ['Who holds it', r => r[1]], ['Lives', r => r[2]], ['Good to know', r => r[3]]]} />
       <h3>Scopes for the API</h3><Table name="Scopes" rows={[['authz.check', 'Ask for decisions about the application’s objects'], ['authz.write', 'Change the application’s relationships'], ['authz.sync', 'For an agent: copy what decisions need'], ['admin', 'Everything the person may do in the administration'], ['scim', 'Provision people and groups']]} cols={[['Scope', r => <code>{r[0]}</code>], ['Allows', r => r[1]]]} /></Panel></>;
+}
+
+/** Looking from an ID to the thing, and showing IDs everywhere. */
+function Identifiers() {
+  const on = technical.use(), [found, show] = useState<Ref[] | null>(null);
+  const kinds = ['user', 'group', 'client', 'application', 'connection', 'webhook', 'review'];
+  return <><Panel title="Technical view" note="The pages call people and things by their names. While you write or debug code you may want their IDs too: then they stand beside the names, and pages get a part with technical details. It lasts until you load the page again.">
+    <label className="check"><input type="checkbox" checked={on} onChange={ev => technical.set(ev.target.checked)} /><span>Show identifiers and technical details</span></label></Panel>
+    <Panel title="What is this ID?" note="For an ID that you found in a log or a message.">
+      <Form list={[{ name: 'id', label: 'ID', required: true, placeholder: '0198c0de-0000-7000-8000-000000000001' }]} submit="Look" run={async v => {
+        const m = /^([a-z_]+(?:\.[a-z][a-z0-9_]*)?):(.+)$/.exec(v.id), refs = m ? [{ type: m[1]!, id: m[2]! }] : kinds.map(type => ({ type, id: v.id })), { names } = await api<Names>('POST', 'names', { refs });
+        const l = refs.filter(r => names[nameKey(r)]);
+        if (!l.length) { show([]); throw wrong('Nothing that you may see has this ID.'); }
+        show(m ? l : l.filter((r, i) => i === l.findIndex(x => nameKey(x) === nameKey(r))));
+      }} />
+      <div aria-live="polite">{found && found.length > 0 && <ul>{found.map(r => <li key={r.type}><Thing of={r} /></li>)}</ul>}</div></Panel></>;
 }
 
 const verify = `import { createHmac, timingSafeEqual } from 'node:crypto';

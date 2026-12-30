@@ -20,7 +20,7 @@ function Back() {
 function Hosted() {
   const [open, unfold] = useState(false), { place, address, error, main } = useShell(() => unfold(false)), who = whoami.use(), waiting = busy.use();
   if (!who) return <main id="main" aria-busy={!error || undefined}>{error && <><h1>{tenant}</h1><Failure error={error} /></>}</main>;
-  const [part = ''] = place[0] === 'account' ? place.slice(1) : place, view = views[part || 'account'], logo = document.body.dataset.logo;
+  const [part = '', ...rest] = place[0] === 'account' ? place.slice(1) : place, view = views[part || 'account'], logo = document.body.dataset.logo;
   return <>
     <Skip to={main} />
     <header id="top">
@@ -31,7 +31,7 @@ function Hosted() {
     <nav id="nav" aria-label="Sections" className={open ? 'open' : undefined}><ul>{Object.entries(views).map(([k, v]) => <li key={k}><a href={k === 'account' ? '#' : '#' + k} aria-current={v === view ? 'page' : undefined}><Icon name={v[1]} />{v[0]}</a></li>)}</ul></nav>
     <main id="main" ref={main} tabIndex={-1} aria-busy={waiting > 0 || undefined}><Guard key={address}>
       <Head title={view?.[0] ?? 'Not found'} lead={'You are signed in as ' + (who.user.name || who.user.username) + '.'}><Back /></Head>
-      {view ? view[2]() : <Empty>There is no such page.</Empty>}</Guard></main>
+      {view ? view[2](rest) : <Empty>There is no such page.</Empty>}</Guard></main>
     <Toasts /><Dialogs />
   </>;
 }

@@ -1,7 +1,7 @@
 // What the console knows without showing anything: addresses, requests, rights, and small stores.
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { Me, Ref } from './schema';
-import { Problem, wrong } from './pure.ts';
+import type { Me, Names, Ref } from './schema';
+import { Problem, grants, nameKey } from './pure.ts';
 export * from './pure.ts';
 
 export const base = document.body.dataset.base!;
@@ -69,7 +69,9 @@ async function send(method: string, path: string, body?: unknown, query?: Query)
 /** Sends a request of the API. query is an object; empty values are left out. */
 export async function api<T = any>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
   const text = await (await send(method, path, body, query)).text();
-  return (text ? JSON.parse(text) : null) as T;
+  const v = text ? JSON.parse(text) : null;
+  if (v?.names && !Array.isArray(v.names)) learn(v.names);
+  return v as T;
 }
 export const get = <T = any>(path: string, query?: Query) => api<T>('GET', path, undefined, query);
 
@@ -88,13 +90,9 @@ export const whoami = new Store<Me | null>(null);
 /** The person, on pages: these are shown only once the person is known. */
 export const me = () => whoami.now!;
 
-const matches = (have: string, want: string) => {
-  const [t, a] = want.split(':'), [ht, ha] = have.split(':');
-  return (ht === '*' || ht === t) && (ha === '*' || ha === a);
-};
 /** Whether the person has a permission: anywhere, or on one object. The server decides; this only
  *  keeps useless buttons away. */
-export const can = (want: string, on?: string) => me().roles.some(r => r.permissions.some(x => matches(x, want)) && (!on || r.scope.type === 'tenant' || r.scope.type + ':' + r.scope.id === on));
+export const can = (want: string, on?: string) => me().roles.some(r => r.permissions.some(x => grants(x, want)) && (!on || r.scope.type === 'tenant' || r.scope.type + ':' + r.scope.id === on));
 /** Whether the person has it for the whole tenant. */
 export const canAll = (want: string) => can(want, 'tenant:');
 
@@ -121,13 +119,38 @@ export function useData<T>(load: () => Promise<T>, ...deps: unknown[]): Loaded<T
   return s.key === key ? s as Loaded<T> : {};
 }
 
-// ------------------------------------------------------------------ relationships in words
-
 export type Paged<T> = { items: T[]; next?: string };
-export const scopeText = (s: Ref) => s.type === 'tenant' ? 'everything' : s.type + ' ' + s.id;
-export function readScope(s: string): Ref {
-  if (s === 'tenant') return { type: 'tenant', id: me().tenant.id };
-  const i = s.indexOf(':');
-  if (i < 1) throw wrong('Write the place as type:id, or “tenant”.');
-  return { type: s.slice(0, i), id: s.slice(i + 1) };
+
+// ------------------------------------------------------------------ names
+
+// What is called what, by nameKey: from answers that bring names along, or asked for together.
+const known = new Map<string, { name: string | null; round: number }>(), news = new Store(0);
+let wanted = new Map<string, Ref>();
+function learn(names: Record<string, string>, asked: string[] = []) {
+  for (const k of asked) if (!(k in names)) known.set(k, { name: null, round: rounds.now });
+  for (const [k, name] of Object.entries(names)) known.set(k, { name, round: rounds.now });
+  news.set(news.now + 1);
 }
+async function ask() {
+  const refs = [...wanted.values()], keys = [...wanted.keys()];
+  wanted = new Map();
+  busy.set(busy.now + 1);
+  try {
+    for (let i = 0; i < refs.length; i += 1000) learn((await api<Names>('POST', 'names', { refs: refs.slice(i, i + 1000) })).names, keys.slice(i, i + 1000));
+  } catch { learn({}, keys); } // then things go without a name
+  busy.set(busy.now - 1);
+}
+/** The name of something: undefined while it is being asked for, null if there is none or one may not know it. */
+export function useName(r?: Ref | null): string | null | undefined {
+  const key = r && r.id !== '*' ? nameKey(r) : '', round = rounds.use();
+  news.use();
+  useEffect(() => {
+    if (!key || known.get(key)?.round === round) return;
+    if (!wanted.size) setTimeout(ask);
+    wanted.set(key, { type: r!.type, id: r!.id });
+  }, [key, round]);
+  return key ? known.get(key)?.name : null;
+}
+
+/** Whether identifiers and raw data are shown. It is meant for developers, and forgotten with the window. */
+export const technical = new Store(false);

@@ -25,7 +25,7 @@ type Names struct {
 
 // named says where names are, and which permission lets somebody see them.
 var named = map[string]struct{ need, sql string }{
-	"user":        {"tenant:users.read", `SELECT id::text, username FROM users WHERE tenant_id = $1 AND id::text = ANY($2)`},
+	"user":        {"tenant:users.read", `SELECT id::text, CASE WHEN kind = 'service' AND name <> '' THEN name ELSE username END FROM users WHERE tenant_id = $1 AND id::text = ANY($2)`},
 	"group":       {"tenant:groups.read", `SELECT id::text, name FROM groups WHERE tenant_id = $1 AND id::text = ANY($2)`},
 	"tenant":      {"tenant:read", `SELECT id::text, name FROM tenants WHERE id = $1 AND id::text = ANY($2)`},
 	"application": {"tenant:read", `SELECT id::text, name FROM applications WHERE tenant_id = $1 AND id::text = ANY($2)`},

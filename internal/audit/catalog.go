@@ -141,6 +141,16 @@ var catalog = []struct {
 	}},
 }
 
+var titles = map[string]string{}
+
+func init() {
+	for _, c := range catalog {
+		for _, e := range c.entries {
+			titles[e.typ] = e.name
+		}
+	}
+}
+
 // Catalog lists every type of event there is, in groups.
 func Catalog() []Kind {
 	var out []Kind

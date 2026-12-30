@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -77,6 +78,37 @@ func TestNames(t *testing.T) {
 		t.Errorf("from another tenant: %v", got)
 	}
 	f.no(sp, sp.userSID, "GET", objects, nil, 403, "")
+
+	// What somebody without rights can choose from: their own objects with what they may do there, and no one else's.
+	places := func(q string) string {
+		t.Helper()
+		b := f.ok(sp, sp.userSID, "GET", "/api/v1/me/places"+q, nil).body
+		out := []string{}
+		for _, r := range b["roles"].([]any) {
+			out = append(out, r.(m)["type"].(string)+" "+r.(m)["name"].(string))
+		}
+		for _, o := range b["objects"].([]any) {
+			o := o.(m)
+			out = append(out, fmt.Sprint(o["type"], ":", o["id"], " ", o["name"], " ", o["actions"]))
+		}
+		return strings.Join(out, ", ")
+	}
+	before := places("")
+	if !strings.HasPrefix(before, "tenant ACME, application ") || !strings.Contains(before, "application Documents") || !strings.Contains(before, "docs.document:unnamed-9  [") || strings.Contains(before, "Budget") {
+		t.Error("places:", before)
+	}
+	f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications/docs/relations", m{"add": []m{{"object": m{"type": "docs.document", "id": "2"}, "relation": "viewer", "subject": m{"type": "user", "id": sp.user.ID}}}})
+	if got := places("?q=TRAVEL"); !strings.HasSuffix(got, "docs.document:2 Travel plan [read]") {
+		t.Error("their document:", got)
+	}
+	f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications/docs/relations", m{"add": []m{{"object": m{"type": "docs.document", "id": "2"}, "relation": "denied", "subject": m{"type": "user", "id": sp.user.ID}}}})
+	if got := places(""); strings.Contains(got, "Travel") {
+		t.Error("a blocked document is offered:", got)
+	}
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/applications/docs", m{"settings": m{"require_assignment": true}})
+	if got := places(""); strings.Contains(got, "application Documents") {
+		t.Error("an application that is for a few is named to everybody:", got)
+	}
 
 	// Somebody who may use an object sees what it is called where they gave it to somebody.
 	give := func(id string) {

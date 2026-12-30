@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/log"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
@@ -151,6 +155,13 @@ func (s *screen) fill(label, value string) {
 		e.focus(); write(e, b); return true;`, label, value)
 }
 
+// pick chooses by name in a field that searches: it types, waits for the offer and takes the one with that name.
+func (s *screen) pick(label, search, name string) {
+	s.Helper()
+	s.js("search for "+search+" in "+label, visible+typing+`const l = [...document.querySelectorAll('label')].find(l => seen(l) && l.textContent.trim() === a); const e = l?.control ?? [...document.querySelectorAll('[role=combobox]')].find(e => seen(e) && e.getAttribute('aria-label') === a); if (e?.getAttribute('role') !== 'combobox') return false; e.focus(); write(e, b); return true;`, label, search)
+	s.js("take "+name+" for "+label, visible+`const o = [...document.querySelectorAll('.pick [role=option]')].find(o => seen(o) && o.querySelector('span')?.textContent === a); o?.click(); return !!o;`, name)
+}
+
 func (s *screen) open(hash string) {
 	s.Helper()
 	s.do(chromedp.Evaluate[chromedp.Void](`(h => { if (location.hash === '#' + h) dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = h; })(` + fmt.Sprintf("%q", hash) + `); document.getElementById('main').setAttribute('aria-busy', 'true')`))
@@ -171,11 +182,32 @@ func (s *screen) clean(where string) {
 		}
 		s.accessible(where + " in " + theme)
 	}
+	s.named(where)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.errors) > 0 {
 		s.Errorf("%s: errors in the browser:\n%s", where, strings.Join(s.errors, "\n"))
 		s.errors = nil
+	}
+}
+
+// named checks that nobody has to read or remember an internal ID. Examples for code are left out, and so is what
+// people unfold to see it as a program does.
+func (s *screen) named(where string) {
+	s.Helper()
+	found, err := chromedp.Run(s.ctx, chromedp.Evaluate[string](`(() => {
+		const id = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i, out = [];
+		for (const e of document.querySelectorAll('body *:not(script):not(style)')) {
+			if (e.closest('pre') || !e.checkVisibility()) continue;
+			const own = [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(' ');
+			for (const s of [own, e.title, e.getAttribute('aria-label'), e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement ? e.value : '']) if (typeof s === 'string' && id.test(s)) out.push(e.tagName + ': ' + s.slice(0, 160));
+		}
+		return out.join('\n'); })()`))
+	if err != nil {
+		s.Fatal(where, err)
+	}
+	if found != "" {
+		s.Errorf("%s shows internal IDs:\n%s", where, found)
 	}
 }
 
@@ -221,7 +253,7 @@ func TestConsole(t *testing.T) {
 	b.clean("overview")
 
 	// Every page of the console.
-	for _, hash := range []string{"overview", "status", "authentication", "sessions", "developers", "developers/libraries", "developers/cli", "developers/api", "developers/tokens", "developers/webhooks", "developers/errors", "explorer/whatif", "users", "groups", "services", "apps", "explorer", "roles", "assignments", "requests", "requests/unchecked", "reviews", "analysis", "organization", "connections", "webhooks", "keys", "audit", "nonsense"} {
+	for _, hash := range []string{"overview", "status", "authentication", "sessions", "developers", "developers/libraries", "developers/cli", "developers/api", "developers/tokens", "developers/webhooks", "developers/errors", "developers/identifiers", "explorer/whatif", "explorer/person", "explorer/graph", "users", "groups", "services", "apps", "explorer", "roles", "roles/new", "roles/auditor", "assignments", "requests", "requests/unchecked", "reviews", "analysis", "organization", "connections", "connections/new", "connections/new/google", "connections/new/ad", "webhooks", "webhooks/new", "keys", "audit", "nonsense"} {
 		b.open(hash)
 		b.clean(hash)
 	}
@@ -251,13 +283,15 @@ func TestConsole(t *testing.T) {
 	b.click("New group")
 	b.fill("Name", "Writers")
 	b.click("Create")
-	b.click("Add a person")
-	b.fill("Username or email", "nobody")
+	b.click("Add people")
+	b.fill("People", "nobody")
+	b.sees("No person matches “nobody”.")
 	b.click("Add")
-	b.sees("There is no user")
-	b.fill("Username or email", "ulf")
+	b.sees("There is no person “nobody” chosen")
+	b.pick("People", "ul", "ulf")
+	b.clean("choosing people")
 	b.click("Add")
-	b.sees("Ulf")
+	b.js("ulf is in the group", `return !document.querySelector('dialog[open]') && [...document.querySelectorAll('main td a')].some(x => x.textContent === 'ulf');`)
 	b.clean("group")
 
 	// An application, its policies from the first draft to the published version.
@@ -273,7 +307,7 @@ func TestConsole(t *testing.T) {
 	b.click("Create")
 	b.sees("The client secret")
 	b.click("Close")
-	b.sees("Proves itself with", "client_secret_basic")
+	b.sees("Proves itself with", "a secret", "Sign people in")
 	b.clean("client")
 	b.open("apps/docs/policies")
 	b.click("Write the first version")
@@ -294,18 +328,24 @@ func TestConsole(t *testing.T) {
 	// Give access and ask why.
 	b.open("apps/docs/relations")
 	b.click("New relationship")
-	b.fill("Type of object", "docs.document")
-	b.fill("Its ID", "7")
+	b.fill("About", "docs.document")
+	b.pick("Which document", "7", "Use “7”")
 	b.fill("Relation", "viewer")
-	b.fill("or members of a group", "Writers")
+	b.fill("Who or what", "group#member")
+	b.pick("The members of a group", "Writ", "Writers")
 	b.click("Add")
-	b.sees("docs.document:7#viewer@group:")
+	b.sees("Members of Writers are viewer of Document 7")
+	b.clean("relationships")
+	ask := func(action string) {
+		b.pick("Who", "ulf", "ulf")
+		b.fill("Kind of thing", "docs.document")
+		b.pick("Which one", "7", "Document 7")
+		b.fill("Wants to", action)
+		b.click("Ask")
+	}
 	b.open("explorer")
-	b.fill("Who", "ulf")
-	b.fill("ID of the object", "7")
-	b.fill("Wants to", "read")
-	b.click("Ask")
-	b.sees("deny", "the principal is invited")
+	ask("read")
+	b.sees("No", "the principal is invited")
 	b.open("users")
 	b.click("ulf")
 	b.click("Suspend")
@@ -313,25 +353,26 @@ func TestConsole(t *testing.T) {
 	b.click("Activate")
 	b.sees("The account is active")
 	b.open("explorer")
-	b.fill("Who", "ulf")
-	b.fill("ID of the object", "7")
-	b.fill("Wants to", "read")
-	b.click("Ask")
-	b.sees("allow", "this allows it")
+	ask("read")
+	b.sees("Yes", "this allows it", "through a group")
 	b.clean("explorer")
 	b.fill("Wants to", "write")
 	b.click("Ask")
-	b.sees("deny", "Relations that would allow it")
+	b.sees("No", "Nothing allows it", "It would be allowed to whoever is")
 	b.open("explorer/who")
-	b.fill("ID of the object", "7")
+	b.pick("Which one", "7", "Document 7")
 	b.fill("Wants to", "read")
 	b.click("Ask")
 	b.js("find ulf", `return [...document.querySelectorAll('main td a')].some(x => x.textContent === 'ulf');`)
 	b.open("explorer/what")
-	b.fill("Who", "ulf")
+	b.pick("Who", "ulf", "ulf")
 	b.fill("Wants to", "read")
 	b.click("Ask")
-	b.js("find 7", `return [...document.querySelectorAll('main td code')].some(x => x.textContent === '7');`)
+	b.js("find 7", `return [...document.querySelectorAll('main td a')].some(x => x.textContent === 'Document 7');`)
+	b.open("explorer/person")
+	b.pick("Whose access?", "ulf", "ulf")
+	b.sees("Through groups", "Writers", "Document 7")
+	b.clean("all that somebody has")
 	b.open("explorer/graph/docs.document/7")
 	b.sees("Who reaches it")
 	b.js("a drawing", `return document.querySelectorAll('svg.graph rect').length >= 3;`)
@@ -346,11 +387,11 @@ func TestConsole(t *testing.T) {
 	b.open("organization")
 	b.js("the time zone was kept", `return [...document.querySelectorAll('input')].some(e => e.value === 'Europe/Berlin');`)
 	b.open("assignments")
-	b.click("Assign to a group")
-	b.fill("Name of the group", "Writers")
-	b.fill("Role", "auditor")
-	b.click("Assign")
-	b.sees("Writers", "auditor")
+	b.click("Give a role")
+	b.pick("To whom", "Writers", "Writers")
+	b.pick("Role", "audit", "Auditor")
+	b.click("Give it")
+	b.sees("Members of Writers", "Auditor", "It holds from now on")
 	b.clean("assignments")
 	b.open("reviews")
 	b.click("Start a review")
@@ -358,7 +399,8 @@ func TestConsole(t *testing.T) {
 	b.sees("entries are open")
 	b.clean("review")
 	b.open("audit/role.")
-	b.sees("role.assigned")
+	b.sees("A role was given")
+	b.clean("audit log of roles")
 	b.click("Verify")
 	b.sees("The log is whole")
 	b.click("Close")
@@ -370,6 +412,11 @@ func TestConsole(t *testing.T) {
 	b.js("the menu opens", `return document.querySelector('#nav').checkVisibility();`)
 	b.js("nothing sticks out", `return document.documentElement.scrollWidth <= innerWidth;`)
 	b.clean("narrow screen")
+	for _, page := range []string{"overview", "connections/new", "connections/new/google", "webhooks/new", "roles", "roles/new", "assignments", "explorer", "explorer/whatif", "audit", "authentication", "apps/docs"} {
+		b.open(page)
+		b.js("nothing sticks out of "+page, `const e = document.querySelector('main h1'); return !!e && document.documentElement.scrollWidth <= innerWidth;`)
+		b.clean("narrow " + page)
+	}
 
 	b.click("Sign out")
 	b.sees("Sign out?")
@@ -423,7 +470,7 @@ func TestConsoleTrouble(t *testing.T) {
 	b.sees("The database is resting")
 	b.fails("", 0)
 	b.click("Try again")
-	b.sees("Separation of duties", "auditor")
+	b.sees("Roles that do not go together", "Auditor")
 
 	// What is wrong in a dialog is said there, and what was typed stays.
 	b.open("users")
@@ -461,19 +508,28 @@ func TestConsoleTrouble(t *testing.T) {
 	// Roles can be created, given for a while, and simulated away.
 	b.open("roles")
 	b.click("New role")
-	b.fill("Name", "greeter")
-	b.click("Save")
-	b.sees("between 1 and 1000 permissions")
-	b.forget()
-	b.fill("Over your applications’ objects", "docs.document:greet")
-	b.click("Save")
-	b.sees("greeter")
+	b.fill("Name", "Greeter")
+	b.click("Next")
+	b.sees("What is the role about?")
+	b.js("groups", `const e = [...document.querySelectorAll('fieldset[name=areas] input')].find(e => e.value === 'group'); if (e && !e.checked) e.click(); return !!e;`)
+	b.click("Next")
+	b.sees("Give as little as the work needs")
+	b.click("Next")
+	b.sees("A role needs at least one permission")
+	b.clean("a step with a problem")
+	b.js("a permission", `const e = [...document.querySelectorAll('.choices label')].find(e => e.textContent.trim().startsWith('Manage a group')); const box = e?.querySelector('input'); if (box && !box.checked) box.click(); return !!box;`)
+	b.click("Next")
+	b.click("Next")
+	b.sees("It permits")
+	b.click("Create the role")
+	b.sees("The role is made", "What it permits", "Nobody has it")
+	b.clean("role")
 	b.open("assignments")
-	b.click("Assign to a person")
-	b.fill("Username or email", "ada")
-	b.fill("Role", "greeter")
-	b.click("Assign")
-	b.sees("ada", "greeter")
+	b.click("Give a role")
+	b.pick("To whom", "ada", "ada")
+	b.pick("Role", "greet", "Greeter")
+	b.click("Give it")
+	b.sees("ada", "Greeter")
 
 	// An application with the policies one starts from.
 	b.open("apps")
@@ -503,27 +559,23 @@ func TestConsoleTrouble(t *testing.T) {
 	// The second version is compared with the first and tried before it answers.
 	b.open("apps/docs/relations")
 	b.click("New relationship")
-	b.fill("Type of object", "docs.document")
-	b.fill("Its ID", "7")
+	b.fill("About", "docs.document")
+	b.pick("Which document", "7", "Use “7”")
 	b.fill("Relation", "viewer")
-	b.fill("Person", "ada")
+	b.pick("A person", "ada", "ada")
 	b.click("Add")
-	b.sees("docs.document:7#viewer@user:")
-	tuple, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`[...document.querySelectorAll('main td code')].map(x => x.textContent).find(x => x.includes('#viewer@user:'))`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	b.sees("ada is viewer of Document 7")
 	b.open("apps/docs/policies/new")
 	b.js("forbid everything", typing+`const e = document.querySelector('.editor textarea'); write(e, e.value + '\n@id("closed") forbid (principal, action, resource);'); return true;`)
 	b.sees("cannot be submitted yet", "fail") // the scenario of the owner no longer passes
 	b.click("Save the draft")
 	b.sees("Version 2 draft")
 	b.click("Try a question")
-	b.fill("Who", "ada")
-	b.fill("ID of the object", "7")
+	b.pick("Who", "ada", "ada")
+	b.pick("Which one", "7", "Document 7")
 	b.fill("Wants to", "read")
 	b.click("Ask both")
-	b.sees("The answer changes from allow to deny")
+	b.sees("The answer changes from “Yes” to “No”.")
 	b.js("the notices are gone", `return !document.querySelector('#toast p');`) // they may cover a button for five seconds
 	b.clean("a version tried")
 	b.js("the focus is not under the bar", `const e = [...document.querySelectorAll('button')].find(x => x.textContent === 'Try a question');
@@ -536,19 +588,29 @@ func TestConsoleTrouble(t *testing.T) {
 
 	// What if a relationship went away.
 	b.open("explorer/whatif")
-	b.fill("Without these relationships", tuple)
-	b.fill("Who (optional)", "ada")
-	b.fill("ID of the object", "7")
+	b.pick("Who (optional)", "ada", "ada")
+	b.fill("Kind of thing", "docs.document")
+	b.pick("Which one", "7", "Document 7")
 	b.fill("Wants to", "read")
 	b.click("Compare")
-	b.sees("The answer changes from allow to deny", "Who loses it")
+	b.sees("Say what would be different")
+	b.fill("ada is viewer of Document 7", "on")
+	b.click("Compare")
+	b.sees("Only supposed", "The answer changes from “Yes” to “No”.", "Who loses it")
 	b.clean("what if")
+	b.click("Give a relationship or role")
+	b.fill("About", "docs.document")
+	b.pick("Which document", "7", "Document 7")
+	b.fill("Relation", "owner")
+	b.pick("A person", "ada", "ada")
+	b.click("Compare")
+	b.sees("The answer stays the same")
 	b.open("explorer/check")
-	b.fill("Who", "ada")
-	b.fill("ID of the object", "7")
+	b.pick("Who", "ada", "ada")
+	b.pick("Which one", "7", "Document 7")
 	b.fill("Wants to", "read")
 	b.click("Ask")
-	b.sees("allow", "this allows it", "direct") // nothing has changed
+	b.sees("Yes", "this allows it", "direct") // nothing has changed
 
 	// A token is looked into, never kept.
 	b.open("developers/tokens")
@@ -588,4 +650,152 @@ func TestConsoleTrouble(t *testing.T) {
 	b.js("not in the console", `return location.pathname === '/t/acme/account/';`)
 	b.sees("There is no such page")
 	b.clean("without rights")
+}
+
+// Providers, webhooks and roles are set up by choosing and never by writing JSON; each of them is tried against
+// something that really answers.
+func TestConsoleWizards(t *testing.T) {
+	i := install(t)
+	b := i.screen()
+	invitations := slices.DeleteFunc(links.FindAllString(i.must("setup", "--owner", "olga", "--tenant", "acme", "--name", "Acme"), -1), func(s string) bool { return !strings.Contains(s, "token=") })
+	b.join(invitations[1])
+	b.sees("Needs attention")
+
+	// A provider: the other tenant of this server speaks OpenID Connect too.
+	b.open("connections")
+	b.click("Add a provider")
+	b.sees("Not tried with the real service", "Facebook has no complete OpenID Connect service")
+	b.js("what cannot be connected cannot be chosen", `return ![...document.querySelectorAll('.offers a')].some(a => a.textContent.includes('Facebook'));`)
+	b.js("choose the general one", `const e = [...document.querySelectorAll('.offers a')].find(e => e.textContent.includes('Another provider')); e?.click(); return !!e;`)
+	b.sees("Redirect address", "/t/acme/login/callback/oidc", "Register a confidential web application")
+	b.fill("Name on the button", "Partner")
+	b.fill("Short name", "partner")
+	b.sees("/t/acme/login/callback/partner")
+	b.click("Next")
+	b.fill("Issuer address", "http://"+i.host+"/t/nowhere")
+	b.fill("Client ID", "acme-at-partner")
+	b.fill("Client secret", "not-for-the-screen")
+	b.click("Next")
+	b.sees("Whom you let in through it")
+	b.click("Next")
+	b.sees("Nothing is saved yet")
+	b.click("Check the connection")
+	b.sees("Find the provider", "Does not work", "People could not sign in like this")
+	b.clean("provider that does not answer")
+	b.click("Back")
+	b.click("Back")
+	b.fill("Issuer address", "http://"+i.host+"/t/system")
+	b.click("Next")
+	b.fill("Only people who already have an account here", "on")
+	b.click("Next")
+	b.click("Check the connection")
+	b.sees("Read its keys", "Works.")
+	b.click("Connect it")
+	b.sees("The provider is connected", "given, and never shown", "only with an account here")
+	b.js("the secret is nowhere", `return !document.documentElement.innerHTML.includes('not-for-the-screen');`)
+	b.clean("provider")
+	b.click("Switch off")
+	b.click("Switch off")
+	b.sees("Partner is switched off")
+	b.click("Edit")
+	b.fill("Name on the button", "Partner Ltd")
+	b.click("Save the changes")
+	b.sees("The provider is changed", "Partner Ltd")
+	b.click("New secret")
+	b.fill("Client secret", "another-one")
+	b.click("Replace it")
+	b.sees("The new one is used from now on", "An identity provider was changed")
+	b.forget() // the address where nobody answered
+
+	// A webhook with a receiver, which refuses at first.
+	var mu sync.Mutex
+	got, status := []string{}, 500
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, r.Header.Get("Webhook-Signature")+" "+string(body))
+		w.WriteHeader(status)
+	}))
+	defer receiver.Close()
+	b.open("webhooks")
+	b.click("New webhook")
+	b.fill("Address", receiver.URL)
+	b.click("Next")
+	b.click("Next")
+	b.sees("Choose at least one event")
+	b.js("search events", typing+`write(document.querySelector('input[aria-label="Search events"]'), 'role was'); return true;`)
+	b.sees("A role was given", "A role was taken away")
+	b.click("Choose the 4 shown")
+	b.sees("4 of")
+	b.js("not the deletion", `const e = [...document.querySelectorAll('.choices label')].find(e => e.textContent.trim().startsWith('A role was deleted')); e?.querySelector('input').click(); return !!e;`)
+	b.sees("3 of")
+	b.clean("choosing events")
+	b.click("Next")
+	b.sees("3 events", "A role was given")
+	b.click("Create the webhook")
+	b.sees("The signing secret", "whsec_")
+	b.click("Close")
+	b.sees("Told about", "It was not sent anything yet")
+	b.click("Send a test")
+	b.js("a failure is told", `if (document.body.innerText.includes('waiting after')) return true; [...document.querySelectorAll('button')].find(e => e.textContent === 'Look again' && !e.disabled)?.click(); return false;`)
+	b.clean("webhook that fails")
+	mu.Lock()
+	status = 204
+	mu.Unlock()
+	b.click("Send now")
+	b.js("delivered", `if ([...document.querySelectorAll('td .tag')].some(e => e.textContent === 'delivered')) return true; [...document.querySelectorAll('button')].find(e => e.textContent === 'Look again' && !e.disabled)?.click(); return false;`)
+	b.click("Given up")
+	b.sees("There are none like this")
+	b.click("New secret")
+	b.click("Make a new one")
+	b.sees("The new signing secret")
+	b.click("Close")
+	mu.Lock()
+	if len(got) < 2 || !strings.HasPrefix(got[0], "v1,") || !strings.Contains(got[0], `"webhook.test"`) {
+		t.Errorf("the receiver got %q", got)
+	}
+	mu.Unlock()
+
+	// A field that chooses is used with the keyboard alone, and says what is going on.
+	b.open("users")
+	b.click("New user")
+	b.fill("Username", "ada")
+	b.click("Create")
+	b.click("Close")
+	b.sees("Remove passkeys and second factors")
+	b.open("assignments")
+	b.click("Give a role")
+	b.js("in the field", `const e = document.querySelector('dialog [role=combobox]'); e?.focus(); return document.activeElement === e && e.getAttribute('aria-expanded') === 'false';`)
+	b.do(chromedp.KeyEvent("ad"))
+	b.js("the first match is marked", `const e = document.activeElement, o = document.getElementById(e.getAttribute('aria-activedescendant')); return e.getAttribute('aria-expanded') === 'true' && o?.getAttribute('aria-selected') === 'true' && o.textContent.startsWith('ada');`)
+	// As a keyboard sends it: what the page does with the key keeps the character away from the form.
+	b.do(chromedp.KeyEvent("\r", func(p *input.DispatchKeyEventParams) {
+		if p.Type == input.DispatchKeyEventTypeKeyDown {
+			p.Type = input.DispatchKeyEventTypeRawKeyDown
+		}
+	}))
+	b.js("chosen, and the dialog is still there", `return document.querySelector('dialog[open] .chosen')?.textContent === 'ada' && document.activeElement.getAttribute('aria-expanded') === 'false';`)
+	b.do(chromedp.KeyEvent("\b"))
+	b.js("taken back", `return !document.querySelector('dialog[open] .chosen');`)
+	b.click("Cancel")
+
+	// Whoever develops can have the IDs.
+	b.open("developers/identifiers")
+	b.fill("Show identifiers and technical details", "on")
+	b.sees("Technical view ×")
+	b.open("users")
+	b.js("IDs stand beside the names", `return /[0-9a-f]{8}-[0-9a-f]{4}-/.test(document.querySelector('main table').innerText);`)
+	id, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`document.querySelector('main table code.id').innerText`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.open("developers/identifiers")
+	b.fill("ID", id)
+	b.click("Look")
+	b.sees("Person ")
+	b.js("found", `return !!document.querySelector('main li a[href^="#users/"]');`)
+	b.click("Technical view ×")
+	b.open("users")
+	b.clean("users without IDs again")
 }

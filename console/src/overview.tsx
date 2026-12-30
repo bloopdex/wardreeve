@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { api, can, canAll, get, issuer, me, refresh, useData, words } from './lib';
 import type { AuditPage, AuditRow, Overview as Data, Status as Running } from './types';
 import { eventCols } from './account';
+import { ID, Named } from './names';
 import { Days } from './charts';
 import { Icon } from './icons';
 import { Ago, Button, sureThen, Copyable, Facts, Head, Link, Out, Panel, State, Table, Tag, Tile, Wait, When, bytes, docs, number } from './ui';
@@ -47,7 +48,7 @@ export function Overview() {
         {began.length > 0 && <><h3>How sessions of the last 30 days began</h3><ul className="shares">{began.map(m => <li key={m.name}><span>{methods[m.name]}</span><meter min={0} max={most} value={m.count} aria-label={methods[m.name]} /><span className="n">{number.format(m.count)}</span></li>)}</ul></>}</Panel>}
       {o.decisions && <Panel title="Decisions" note={'The last 14 days, in UTC, from the log.' + (o.logs_permits ? '' : ' Only refusals are kept; permits can be logged too under Organization.')}><Days name="Decisions" rows={o.decisions} none={o.logs_permits ? 'No application has asked during the last 14 days.' : 'Nothing was refused during the last 14 days.'} series={[...(o.logs_permits ? [{ name: 'Allowed', color: 'a' as const, of: (r: { allow: number }) => r.allow }] : []), { name: 'Refused', color: 'b', of: (r: { deny: number }) => r.deny }, { name: 'Could not tell', color: 'c', of: (r: { indeterminate: number }) => r.indeterminate }] as any} /></Panel>}
     </div>
-    {events && <Panel title="Latest events" actions={<Link to={['audit']}>The whole audit log</Link>}><Table name="Latest events" rows={events.items as AuditRow[]} none="Nothing has happened." cols={eventCols(events.names)} /></Panel>}
+    {events && <Panel title="Latest events" actions={<Link to={['audit']}>The whole audit log</Link>}><Table name="Latest events" rows={events.items as AuditRow[]} none="Nothing has happened." cols={eventCols} /></Panel>}
   </>;
 }
 
@@ -76,8 +77,8 @@ export function Status() {
       <Facts list={[['People', r.suspended + ' are suspended. Those dismissed since can sign in: suspend them again.'], ['Role assignments', number.format(r.roles) + ', as they were then'], ['Clients with a secret', number.format(r.secrets) + '. Replace those secrets that were replaced since.'],
         ['API tokens', r.tokens + (r.voided ? ' were ended: make new ones' : ' still work')], ['Recovery codes', r.voided ? 'of ' + many(r.codes, 'person was', 'people were') + ' ended: they can make new ones' : 'of ' + many(r.codes, 'person', 'people') + ' still work'], ['Invited people', r.invited + ' need a new link']]} />
       {canAll('tenant:settings.write') && <Button onClick={() => sureThen('Everything is in order?', 'The notice disappears. The audit log keeps who confirmed it.', 'Yes, it was gone through', () => api('DELETE', 'status/restored'))}>It was gone through</Button>}</Panel>}
-    <Panel title="Agents" note={<>Each decides beside an application from a signed copy of the policies and relationships. The server is at revision <code>{s.revision}</code>. <Out href={docs + 'deployment/agent.md'}>What an agent can and cannot promise</Out></>}>
-      <Table name="Agents" rows={s.agents} none="No agent has fetched a copy during the last day." cols={[['Application', a => a.application], ['Instance', a => <code>{a.instance || a.client_id}</code>], ['Version', a => a.version], ['Heard from', a => <Ago at={a.seen_at} />], ['Running since', a => <When at={a.started_at} />], ['Its copy', a => <><State of={a.state} /> <code>{a.revision}</code></>]]} /></Panel>
+    <Panel title="Agents" note={<>Each decides beside an application from a signed copy of the policies and relationships. <Out href={docs + 'deployment/agent.md'}>What an agent can and cannot promise</Out></>}>
+      <Table name="Agents" rows={s.agents} none="No agent has fetched a copy during the last day." cols={[['Application', a => a.application], ['Instance', a => a.instance || <Named of={{ type: 'client', id: a.client_id }} />], ['Version', a => a.version], ['Heard from', a => <Ago at={a.seen_at} />], ['Running since', a => <When at={a.started_at} />], ['Its copy', a => <><State of={a.state} /><ID of={a.revision} /></>]]} /></Panel>
     {f && <>
       <div className="split">
         <Panel title="Database"><Facts list={[['PostgreSQL', f.postgresql], ['Schema version', String(f.schema)], ['Size', bytes(f.database_bytes)], ['Connections', f.connections.busy + ' busy, ' + f.connections.open + ' open, ' + f.connections.max + ' at most'], ['Tenants', String(f.tenants)], ['Built with', f.go], ['Decisions not logged under load', String(f.decisions_dropped)]]} /></Panel>

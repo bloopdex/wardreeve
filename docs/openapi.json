@@ -2753,6 +2753,32 @@
     ],
     "type": "object"
    },
+   "OwnObject": {
+    "properties": {
+     "actions": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "id",
+     "name",
+     "actions"
+    ],
+    "type": "object"
+   },
    "Passkey": {
     "properties": {
      "created_at": {
@@ -2926,6 +2952,27 @@
     },
     "required": [
      "items"
+    ],
+    "type": "object"
+   },
+   "Places": {
+    "properties": {
+     "objects": {
+      "items": {
+       "$ref": "#/components/schemas/OwnObject"
+      },
+      "type": "array"
+     },
+     "roles": {
+      "items": {
+       "$ref": "#/components/schemas/Object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "roles",
+     "objects"
     ],
     "type": "object"
    },
@@ -3836,6 +3883,9 @@
      "target": {
       "type": "string"
      },
+     "title": {
+      "type": "string"
+     },
      "type": {
       "type": "string"
      }
@@ -3844,6 +3894,7 @@
      "id",
      "at",
      "type",
+     "title",
      "actor",
      "target",
      "outcome",
@@ -11892,6 +11943,57 @@
      }
     ],
     "summary": "Set a new password and end all other sessions",
+    "tags": [
+     "me"
+    ]
+   }
+  },
+  "/api/v1/me/places": {
+   "get": {
+    "operationId": "get_me_places",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Places"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "account"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Where you can ask for a role, and the objects of applications that you can let others act on, by name",
     "tags": [
      "me"
     ]

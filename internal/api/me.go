@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
@@ -358,6 +359,11 @@ func (s *Server) me() []Route {
 			return none{}, c.OAuth.Authz.RevokeDelegation(c, c.Tx, in.ID, c.Caller.User)
 		}, scope(oauth.ScopeAccount)),
 
+		route("GET", "/api/v1/me/places", "", "Where you can ask for a role, and the objects of applications that you can let others act on, by name", func(c *Call, in struct {
+			Q string `query:"q"` // part of the name of an object
+		}) (Places, error) {
+			return c.places(in.Q)
+		}, scope(oauth.ScopeAccount)),
 		route("GET", "/api/v1/me/roles", "", "Roles that can be requested", func(c *Call, _ none) (Page[authz.Role], error) {
 			rs, err := authz.Roles(c, c.Tx)
 			return all(slices.DeleteFunc(rs, func(r authz.Role) bool { return !r.Settings.Requestable && !r.Settings.Emergency }), err)
@@ -401,6 +407,88 @@ type NewDelegation struct {
 type MyDelegations struct {
 	Items []authz.Delegation `json:"items"`
 	Names map[string]string  `json:"names"`
+}
+
+// Places are what a person can choose from without a right to look around.
+type Places struct {
+	Roles   []Object    `json:"roles"`   // the organization, applications that are open to everybody or that they hold something in, and their groups
+	Objects []OwnObject `json:"objects"` // at most 50
+}
+
+// OwnObject is an object of an application on which somebody may do something.
+type OwnObject struct {
+	Type    string   `json:"type"` // application.type
+	ID      string   `json:"id"`
+	Name    string   `json:"name"` // empty: the application did not say
+	Actions []string `json:"actions"`
+}
+
+// around finds what a person is related to, directly or through groups, unless it is over.
+const around = `WITH RECURSIVE who AS (SELECT 'user' AS type, $2::text AS id
+	UNION SELECT t.object_type, t.object_id FROM who JOIN tuples t ON t.tenant_id = $1 AND t.subject_type = who.type AND t.subject_id = who.id AND t.object_type = 'group' AND t.relation = 'member' AND (t.expires_at IS NULL OR t.expires_at > now()))
+	, mine AS (SELECT DISTINCT t.object_type AS type, t.object_id AS id FROM who JOIN tuples t ON t.tenant_id = $1 AND t.subject_type = who.type AND t.subject_id = who.id AND t.relation NOT IN ('denied', 'parent') AND (t.expires_at IS NULL OR t.expires_at > now())) `
+
+func (c *Call) places(q string) (out Places, err error) {
+	t, me := c.Tx.Tenant, c.Caller.User.String()
+	if out.Roles, err = db.All[Object](c, c.Tx, around+`SELECT * FROM (SELECT 'tenant' AS type, id::text AS id, name FROM tenants WHERE id = $1
+		UNION ALL SELECT 'application', id::text, name FROM applications WHERE tenant_id = $1 AND (settings->>'require_assignment' IS DISTINCT FROM 'true' OR id::text IN (SELECT id FROM mine WHERE type = 'application'))
+		UNION ALL SELECT 'group', id::text, name FROM groups WHERE tenant_id = $1 AND id::text IN (SELECT id FROM mine WHERE type = 'group')) x ORDER BY type = 'tenant' DESC, type, name`, t, me); err != nil {
+		return out, err
+	}
+	out.Objects = []OwnObject{}
+	found, err := db.All[Object](c, c.Tx, around+`SELECT m.type, m.id, coalesce(o.name, '') AS name FROM mine m LEFT JOIN object_names o ON o.tenant_id = $1 AND o.object_type = m.type AND o.object_id = m.id
+		WHERE strpos(m.type, '.') > 0 AND ($3 = '' OR strpos(lower(o.name), lower($3)) > 0) ORDER BY o.name IS NULL, lower(o.name), m.type, m.id LIMIT 50`, t, me, q)
+	if err != nil {
+		return out, err
+	}
+	// What they may really do: a relationship can be blocked, and a policy can refuse.
+	actions, asked := map[string][]string{}, []authz.Request{}
+	for _, o := range found {
+		slug, typ, _ := strings.Cut(o.Type, ".")
+		if _, known := actions[o.Type]; !known {
+			m, err := c.model(slug)
+			if err != nil {
+				return out, err
+			}
+			actions[o.Type] = slices.Sorted(maps.Keys(m.Types[typ].Actions))
+		}
+		for _, a := range actions[o.Type] {
+			asked = append(asked, authz.Request{Principal: me, Action: a, Resource: authz.Resource{Ref: authz.Ref{Type: o.Type, ID: o.ID}}, Session: c.Caller.Auth})
+		}
+	}
+	may := map[authz.Ref][]string{}
+	for part := range slices.Chunk(asked, maxQuestions) {
+		answers, err := c.OAuth.Authz.CheckTx(c, c.Tx, part, authz.Options{})
+		if err != nil {
+			return out, err
+		}
+		for i, a := range answers {
+			if a.Allowed {
+				may[part[i].Resource.Ref] = append(may[part[i].Resource.Ref], part[i].Action)
+			}
+		}
+	}
+	for _, o := range found {
+		if as := may[authz.Ref{Type: o.Type, ID: o.ID}]; as != nil {
+			out.Objects = append(out.Objects, OwnObject{o.Type, o.ID, o.Name, as})
+		}
+	}
+	return out, nil
+}
+
+// model is the active one of an application; without one it is empty.
+func (c *Call) model(slug string) (m authz.Model, err error) {
+	app, err := findApp(c, c.Tx, slug)
+	if errors.Is(err, db.ErrNotFound) || err == nil && app.ActiveVersion == nil {
+		return m, nil
+	} else if err != nil {
+		return m, err
+	}
+	v, err := authz.GetVersion(c, c.Tx, app.ID, *app.ActiveVersion)
+	if err != nil {
+		return m, err
+	}
+	return authz.UnmarshalModel(v.Model)
 }
 
 // Home is where an application lives.

@@ -395,7 +395,7 @@ func TestOwnAccount(t *testing.T) {
 	// Passkey ceremonies belong to one person and work once.
 	opt := f.ok(sp, strong, "POST", "/api/v1/me/passkeys/options", nil)
 	f.no(sp, sp.ownerSID, "POST", "/api/v1/me/passkeys", m{"ceremony": opt.str("ceremony"), "name": "x", "response": m{}}, 400, "invalid")
-	if a := f.ok(sp, strong, "GET", "/api/v1/me/activity", nil); !strings.Contains(a.raw, "credential.password_set") {
+	if a := f.ok(sp, strong, "GET", "/api/v1/me/activity", nil); !strings.Contains(a.raw, "credential.password_set") || !strings.Contains(a.raw, "A password was set") {
 		t.Error(a.raw)
 	}
 	// The providers one can link: names, never the settings.

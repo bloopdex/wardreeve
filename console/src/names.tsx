@@ -1,0 +1,59 @@
+// How things are shown: by their name, and never by their ID. Whoever develops can have IDs shown beside them.
+import type { ReactNode } from 'react';
+import { at, can, canAll, hosted, isID, kindWord, me, nameless, plain, readable, technical, useName, words } from './lib';
+import type { Node, Ref } from './schema';
+
+/** Pages about one thing. The others have none. */
+const pages: Record<string, string> = { user: 'users', group: 'groups', application: 'apps', role: 'roles', connection: 'connections', webhook: 'webhooks', review: 'reviews' };
+/** Who may see names of a kind: only then is a missing name a sign that the thing is gone. */
+const sees: Record<string, string> = { user: 'tenant:users.read', group: 'tenant:groups.read', connection: 'tenant:connections.read', webhook: 'tenant:webhooks.write', review: 'tenant:access.read' };
+
+/** Something by its name, as a link to its page if it has one. */
+export function Named({ of: r, plain: bare }: { of: Ref | Node; /** Without a link. */ plain?: boolean }) {
+  const name = useName(r.type === 'tenant' ? null : r), relation = 'relation' in r && r.relation, page = pages[r.type];
+  const text = name ?? nameless(r, name === null && can(sees[r.type] ?? 'tenant:read'));
+  const to = bare || hosted || r.id === '*' || r.type === 'tenant' ? undefined : page ? name && at(page, r.id) : r.type.includes('.') && canAll('tenant:access.read') ? at('explorer', 'graph', r.type, r.id) : undefined;
+  const shown = <>{to ? <a href={to}>{text}</a> : name || r.id === '*' ? text : <span className="nameless">{text}</span>}<ID of={r.id} /></>;
+  return relation ? <>{relation === 'member' ? 'members of ' : relation === 'manager' ? 'managers of ' : plain(relation).toLowerCase() + ' of '}{shown}</> : shown;
+}
+/** The same with what kind of thing it is before its name: “Document Budget 2027”. */
+export function Thing({ of: r, plain: bare }: { of: Ref; plain?: boolean }) {
+  const name = useName(r.type === 'tenant' ? null : r); // without one, what stands instead says the kind already
+  return <>{name && <span className="kind">{plain(kindWord(r.type))} </span>}<Named of={r} plain={bare} /></>;
+}
+/** An ID, for developers who asked for them. */
+export function ID({ of }: { of?: string | null }) { return technical.use() && of && of !== '*' ? <> <code className="id">{of}</code></> : null; }
+
+/** What the log and explanations name as type:id, or by a word such as “system”. */
+export const refOf = (s: string): Ref | undefined => { const i = s.indexOf(':'); return i > 0 ? { type: s.slice(0, i), id: s.slice(i + 1) } : undefined; };
+export function Party({ of }: { of: string }) {
+  const r = refOf(of);
+  if (!r) return <>{{ system: 'Wardreeve', '': '–' }[of] ?? words(of)}</>;
+  if (r.type === 'user' && r.id === me().user.id) return <>You<ID of={r.id} /></>;
+  return <Named of={r} />;
+}
+/** Text of the server with names in place of the IDs in it. */
+export const Readable = ({ text }: { text: string }) => <>{readable(text).map((x, i) => typeof x === 'string' ? x : <Named key={i} of={x} />)}</>;
+
+/** A role as people see it: its title, or its name in words. */
+export function RoleName({ of, link }: { of: string; link?: boolean }) {
+  const name = useName({ type: 'role', id: of }), text = name && name !== of ? name : plain(of);
+  return link && !hosted ? <a href={at('roles', of)}>{text}</a> : <>{text}</>;
+}
+
+/** Values of any shape, readable: names for IDs, words for keys. */
+export function Values({ of }: { of: Record<string, unknown> }) {
+  const list = Object.entries(of).filter(([, v]) => v !== '' && v !== null && v !== undefined && !(Array.isArray(v) && !v.length));
+  return <dl className="values">{list.map(([k, v]) => <div key={k}><dt>{plain(k)}</dt><dd><Value of={v} name={k} /></dd></div>)}</dl>;
+}
+const kindsOfKeys: Record<string, string> = { to: 'user', user: 'user', client: 'client', role: 'role', group: 'group', session: 'session', connection: 'connection' };
+function Value({ of: v, name }: { of: unknown; name: string }): ReactNode {
+  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+  if (Array.isArray(v)) return <ul>{v.slice(0, 50).map((x, i) => <li key={i}><Value of={x} name={name.replace(/s$/, '')} /></li>)}{v.length > 50 && <li>and {v.length - 50} more</li>}</ul>;
+  if (v && typeof v === 'object') return <Values of={v as Record<string, unknown>} />;
+  const s = String(v);
+  if (/^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/.test(s)) return <time dateTime={s}>{new Date(s).toLocaleString()}</time>;
+  if (name === 'role') return <RoleName of={s} />;
+  if (isID(s) || kindsOfKeys[name] === 'client') { const type = kindsOfKeys[name]; return type ? <Named of={{ type, id: s }} /> : <><span className="nameless">not shown</span><ID of={s} /></>; }
+  return <Readable text={s} />;
+}

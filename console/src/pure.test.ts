@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ceiling, chain, change, kinds, lines, readTuple, suggest, tuple } from './pure.ts';
+import { brings, ceiling, chain, change, grants, kinds, kindWord, lines, nameless, obligation, partsOf, plain, readable, readTuple, settingsOf, slug, suggest, tuple } from './pure.ts';
 
 test('a merge patch turns the old into the new', () => {
   const old = { a: 1, b: { c: 1, d: [1] }, e: 'x' }, now = { a: 1, b: { d: [2] }, f: null };
@@ -27,6 +27,25 @@ test('lines that stay, go and come', () => {
   assert.deepEqual(lines('', ''), [[' ', '']]);
 });
 
+test('nothing is called by an ID that nobody can read', () => {
+  const id = '0198c0de-0000-7000-8000-00000000ab12';
+  assert.equal(plain('read_all'), 'Read all');
+  assert.equal(kindWord('docs.meeting_note'), 'meeting note');
+  assert.equal(nameless({ type: 'docs.document', id }), 'Unnamed document …ab12');
+  assert.equal(nameless({ type: 'docs.document', id: 'budget-2027' }), 'Document budget-2027');
+  assert.equal(nameless({ type: 'docs.document', id: '*' }), 'every document');
+  assert.equal(nameless({ type: 'user', id: '*' }), 'everybody who is signed in');
+  assert.equal(nameless({ type: 'user', id }, true), 'a deleted person');
+  assert.equal(nameless({ type: 'session', id }, true), 'a session');
+  assert.equal(nameless({ type: 'request', id }), 'an access request');
+  assert.deepEqual(readable('admin on tenant:' + id + ' was not used. See docs.document:a/b, or https://x.example:80/y.'), ['admin on ', { type: 'tenant', id }, ' was not used. See ', { type: 'docs.document', id: 'a/b' }, ', or https://x.example:80/y.']);
+});
+
+test('a permission with a star gives the others', () => {
+  for (const [have, want, is] of [['tenant:*', 'tenant:read', true], ['docs.*:read', 'docs.document:read', true], ['docs.*:read', 'docs.document:write', false], ['*:*', 'docs.document:write', true], ['docs.*:*', 'documents.x:read', false], ['tenant:read', 'tenant:*', false], ['application:read', 'application:read', true]] as const) assert.equal(grants(have, want), is, have + ' ' + want);
+  assert.equal(slug('Éditeurs & Co. 2'), 'editeurs-co-2');
+});
+
 test('axes end at a round number', () => { assert.deepEqual([0, 3, 5, 11, 41, 100, 101].map(ceiling), [4, 4, 6, 20, 60, 100, 200]); });
 
 test('suggestions fit the place', () => {
@@ -45,4 +64,26 @@ test('suggestions fit the place', () => {
   assert.deepEqual(at('permit'), []);
   assert.deepEqual(at('// per'), []);
   assert.deepEqual(at('@message("per'), []);
+});
+
+test('conditions of an answer are said in words', () => {
+  assert.equal(obligation({ kind: 'reauthenticate', args: ['300'] }), 'a sign-in within the last 5 minutes');
+  assert.equal(obligation({ kind: 'rate', args: ['100/60'] }), 'at most 100 times in 1 minute');
+  assert.equal(obligation({ kind: 'mask_fields', args: ['iban', 'tax_id'] }), 'hiding the fields iban, tax id');
+  assert.equal(obligation({ kind: 'x_watermark' }), 'watermark');
+});
+
+test('the form of a provider and its settings say the same', () => {
+  const field = (key: string, goes: string, pattern = '') => ({ key, goes, pattern, label: '', help: '', placeholder: '', type: 'text', required: true, advanced: false });
+  const offer: any = { key: 'okta', kind: 'oidc', issuer: 'https://{server}', scopes: ['openid'], fields: [field('server', 'issuer', '[a-z.]+'), field('client_id', 'settings'), field('secret', 'secret')] };
+  const s = settingsOf(offer, { 'f.server': 'https://a.okta.com/', 'f.client_id': 'x', 'f.secret': 'hidden', domains: [], groups: {}, mfa: '' }, { hidden: true, domains: ['old.example'] });
+  assert.deepEqual(s, { provider: 'okta', issuer: 'https://a.okta.com', client_id: 'x', scopes: ['openid'] }); // no secret among them, and what was emptied is gone
+  assert.deepEqual(partsOf(offer, 'https://a.okta.com'), { server: 'a.okta.com' });
+  assert.equal(partsOf(offer, 'https://a.okta.com/oauth2/default'), undefined); // another address than the form can make
+  const ldap: any = { key: 'ldap', kind: 'ldap', issuer: '', scopes: [], ldap: { filter: '(uid={login})', id: 'entryUUID' }, fields: [field('url', 'ldap'), field('filter', 'ldap')] };
+  assert.deepEqual(settingsOf(ldap, { 'f.url': 'ldaps://x', 'f.filter': '' }).ldap, { id: 'entryUUID', url: 'ldaps://x' });
+});
+
+test('an event is chosen by its type or how it begins', () => {
+  assert.ok(brings('*', 'user.created') && brings('user.', 'user.created') && brings('user.created', 'user.created') && !brings('role.', 'user.created'));
 });
