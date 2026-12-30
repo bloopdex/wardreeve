@@ -190,7 +190,9 @@ func printed(x any, err error) error {
 
 // kinds of clients, as the console offers them.
 var clientKinds = map[string]obj{
-	"web":     {"token_endpoint_auth_method": "client_secret_basic", "grant_types": []string{"authorization_code", "refresh_token", "client_credentials"}, "scopes": []string{"openid", "profile", "email", "offline_access", "authz.check", "authz.write"}},
+	"web": {"token_endpoint_auth_method": "client_secret_basic", "grant_types": []string{"authorization_code", "refresh_token", "client_credentials"}, "scopes": []string{"openid", "profile", "email", "offline_access", "authz.check", "authz.write"}},
+	// With sign-in and account pages of its own.
+	"own":     {"token_endpoint_auth_method": "client_secret_basic", "grant_types": []string{"authorization_code", "refresh_token", "client_credentials"}, "scopes": []string{"openid", "profile", "email", "offline_access", "account", "account.manage", "login", "authz.check", "authz.write"}, "trusted": true},
 	"spa":     {"token_endpoint_auth_method": "none", "grant_types": []string{"authorization_code", "refresh_token"}, "scopes": []string{"openid", "profile", "email", "offline_access"}},
 	"device":  {"token_endpoint_auth_method": "none", "grant_types": []string{"urn:ietf:params:oauth:grant-type:device_code", "refresh_token"}, "scopes": []string{"openid", "profile", "offline_access"}},
 	"service": {"token_endpoint_auth_method": "client_secret_basic", "grant_types": []string{"client_credentials"}, "scopes": []string{"authz.check", "authz.write"}},
@@ -219,6 +221,15 @@ func clients(ctx context.Context, args []string) error {
 	case "create":
 		in := maps.Clone(clientKinds[kind])
 		in["client_name"], in["redirect_uris"] = a[2], back
+		if kind == "own" { // its pages are where people come back to, unless its settings say otherwise
+			var origins []string
+			for _, b := range back {
+				if u, err := url.Parse(b); err == nil && u.Host != "" && !slices.Contains(origins, u.Scheme+"://"+u.Host) {
+					origins = append(origins, u.Scheme+"://"+u.Host)
+				}
+			}
+			in["login_origins"] = origins
+		}
 		x, err := r.call(ctx, http.MethodPost, path, in)
 		if err != nil || !env {
 			return printed(x, err)

@@ -181,7 +181,7 @@ func TestOldPasswordsEnd(t *testing.T) {
 	f := setup(t, nil)
 	u := f.user("ana", goodPassword)
 	f.ok(f.Recover(f.ctx, f.t, f.site, "ana", ""))
-	flow, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), "")
+	flow, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
 	f.ok(err)
 	if _, _, err := f.EnrollPasskeyFinish(f.ctx, f.t, flow, f.site, "", []byte(`{}`)); err != ErrWrong {
 		t.Error("a passkey nobody asked for:", err)
@@ -227,7 +227,7 @@ func TestAddressesAreProven(t *testing.T) {
 			if u, err = directory.GetUser(f.ctx, tx, u.ID); err != nil {
 				return err
 			}
-			return f.VerifyEmail(f.ctx, tx, f.site, u)
+			return f.VerifyEmail(f.ctx, tx, f.site, u, "")
 		})
 	}
 	if verify() == nil {
@@ -242,7 +242,7 @@ func TestAddressesAreProven(t *testing.T) {
 	f.ok(verify())
 	link := f.lastLink()
 	move(&two)
-	if _, _, err := f.OpenLink(f.ctx, f.t, link, ""); err == nil {
+	if _, _, err := f.OpenLink(f.ctx, f.t, link, Flow{}); err == nil {
 		t.Error("the link for one address proved another")
 	}
 	before := len(f.inbox())

@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -32,7 +34,20 @@ type Cases struct {
 	Verify    []Token `json:"verify"`     // access tokens; every refusal says that the token is not valid, except Unavailable
 	SignedOut []Token `json:"signed_out"` // back-channel logout tokens
 	Finish    []Login `json:"finish"`
+	Own       []Own   `json:"own"`
 	Calls     []Call  `json:"calls"`
+}
+
+// Own is a sign-in on the application's own pages, with the browser at 198.51.100.7, "Test Browser":
+// begin (strong or not), answer the step identify with the username ulf and the password, and read the
+// person's account with their token.
+type Own struct {
+	Name     string `json:"name"`
+	Issuer   string `json:"issuer"`
+	Strong   bool   `json:"strong"`
+	Password string `json:"password"`
+	OK       bool   `json:"ok"`
+	Code     string `json:"code"` // of the server's refusal, if it is one
 }
 
 type Token struct {
@@ -66,7 +81,7 @@ type Call struct {
 	Name     string `json:"name"`
 	Issuer   string `json:"issuer"`
 	Agent    string `json:"agent"`
-	Do       string `json:"do"` // "check": two questions; "post": POST /api/v1/things; "delete": DELETE /api/v1/things/1
+	Do       string `json:"do"` // "check": two questions; "post": POST /api/v1/things; "delete": DELETE /api/v1/things/1; "name": document 1 of docs is called Budget
 	OK       bool   `json:"ok"`
 	Status   int    `json:"status"` // of the error, if the server answered
 	Code     string `json:"code"`
@@ -243,6 +258,21 @@ func New(base string) *Server {
 	login("another person's information", false, nil, func(_ *Login, _ url.Values, g *grant) { g.userinfo = `{"sub":"x"}` })
 	login("no information", false, nil, func(_ *Login, _ url.Values, g *grant) { g.userinfo = "" })
 
+	// ------------------------------------------------------------ sign-in on own pages
+	type attempt struct{ challenge, nonce string }
+	attempts := map[string]attempt{} // by issuer number
+	changes := map[string]m{}        // what is different in the ID token
+	own := func(name string, ok, strong bool, claims m, password, code string) {
+		s.Cases.Own = append(s.Cases.Own, Own{Name: name, Issuer: issuer("own"), OK: ok, Strong: strong, Password: password, Code: code})
+		changes[fmt.Sprint(n)] = claims
+	}
+	own("good", true, false, nil, "right", "")
+	own("two factors", true, true, m{"acr": "aal2"}, "right", "")
+	own("one factor instead of two", false, true, nil, "right", "")
+	own("another sign-in's nonce", false, false, m{"nonce": "x"}, "right", "")
+	own("somebody else's information", false, false, m{"sub": "01890000-0000-7000-8000-000000000009"}, "right", "")
+	own("a wrong password", false, false, nil, "wrong", "wrong")
+
 	// ------------------------------------------------------------ calls
 	call := func(name, kind, do string, c Call) {
 		c.Name, c.Do = name, do
@@ -263,6 +293,7 @@ func New(base string) *Server {
 	call("an answer that is none", "nonsense", "check", Call{Requests: 1})
 	call("a change is not repeated", "away", "post", Call{Status: 503, Code: "unavailable", Requests: 1})
 	call("a removal is repeated", "busy", "delete", Call{OK: true, Requests: 3})
+	call("the name of an object", "busy", "name", Call{OK: true, Requests: 3})
 	call("an agent", "agent", "check", Call{OK: true, Requests: 0, Events: 1})
 	call("an agent that is away", "agent-away", "check", Call{Status: 503, Code: "unavailable", Requests: 0, Events: 3})
 
@@ -304,6 +335,17 @@ func New(base string) *Server {
 			tokens[n]++
 			answer(w, 200, m{"access_token": fmt.Sprint("t", tokens[n]), "token_type": "Bearer", "expires_in": 300, "scope": r.PostFormValue("scope")})
 		case "authorization_code":
+			if at, ok := attempts[n]; ok && r.PathValue("kind") == "own" {
+				h := sha256.Sum256([]byte(r.PostFormValue("code_verifier")))
+				if r.PostFormValue("code") != "own-code" || r.PostForm.Has("redirect_uri") || base64.RawURLEncoding.EncodeToString(h[:]) != at.challenge {
+					answer(w, 400, m{"error": "invalid_grant", "error_description": "The code is not valid."})
+					return
+				}
+				grants["person"] = grant{userinfo: `{"sub":"` + sub + `","preferred_username":"ulf","name":"Ulf Ü","email":"ulf@example.com","email_verified":true,"groups":["staff"]}`}
+				answer(w, 200, m{"access_token": "person", "token_type": "Bearer", "expires_in": 300, "scope": "openid",
+					"id_token": sign(jose.ES256, ec, m{"typ": "JWT", "kid": "ec"}, with(m{"iss": base + "/own/" + n, "sub": sub, "aud": id, "sid": sid, "nonce": at.nonce, "iat": now, "exp": now + 600, "auth_time": now, "acr": "aal1"}, changes[n]))})
+				return
+			}
 			g, ok := grants[r.PostFormValue("code")]
 			if r.PostFormValue("code") == "used" || !ok || r.PostFormValue("code_verifier") != strings.Repeat("v", 43) || r.PostFormValue("redirect_uri") != "https://app.test/callback" {
 				answer(w, 400, m{"error": "invalid_grant", "error_description": "The code is not valid."})
@@ -347,7 +389,7 @@ func New(base string) *Server {
 				problem(403, "wrong_agent_token") // the application's own token has no business here
 				return
 			}
-		} else if !strings.HasPrefix(token, "t") {
+		} else if !strings.HasPrefix(token, "t") && !(kind == "own" && token == "person" && strings.HasSuffix(r.URL.Path, "/me")) {
 			problem(403, "wrong_token")
 			return
 		}
@@ -369,7 +411,47 @@ func New(base string) *Server {
 			io.WriteString(w, "<html>oh</html>")
 			return
 		}
+		if kind == "own" {
+			var in struct {
+				Browser             struct{ IP, User_Agent string }
+				Code_Challenge      string
+				Nonce, ACR_Values   string
+				Flow, Method, Login string
+				Password            string
+			}
+			json.NewDecoder(r.Body).Decode(&in)
+			path, _ := strings.CutPrefix(r.URL.Path, "/own/"+n+"/api/v1/")
+			forBrowser := in.Browser.IP == "198.51.100.7" && in.Browser.User_Agent == "Test Browser"
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			switch {
+			case path == "login" && forBrowser && len(in.Nonce) > 20:
+				attempts[n] = attempt{in.Code_Challenge, in.Nonce}
+				answer(w, 200, m{"flow": "f1", "step": "identify", "methods": []string{"password", "provider"}, "kind": "login",
+					"providers": []m{{"id": "p1", "slug": "corp", "name": "Corp", "provider": "okta", "from": "a later server"}}})
+			case path == "login/answer" && forBrowser && in.Flow == "f1" && in.Method == "password" && in.Login == "ulf":
+				if in.Password != "right" {
+					problem(400, "wrong")
+					return
+				}
+				answer(w, 200, m{"step": "done", "methods": []string{}, "user": m{"username": "ulf"}, "code": "own-code"})
+			case path == "me" && r.Method == "GET" && r.Header.Get("X-Browser-IP") == "198.51.100.7" && r.Header.Get("X-Browser-Agent") == "Test Browser":
+				answer(w, 200, m{"user": m{"id": sub, "username": "ulf", "name": "Ulf Ü", "email_verified": true}, "factors": m{"password": true, "passkeys": nil, "totps": nil, "recovery_codes_left": 0}, "min_password": 8})
+			default:
+				problem(400, "unexpected")
+			}
+			return
+		}
 		w.Header().Set("X-Authz-Revision", "rev-1")
+		if strings.HasSuffix(r.URL.Path, "/objects") {
+			var in, want any
+			json.NewDecoder(r.Body).Decode(&in)
+			json.Unmarshal([]byte(`{"objects":[{"type":"document","id":"1","name":"Budget"}]}`), &want)
+			if r.Method != "PUT" || !strings.HasSuffix(r.URL.Path, "/api/v1/applications/docs/objects") || !reflect.DeepEqual(in, want) {
+				problem(400, "unexpected")
+				return
+			}
+		}
 		if !strings.HasSuffix(r.URL.Path, "/check") {
 			w.WriteHeader(204)
 			return

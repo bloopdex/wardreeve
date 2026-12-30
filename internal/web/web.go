@@ -103,6 +103,7 @@ func New(s *oauth.Server, fed *federation.Service) *Pages {
 		http.Redirect(w, r, site.Base+"/console/", http.StatusSeeOther)
 	})
 	get("/console/{$}", p.console)
+	get("/account/{$}", func(w http.ResponseWriter, r *http.Request, site oauth.Site) { app(w, site, "account") })
 	get("/assets/{build}/{file}", asset)
 	get("/brand.css", brand)
 	get("/logo/{hash}", p.logo)
@@ -224,7 +225,7 @@ func actor(ctx context.Context, user uuid.UUID) context.Context {
 type view struct {
 	Title, Error, Notice string
 	Base, Assets, Tenant string
-	Logo, Support        string
+	Logo, Support, App   string
 	Login, Email, Name   string // what the person typed
 	FID                  string // which sign-in the page belongs to
 
@@ -247,7 +248,7 @@ type view struct {
 
 // policy for the pages. form-action is missing on purpose: browsers apply it to the redirects that
 // follow a form, and signing in ends with one to the application.
-const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 func headers(w http.ResponseWriter, csp string) {
 	h := w.Header()
@@ -328,14 +329,14 @@ func scopeText(s string) string {
 	return map[string]string{
 		"openid": "Know who you are", "profile": "See your name and username", "email": "See your email address", "phone": "See your phone number",
 		"groups": "See the groups you belong to", "roles": "See your roles", "offline_access": "Keep this access while you are away, until you withdraw it",
-		"admin": "Manage this organization with all the rights you have", "account": "See your account and its activity, change your name, and end your sessions", "authz.check": "Ask what people may do", "authz.write": "Change who has access to its objects",
+		"admin": "Manage this organization with all the rights you have", "account.manage": "Change how you sign in: password, passkeys, authenticator apps and connected accounts", "account": "See your account and its activity, change your name, and end your sessions", "authz.check": "Ask what people may do", "authz.write": "Change who has access to its objects",
 	}[s]
 }
 
 // ---------------------------------------------------------------- static files
 
 // Fixed here, because Windows takes types from the registry, where they may be wrong.
-var types = map[string]string{".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+var types = map[string]string{".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 
 func asset(w http.ResponseWriter, r *http.Request, _ oauth.Site) {
 	b, err := fs.ReadFile(static, r.PathValue("file"))
@@ -395,9 +396,44 @@ func luminance(rgb uint64) float64 {
 	return 0.2126*lin(rgb>>16) + 0.7152*lin(rgb>>8) + 0.0722*lin(rgb)
 }
 
+// console is for those who manage something. Everybody else has an account page, which old links of
+// applications (?from=) mean too; the browser keeps the fragment.
 func (p *Pages) console(w http.ResponseWriter, r *http.Request, site oauth.Site) {
-	headers(w, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
-	pages.ExecuteTemplate(w, "console", view{Title: site.Name, Base: site.Base, Assets: site.Base + "/assets/" + build})
+	from, other := r.URL.Query()["from"]
+	if !other {
+		if err := p.in(r, site, func(tx *db.Tx) error {
+			sess, err := p.Session(r, tx)
+			if err != nil || sess == nil {
+				return err // the page itself leads to the sign-in
+			}
+			admin, err := authn.Administers(r.Context(), tx, sess.UserID)
+			other = !admin
+			return err
+		}); err != nil {
+			p.fail(w, r, site, err)
+			return
+		}
+	}
+	if other {
+		to := site.Base + "/account/"
+		if len(from) > 0 {
+			to += "?" + url.Values{"from": from[:1]}.Encode()
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, to, http.StatusSeeOther)
+		return
+	}
+	app(w, site, "console")
+}
+
+// app shows one of the two programs that use the API: console or account.
+func app(w http.ResponseWriter, site oauth.Site, name string) {
+	v := view{Title: site.Name, Base: site.Base, Assets: site.Base + "/assets/" + build, App: name}
+	if logo := site.Tenant.Settings.Branding.Logo; logo != "" {
+		v.Logo = site.Base + "/logo/" + logo
+	}
+	headers(w, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
+	pages.ExecuteTemplate(w, "program", v)
 }
 
 func answerJSON(w http.ResponseWriter, status int, v any) {

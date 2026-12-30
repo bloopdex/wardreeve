@@ -167,7 +167,7 @@ func (f *fix) signIn(p *provider, kind string, user uuid.UUID, change func(url.V
 		flow, err = f.Authn.Begin(f.ctx, tx, authn.Flow{Kind: kind, User: user})
 		return err
 	})
-	to, err := f.Start(f.ctx, f.t, flow, "corp", f.site)
+	to, err := f.Start(f.ctx, f.t, flow, "corp", f.site, "")
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -655,6 +655,13 @@ func TestLDAP(t *testing.T) {
 	})
 	if id, err := f.Test(f.ctx, f.t, c.ID, "ann"); err != nil || id == nil || id.Username != "ann" {
 		t.Error(id, err)
+	}
+	pw, wrongPW := "reader-password", "x"
+	if got, err := f.Try(f.ctx, f.t, c, &pw, ""); err != nil || len(got) != 2 || got[0].Result != "ok" || got[1].Result != "ok" {
+		t.Error(got, err)
+	}
+	if got, err := f.Try(f.ctx, f.t, c, &wrongPW, ""); err != nil || len(got) != 1 || got[0].Result != "failed" {
+		t.Error(got, err)
 	}
 	// Someone who leaves the directory loses access here.
 	conn, err := f.search(c.Settings.LDAP, "reader-password")

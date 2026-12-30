@@ -3,7 +3,9 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
@@ -101,15 +103,15 @@ func (s *Server) me() []Route {
 			if u, err = c.OAuth.Authn.Dir.UpdateUser(c, c.Tx, u); err != nil {
 				return u, err
 			}
-			return u, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u)
-		}, browser),
+			return u, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u, c.Caller.Client)
+		}, manage),
 		route("POST", "/api/v1/me/email/verify", "", "Send the link again", func(c *Call, _ none) (none, error) {
 			u, err := c.me()
 			if err != nil {
 				return none{}, err
 			}
-			return none{}, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u)
-		}, browser),
+			return none{}, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u, c.Caller.Client)
+		}, manage),
 
 		route("PUT", "/api/v1/me/password", "", "Set a new password and end all other sessions", func(c *Call, in struct {
 			Password string `json:"password"`
@@ -121,31 +123,35 @@ func (s *Server) me() []Route {
 			if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, false); err != nil {
 				return none{}, err
 			}
-			if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.Caller.Sess.ID, true); err != nil {
+			if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.keep(), true); err != nil {
 				return none{}, err
 			}
 			return none{}, c.OAuth.Authn.Notify(c, c.Tx, u, "The password of your account was changed.")
-		}, browser),
+		}, manage),
 		route("DELETE", "/api/v1/me/password", "", "Remove your password; a passkey must remain", func(c *Call, _ none) (none, error) {
 			u, err := c.strong()
 			if err != nil {
 				return none{}, err
 			}
 			return none{}, c.OAuth.Authn.RemovePassword(c, c.Tx, u)
-		}, browser),
+		}, manage),
 		route("POST", "/api/v1/me/passkeys/options", "", "Begin adding a passkey", func(c *Call, _ none) (out PasskeyStart, err error) {
 			u, err := c.strong()
 			if err != nil {
 				return out, err
 			}
-			opt, sess, err := c.OAuth.Authn.BeginPasskey(c, c.Tx, c.Site.Site, u)
+			at, err := c.passkeySite(c.Tx)
+			if err != nil {
+				return out, err
+			}
+			opt, sess, err := c.OAuth.Authn.BeginPasskey(c, c.Tx, at, u)
 			if err != nil {
 				return out, err
 			}
 			out.Options = opt
 			out.Ceremony, err = authn.Issue(c, c.Tx, "passkey", u.ID, sess, 5*time.Minute)
 			return out, err
-		}, browser),
+		}, manage),
 		route("POST", "/api/v1/me/passkeys", "", "Finish adding a passkey", func(c *Call, in struct {
 			Ceremony string          `json:"ceremony"`
 			Name     string          `json:"name"`
@@ -162,16 +168,20 @@ func (s *Server) me() []Route {
 			if t.Purpose != "passkey" || t.UserID == nil || *t.UserID != u.ID {
 				return codes{}, bad("the ceremony has expired; begin again")
 			}
-			if _, err := c.OAuth.Authn.FinishPasskey(c, c.Tx, c.Site.Site, u, t.Data, in.Name, in.Response); err != nil {
+			at, err := c.passkeySite(c.Tx)
+			if err != nil {
+				return codes{}, err
+			}
+			if _, err := c.OAuth.Authn.FinishPasskey(c, c.Tx, at, u, t.Data, in.Name, in.Response); err != nil {
 				return codes{}, err
 			}
 			return c.firstCodes(u)
-		}, browser),
+		}, manage),
 		route("DELETE", "/api/v1/me/passkeys/{id}", "", "Remove a passkey", func(c *Call, in struct {
 			ID authn.KeyID `path:"id"`
 		}) (none, error) {
 			return none{}, c.removeFactor("passkey", in.ID)
-		}, browser),
+		}, manage),
 		route("POST", "/api/v1/me/totp", "", "Begin adding an authenticator app", func(c *Call, _ none) (out TOTPStart, err error) {
 			u, err := c.strong()
 			if err != nil {
@@ -180,7 +190,7 @@ func (s *Server) me() []Route {
 			_, out.Key, out.URI, err = c.OAuth.Authn.BeginTOTP(c, c.Tx, u, c.Site.Tenant.Name)
 			out.QR = authn.QR(out.URI)
 			return out, err
-		}, browser),
+		}, manage),
 		route("POST", "/api/v1/me/totp/confirm", "", "Finish adding an authenticator app with its first code", func(c *Call, in struct {
 			Name string `json:"name"`
 			Code string `json:"code"`
@@ -193,10 +203,10 @@ func (s *Server) me() []Route {
 				return codes{}, err
 			}
 			return c.firstCodes(u)
-		}, browser),
+		}, manage),
 		route("DELETE", "/api/v1/me/totp/{id}", "", "Remove an authenticator app", func(c *Call, in byID) (none, error) {
 			return none{}, c.removeFactor("totp", in.ID[:])
-		}, browser),
+		}, manage),
 		route("POST", "/api/v1/me/recovery-codes", "", "Replace your recovery codes", func(c *Call, _ none) (codes, error) {
 			u, err := c.strong()
 			if err != nil {
@@ -204,7 +214,7 @@ func (s *Server) me() []Route {
 			}
 			list, err := c.OAuth.Authn.NewRecoveryCodes(c, c.Tx, u)
 			return codes{list}, err
-		}, browser),
+		}, manage),
 
 		route("GET", "/api/v1/me/sessions", "", "Your sessions", func(c *Call, _ none) (Page[session.Session], error) {
 			return all(session.List(c, c.Tx, c.Caller.User))
@@ -213,11 +223,7 @@ func (s *Server) me() []Route {
 			return none{}, c.endSession(c.Caller.User, in.ID)
 		}, scope(oauth.ScopeAccount)),
 		route("DELETE", "/api/v1/me/sessions", "", "End all your other sessions and every token", func(c *Call, _ none) (none, error) {
-			keep := c.Caller.From
-			if c.Caller.Sess != nil {
-				keep = c.Caller.Sess.ID
-			}
-			return none{}, session.EndUser(c, c.Tx, c.Caller.User, "signed_out_everywhere", keep, true)
+			return none{}, session.EndUser(c, c.Tx, c.Caller.User, "signed_out_everywhere", c.keep(), true)
 		}, scope(oauth.ScopeAccount)),
 		route("GET", "/api/v1/me/consents", "", "Applications you have allowed to act for you", func(c *Call, _ none) (Page[oauth.Consented], error) {
 			return all(oauth.Consents(c, c.Tx, c.Caller.User))
@@ -238,21 +244,28 @@ func (s *Server) me() []Route {
 		}),
 		route("GET", "/api/v1/me/identities", "", "Accounts elsewhere that sign you in", func(c *Call, _ none) (Page[federation.Link], error) {
 			return all(federation.Links(c, c.Tx, c.Caller.User))
-		}),
+		}, scope(oauth.ScopeAccount)),
+		route("POST", "/api/v1/me/identities", "", "For applications with their own account pages: begin connecting an account elsewhere. The answer goes to /login/answer", func(c *Call, in struct {
+			Provider string  `json:"provider"`  // short name of the connection
+			ReturnTo string  `json:"return_to"` // a redirect address of the client
+			Browser  Browser `json:"browser"`
+		}) (LinkStart, error) {
+			return c.linkAccount(in.Provider, in.ReturnTo, in.Browser)
+		}, manage, noTx),
 		route("GET", "/api/v1/me/connections", "", "Providers whose accounts can be connected to yours, from the sign-in pages", func(c *Call, _ none) (Page[Provider], error) {
 			cs, err := federation.Buttons(c, c.Tx)
 			out := make([]Provider, len(cs))
 			for i, x := range cs {
-				out[i] = Provider{x.ID, x.Slug, x.Name}
+				out[i] = Provider{x.ID, x.Slug, x.Name, x.Provider()}
 			}
 			return Page[Provider]{Items: out}, err
-		}, browser),
+		}, manage),
 		route("DELETE", "/api/v1/me/identities/{id}", "", "Disconnect an account elsewhere", func(c *Call, in byID) (none, error) {
 			if _, err := c.strong(); err != nil {
 				return none{}, err
 			}
 			return none{}, federation.Unlink(c, c.Tx, c.Caller.User, in.ID)
-		}, browser),
+		}, manage),
 		route("GET", "/api/v1/me/activity", "", "What happened to your account", func(c *Call, in struct {
 			After uuid.UUID `query:"after"`
 			Limit int       `query:"limit"`
@@ -295,8 +308,35 @@ func (s *Server) me() []Route {
 					who = append(who, authz.Ref{Type: "user", ID: d.DelegateeID.String()})
 				}
 			}
-			names, err := c.names(who)
-			return MyDelegations{append([]authz.Delegation{}, ds...), names}, err
+			names, err := c.names(who, true)
+			if err != nil {
+				return MyDelegations{}, err
+			}
+			// What an object is called is for those who may use it, so ask for whoever let somebody act.
+			var asked []authz.Request
+			for _, d := range ds {
+				if d.ObjectID != "*" && d.DelegatorID == c.Caller.User && len(asked) < maxQuestions {
+					asked = append(asked, authz.Request{Principal: d.DelegatorID.String(), Action: d.Actions[0], Resource: authz.Resource{Ref: authz.Ref{Type: d.ObjectType, ID: d.ObjectID}}, Session: c.Caller.Auth})
+				}
+			}
+			if len(asked) > 0 {
+				answers, err := c.OAuth.Authz.CheckTx(c, c.Tx, asked, authz.Options{})
+				if err != nil {
+					return MyDelegations{}, err
+				}
+				var mine []authz.Ref
+				for i, a := range answers {
+					if a.Allowed {
+						mine = append(mine, asked[i].Resource.Ref)
+					}
+				}
+				more, err := c.names(mine, true)
+				if err != nil {
+					return MyDelegations{}, err
+				}
+				maps.Copy(names, more)
+			}
+			return MyDelegations{append([]authz.Delegation{}, ds...), names}, nil
 		}, scope(oauth.ScopeAccount)),
 		route("POST", "/api/v1/me/delegations", "", "Let someone else, or the holder of a token, use part of your authority", func(c *Call, in struct {
 			authz.Delegation
@@ -314,11 +354,16 @@ func (s *Server) me() []Route {
 			}
 			out.Delegation, out.Token, err = c.OAuth.Authz.Delegate(c, c.Tx, in.Delegation)
 			return out, err
-		}, fresh, created),
+		}, scope(oauth.ScopeManage), fresh, created),
 		route("DELETE", "/api/v1/me/delegations/{id}", "", "End a delegation you gave", func(c *Call, in byID) (none, error) {
 			return none{}, c.OAuth.Authz.RevokeDelegation(c, c.Tx, in.ID, c.Caller.User)
 		}, scope(oauth.ScopeAccount)),
 
+		route("GET", "/api/v1/me/places", "", "Where you can ask for a role, and the objects of applications that you can let others act on, by name", func(c *Call, in struct {
+			Q string `query:"q"` // part of the name of an object
+		}) (Places, error) {
+			return c.places(in.Q)
+		}, scope(oauth.ScopeAccount)),
 		route("GET", "/api/v1/me/roles", "", "Roles that can be requested", func(c *Call, _ none) (Page[authz.Role], error) {
 			rs, err := authz.Roles(c, c.Tx)
 			return all(slices.DeleteFunc(rs, func(r authz.Role) bool { return !r.Settings.Requestable && !r.Settings.Emergency }), err)
@@ -364,6 +409,88 @@ type MyDelegations struct {
 	Names map[string]string  `json:"names"`
 }
 
+// Places are what a person can choose from without a right to look around.
+type Places struct {
+	Roles   []Object    `json:"roles"`   // the organization, applications that are open to everybody or that they hold something in, and their groups
+	Objects []OwnObject `json:"objects"` // at most 50
+}
+
+// OwnObject is an object of an application on which somebody may do something.
+type OwnObject struct {
+	Type    string   `json:"type"` // application.type
+	ID      string   `json:"id"`
+	Name    string   `json:"name"` // empty: the application did not say
+	Actions []string `json:"actions"`
+}
+
+// around finds what a person is related to, directly or through groups, unless it is over.
+const around = `WITH RECURSIVE who AS (SELECT 'user' AS type, $2::text AS id
+	UNION SELECT t.object_type, t.object_id FROM who JOIN tuples t ON t.tenant_id = $1 AND t.subject_type = who.type AND t.subject_id = who.id AND t.object_type = 'group' AND t.relation = 'member' AND (t.expires_at IS NULL OR t.expires_at > now()))
+	, mine AS (SELECT DISTINCT t.object_type AS type, t.object_id AS id FROM who JOIN tuples t ON t.tenant_id = $1 AND t.subject_type = who.type AND t.subject_id = who.id AND t.relation NOT IN ('denied', 'parent') AND (t.expires_at IS NULL OR t.expires_at > now())) `
+
+func (c *Call) places(q string) (out Places, err error) {
+	t, me := c.Tx.Tenant, c.Caller.User.String()
+	if out.Roles, err = db.All[Object](c, c.Tx, around+`SELECT * FROM (SELECT 'tenant' AS type, id::text AS id, name FROM tenants WHERE id = $1
+		UNION ALL SELECT 'application', id::text, name FROM applications WHERE tenant_id = $1 AND (settings->>'require_assignment' IS DISTINCT FROM 'true' OR id::text IN (SELECT id FROM mine WHERE type = 'application'))
+		UNION ALL SELECT 'group', id::text, name FROM groups WHERE tenant_id = $1 AND id::text IN (SELECT id FROM mine WHERE type = 'group')) x ORDER BY type = 'tenant' DESC, type, name`, t, me); err != nil {
+		return out, err
+	}
+	out.Objects = []OwnObject{}
+	found, err := db.All[Object](c, c.Tx, around+`SELECT m.type, m.id, coalesce(o.name, '') AS name FROM mine m LEFT JOIN object_names o ON o.tenant_id = $1 AND o.object_type = m.type AND o.object_id = m.id
+		WHERE strpos(m.type, '.') > 0 AND ($3 = '' OR strpos(lower(o.name), lower($3)) > 0) ORDER BY o.name IS NULL, lower(o.name), m.type, m.id LIMIT 50`, t, me, q)
+	if err != nil {
+		return out, err
+	}
+	// What they may really do: a relationship can be blocked, and a policy can refuse.
+	actions, asked := map[string][]string{}, []authz.Request{}
+	for _, o := range found {
+		slug, typ, _ := strings.Cut(o.Type, ".")
+		if _, known := actions[o.Type]; !known {
+			m, err := c.model(slug)
+			if err != nil {
+				return out, err
+			}
+			actions[o.Type] = slices.Sorted(maps.Keys(m.Types[typ].Actions))
+		}
+		for _, a := range actions[o.Type] {
+			asked = append(asked, authz.Request{Principal: me, Action: a, Resource: authz.Resource{Ref: authz.Ref{Type: o.Type, ID: o.ID}}, Session: c.Caller.Auth})
+		}
+	}
+	may := map[authz.Ref][]string{}
+	for part := range slices.Chunk(asked, maxQuestions) {
+		answers, err := c.OAuth.Authz.CheckTx(c, c.Tx, part, authz.Options{})
+		if err != nil {
+			return out, err
+		}
+		for i, a := range answers {
+			if a.Allowed {
+				may[part[i].Resource.Ref] = append(may[part[i].Resource.Ref], part[i].Action)
+			}
+		}
+	}
+	for _, o := range found {
+		if as := may[authz.Ref{Type: o.Type, ID: o.ID}]; as != nil {
+			out.Objects = append(out.Objects, OwnObject{o.Type, o.ID, o.Name, as})
+		}
+	}
+	return out, nil
+}
+
+// model is the active one of an application; without one it is empty.
+func (c *Call) model(slug string) (m authz.Model, err error) {
+	app, err := findApp(c, c.Tx, slug)
+	if errors.Is(err, db.ErrNotFound) || err == nil && app.ActiveVersion == nil {
+		return m, nil
+	} else if err != nil {
+		return m, err
+	}
+	v, err := authz.GetVersion(c, c.Tx, app.ID, *app.ActiveVersion)
+	if err != nil {
+		return m, err
+	}
+	return authz.UnmarshalModel(v.Model)
+}
+
 // Home is where an application lives.
 type Home struct {
 	Name string `json:"name"`
@@ -375,6 +502,15 @@ type Provider struct {
 	ID   uuid.UUID `json:"id"`
 	Slug string    `json:"slug"`
 	Name string    `json:"name"`
+	Kind string    `json:"provider"` // its entry in the catalog, such as google: for an icon
+}
+
+// keep is the session that the caller is in, which stays when the others end.
+func (c *Call) keep() uuid.UUID {
+	if c.Caller.Sess != nil {
+		return c.Caller.Sess.ID
+	}
+	return c.Caller.From
 }
 
 // strong is for changing how one signs in: that needs a sign-in as strong as the account allows,

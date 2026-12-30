@@ -34,7 +34,7 @@ skipped, unless `WARDREEVE_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 | Too much of one tenant | One tenant asks without end while another works | `TestNoisyTenant`, `TestOneTenantLeavesRoom` |
 | Foreign input | Fuzzing of policies, notation, agents' bundles, addresses, password hashes, SCIM, backups | `FuzzCompile`, `FuzzReplica`, `FuzzCheckURL`, `FuzzSCIM`, `FuzzOpenFile` |
 | The source itself | Every query names the tenant; every table has it in its keys; every table is in the export or named as left out | `TestEveryQueryNamesTheTenant`, `TestTenantInEveryKey`, `TestEveryTableIsAccountedFor` |
-| The console | A real browser goes through the main tasks and through what goes wrong: slow and failing answers, ended sessions, missing rights, two people at once. axe-core checks every page for WCAG 2.2 AA in light, dark and on a narrow screen. Its types are made from `openapi.json`, and its built files must equal the source | `TestConsole`, `TestConsoleTrouble`, `npm run check` in `console` |
+| The console | A real browser goes through the main tasks and through what goes wrong: slow and failing answers, ended sessions, missing rights, two people at once. axe-core checks every page for WCAG 2.2 AA in light and dark, and many also on a phone and a tablet. `TestConsoleWizards` makes a role, a provider and a webhook step by step, and every page is searched for internal IDs. Its types are made from `openapi.json`, and its built files must equal the source | `TestConsole`, `TestConsoleTrouble`, `npm run check` in `console` |
 | The command line | Used as in a script, with its exit codes and JSON; wrong use of every command; completion in real shells | `TestManageFromScripts`, `TestWrongUse`, `TestCompletion` |
 | The logs | The log of each test with a server is searched for passwords, tokens and codes | `TestSignInPages` |
 | Deployment | Each Compose file from nothing: development, one server with backup and restore, several services with an agent; Kubernetes with two servers; a scan of the image for known vulnerabilities | `scripts/development-test.sh`, `scripts/compose-test.sh`, `scripts/multi-service-test.sh`, `scripts/kubernetes-test.sh` |
@@ -45,14 +45,14 @@ release.
 
 ## Fuzzing
 
-In three sizes: the known inputs in every run; half an hour per parser weekly and before a release; and a
+In three sizes: the known inputs in every run; three minutes per parser before a release, and half an hour weekly; and a
 **day per parser** on the first of each month and by hand ([workflow](../.github/workflows/fuzz.yml)). A day is five machines for almost five hours each, because a job may last six hours at
 most. What they find interesting is kept for the next time. A crash fails the run, and its input becomes a test in the repository.
 
 ## A real application
 
 [Fieldnote](testing/local-full-stack-environment.md) uses Wardreeve only as others would: through published files, the TypeScript library and a browser. Its own tests sign in, register, use passkeys
-of a virtual authenticator, and compare what nine accounts can do with what the policy says.
+of a virtual authenticator, and compare what nine accounts can do with what the policy says. Every page about accounts is Fieldnote's own, and its last browser test fails if anybody was led away from it.
 
 ## Do the tests notice?
 

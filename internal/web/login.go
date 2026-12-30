@@ -51,15 +51,18 @@ func (p *Pages) flow(w http.ResponseWriter, r *http.Request, site oauth.Site) (s
 	return t, true
 }
 
-// login shows the present step. With the parameter to, the console starts a sign-in and names the
-// place to come back to; it is used only as a fragment, so it cannot lead anywhere else.
+// login shows the present step. With the parameter to, the console or the account page (at)
+// starts a sign-in and names the place to come back to; it is used only as a fragment, so it cannot lead anywhere else.
 func (p *Pages) login(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	q := r.URL.Query()
 	if token := cookie(r, site, "flow"); token != "" && !q.Has("to") {
 		p.step(w, r, site, token, nil, view{})
 		return
 	}
-	f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/console/"}
+	f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/console/"} // which passes on whoever manages nothing
+	if q.Get("at") == "account" {
+		f.ReturnTo = site.Base + "/account/"
+	}
 	if to := q.Get("to"); to != "" {
 		f.ReturnTo += "#" + url.PathEscape(to)
 	}
@@ -222,7 +225,7 @@ func (p *Pages) with(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 
 // leave sends the browser to an identity provider.
 func (p *Pages) leave(w http.ResponseWriter, r *http.Request, site oauth.Site, token, slug string) {
-	to, err := p.Fed.Start(r.Context(), site.Tenant.ID, token, slug, site.Site)
+	to, err := p.Fed.Start(r.Context(), site.Tenant.ID, token, slug, site.Site, "")
 	if err != nil {
 		p.step(w, r, site, token, err, view{})
 		return
@@ -231,6 +234,10 @@ func (p *Pages) leave(w http.ResponseWriter, r *http.Request, site oauth.Site, t
 }
 
 func (p *Pages) callback(w http.ResponseWriter, r *http.Request, site oauth.Site) {
+	if state, ok := strings.CutPrefix(r.URL.Query().Get("state"), oauth.OwnState); ok {
+		p.forward(w, r, site, state)
+		return
+	}
 	token := cookie(r, site, "flow")
 	linked, err := p.Fed.Callback(r.Context(), site.Tenant.ID, token, r.PathValue("slug"), r.URL.Query(), site.Site)
 	switch {
@@ -238,10 +245,33 @@ func (p *Pages) callback(w http.ResponseWriter, r *http.Request, site oauth.Site
 		p.fail(w, r, site, err)
 	case linked:
 		dropCookie(w, site, "flow")
-		http.Redirect(w, r, site.Base+"/console/#account", http.StatusSeeOther)
+		http.Redirect(w, r, site.Base+"/account/#signin", http.StatusSeeOther)
 	default:
 		p.next(w, r, site, token, err, view{})
 	}
+}
+
+// forward passes a provider's answer on to the application on whose own pages the sign-in began. It is worth
+// nothing there without the rest of that sign-in, which the application keeps for the browser.
+func (p *Pages) forward(w http.ResponseWriter, r *http.Request, site oauth.Site, state string) {
+	var to string
+	if err := p.in(r, site, func(tx *db.Tx) (err error) { to, err = oauth.ReturnTo(r.Context(), tx, state); return err }); err != nil {
+		p.fail(w, r, site, err)
+		return
+	}
+	v := url.Values{}
+	for _, k := range []string{"state", "code", "iss", "error", "error_description"} {
+		if x := r.URL.Query().Get(k); x != "" {
+			v.Set(k, x)
+		}
+	}
+	sep := "?"
+	if strings.Contains(to, "?") {
+		sep = "&"
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	http.Redirect(w, r, to+sep+v.Encode(), http.StatusSeeOther)
 }
 
 // link starts connecting an account elsewhere to the signed-in person, for the console. It adds a
@@ -271,7 +301,7 @@ func (p *Pages) link(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 		token, err = p.begin(w, r, site, f)
 	}
 	if err == nil {
-		to, err = p.Fed.Start(r.Context(), site.Tenant.ID, token, r.PathValue("slug"), site.Site)
+		to, err = p.Fed.Start(r.Context(), site.Tenant.ID, token, r.PathValue("slug"), site.Site, "")
 	}
 	reply(w, r, map[string]string{"location": to}, err)
 }

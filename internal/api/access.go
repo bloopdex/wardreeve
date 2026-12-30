@@ -11,6 +11,12 @@ import (
 	"github.com/google/uuid"
 )
 
+// RoleRow also says how often the role was given, to those who may know.
+type RoleRow struct {
+	authz.Role
+	Assignments *int `json:"assignments,omitempty"`
+}
+
 // AssignmentRow is a stored role assignment with a readable name.
 type AssignmentRow struct {
 	authz.Assignment
@@ -43,8 +49,56 @@ func (c *Call) mayAssign(scope authz.Ref) error {
 
 func (s *Server) access() []Route {
 	return []Route{
-		route("GET", "/api/v1/roles", "tenant:read", "List roles", func(c *Call, _ none) (Page[authz.Role], error) {
-			return all(authz.Roles(c, c.Tx))
+		route("GET", "/api/v1/roles", "tenant:read", "List roles", func(c *Call, _ none) (Page[RoleRow], error) {
+			rs, err := authz.Roles(c, c.Tx)
+			if err != nil {
+				return Page[RoleRow]{}, err
+			}
+			held := map[string]int{}
+			see, err := c.can("tenant:access.read", c.tenant())
+			if err != nil {
+				return Page[RoleRow]{}, err
+			}
+			if see {
+				counts, err := db.All[Count](c, c.Tx, `SELECT substr(relation, 6) AS name, count(*)::int AS count FROM tuples WHERE tenant_id = $1 AND starts_with(relation, 'role.') AND (expires_at IS NULL OR expires_at > now()) GROUP BY 1`, c.Tx.Tenant)
+				if err != nil {
+					return Page[RoleRow]{}, err
+				}
+				for _, n := range counts {
+					held[n.Name] = n.Count
+				}
+			}
+			out := Page[RoleRow]{Items: make([]RoleRow, len(rs))}
+			for i, r := range rs {
+				out.Items[i].Role = r
+				if see {
+					n := held[r.Name]
+					out.Items[i].Assignments = &n
+				}
+			}
+			return out, nil
+		}),
+		route("GET", "/api/v1/permissions/catalog", "tenant:read", "Every permission in words: Wardreeve's own, and those of the active models of applications", func(c *Call, _ none) (Page[authz.Permission], error) {
+			out := Page[authz.Permission]{Items: authz.Permissions()}
+			apps, err := authz.Apps(c, c.Tx)
+			if err != nil {
+				return out, err
+			}
+			for _, a := range apps {
+				if a.ActiveVersion == nil {
+					continue
+				}
+				v, err := authz.GetVersion(c, c.Tx, a.ID, *a.ActiveVersion)
+				if err != nil {
+					return out, err
+				}
+				m, err := authz.UnmarshalModel(v.Model)
+				if err != nil {
+					return out, err
+				}
+				out.Items = append(out.Items, m.Permissions(a.Slug, a.Name)...)
+			}
+			return out, nil
 		}),
 		route("GET", "/api/v1/permissions", "", "The permissions over Wardreeve's own objects", func(c *Call, _ none) (map[string]map[string]string, error) {
 			return authz.Management, nil
@@ -89,7 +143,7 @@ func (s *Server) access() []Route {
 			if err != nil {
 				return Page[AssignmentRow]{}, err
 			}
-			names, err := c.names(ends(ts))
+			names, err := c.names(ends(ts), false)
 			if err != nil {
 				return Page[AssignmentRow]{}, err
 			}
@@ -150,7 +204,7 @@ func (s *Server) access() []Route {
 				ts[i] = e.Tuple
 			}
 			out.Edges, out.Complete = edges, !more
-			out.Names, err = c.names(ends(ts))
+			out.Names, err = c.names(ends(ts), false)
 			return out, err
 		}),
 		route("GET", "/api/v1/analysis", "tenant:access.read", "Unused, redundant, conflicting and risky access", func(c *Call, _ none) (Page[governance.Finding], error) {
@@ -164,28 +218,31 @@ func (s *Server) access() []Route {
 		route("GET", "/api/v1/requests", "", "Requests for access that you may decide about", func(c *Call, in struct {
 			State     string `query:"state"`
 			Unchecked bool   `query:"unchecked"` // emergency access nobody has looked at
-		}) (Page[governance.Request], error) {
+		}) (out RequestPage, err error) {
 			rs, err := governance.Requests(c, c.Tx, governance.RequestFilter{State: in.State, Unchecked: in.Unchecked, Limit: 200})
 			if err != nil {
-				return Page[governance.Request]{}, err
+				return out, err
 			}
 			seeAll, err := c.can("tenant:access.read", c.tenant())
 			if err != nil {
-				return Page[governance.Request]{}, err
+				return out, err
 			}
-			out := []governance.Request{}
+			out.Items = []governance.Request{}
+			var about []authz.Ref
 			for _, r := range rs {
 				ok := seeAll
 				if !ok {
 					if ok, err = s.Gov.MayDecide(c, c.Tx, r, c.Caller.User); err != nil {
-						return Page[governance.Request]{}, err
+						return out, err
 					}
 				}
 				if ok {
-					out = append(out, r)
+					out.Items = append(out.Items, r)
+					about = append(about, authz.Ref{Type: r.ObjectType, ID: r.ObjectID})
 				}
 			}
-			return Page[governance.Request]{Items: out}, nil
+			out.Names, err = c.names(about, true) // who decides must know about what
+			return out, err
 		}),
 		route("POST", "/api/v1/requests/{id}/decide", "body", "Approve or refuse a request", func(c *Call, in decision) (governance.Request, error) {
 			return s.Gov.Decide(c, c.Tx, in.ID, c.Caller.User, in.Approve, in.Comment)
@@ -248,35 +305,22 @@ func (s *Server) access() []Route {
 	}
 }
 
+// RequestPage also names what the requests are about.
+type RequestPage struct {
+	Page[governance.Request]
+	Names map[string]string `json:"names"`
+}
+
 type Graph struct {
 	Edges    []governance.Edge `json:"edges"`
-	Names    map[string]string `json:"names"` // of users and groups, by ID
+	Names    map[string]string `json:"names"` // of users and groups by ID, of everything else by "type:id"
 	Complete bool              `json:"complete"`
 }
 
-// names finds the readable names of the users and groups in tuples.
 // ends are the objects and subjects of relationships.
 func ends(ts []authz.Tuple) (out []authz.Ref) {
 	for _, t := range ts {
 		out = append(out, t.Object, t.Subject.Ref)
 	}
 	return out
-}
-
-func (c *Call) names(refs []authz.Ref) (map[string]string, error) {
-	ids := map[string][]uuid.UUID{}
-	for _, r := range refs {
-		if id, err := uuid.Parse(r.ID); err == nil && (r.Type == "user" || r.Type == "group") {
-			ids[r.Type] = append(ids[r.Type], id)
-		}
-	}
-	rows, err := db.All[struct {
-		ID   uuid.UUID
-		Name string
-	}](c, c.Tx, `SELECT id, username AS name FROM users WHERE tenant_id = $1 AND id = ANY($2) UNION ALL SELECT id, name FROM groups WHERE tenant_id = $1 AND id = ANY($3)`, c.Tx.Tenant, ids["user"], ids["group"])
-	out := map[string]string{}
-	for _, r := range rows {
-		out[r.ID.String()] = r.Name
-	}
-	return out, err
 }

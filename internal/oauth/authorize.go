@@ -119,7 +119,7 @@ func (s *Server) parse(ctx context.Context, tx *db.Tx, site Site, c Client, to s
 		return r, fail("unauthorized_client", "The client may not use the code flow.")
 	}
 	for _, x := range strings.Fields(q.Get("scope")) {
-		if slices.Contains(c.Settings.Scopes, x) && !slices.Contains(r.Scopes, x) && (x != ScopeOffline || c.may(grantRefresh)) {
+		if slices.Contains(c.Settings.Scopes, x) && !slices.Contains(r.Scopes, x) && (x != ScopeOffline || c.may(grantRefresh)) && x != ScopeLogin {
 			r.Scopes = append(r.Scopes, x)
 		}
 	}
@@ -411,10 +411,77 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 	if err != nil {
 		return outcome{}, err
 	}
-	code := secret.Token()
-	_, err = tx.Exec(ctx, `INSERT INTO auth_codes (tenant_id, hash, grant_id, redirect_uri, challenge, nonce, dpop_jkt, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7, now() + interval '60 seconds')`,
-		tx.Tenant, secret.Hash(code), g.ID, req.Redirect, req.Challenge, req.Nonce, req.JKT)
+	code, err := newCode(ctx, tx, g, *req)
 	return outcome{code: code}, err
+}
+
+func newCode(ctx context.Context, tx *db.Tx, g grant, req request) (string, error) {
+	code := secret.Token()
+	_, err := tx.Exec(ctx, `INSERT INTO auth_codes (tenant_id, hash, grant_id, redirect_uri, challenge, nonce, dpop_jkt, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7, now() + interval '60 seconds')`,
+		tx.Tenant, secret.Hash(code), g.ID, req.Redirect, req.Challenge, req.Nonce, req.JKT)
+	return code, err
+}
+
+// Want checks what a client asks for that signs people in on its own pages. The parameters are those of
+// the authorization endpoint, without the ones that send a browser somewhere.
+func (s *Server) Want(ctx context.Context, tx *db.Tx, site Site, c Client, q url.Values) (want json.RawMessage, aal int, err error) {
+	q.Set("response_type", "code")
+	if q.Get("code_challenge") == "" {
+		return nil, 0, fail("invalid_request", "PKCE is required: code_challenge is missing.")
+	}
+	q.Set("code_challenge_method", "S256")
+	r, err := s.parse(ctx, tx, site, c, "", q)
+	if err != nil {
+		return nil, 0, err
+	}
+	want, err = json.Marshal(r)
+	return want, r.AAL, err
+}
+
+// OwnState begins the state of a provider's answer that belongs to a sign-in on a client's own pages.
+const OwnState = "app."
+
+// Away remembers where a provider's answer goes, and returns the state for it.
+func Away(ctx context.Context, tx *db.Tx, c Client, to string) (string, error) {
+	if !redirectAllowed(c.Settings.RedirectURIs, to) {
+		return "", fail("invalid_request", "return_to is not a redirect address of the client.")
+	}
+	token, err := authn.Issue(ctx, tx, "provider", uuid.Nil, map[string]string{"to": to}, 15*time.Minute)
+	return OwnState + token, err
+}
+
+// ReturnTo gives the address back, once.
+func ReturnTo(ctx context.Context, tx *db.Tx, state string) (string, error) {
+	t, err := authn.Redeem(ctx, tx, state)
+	if err != nil {
+		return "", err
+	}
+	var d struct{ To string }
+	if t.Purpose != "provider" || json.Unmarshal(t.Data, &d) != nil {
+		return "", fail("invalid_request", "This sign-in has expired.")
+	}
+	return d.To, nil
+}
+
+// Answer gives the authorization code for a finished sign-in on the client's own pages. If the person may not
+// use the application, the session ends with it, and refused says why.
+func (s *Server) Answer(ctx context.Context, tx *db.Tx, site Site, c Client, want json.RawMessage, sess session.Session) (code string, refused, err error) {
+	var r request
+	if json.Unmarshal(want, &r) != nil { // it was begun for something else, such as connecting an account
+		return "", nil, authn.ErrFlow
+	}
+	if err := s.assigned(ctx, tx, c, sess); err != nil {
+		if errors.As(err, new(*Error)) {
+			return "", err, session.End(ctx, tx, "not_assigned", sess.ID)
+		}
+		return "", nil, err
+	}
+	g, err := s.grantFor(ctx, tx, c, sess, r.Scopes, r.Audience, site.Issuer())
+	if err != nil {
+		return "", nil, err
+	}
+	code, err = newCode(ctx, tx, g, r)
+	return code, nil, err
 }
 
 // grantFor records that the person of a session authorized a client.

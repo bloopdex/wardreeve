@@ -44,7 +44,7 @@ func (s *Server) Device(w http.ResponseWriter, r *http.Request, site Site) {
 		}
 		d := deviceData{Issuer: site.Issuer(), IP: audit.IP(ctx), Agent: printable(r.UserAgent())}
 		for _, x := range strings.Fields(r.PostForm.Get("scope")) {
-			if slices.Contains(c.Settings.Scopes, x) && !slices.Contains(d.Scopes, x) {
+			if slices.Contains(c.Settings.Scopes, x) && !slices.Contains(d.Scopes, x) && x != ScopeLogin {
 				d.Scopes = append(d.Scopes, x)
 			}
 		}

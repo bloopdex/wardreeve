@@ -3,19 +3,34 @@
 What administrators do in the console, and where to find it. Everything here can also be done with the [API](../api/README.md), and most of it with
 the [command line](../cli/README.md). Running the server itself is in [operations](operations.md).
 
-The console is at `https://id.example.com/t/TENANT/console/`. You see what your roles allow. **Ctrl K** finds pages, people, groups
-and applications.
+The console is at `https://id.example.com/t/TENANT/console/`. It is for those who manage something, and you see what your roles allow. Everybody's own account, with password, passkeys and sessions,
+is another page: [`/account/`](../authentication/own-pages.md#hosted-pages), or a page of your application.
+
+## Finding your way
+
+![The overview: figures and charts of the last 14 days, what needs attention, recent activity](../images/console/overview.jpg)
+
+- **Ctrl K** finds people, groups, applications, roles and pages from anywhere, and begins things, such as *Add a user*. **Ctrl B** narrows the sidebar to icons.
+- **Your menu** at the bottom left has your account, the light or dark theme, and *Sign out*.
+- **Things have names, not IDs.** Wherever you choose a person, a group, a role or a document, type a part of the name. Arrow keys and Enter choose, Backspace takes back.
+- **Longer tasks go in steps**, such as connecting a provider or making a role. Nothing is saved before the last one, which shows what will happen. If you leave earlier, you are asked first.
+- **What is dangerous asks before it happens**, and sensitive changes ask you to confirm that it is you if your sign-in is more than an hour old.
+- Lists have a search, columns that sort, boxes to change several rows at once, and a menu **⋯** in each row with everything that can be done with it. Filters stand in the address, so a view can be sent to somebody.
+- **For developers:** *Developers*, *ID lookup* shows IDs and raw data beside the names until you load the page again, and says what an ID from a log belongs to.
+
+## What is where
 
 | Area | What you do there |
 |---|---|
-| **Overview** | Sign-ins and refusals of the last days, what waits for you, and what looks unsafe |
-| **Identity** | [People](#people), groups, service accounts, sessions |
-| **Applications** | [Applications](#applications), their clients, policies, relationships and refused questions |
-| **Developers** | Steps to connect code, examples in four languages, the token inspector, every operation of the API |
-| **Authorization** | [Explorer](#why-may-somebody-do-this), [roles](#roles), requests, [reviews](#reviews), analysis |
-| **Authentication** | How people sign in, other identity providers, signing keys |
-| **Organization** | Name and look, host names, [audit log](#audit-log), webhooks, [status](#status) |
-| **Tenants** | Only in the tenant `system`: make, suspend and resume [tenants](#tenants) |
+| **Overview** | Sign-ins and decisions of the last 7 to 90 days, what needs attention, first steps in a new tenant |
+| **Applications** | [Applications](#applications), their clients, policies, relationships and decisions |
+| **Directory** | [Users](#people), groups, service accounts, sessions |
+| **Access** | [Access explorer](explorer.md); [roles](../authorization/roles.md) and who has them; *Governance*: requests, [access reviews](#reviews), insights |
+| **Authentication** | *Sign-in rules*, with the signing keys; [identity providers](../authentication/providers.md) |
+| **Build** | *Developers*: steps to connect code, examples in four languages, the token inspector, every operation of the API, ID lookup; [webhooks](../api/webhooks.md) |
+| **Operate** | [Audit log](#audit-log), [system status](#status), *Settings* with name, look, host names and export; *Tenants*, only in the tenant `system`: create, suspend and activate [tenants](#tenants) |
+
+Why it is ordered like this: [information architecture](../design/information-architecture.md).
 
 ## Tenants
 
@@ -32,17 +47,17 @@ Two people should be owners, each with passkeys on two devices.
 
 ## People
 
-*Users*, *New user*: a user name, and an address if you have one. Then *Send a link*, with which they choose a passkey or password. Without a mail server you get
+*Users*, *Add user*: a user name, and an address if you have one. *Send an invitation* is switched on: a link with which they choose a passkey or password. Without a mail server you get
 the link and pass it on; it works once, for three days.
 
-On the page of a person: their rights and where these come from, sign-in methods, sessions and tokens.
+The page of a person has tabs for their profile and sign-in methods, access and where it comes from, sessions, and activity. *Everything they can access* leads to the explorer.
 
 | Somebody | Do |
 |---|---|
 | leaves | *Suspend*. All sessions, tokens and rights end in the same moment. Delete later: that erases names and addresses, also from the audit log |
-| lost their devices | Make sure who it is, outside of Wardreeve. *Remove passkeys and second factors*, then send a link |
-| needs something for today | A role with an end: *Assignments*, or `wardreeve role assign ROLE USER --for 8h` |
-| has too much | *Overview* and *Analysis* list unused and dangerous rights |
+| lost their devices | Make sure who it is, outside of Wardreeve. *Manage*, *Remove passkeys and second factors*, then *Send a recovery link* |
+| needs something for today | A role with an end: *Assign role*, *Ends on*, or `wardreeve role assign ROLE USER --for 8h` |
+| has too much | *Overview* and *Governance*, *Insights* list unused and dangerous rights |
 
 Put people into **groups** and give roles to groups. If SCIM manages a group, the other system decides who is in it, and so who has its roles.
 
@@ -50,12 +65,14 @@ Put people into **groups** and give roles to groups. If SCIM manages a group, th
 
 One entry for each thing whose access you control. In it:
 
-- **Clients:** the programs, each with its own secret. To change a secret without a pause: add a second, change the program, remove the first.
+- **Clients:** the programs, each with its own secret. *Connect* has the values and code for it. *Credentials*, *New secret* changes the secret without a pause: the old one works for as long as you say.
 - **Policies:** the versions of model and rules. [Working on policies](../authorization/policies.md) explains testing, trying and publishing.
 - **Relationships:** who has what relation to which object. Usually your code writes these.
-- **Decisions:** what was refused, and why. Permits are recorded only if you turn that on, because it is a record of what people do.
+- **Decisions:** what was denied, and why. Allowed ones are recorded only if you turn that on, because it is a record of what people do.
 
 ## Roles
+
+[Roles and permissions](../authorization/roles.md) explains how to make, give and review them.
 
 | Role | For |
 |---|---|
@@ -70,27 +87,20 @@ approvals, for a limited time, or in emergencies. A **separation of duties** say
 
 ## Why may somebody do this?
 
-*Explorer* answers four questions with the same engine that answers your applications:
-
-| | |
-|---|---|
-| **Why?** | May Ada do this, through which path, and what would have to change |
-| **Who can?** | Everybody who may do something to one object |
-| **What can they do?** | All objects of a type for one person |
-| **What if?** | Who would lose or gain access if a relationship or role went away or came. Nothing is changed |
+The [explorer](explorer.md) answers with the same engine that answers your applications: whether somebody may, through which path, who else can, what one person has, and what would change if.
 
 ## Reviews
 
-*Reviews*, *New review*: choose roles, say who looks at them and until when. The reviewer keeps or takes away each one. What nobody answered is kept,
+*Governance*, *Access reviews*, *Start review*: say until when, and if you like only one role, one group, or people who have been away. Whoever reviews keeps or revokes each entry. What nobody answered is kept,
 unless you chose otherwise at the start.
 
 ## Audit log
 
-Every change that matters for security, with who, what, when and from where. Filter by person, kind, time, or the ID of a request:
+[Every event](../api/events.md) that matters for security, with who, what, when and from where. Filter by kind and time, and under *More filters* by event, who did it, what it affected, and the ID of a request:
 the answer to each request carries it in `X-Request-Id`, and so do error messages of the client libraries.
 
-*Verify* proves that nothing was changed since the last seal. To prove it against somebody with full access to the database, keep
-[checkpoints](../security/README.md#audit) in another place. Send events to your own systems with **webhooks**.
+*Verify integrity* proves that nothing was changed since the last seal. To prove it against somebody with full access to the database, keep
+[checkpoints](../security/README.md#audit) in another place. Send events to your own systems with [webhooks](../api/webhooks.md).
 
 ## Status
 

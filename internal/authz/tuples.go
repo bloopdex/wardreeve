@@ -262,6 +262,9 @@ func (e *Engine) RemoveObject(ctx context.Context, tx *db.Tx, o Ref) error {
 	if err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `DELETE FROM object_names WHERE tenant_id = $1 AND object_type = $2 AND object_id = $3`, tx.Tenant, o.Type, o.ID); err != nil {
+		return err
+	}
 	return e.Guarded(ctx, tx, func() error { return drop(ctx, tx, append(ts, as...)) })
 }
 
@@ -364,9 +367,38 @@ func (e *Engine) Purge(ctx context.Context, tx *db.Tx, before time.Time) error {
 // errOver makes Savepoint take back everything that a simulation wrote.
 var errOver = errors.New("the simulation is over")
 
-// Suppose runs fn as if some relationships were gone and others were there. Nothing of it stays, and
-// no right to change anything is needed: the caller decides who may see the answers.
-func (e *Engine) Suppose(ctx context.Context, tx *db.Tx, remove, add []Tuple, fn func(*db.Tx) error) error {
+// Supposed is what would be different.
+type Supposed struct {
+	Remove []Tuple        `json:"remove,omitempty"`
+	Add    []Tuple        `json:"add,omitempty"`
+	Roles  []SupposedRole `json:"roles,omitempty"`
+	People []SupposedUser `json:"people,omitempty"`
+}
+
+// SupposedRole is a role with other permissions.
+type SupposedRole struct {
+	Name   string   `json:"name"`
+	Add    []string `json:"add,omitempty"`
+	Remove []string `json:"remove,omitempty"`
+}
+
+// SupposedUser is somebody with other attributes; null takes one away.
+type SupposedUser struct {
+	ID         uuid.UUID      `json:"id"`
+	Attributes map[string]any `json:"attributes"`
+}
+
+// Suppose runs fn as if things were different. Nothing of it stays, and no right to change anything
+// is needed: the caller decides who may see the answers.
+func (e *Engine) Suppose(ctx context.Context, tx *db.Tx, w Supposed, fn func(*db.Tx) error) error {
+	remove, add := w.Remove, w.Add
+	for _, r := range w.Roles {
+		for _, p := range append(append([]string{}, r.Add...), r.Remove...) {
+			if !permRE.MatchString(p) {
+				return invalid("permission %q is not of the form type:action", p)
+			}
+		}
+	}
 	reqs := make([]Request, len(add))
 	for i, t := range add {
 		reqs[i].Resource.Ref = t.Object
@@ -402,6 +434,25 @@ func (e *Engine) Suppose(ctx context.Context, tx *db.Tx, remove, add []Tuple, fn
 				ON CONFLICT (tenant_id, object_type, object_id, relation, subject_type, subject_id, subject_rel) DO UPDATE SET expires_at = EXCLUDED.expires_at`,
 				in.Tenant, t.Object.Type, t.Object.ID, t.Relation, t.Subject.Type, t.Subject.ID, t.Subject.Rel, t.ExpiresAt); err != nil {
 				return err
+			}
+		}
+		for _, r := range w.Roles {
+			// shortcut: roles that include this one keep what they have; ask about the role that is held.
+			c, err := in.Exec(ctx, `UPDATE roles SET effective = ARRAY(SELECT DISTINCT p FROM unnest(effective || $3::text[]) p WHERE p <> ALL ($4::text[])) WHERE tenant_id = $1 AND name = $2`, in.Tenant, r.Name, append([]string{}, r.Add...), append([]string{}, r.Remove...))
+			if err != nil {
+				return err
+			}
+			if c.RowsAffected() == 0 {
+				return invalid("there is no role %s", r.Name)
+			}
+		}
+		for _, p := range w.People {
+			c, err := in.Exec(ctx, `UPDATE users SET attributes = jsonb_strip_nulls(attributes || $3) WHERE tenant_id = $1 AND id = $2`, in.Tenant, p.ID, p.Attributes)
+			if err != nil {
+				return err
+			}
+			if c.RowsAffected() == 0 {
+				return invalid("there is no such person")
 			}
 		}
 		if err := fn(in); err != nil {

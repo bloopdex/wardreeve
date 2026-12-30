@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/bloopdex/wardreeve/internal/agent"
+	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/server"
 )
@@ -63,6 +64,35 @@ func TestDocuments(t *testing.T) {
 	if all := slices.Sorted(maps.Keys(commands)); !slices.Equal(all, slices.Sorted(slices.Values(append(operator, people...)))) {
 		t.Error("docs/cli/reference.md does not name every command")
 	}
+
+	b.Reset()
+	b.WriteString("# Events\n\nMade from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everything that the audit log records and a [webhook](webhooks.md) can tell. A server says the same at\n`GET /api/v1/events`, with an example of each. **!** marks what is worth looking at: a refusal, or a change to who can do what.\n")
+	category := ""
+	for _, k := range audit.Catalog() {
+		if k.Category != category {
+			category = k.Category
+			fmt.Fprintf(&b, "\n## %s\n\n| Event | What | When |\n|---|---|---|\n", category)
+		}
+		fmt.Fprintf(&b, "| `%s` | %s%s | %s |\n", k.Type, k.Name, map[bool]string{true: " **!**"}[k.Sensitive], k.When)
+	}
+	golden("api/events.md", b.String())
+
+	b.Reset()
+	b.WriteString("# Permissions\n\nMade from the program by `go test ./cmd/wardreeve -run TestDocuments`. What a [role](roles.md) can hold of Wardreeve's own; applications add theirs with the actions of their models.\nA server lists both at `GET /api/v1/permissions/catalog`. **!** marks what can widen somebody's access, expose data or lock people out.\n")
+	category = ""
+	for _, p := range authz.Permissions() {
+		if p.Category != category {
+			category = p.Category
+			fmt.Fprintf(&b, "\n## %s\n\n| Permission | In words | What it allows | Given for |\n|---|---|---|---|\n", category)
+		}
+		where := map[string]string{"tenant": "the organization", "application": "one application", "group": "one group"}
+		places := []string{}
+		for _, s := range p.Scopes {
+			places = append(places, where[s])
+		}
+		fmt.Fprintf(&b, "| `%s` | %s%s | %s | %s |\n", p.ID, p.Name, map[bool]string{true: " **!**"}[p.Sensitive], strings.TrimSpace(strings.TrimSuffix(p.Description, ".")+". "+p.Constraint), strings.Join(places, ", or "))
+	}
+	golden("authorization/permissions.md", b.String())
 
 	tests, documents, linked := map[string]bool{}, map[string]string{}, []string{}
 	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

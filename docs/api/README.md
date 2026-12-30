@@ -10,8 +10,11 @@ table that serves the requests, so the two cannot differ (`TestOpenAPIDocument`)
 | Decisions by a standard | `/access/v1/evaluation`, `evaluations`, `search/...` | AuthZEN 1.0 ([conformance](../security/conformance.md)) |
 | Applications | `applications`, `.../relations`, `.../versions`, `.../clients` | Relationships, models and policies, OAuth clients |
 | People | `users`, `groups`, `roles`, `assignments` | |
-| Governance | `requests`, `reviews`, `sod-rules`, `analysis`, `graph` | |
-| Oneself | `me/...` | Sign-in methods, sessions, tokens, requests, delegations |
+| Governance | `requests`, `reviews`, `sod-rules`, `analysis`, `graph`, `simulate` | |
+| Oneself | `me/...` | Sign-in methods, linked accounts, sessions, tokens, requests, delegations |
+| Sign-in on own pages | `login/...` | The steps of a sign-in for the server of an application ([guide](../authentication/own-pages.md)) |
+| Catalogs | `events`, `permissions/catalog`, `connections/catalog` | What there is to choose from, in words. The console has no list of its own |
+| Names | `names`, `applications/{app}/objects` | Names for IDs, and what an application calls its objects |
 | Tenant | `tenant`, `domains`, `connections`, `webhooks`, `keys`, `audit`, `export` | |
 | Platform | `tenants` | Only in the tenant `system` |
 | Directories | `/scim/v2/...` | SCIM 2.0 |
@@ -20,7 +23,8 @@ table that serves the requests, so the two cannot differ (`TestOpenAPIDocument`)
 
 | Caller | How |
 |---|---|
-| An application | `Authorization: Bearer` with an access token from `client_credentials`, for the audience of its application, with the scope `authz.check` or `authz.write` |
+| An application | `Authorization: Bearer` with an access token from `client_credentials`, for the audience of its application, with the scope `authz.check` or `authz.write`; with `login` to sign people in on its own pages |
+| An application, as a person | That person's access token with the scope `account` (their sessions, activity, delegations) or `account.manage` (also how they sign in, within an hour of a sign-in) |
 | A script or another system | An API token `agt_...`, made in the console, with scopes `admin`, `authz.check`, `authz.write`, `scim`, `clients.register` and an end |
 | The command line | `wardreeve login` |
 | The console | The session cookie and a header that other sites cannot send |
@@ -70,17 +74,7 @@ Authorization: Bearer <access token of the application>
 
 ## Webhooks
 
-In the console under *Webhooks*, or `POST /api/v1/webhooks` with `url` and `events`. Every audit event can be sent; a name in
-`events` matches the start, so `user.` covers `user.created` and `user.deleted`, and `*` everything.
-
-```json
-{"id": "...", "type": "user.created", "at": "2026-12-29T10:00:00Z", "actor": "user:...", "target": "user:...", "outcome": "ok", "data": {}}
-```
-
-The signature follows [Standard Webhooks](https://www.standardwebhooks.com/) (`webhook-id`, `webhook-timestamp`,
-`webhook-signature`), so its libraries can check it. Check it, refuse timestamps older than five minutes, and ignore an ID that you have seen:
-delivery is *at least once*, not in order. Answer 2xx within 10 seconds. Otherwise it is tried 12 times over about two days; 400 and 410 end it
-at once. Events hold IDs, no names or addresses.
+Wardreeve tells your systems what happens: [webhooks](webhooks.md), and the [catalog of events](events.md).
 
 ## SCIM
 

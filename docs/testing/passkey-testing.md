@@ -6,8 +6,8 @@ In the [local environment](local-full-stack-environment.md), with your own brows
 ## Make one
 
 1. Open <http://localhost:3000>, sign in as `vera` with `fieldnote-local-only`.
-2. *Security*, *Passkeys*, *Manage*, then the button at the top. It leads to Wardreeve's own page: an application never sees a passkey being made.
-3. *Add a passkey* there. The browser asks where to keep it:
+2. *Security*, *Manage passkeys*, *Add a passkey*, and give it a name. You stay in Fieldnote ([how](../authentication/own-pages.md#passkeys)).
+3. The browser asks where to keep it:
 
 | Where | What happens |
 |---|---|
@@ -16,7 +16,7 @@ In the [local environment](local-full-stack-environment.md), with your own brows
 | Phone | Shows a code to scan. Needs Bluetooth on both |
 | Security key | Insert and touch; it may ask for a PIN |
 
-4. Give it a name, go back to Fieldnote, sign out, and choose *Sign in with a passkey*. No name and no password are needed.
+4. Sign out, and choose *Use a passkey* on the sign-in page. No name and no password are needed.
 
 ## What to try, and what must happen
 
@@ -35,7 +35,7 @@ Chrome and Edge have a virtual one: developer tools (F12), *More tools*, *WebAut
 resident keys and user verification. It lives until the tab is closed.
 
 `.\test.ps1` uses the same in a real browser: adding, naming, signing in, sending a used answer again, removing, and trying the removed one. In this repository
-`TestConsole` and `TestSignInPages` do so for the console and the pages.
+`TestConsole` and `TestSignInPages` do so for the hosted account page and the sign-in pages.
 
 ## What was tried, and what was not
 

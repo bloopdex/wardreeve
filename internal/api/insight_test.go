@@ -63,8 +63,29 @@ func TestSimulate(t *testing.T) {
 		t.Error("until when:", ends, stays, a.raw)
 	}
 	f.ok(sp, o, "POST", "/api/v1/applications/docs/relations", m{"remove": []any{direct}})
+	// A role gives more, a person has other attributes, and the object is another one.
+	f.ok(sp, o, "PUT", "/api/v1/roles/reader", m{"description": "", "permissions": []string{"group:read"}, "includes": []string{}, "settings": m{}})
+	f.assign(sp, sp.user, "reader", sp.tenant())
+	shred := q(ulf, "shred", "docs.document", "1")
+	if a := f.ok(sp, o, "POST", "/api/v1/simulate", m{"requests": []any{shred}, "roles": []any{m{"name": "reader", "add": []string{"docs.document:shred"}}}}); result(a, "before") != "deny" || result(a, "after") != "allow" {
+		t.Error("a wider role:", a.raw)
+	}
+	n := f.ok(sp, o, "POST", "/api/v1/applications/docs/versions", m{"model": parsed(strings.Replace(model, "{\"types\"", "{\"principal\":{\"level\":\"long?\"},\"types\"", 1)),
+		"policies": `@id("secret") forbid (principal, action, resource) when { resource has class && resource.class == "secret" && !(principal has level && principal.level > 2) };`}).body["version"]
+	secret := q(ulf, "read", "docs.document", "1")
+	secret["resource"].(m)["attributes"] = m{"class": "secret"}
+	if a := f.ok(sp, o, "POST", "/api/v1/simulate", m{"requests": []any{question}, "instead": []any{secret}, "versions": m{"docs": n}}); result(a, "before") != "allow" || result(a, "after") != "deny" {
+		t.Error("another object:", a.raw)
+	}
+	if a := f.ok(sp, o, "POST", "/api/v1/simulate", m{"requests": []any{secret}, "people": []any{m{"id": ulf, "attributes": m{"level": 3}}}, "versions": m{"docs": n}}); result(a, "after") != "allow" {
+		t.Error("another person:", a.raw)
+	}
+	f.no(sp, o, "POST", "/api/v1/simulate", m{"requests": []any{question}, "roles": []any{m{"name": "nobody", "add": []string{"docs.document:shred"}}}}, 400, "invalid")
+	f.no(sp, o, "POST", "/api/v1/simulate", m{"requests": []any{question}, "people": []any{m{"id": f.other.user.ID, "attributes": m{}}}}, 400, "invalid")
+	f.no(sp, o, "POST", "/api/v1/simulate", m{"requests": []any{question}, "instead": []any{question, question}}, 400, "invalid")
+	f.ok(sp, o, "DELETE", fmt.Sprintf("/api/v1/applications/docs/versions/%v", n), nil)
 	// Another version decides.
-	n := f.ok(sp, o, "POST", "/api/v1/applications/docs/versions", m{"model": parsed(model), "policies": `@id("no") forbid (principal, action, resource);`}).body["version"]
+	n = f.ok(sp, o, "POST", "/api/v1/applications/docs/versions", m{"model": parsed(model), "policies": `@id("no") forbid (principal, action, resource);`}).body["version"]
 	if a := f.ok(sp, o, "POST", "/api/v1/simulate", m{"requests": []any{question}, "versions": m{"docs": n}}); result(a, "before") != "allow" || result(a, "after") != "deny" {
 		t.Error("a draft:", a.raw)
 	}
@@ -87,7 +108,7 @@ func TestSimulate(t *testing.T) {
 		t.Error("the draft is not there") // state sees versions, so the comparison below means something
 	}
 	before = f.state(sp)
-	f.ok(sp, o, "POST", "/api/v1/simulate", m{"requests": []any{question}, "remove": []any{member, viewer}})
+	f.ok(sp, o, "POST", "/api/v1/simulate", m{"requests": []any{question}, "remove": []any{member, viewer}, "people": []any{m{"id": ulf, "attributes": m{"level": 9}}}})
 	if f.state(sp) != before {
 		t.Error("a simulation changed something")
 	}
@@ -136,6 +157,14 @@ func TestOverviewAndStatus(t *testing.T) {
 	}
 	if len(a.body["sign_ins"].([]any)) != 14 || last("sign_ins")["failed"] != 1.0 || last("decisions")["deny"] != 1.0 || a.body["applications"].(m)["with_policy"] != 1.0 {
 		t.Error("numbers:", a.raw)
+	}
+	for _, days := range []int{1, 30, 90} {
+		if a := f.ok(sp, o, "GET", fmt.Sprintf("/api/v1/overview?days=%d", days), nil); len(a.body["sign_ins"].([]any)) != days || len(a.body["decisions"].([]any)) != days || last("sign_ins")["failed"] != 1.0 {
+			t.Error("numbers of", days, "days:", a.raw)
+		}
+	}
+	for _, days := range []string{"-1", "91", "x"} {
+		f.no(sp, o, "GET", "/api/v1/overview?days="+days, nil, 400, "invalid")
 	}
 	if !strings.Contains(a.raw, "single_owner") {
 		t.Error("one owner is one too few:", a.raw)

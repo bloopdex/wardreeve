@@ -37,12 +37,17 @@ rewritten when things change: a later one supersedes or amends them, and the ear
 | [028](028-react-console.md) | The console is written in React and TypeScript | Accepted |
 | [029](029-moving-database.md) | The server follows its database to another machine by itself | Accepted |
 | [030](030-backup-command.md) | Backup and restore are commands | Accepted, amended by 034 |
-| [031](031-account-scope-and-way-back.md) | Applications send people to Wardreeve's pages and get them back | Accepted |
+| [031](031-account-scope-and-way-back.md) | Applications send people to Wardreeve's pages and get them back | Accepted, amended by 037 |
 | [032](032-room-for-every-tenant.md) | One tenant cannot take the room of the others | Accepted |
 | [033](033-ends-reach-everybody.md) | The end of a session reaches everybody who relied on it | Accepted |
 | [034](034-backups-that-nobody-can-read.md) | Backups are encrypted, and a restore ends what might have been withdrawn | Accepted |
 | [035](035-what-was-examined-and-left-out.md) | What was examined and left out | Accepted |
 | [036](036-libraries-in-registries.md) | Libraries reach the registries from a release | Accepted |
+| [037](037-application-owned-sign-in.md) | An application may own its sign-in and account pages | Accepted |
+| [038](038-two-kinds-of-pages.md) | The management console and the account page are two things | Accepted |
+| [039](039-names-and-catalogs.md) | People see names, and the server says what there is to choose from | Accepted |
+| [040](040-design-language.md) | A design language of its own, and the console keeps its colors | Accepted |
+| [041](041-navigation-by-task.md) | The console is ordered by tasks, and addresses stay | Accepted |
 
 The records of Phase 0 (001 to 015) use other headings: *Problem* and *Context* hold the context and requirements,
 *Options* the alternatives, *Why* and *Assessment* the criteria and evidence, *Proposed direction* the decision,

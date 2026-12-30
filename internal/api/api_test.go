@@ -11,6 +11,7 @@ import (
 
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 )
@@ -18,7 +19,7 @@ import (
 // Every endpoint names a permission of the table, or is on this list for a reason.
 func TestEveryRouteHasAPermission(t *testing.T) {
 	f := setup(t)
-	open := []string{"/api/v1/permissions", "/api/v1/requests", "/api/v1/applications"} // these filter what they show
+	open := []string{"/api/v1/permissions", "/api/v1/names", "/api/v1/requests", "/api/v1/applications"} // these filter what they show
 	seen := map[string]bool{}
 	for _, rt := range f.Routes() {
 		name := rt.Method + " " + rt.Path
@@ -28,6 +29,12 @@ func TestEveryRouteHasAPermission(t *testing.T) {
 		seen[operationID(&rt)] = true
 		if rt.Summary == "" {
 			t.Errorf("%s has no summary", name)
+		}
+		if strings.HasPrefix(rt.Path, "/api/v1/login") { // for applications, not people: the scope is the permission, and an owner gives it
+			if rt.Scope != oauth.ScopeLogin {
+				t.Errorf("%s does not need the scope", name)
+			}
+			continue
 		}
 		if rt.Need == "" && !strings.HasPrefix(rt.Path, "/api/v1/me") && !slices.Contains(open, rt.Path) {
 			t.Errorf("%s needs no permission", name)
@@ -87,6 +94,7 @@ func TestTwoTenants(t *testing.T) {
 	// Objects of tenant b for every kind of ID. Nothing below may read or change them.
 	made := map[string]string{}
 	made["/webhooks/"] = f.ok(b, b.ownerSID, "POST", "/api/v1/webhooks", m{"url": "http://127.0.0.1:1/x", "events": []string{"*"}, "enabled": true}).str("id")
+	made["/deliveries/"] = f.ok(b, b.ownerSID, "POST", "/api/v1/webhooks/"+made["/webhooks/"]+"/test", nil).str("id")
 	made["/connections/"] = f.ok(b, b.ownerSID, "POST", "/api/v1/connections", m{"slug": "corp", "kind": "github", "name": "Corp", "settings": m{"client_id": "x"}, "secret": "y", "enabled": true}).str("id")
 	made["/sod-rules/"] = f.ok(b, b.ownerSID, "POST", "/api/v1/sod-rules", m{"name": "x", "roles": []string{"auditor", "approver"}, "max_held": 1}).str("id")
 	made["/me/tokens/"] = f.ok(b, b.ownerSID, "POST", "/api/v1/me/tokens", m{"name": "x", "scopes": []string{"admin"}, "days": 1}).str("id")
@@ -387,7 +395,7 @@ func TestOwnAccount(t *testing.T) {
 	// Passkey ceremonies belong to one person and work once.
 	opt := f.ok(sp, strong, "POST", "/api/v1/me/passkeys/options", nil)
 	f.no(sp, sp.ownerSID, "POST", "/api/v1/me/passkeys", m{"ceremony": opt.str("ceremony"), "name": "x", "response": m{}}, 400, "invalid")
-	if a := f.ok(sp, strong, "GET", "/api/v1/me/activity", nil); !strings.Contains(a.raw, "credential.password_set") {
+	if a := f.ok(sp, strong, "GET", "/api/v1/me/activity", nil); !strings.Contains(a.raw, "credential.password_set") || !strings.Contains(a.raw, "A password was set") {
 		t.Error(a.raw)
 	}
 	// The providers one can link: names, never the settings.

@@ -32,7 +32,7 @@ func (s *Server) openapi() map[string]any {
 			scope = "admin"
 		}
 		op["security"] = []any{map[string]any{"token": []string{scope}}, map[string]any{"session": []string{}}}
-		if rt.Browser {
+		if rt.Browser && rt.Scope == "" {
 			op["security"] = []any{map[string]any{"session": []string{}}}
 		}
 		var params []any

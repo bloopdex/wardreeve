@@ -1,6 +1,6 @@
 // Builds the console: types of the API from docs/openapi.json, and one script and one style sheet that
 // the server embeds. The result is committed, so that building Wardreeve needs no Node.
-import { readFile, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { build, context } from 'esbuild';
 
 const doc = JSON.parse(await readFile(new URL('../docs/openapi.json', import.meta.url), 'utf8'));
@@ -31,14 +31,18 @@ const define = { 'process.env.NODE_ENV': '"production"', QUICKSTART: JSON.string
 
 // The licenses of the libraries inside, for scripts/licenses.sh.
 let licenses = '';
-for (const name of ['react', 'react-dom', 'scheduler']) {
+for (const name of ['react', 'react-dom', 'scheduler', '@fontsource-variable/hanken-grotesk', '@fontsource-variable/jetbrains-mono']) {
   const dir = new URL('node_modules/' + name + '/', import.meta.url);
   licenses += `\n======== ${name} ${JSON.parse(await readFile(new URL('package.json', dir), 'utf8')).version} (console): LICENSE\n\n${(await readFile(new URL('LICENSE', dir), 'utf8')).replaceAll('\r', '')}`;
 }
 await writeFile(new URL('../internal/web/licenses.txt', import.meta.url), licenses);
 
+// The typefaces, served by Wardreeve itself: no other server learns who opens a page. app.css names them.
+for (const [family, set, name] of [['hanken-grotesk', 'latin', 'sans'], ['hanken-grotesk', 'latin-ext', 'sans-ext'], ['jetbrains-mono', 'latin', 'mono']])
+  await copyFile(new URL(`node_modules/@fontsource-variable/${family}/files/${family}-${set}-wght-normal.woff2`, import.meta.url), new URL(`../internal/web/static/${name}.woff2`, import.meta.url));
+
 const options = {
-  absWorkingDir: import.meta.dirname, entryPoints: { console: 'src/main.tsx' }, outdir: '../internal/web/static', bundle: true, minify: true, format: 'esm',
+  absWorkingDir: import.meta.dirname, entryPoints: { console: 'src/main.tsx', account: 'src/hosted.tsx' }, outdir: '../internal/web/static', bundle: true, minify: true, format: 'esm',
   target: ['es2024', 'chrome124', 'firefox125', 'safari17.5'], jsx: 'automatic', define, legalComments: 'eof', charset: 'utf8', logLevel: 'info', metafile: true,
 };
 if (process.argv.includes('--watch')) await (await context(options)).watch();

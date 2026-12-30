@@ -60,6 +60,8 @@ type Client struct {
 
 	keys  keySet
 	agent *Client // nil: ask the server
+
+	browser Browser // that an Account is used from
 }
 
 // New makes a client. issuer is the address of the tenant, as in its tokens.
@@ -244,6 +246,18 @@ func (c *Client) Forget(ctx context.Context, app, typ, id string) error {
 	return err
 }
 
+// Name says what objects of a type are called, by their IDs, so that whoever manages access finds and
+// recognizes them: at most 1000 at a time. An empty name forgets it. The type is without the
+// application's name.
+func (c *Client) Name(ctx context.Context, app, typ string, names map[string]string) error {
+	objects := make([]map[string]string, 0, len(names))
+	for id, name := range names {
+		objects = append(objects, map[string]string{"type": typ, "id": id, "name": name})
+	}
+	_, err := c.Do(ctx, http.MethodPut, "/api/v1/applications/"+url.PathEscape(app)+"/objects", map[string]any{"objects": objects}, nil)
+	return err
+}
+
 // ---------------------------------------------------------------- transport
 
 // Do sends any request of the API, described in its OpenAPI document. in and out are JSON values or
@@ -278,6 +292,12 @@ func (c *Client) send(ctx context.Context, again bool, method, path string, in, 
 			if id := c.o.RequestID(ctx); id != "" {
 				r.Header.Set("X-Request-Id", id)
 			}
+		}
+		if c.browser.IP != "" {
+			r.Header.Set("X-Browser-IP", c.browser.IP)
+		}
+		if c.browser.UserAgent != "" {
+			r.Header.Set("X-Browser-Agent", c.browser.UserAgent)
 		}
 		start := time.Now()
 		status, head, raw, err := c.roundTrip(r)

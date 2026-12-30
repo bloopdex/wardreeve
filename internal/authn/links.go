@@ -45,8 +45,30 @@ func Redeem(ctx context.Context, tx *db.Tx, token string) (Ticket, error) {
 	return t, err
 }
 
-func (s *Service) link(ctx context.Context, tx *db.Tx, site Site, to, text, token, username, valid string) error {
-	return mail.Queue(ctx, tx, s.Box, "email", to, text, map[string]string{"Tenant": site.Name, "Username": username, "Link": site.Base + "/link?token=" + token, "Valid": valid})
+// address is where a link leads: to the page of the application that the person came from, or of the
+// tenant's main application, or to ours.
+func address(ctx context.Context, tx *db.Tx, site Site, client, token string) (string, error) {
+	own, err := db.Column[string](ctx, tx, `SELECT coalesce(c.settings->>'link_uri', '') FROM clients c JOIN tenants t ON t.id = c.tenant_id
+		WHERE c.tenant_id = $1 AND c.enabled AND c.id = coalesce(nullif($2, ''), t.settings->'login'->>'application')`, tx.Tenant, client)
+	if err != nil {
+		return "", err
+	}
+	if len(own) == 0 || own[0] == "" {
+		return site.Base + "/link?token=" + token, nil
+	}
+	sep := "?"
+	if strings.Contains(own[0], "?") {
+		sep = "&"
+	}
+	return own[0] + sep + "token=" + token, nil
+}
+
+func (s *Service) link(ctx context.Context, tx *db.Tx, site Site, client, to, text, token, username, valid string) error {
+	at, err := address(ctx, tx, site, client, token)
+	if err != nil {
+		return err
+	}
+	return mail.Queue(ctx, tx, s.Box, "email", to, text, map[string]string{"Tenant": site.Name, "Username": username, "Link": at, "Valid": valid})
 }
 
 // Invite sends an invitation, or returns its link when the user has no address. An administrator
@@ -67,9 +89,9 @@ func (s *Service) Invite(ctx context.Context, tx *db.Tx, site Site, user directo
 		return "", err
 	}
 	if user.Email == nil {
-		return site.Base + "/link?token=" + token, nil
+		return address(ctx, tx, site, "", token)
 	}
-	return "", s.link(ctx, tx, site, *user.Email, text, token, user.Username, "3 days")
+	return "", s.link(ctx, tx, site, "", *user.Email, text, token, user.Username, "3 days")
 }
 
 // Recover sends a recovery link if login belongs to someone with a verified address. The caller
@@ -96,12 +118,12 @@ func (s *Service) Recover(ctx context.Context, t uuid.UUID, site Site, login, cl
 		if err := audit.Record(ctx, tx, audit.Event{Type: "login.recovery_requested", Target: "user:" + user.ID.String()}); err != nil {
 			return err
 		}
-		return s.link(ctx, tx, site, *user.Email, "recover", token, user.Username, "1 hour")
+		return s.link(ctx, tx, site, client, *user.Email, "recover", token, user.Username, "1 hour")
 	})
 }
 
-// VerifyEmail sends a link that confirms the user's present address.
-func (s *Service) VerifyEmail(ctx context.Context, tx *db.Tx, site Site, user directory.User) error {
+// VerifyEmail sends a link that confirms the user's present address. client is the application where they ask for it, if any.
+func (s *Service) VerifyEmail(ctx context.Context, tx *db.Tx, site Site, user directory.User, client string) error {
 	if user.Email == nil || user.EmailVerified {
 		return authz.Invalid{Msg: "There is no address to confirm."}
 	}
@@ -109,7 +131,7 @@ func (s *Service) VerifyEmail(ctx context.Context, tx *db.Tx, site Site, user di
 	if err != nil {
 		return err
 	}
-	return s.link(ctx, tx, site, *user.Email, "verify", token, user.Username, "24 hours")
+	return s.link(ctx, tx, site, client, *user.Email, "verify", token, user.Username, "24 hours")
 }
 
 type signup struct{ Username, Email, Name, Hash, Client string }
@@ -117,11 +139,12 @@ type signup struct{ Username, Email, Name, Hash, Client string }
 // origin remembers the application that somebody came from until they open the link.
 type origin struct{ Client string }
 
-// home is where people go on after a link: where the application begins a sign-in, or its home page.
-// Both were registered by an administrator. The link can be opened in another browser, so the
-// interrupted request itself is of no use there.
-func home(ctx context.Context, tx *db.Tx, client string) (string, error) {
-	to, err := db.Column[string](ctx, tx, `SELECT coalesce(nullif(settings->>'initiate_login_uri', ''), settings->>'client_uri', '') FROM clients WHERE tenant_id = $1 AND id = $2 AND enabled`, tx.Tenant, client)
+// Home is where people go on after a link: where the application begins a sign-in, or its home page.
+// Without an application it is the tenant's main one. Both addresses were registered by an administrator.
+// The link can be opened in another browser, so the interrupted request itself is of no use there.
+func Home(ctx context.Context, tx *db.Tx, client string) (string, error) {
+	to, err := db.Column[string](ctx, tx, `SELECT coalesce(nullif(c.settings->>'initiate_login_uri', ''), c.settings->>'client_uri', '') FROM clients c JOIN tenants t ON t.id = c.tenant_id
+		WHERE c.tenant_id = $1 AND c.enabled AND c.id = coalesce(nullif($2, ''), t.settings->'login'->>'application')`, tx.Tenant, client)
 	if err != nil || len(to) == 0 {
 		return "", err
 	}
@@ -170,7 +193,7 @@ func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, 
 		if err != nil {
 			return err
 		}
-		return s.link(ctx, tx, site, email, "signup", token, username, "24 hours")
+		return s.link(ctx, tx, site, client, email, "signup", token, username, "24 hours")
 	})
 }
 
@@ -188,8 +211,8 @@ func PeekLink(ctx context.Context, tx *db.Tx, token string) (string, error) {
 }
 
 // OpenLink redeems a link. For an invitation, recovery or registration it returns a flow to go on with,
-// and a text that says what was done, if anything was.
-func (s *Service) OpenLink(ctx context.Context, t uuid.UUID, token, device string) (flow, done string, err error) {
+// and a text that says what was done, if anything was. in describes the flow as far as the caller knows it.
+func (s *Service) OpenLink(ctx context.Context, t uuid.UUID, token string, in Flow) (flow, done string, err error) {
 	err = s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		k, err := Redeem(ctx, tx, token)
 		if err != nil {
@@ -197,13 +220,14 @@ func (s *Service) OpenLink(ctx context.Context, t uuid.UUID, token, device strin
 		}
 		switch k.Purpose {
 		case "invite", "recover":
-			f := Flow{Kind: k.Purpose, User: *k.UserID, Fixed: true, Device: device}
+			f := in
+			f.Kind, f.User, f.Fixed = k.Purpose, *k.UserID, true
 			f.add(1, "email")
 			var from origin
 			if err := json.Unmarshal(k.Data, &from); err != nil {
 				return err
 			}
-			if f.ReturnTo, err = home(ctx, tx, from.Client); err != nil {
+			if f.ReturnTo, err = Home(ctx, tx, from.Client); err != nil {
 				return err
 			}
 			flow, err = s.Begin(ctx, tx, f)
@@ -234,8 +258,9 @@ func (s *Service) OpenLink(ctx context.Context, t uuid.UUID, token, device strin
 			if err := StoreHash(ctx, tx, u.ID, d.Hash, false); err != nil {
 				return err
 			}
-			f := Flow{Kind: "login", Hint: u.Username, Device: device}
-			if f.ReturnTo, err = home(ctx, tx, d.Client); err != nil {
+			f := in
+			f.Kind, f.Hint = "login", u.Username
+			if f.ReturnTo, err = Home(ctx, tx, d.Client); err != nil {
 				return err
 			}
 			done = "Your account is ready. You can sign in now."

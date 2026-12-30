@@ -34,6 +34,11 @@ type Event struct {
 type origin struct{ actor, ip, agent string }
 type originKey struct{}
 type requestKey struct{}
+type viaKey struct{}
+
+// Via keeps the address in the context as that of the application, before WithOrigin names the browser
+// that the application says it serves.
+func Via(ctx context.Context) context.Context { return context.WithValue(ctx, viaKey{}, IP(ctx)) }
 
 // WithRequest records the ID under which the request that causes the events is in the server's log.
 func WithRequest(ctx context.Context, id string) context.Context {
@@ -78,6 +83,9 @@ func Record(ctx context.Context, tx *db.Tx, e Event) error {
 		p := map[string]any{"ip": ip, "user_agent": Agent(ctx)}
 		if id, ok := ctx.Value(requestKey{}).(string); ok {
 			p["request_id"] = id
+		}
+		if via, ok := ctx.Value(viaKey{}).(string); ok && via != ip {
+			p["via"] = via
 		}
 		for k, v := range e.Personal {
 			p[k] = v
@@ -146,6 +154,7 @@ type Row struct {
 	ID         uuid.UUID       `json:"id" db:"id"`
 	At         time.Time       `json:"at" db:"at"`
 	Type       string          `json:"type" db:"type"`
+	Title      string          `json:"title" db:"-"` // the type in words, for people
 	Actor      string          `json:"actor" db:"actor"`
 	Target     string          `json:"target" db:"target"`
 	Outcome    string          `json:"outcome" db:"outcome"`
@@ -342,12 +351,16 @@ type Filter struct {
 
 // List returns the newest matching events first.
 func List(ctx context.Context, tx *db.Tx, f Filter) ([]Row, error) {
-	return db.All[Row](ctx, tx, `SELECT e.id, e.at, e.type, e.actor, e.target, e.outcome, e.data, e.commitment, CASE WHEN $9 THEN p.data END AS personal
+	rows, err := db.All[Row](ctx, tx, `SELECT e.id, e.at, e.type, e.actor, e.target, e.outcome, e.data, e.commitment, CASE WHEN $9 THEN p.data END AS personal
 		FROM audit_events e LEFT JOIN audit_personal p ON p.tenant_id = e.tenant_id AND p.event_id = e.id
 		WHERE e.tenant_id = $1 AND ($2 = '' OR starts_with(e.type, $2)) AND ($3 = '' OR e.actor = $3) AND ($4 = '' OR e.target = $4)
 		  AND ($5::timestamptz IS NULL OR e.at >= $5) AND ($6::timestamptz IS NULL OR e.at < $6) AND ($7::uuid IS NULL OR e.id < $7)
 		  AND ($10 = '' OR p.data->>'request_id' = $10)
 		ORDER BY e.id DESC LIMIT $8`, tx.Tenant, f.Type, f.Actor, f.Target, nz(f.Since), nz(f.Until), nz(f.Before), f.Limit, f.Personal, f.Request)
+	for i := range rows {
+		rows[i].Title = titles[rows[i].Type]
+	}
+	return rows, err
 }
 
 func nz[T comparable](v T) *T {

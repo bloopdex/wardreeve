@@ -130,7 +130,7 @@ func TestArrivalFromAnApplication(t *testing.T) {
 
 	// Ending all sessions keeps the one that the application acts for.
 	elsewhere := i.person()
-	elsewhere.open("/t/acme/login").submit(`name="password"`, "login", "erin", "password", second).lands("/t/acme/console/")
+	elsewhere.open("/t/acme/login").submit(`name="password"`, "login", "erin", "password", second).lands("/t/acme/account/")
 	if s := ask("DELETE", "me/sessions"); s != 204 && s != 200 {
 		t.Errorf("ending the other sessions: %d", s)
 	}

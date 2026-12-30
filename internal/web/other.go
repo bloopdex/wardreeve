@@ -34,13 +34,21 @@ func (p *Pages) showLink(w http.ResponseWriter, r *http.Request, site oauth.Site
 }
 
 func (p *Pages) openLink(w http.ResponseWriter, r *http.Request, site oauth.Site) {
-	flow, done, err := p.OAuth.Authn.OpenLink(r.Context(), site.Tenant.ID, r.PostForm.Get("token"), deviceOf(w, r, site))
+	flow, done, err := p.OAuth.Authn.OpenLink(r.Context(), site.Tenant.ID, r.PostForm.Get("token"), authn.Flow{Device: deviceOf(w, r, site)})
 	if err != nil {
 		p.fail(w, r, site, err)
 		return
 	}
 	if flow == "" {
-		p.show(w, r, site, http.StatusOK, "message", view{Title: "Done", Notice: done, Next: template.URL(site.Base + "/console/")})
+		next := ""
+		if err := p.in(r, site, func(tx *db.Tx) (err error) { next, err = authn.Home(r.Context(), tx, ""); return err }); err != nil {
+			p.fail(w, r, site, err)
+			return
+		}
+		if next == "" {
+			next = site.Base + "/account/"
+		}
+		p.show(w, r, site, http.StatusOK, "message", view{Title: "Done", Notice: done, Next: template.URL(next)})
 		return
 	}
 	setCookie(w, site, "flow", flow, time.Hour)

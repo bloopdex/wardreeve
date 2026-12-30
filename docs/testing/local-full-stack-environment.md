@@ -1,7 +1,8 @@
 # A whole application on your own machine
 
 **Fieldnote** is a small application for documents, projects and workspaces that uses Wardreeve for everything about people and permissions: registration, passwords,
-passkeys, second factors, sessions, roles, sharing, delegation. It has no stand-ins: three programs run, with two real databases, and Fieldnote uses the
+passkeys, second factors, sessions, roles, sharing, delegation. **All of these pages are Fieldnote's own**: it is the complete
+example for [pages of your own](../authentication/own-pages.md), and nobody who uses it meets a page of Wardreeve. It has no stand-ins: three programs run, with two real databases, and Fieldnote uses the
 [TypeScript library](../../sdk/typescript) as any other application would. It is a repository of its own, not part of the product. With the owner of this project it is in
 `A:\test`; the commands below are given in its folder.
 
@@ -28,7 +29,7 @@ Windows 10 or 11 with Node.js 22.18 or newer. Nothing is installed: the start fe
 | | |
 |---|---|
 | Fieldnote | <http://localhost:3000> |
-| Console of Wardreeve | <http://localhost:8080/t/fieldnote/console/> |
+| Console of Wardreeve, for its administrator only | <http://localhost:8080/t/fieldnote/console/> |
 | Mail that would have been sent, test accounts, codes for the console's administrator | <http://localhost:3000/local> |
 
 All ports are open on this machine only. Use `localhost` and not `127.0.0.1`: passkeys belong to a name.
@@ -46,10 +47,12 @@ Then: [who can sign in](test-accounts.md), [passkeys](passkey-testing.md), [role
 
 The scripts end only processes that they started, and delete only inside the folder. Passkeys stay in your browser or device; remove them there.
 
+Fieldnote with pages of its own needs Wardreeve 1.0.0-beta.4 or newer.
+
 ## Tests
 
-`.\test.ps1` runs about 40 tests against the running environment: registration, sign-in, roles, sharing, sessions and attacks over HTTP; the same tasks in a real browser with a
-virtual passkey, on a phone's screen and with the keyboard; and what happens when Wardreeve, Fieldnote or PostgreSQL stop in the middle. They take three minutes and clean up after
+`.\test.ps1` runs about 50 tests against the running environment: registration, sign-in, roles, sharing, sessions and attacks over HTTP; the same tasks in a real browser with a
+virtual passkey, where the address bar must never leave Fieldnote, on a phone's screen and with the keyboard; and what happens when Wardreeve, Fieldnote or PostgreSQL stop in the middle. They take three minutes and clean up after
 themselves.
 
 ## What it takes

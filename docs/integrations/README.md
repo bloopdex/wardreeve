@@ -22,7 +22,7 @@ or in the console under *Applications*. `wardreeve init` does it for a new proje
 
 ## 2. Sign-in
 
-[Authentication](../authentication/README.md) explains it. In short: `begin` gives an address to send the browser to, `finish` checks the answer; keep
+With the [hosted pages](../authentication/README.md), or on [pages of your own](../authentication/own-pages.md). For the hosted ones, in short: `begin` gives an address to send the browser to, `finish` checks the answer; keep
 the tokens on your server, and give the browser a session cookie of your own. The person's lasting ID is `sub`. End your session when Wardreeve ends
 its own: register a back-channel logout address.
 
@@ -43,7 +43,10 @@ When something is created, shared, moved or deleted:
 ```ts
 await wardreeve.write('docs', { add: [{ object: { type: 'docs.document', id: '1' }, relation: 'owner', subject: { type: 'user', id: sub } }] });
 await wardreeve.forget('docs', 'document', '1');    // deleted
+await wardreeve.name('docs', 'document', { 1: 'Budget 2027' });    // what people call it
 ```
+
+The name is optional. With it, whoever manages access finds and recognizes the object in the console; without it they see "Document 1". It is stored at Wardreeve, so leave out what must not be known there.
 
 Your database and Wardreeve are two systems. Write to Wardreeve first when access is given, and last when an object is deleted, so that an
 interrupted step leaves too little access and not too much; or put the change into an outbox table in your own transaction and send
@@ -73,6 +76,8 @@ Use a separate tenant for tests and one for production. They share nothing.
 
 ## 7. See what happens
 
+- *Developers*, *ID lookup* in the console says what an ID from a log belongs to, and shows IDs beside the names while you develop.
+- [Webhooks](../api/webhooks.md) tell your systems what changes.
 - Pass the ID of the request that you are answering (`requestID`): it appears as `callers_id` in the server's log.
 - `observe` tells you method, path, duration, status and attempt of every request, for your metrics and traces. It never sees tokens or bodies.
 - Log the `X-Request-Id` of errors, which the error objects carry: with it an administrator finds the cause

@@ -5,7 +5,7 @@ import unittest
 
 import httpx
 
-from wardreeve_client import WardreeveError, Client, Login, OAuthError, Question, Resource, TokenError
+from wardreeve_client import Browser, Client, Login, OAuthError, Question, Resource, TokenError, WardreeveError, confirm
 
 BASE = os.environ["WARDREEVE_CONTRACT"]
 CASES = httpx.get(BASE + "/cases").json()
@@ -48,11 +48,33 @@ class Contract(unittest.TestCase):
                     connect(x["issuer"]).finish(Login(**x["login"]), x["query"])
                 self.assertEqual(getattr(e.exception, "code", ""), x["code"])
 
+    def test_own_pages(self):
+        browser = Browser("198.51.100.7", "Test Browser")
+        for x in CASES["own"]:
+            with self.subTest(x["name"]):
+                c = connect(x["issuer"])
+                at = c.sign_in(browser).begin(strong=x["strong"])
+                self.assertEqual((at.step, at.methods, at.providers[0].provider, at.identity), ("identify", ["password", "provider"], "okta", None))
+                if x["ok"]:
+                    done = c.sign_in(browser).answer(at.attempt, "password", login="ulf", password=x["password"])
+                    self.assertEqual((done.step, done.attempt, done.identity.name), ("done", None, "Ulf Ü"))
+                    self.assertEqual(c.account(done.tokens["access_token"], browser).get()["user"]["username"], "ulf")
+                    continue
+                with self.assertRaises((ValueError, WardreeveError)) as e:
+                    c.sign_in(browser).answer(at.attempt, "password", login="ulf", password=x["password"])
+                self.assertEqual(getattr(e.exception, "code", ""), x["code"])
+
+    def test_confirm(self):
+        self.assertEqual(confirm(ValueError()), (False, False))
+        for kind, strong in (("require_aal", True), ("reauthenticate", False)):
+            self.assertEqual(confirm(WardreeveError(403, {"code": "step_up_required", "required": [{"kind": kind, "args": ["2"]}]})), (True, strong))
+
     def test_calls(self):
         q = Question("read", Resource("docs.document", "1"), principal="p")
         do = {
             "check": lambda c: self.assertTrue(all(d.allowed for d in c.check_all([q, q]))),
             "post": lambda c: c.do("POST", "/api/v1/things", {}),
+            "name": lambda c: c.name("docs", "document", {"1": "Budget"}),
             "delete": lambda c: c.do("DELETE", "/api/v1/things/1"),
         }
         for x in CASES["calls"]:
@@ -87,7 +109,7 @@ class Contract(unittest.TestCase):
         c = connect("https://id.example.com/t/a")
         self.assertIn("prompt=create", c.begin("https://app.test/callback", create=True)[0])
         self.assertIn("id_token_hint=x.y", c.sign_out_url("https://app.test/", "x.y"))
-        self.assertRegex(c.account_url(), "^https://id.example.com/t/a/console/[?]from=.+#account/signin$")
+        self.assertRegex(c.account_url(), "^https://id.example.com/t/a/account/[?]from=.+$")
 
 
 if __name__ == "__main__":

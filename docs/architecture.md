@@ -33,7 +33,7 @@
 | `cmd/wardreeve` | The command line: server, agent, operator commands, client for people and scripts |
 | `cmd/wardreeve-saml` | The SAML bridge. Talks to Wardreeve only over OpenID Connect |
 | `internal/server` | Configuration, listeners, finding the tenant of a request, limits, headers, metrics |
-| `internal/web` | Sign-in pages and the console. The console uses only the public API |
+| `internal/web` | The hosted pages for sign-in and account, and the console. Console and account page are two programs for the browser, and use only the public API |
 | `internal/api` | REST API, SCIM, AuthZEN. One table of routes with the permission of each; OpenAPI is made from it |
 | `internal/oauth` | OAuth and OpenID Connect endpoints, clients, tokens |
 | `internal/authn` | Passwords, passkeys, codes, recovery, throttling, the sign-in flow, risk |
@@ -73,7 +73,13 @@ Rules that hold the parts apart:
 A sign-in is a state machine kept in the database (`login_flows`), 15 minutes at most. It collects factors,
 applies the tenant's rules and the risk score, and ends in exactly one session. A half-finished sign-in is a
 different thing from a session and cannot be used as one (`TestOneFlowOneSession`). OAuth requests wait in the
-database meanwhile, so nothing about them can be changed in the browser. Pages come from the server; the console
+database meanwhile, so nothing about them can be changed in the browser.
+
+The same state machine has two faces ([ADR-038](adr/038-two-kinds-of-pages.md)). The hosted pages draw it themselves. Applications of the
+organization can draw it on [their own pages](authentication/own-pages.md): their server takes the steps over `/api/v1/login…`, and gets an
+authorization code in the end like everybody else.
+
+Pages come from the server; the console
 is a React application that is built into the program and uses the public API like everybody else
 ([ADR-028](adr/028-react-console.md)).
 

@@ -127,11 +127,13 @@ func (c Connection) wanted() []string {
 	return out
 }
 
+var errMany = errors.New("more than one entry matches")
+
 // entry finds exactly one person.
 func entry(conn *ldap.Conn, c Connection, filter string) (*ldap.Entry, error) {
 	r, err := conn.Search(ldap.NewSearchRequest(c.Settings.LDAP.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, 5, false, filter, c.wanted(), nil))
 	if ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
-		return nil, errors.New("more than one entry matches")
+		return nil, errMany
 	}
 	if err != nil {
 		return nil, err
@@ -142,7 +144,7 @@ func entry(conn *ldap.Conn, c Connection, filter string) (*ldap.Entry, error) {
 	case 1:
 		return r.Entries[0], nil
 	}
-	return nil, errors.New("more than one entry matches")
+	return nil, errMany
 }
 
 func disabled(e *ldap.Entry) bool {

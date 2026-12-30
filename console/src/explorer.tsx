@@ -1,182 +1,240 @@
-// The explorer: who can, why, what else, what if, and the relationships around something.
-import { useRef, useState, type ReactNode } from 'react';
-import { api, at, canAll, chain, get, go, kinds, node, p, readTuple, tuple, useData, words, wrong, type Paged } from './lib';
-import type { App, AuthzDecision, Edge, Graph, Model, ObjectList, Path, Simulation, SubjectList, Version } from './types';
-import { Button, Empty, Facts, Form, Head, Json, Link, Load, More, Panel, State, Table, Tabs, Tag, Tags, Wait, When, ask, type Field } from './ui';
-import { Icon } from './icons';
+// The explorer: may somebody do this and why, who can, what else, what somebody has, what would be if, and a drawing.
+import { useState, type ReactNode } from 'react';
+import { api, at, called, can, canAll, chain, get, go, kinds, kindWord, me, nameless, node, obligation, p, plain, readTuple, tuple, useData, useName, words, wrong, type Paged } from './lib';
+import type { App, AuthzDecision, Delegation, Edge, Finding, Graph, Model, Obligation, ObjectList, Path, Permission, Ref, RoleRow, Simulation, SubjectList, Tuple, Version } from './types';
+import { Delegations, Source } from './account';
+import { Icon, type IconName } from './icons';
+import { ID, Named, Party, Readable, RoleName, Thing, refOf } from './names';
+import { Existing, Said, Several } from './relations';
+import { Attributes, Facets, Select, TypeOptions, Value, groups, objects, people, roles, typeOf, useModels, type Common, type Source as From, type Words } from './select';
+import { Avatar, Empty, Facts, Figure, Form, Go, Head, Json, Lead, Link, Load, More, Panel, State, Table, Tag, Wait, When, type Field } from './ui';
 
-export type Names = Record<string, string>;
 const reasons: Record<string, string> = {
   granted: 'A role, a relationship or a policy allows it.', step_up_required: 'A stronger sign-in is needed.', reauthentication_required: 'A fresh sign-in is needed.', approval_required: 'Someone has to approve this first.', no_match: 'Nothing allows it.',
-  forbidden: 'A policy forbids it.', no_active_policy: 'The application has published no policies yet.', policy_error: 'A policy could not be evaluated, and that is never a yes.', invalid_input: 'The question does not fit the model.', stale: 'The data is older than the caller demands.',
+  forbidden: 'A policy forbids it.', no_active_policy: 'The application has no published policies yet.', policy_error: 'A policy could not be evaluated, so access is not given.', invalid_input: 'The request does not fit the model.', stale: 'The data is older than the caller demands.',
+  unknown_principal: 'There is no such person or service.', disabled: 'The account is not active, so nothing is allowed.', limit_exceeded: 'The request is larger than allowed, so there is no answer.',
+  delegation_invalid: 'The delegation is not valid here.', not_delegated: 'The person did not delegate this.', center_unreachable: 'The agent cannot reach the server, and may not answer this alone.', unsupported_obligation: 'It is allowed under a condition that the program does not know.',
 };
-const links: Record<string, string> = { user: 'users', group: 'groups' };
+/** Why, as the engine tells it: it calls whoever asks “the principal”. */
+const sentence = (s: string) => { const t = s.replace(/^the principal\b/, 'the account'); return t[0]!.toUpperCase() + t.slice(1); };
+export const reasonOf = (s: string) => reasons[s] ?? words(s);
+const verdicts: Record<string, string> = { allow: 'Allowed', deny: 'Denied', indeterminate: 'No decision' };
+
+// ------------------------------------------------------------------ an answer and its reasons
 
 /** From a person to an object, each step by the relation that leads there. */
-export function Chain({ of, names }: { of: Path; names?: Names }) {
+export function Chain({ of }: { of: Path }) {
   return <ol className="chain">{chain(of).map((s, i) => {
-    const [type, id] = [s.node.slice(0, s.node.indexOf(':')), s.node.slice(s.node.indexOf(':') + 1)], name = names?.[id] ?? names?.[s.node] ?? (type === 'tenant' ? 'everything' : id);
-    return <li key={i}>{s.by && <span className="by">{words(s.by)}<Icon name="arrow" /></span>}<span className="stop"><small>{type}</small>{links[type] && names && id !== '*' ? <Link to={[links[type], id]}>{name}</Link> : <b>{name}</b>}</span></li>;
+    const r = refOf(s.node) ?? { type: '', id: s.node }, relation = s.by?.startsWith('role ') ? <>role <RoleName of={s.by.slice(5)} /></> : s.by === 'parent' ? 'contains' : plain(s.by ?? '').toLowerCase();
+    return <li key={i}>{s.by && <span className="by">{relation}</span>}<span className="stop"><small>{kindWord(r.type)}</small>{r.type === 'tenant' ? <b>Everything</b> : <Named of={r} />}</span></li>;
   })}</ol>;
 }
+
+export const Conditions = ({ of }: { of: Obligation[] }) => <ul>{of.map((o, i) => <li key={i}>{obligation(o)}</li>)}</ul>;
+const attribute = (k: string) => { const [root = '', ...rest] = k.split('.'), name = plain(rest.filter(x => x !== 'sys').join(' ')).toLowerCase(); return ({ principal: 'The person’s ', resource: 'The thing’s ', context: rest[0] === 'sys' ? 'Of the sign-in and the moment: ' : 'Sent by the application: ' }[root] ?? '') + name; };
+const said = (v: unknown): string => v === undefined ? 'not set' : v === true ? 'yes' : v === false ? 'no' : Array.isArray(v) ? v.join(', ') || 'none' : typeof v === 'object' ? JSON.stringify(v) : String(v);
 
 /** The attributes that policies read, with the values they found. */
 function Read({ d }: { d: AuthzDecision }) {
   const x = d.explanation!, from: Record<string, any> = { principal: { ...x.principal?.attributes, kind: x.principal?.kind, username: x.principal?.username }, context: { sys: x.context } };
   const list = [...new Set(x.policies?.flatMap(q => q.reads ?? []))].map(k => [k, k.split('.').reduce<any>((o, s) => o?.[s], from)] as const);
   if (!list.length) return null;
-  return <><h3>What these policies looked at</h3><Facts list={list.map(([k, v]) => [k, v === undefined ? <span className="small">{k.startsWith('resource') ? 'as sent with the question' : 'not set'}</span> : <code>{JSON.stringify(v)}</code>])} /></>;
+  return <><h3>What the policies read</h3><Facts list={list.map(([k, v]) => [attribute(k), v === undefined && k.startsWith('resource') ? <span className="small">as sent with the request</span> : said(v)])} /></>;
 }
 
-export function Decision({ d, object, names }: { d: AuthzDecision; object?: string; names?: Names }) {
-  const x = d.explanation, obligations = (l?: { kind: string; args?: string[] }[]) => l?.length ? <Tags of={l.map(o => [o.kind, ...(o.args ?? [])].join(' '))} /> : null;
+export function Decision({ d, object }: { d: AuthzDecision; object?: string }) {
+  const x = d.explanation, own = x?.policies?.filter(q => !q.id.startsWith('sys.')) ?? [];
   const part = (title: string, list: Path[] | undefined, bad?: boolean) => list && list.length > 0 && <><h3>{title}</h3><ul className="paths">{list.map((r, i) => <li key={i} className={r.granting ? 'granting' : undefined}>
-    <Chain of={r} names={names} />
-    <p>{r.granting && <Tag tone={bad ? 'bad' : 'good'}>{bad ? 'this refuses it' : d.allowed ? 'this allows it' : 'this alone would allow it'}</Tag>}{object && kinds(r, object).map(k => <Tag key={k} tone={k === 'temporary' ? 'warn' : undefined}>{k}</Tag>)}{r.until && <span className="small">until <When at={r.until} /></span>}
-      {!bad && object && canAll('tenant:access.read') && <Link to={['explorer', 'whatif', r.via.at(-1)!]}>What if it went away?</Link>}</p></li>)}</ul></>;
+    <Chain of={r} />
+    <p>{r.granting && <Tag tone={bad ? 'bad' : 'good'}>{bad ? 'Blocks it' : d.allowed ? 'Grants it' : 'Would grant it alone'}</Tag>}{object && kinds(r, object).map(k => <Tag key={k} tone={k === 'temporary' ? 'warn' : undefined}>{plain(k)}</Tag>)}{r.until && <span className="small">until <When at={r.until} /></span>}
+      {!bad && object && canAll('tenant:access.read') && <Link to={['explorer', 'whatif', r.via.at(-1)!]}>Preview removing it</Link>}</p></li>)}</ul></>;
   return <div className="decision">
-    <p className={'verdict ' + d.result}><Icon name={d.result === 'allow' ? 'ok' : d.result === 'deny' ? 'no' : 'alert'} /><strong>{d.result}</strong> <span>{reasons[d.reason] ?? words(d.reason)}{d.message && ': ' + d.message}</span></p>
-    {x?.detail && x.detail !== d.reason && <p>{x.detail}</p>}
-    <Facts list={[obligations(d.obligations) && ['Obligations', obligations(d.obligations)], obligations(d.required) && ['Would be allowed with', obligations(d.required)], x?.would_grant && x.would_grant.length > 0 && ['Relations that would allow it', <Tags of={x.would_grant} />], d.policy_version && ['Policy version', d.policy_version],
-      x?.delegation && x.delegation.length > 0 && ['Delegated', <Tags of={x.delegation} />]]} />
+    <div className={'verdict ' + d.result}><Icon name={d.result === 'allow' ? 'ok' : d.result === 'deny' ? 'no' : 'alert'} /><div><strong>{verdicts[d.result] ?? d.result}</strong><p>{reasonOf(d.reason)}{d.message && ' ' + d.message}</p></div></div>
+    {x?.detail && x.detail !== d.reason && d.reason !== 'no_match' && <p><Readable text={sentence(x.detail)} /></p>}
+    <Facts list={[!!d.obligations?.length && ['Conditions', <Conditions of={d.obligations} />], !!d.required?.length && ['Would be allowed with', <Conditions of={d.required} />],
+      !!x?.would_grant?.length && [d.allowed ? 'Allowed for' : 'Would be allowed for', x.would_grant.map(r => plain(r).toLowerCase()).join(', or ')], !!d.policy_version && ['Policies', 'Version ' + d.policy_version], !!x?.delegation?.length && ['Delegated by', <ul className="bare">{x.delegation.map(s => <li key={s}><Party of={refOf(s) ? s : 'user:' + s} /></li>)}</ul>]]} />
     {x && <>
-      {part('Relationships', x.relations)}{part('Roles', x.roles)}{part('Refusals', x.denials, true)}
-      {x.policies && x.policies.length > 0 && <><h3>Policies that decided</h3>{x.policies.map(q => q.id.startsWith('sys.') ? <p key={q.id}><Tag tone={q.effect === 'permit' ? 'good' : 'bad'}>{q.effect}</Tag> built in: {q.effect === 'permit' ? 'roles and relationships above give it' : 'a refusal above takes it away'}</p>
-        : <More key={q.id} label={q.effect + ' ' + q.id}>{q.description && <p>{q.description}</p>}<pre tabIndex={0}>{q.text}</pre></More>)}<Read d={d} /></>}
-      {x.errors && <><h3>Policies that failed</h3><Json of={x.errors} /></>}
-      {x.context && <More label="Everything the policies could see"><Json of={{ principal: x.principal, 'context.sys': x.context }} /></More>}</>}
+      {part('Relationships', x.relations)}{part('Roles', x.roles)}{part('Blocked by', x.denials, true)}
+      {own.length > 0 && <><h3>Policies that decided</h3><ul className="permits">{own.map(q => <li key={q.id}><Tag tone={q.effect === 'permit' ? 'good' : 'bad'}>{q.effect === 'permit' ? 'Allows' : 'Forbids'}</Tag> <strong>{plain(q.id)}</strong>{q.description && <p>{q.description}</p>}<More label="Show the policy"><pre tabIndex={0}>{q.text}</pre></More></li>)}</ul></>}<Read d={d} />
+      {x.errors && <><h3>Policies that failed</h3><ul className="problems">{Object.entries(x.errors).map(([k, v]) => <li key={k}><strong>{plain(k)}: </strong>{v}</li>)}</ul></>}</>}
+    <More label="Show the response"><p className="small">The response as your application gets it, with everything the policies could read.</p><Json of={d} /></More>
   </div>;
 }
 
-/** The types and actions of all applications' active models. */
-export async function vocabulary() {
-  const out: Record<string, string[]> = {};
-  await Promise.all((await get<Paged<App>>('applications')).items.map(async a => {
-    if (!a.active_version) return;
-    try {
-      const v = await get<Version & { model: Model }>(p`applications/${a.id}/versions/${a.active_version}`);
-      for (const [t, x] of Object.entries(v.model.types ?? {})) out[a.slug + '.' + t] = Object.keys(x.actions ?? {});
-    } catch { /* not visible to this person */ }
-  }));
-  return out;
-}
-/** Names of what lies around somebody, for those who may see relationships. */
-export const namesAround = async (id?: string): Promise<Names> => id && canAll('tenant:access.read') ? (await get<Graph>('graph', { type: 'user', id, up: true }).catch(() => null))?.names ?? {} : {};
+// ------------------------------------------------------------------ asking
 
-const example = '{"class": "secret"}';
-
-/** Fields for a question, of which the actions follow the type. */
-function useQuestion(all: Record<string, string[]>, want: { principal?: 'required' | 'optional'; id?: boolean }) {
-  const types = Object.keys(all).sort(), [type, set] = useState(types[0]!);
+/** Typed facts that only the application knows, asked for if its model names any. */
+const facts = (all: Words, type: string, part: 'thing' | 'moment', name: string): Field | false => {
+  const of = part === 'thing' ? typeOf(all, type)?.attributes ?? {} : all.find(x => type.startsWith(x.app.slug + '.'))?.model.context ?? {};
+  return Object.keys(of).length > 0 && { name, label: part === 'thing' ? 'Attributes of the ' + kindWord(type) : 'Context', type: 'own', parts: true, view: c => <Attributes key={type} name={c.name} of={of} />, help: 'Your application sends these with its request, so they are not known here. Policies can depend on them.' };
+};
+type Asked = { principal?: string; type?: string; id?: string; action?: string };
+/** The parts of a question. Which actions and facts there are follows from the kind of thing. */
+function useQuestion(all: Words, want: { principal?: 'required' | 'optional'; id?: boolean }, given: Asked = {}) {
+  const types = all.flatMap(x => Object.keys(x.model.types ?? {}).sort().map(t => x.app.slug + '.' + t)), [now, set] = useState<Asked>({ ...given, type: given.type && types.includes(given.type) ? given.type : types[0] });
+  const type = now.type!, put = (v: Asked) => set(old => ({ ...old, ...v }));
   const list: (Field | false)[] = [
-    !!want.principal && { name: 'principal', label: want.principal === 'optional' ? 'Who (optional)' : 'Who', type: 'user', required: want.principal === 'required', placeholder: 'Username or email' },
-    { name: 'type', label: 'Type of object', type: 'select', options: types, change: set }, !!want.id && { name: 'id', label: 'ID of the object', required: true },
-    { name: 'action', label: 'Wants to', type: 'select', options: all[type] ?? [] },
-    { name: 'attributes', label: 'Attributes of the object (optional)', type: 'json', rows: 2, placeholder: example }, { name: 'context', label: 'Context (optional)', type: 'json', rows: 2 }];
-  return list;
+    !!want.principal && { name: 'principal', label: want.principal === 'optional' ? 'Person or service (optional)' : 'Person or service', type: 'pick', from: people(), required: want.principal === 'required', value: given.principal, change: principal => put({ principal }) },
+    { name: 'type', label: 'Object type', type: 'own', view: c => <><Value name={c.name} value={type} /><select id={c.id} value={type} onChange={ev => put({ type: ev.target.value, id: undefined, action: undefined })}><TypeOptions of={all} /></select></> },
+    !!want.id && { name: 'id', label: 'Object', type: 'own', view: c => <Select key={type} {...c} required from={objects(type, true)} value={type === given.type ? given.id : undefined} change={id => put({ id })} />, required: true },
+    { name: 'action', label: 'Action', type: 'own', view: c => { const list = Object.keys(typeOf(all, type)?.actions ?? {}), a = now.action && list.includes(now.action) ? now.action : list[0]; return <><Value name={c.name} value={a} /><select id={c.id} value={a} onChange={ev => put({ action: ev.target.value })}>{list.map(x => <option key={x} value={x}>{plain(x)}</option>)}</select></>; } }];
+  return { list, more: [facts(all, type, 'thing', 'attributes'), facts(all, type, 'moment', 'context')], now };
 }
+const Answer = ({ children, title, icon, none }: { children?: ReactNode; title: string; icon: IconName; none: string }) => <section className="answer-pane" aria-live="polite" aria-label="Answer">{children ?? <Empty icon={icon} title={title}>{none}</Empty>}</section>;
 
-type Part = 'check' | 'who' | 'what' | 'whatif' | 'graph';
+type Part = 'check' | 'who' | 'what' | 'person' | 'whatif' | 'graph';
+const parts: [string, Part, string][] = [['Check access', 'check', 'Can a person do something, and why or why not?'], ['Who has access', 'who', 'Everyone who can do something with one object.'], ['What they can access', 'what', 'Every object with which a person can do something.'],
+  ['All access of a person', 'person', 'Everything a person holds: directly, through groups and for a limited time.'], ['Simulate a change', 'whatif', 'See who would lose or gain access before you change a role, a relationship or a policy.'], ['Graph', 'graph', 'The relationships around a person, a group or an object.']];
 export function Explorer([part = 'check', ...rest]: string[]) {
-  const q = useData(vocabulary);
-  const names: [string, Part][] = [['Why?', 'check'], ['Who can?', 'who'], ['What can they do?', 'what'], ['What if?', 'whatif'], ['Graph', 'graph']];
+  const q = useModels(), see = canAll('tenant:access.read'), shown = parts.filter(([, k]) => see || !['person', 'graph'].includes(k));
   let content: ReactNode;
-  if (part === 'graph') content = <GraphPage type={rest[0]} id={rest[1]} />;
+  if (part === 'person') content = <Person id={rest[0]} />;
   else if (!q.data) content = <Wait on={q} />;
-  else if (!Object.keys(q.data).length) content = <Empty action={<Link to={['apps']}>To the applications</Link>}>No application has an active model yet, so there is nothing to ask about.</Empty>;
-  else if (part === 'whatif') content = <WhatIf words={q.data} remove={rest[0]} />;
-  else content = <Question key={part} part={part} words={q.data} />;
-  return <><Head title="Access explorer" lead="Answers come from the same engine that answers your applications, with the relationships and policies of this moment. Questions asked here are not logged as decisions." />
-    <Tabs now={part} list={names.map(([t, k]) => [t, 'explorer', k])} />{content}</>;
+  else if (part === 'graph') content = <GraphPage key={rest.join()} all={q.data} type={rest[0]} id={rest[1]} />;
+  else if (!q.data.length) content = <Empty icon="explorer" title="Nothing to explore yet" action={<Go to={['apps']}>Open applications</Go>}>No application has published policies, so there is no access to check.</Empty>;
+  else if (part === 'whatif') content = <WhatIf key={rest[0]} all={q.data} remove={rest[0]} />;
+  else content = <Question key={part + rest.join()} part={part} all={q.data} given={{ principal: rest[0], type: rest[1], id: rest[2], action: rest[3] }} />;
+  return <><Head title="Access explorer" lead={parts.find(([, k]) => k === part)?.[2]} tabs={{ now: part, list: shown.map(([t, k]) => [t, 'explorer', k]) }} />{content}</>;
 }
 
-function Question({ part, words: all }: { part: string; words: Record<string, string[]> }) {
-  const [out, show] = useState<ReactNode>(null);
-  const list = useQuestion(all, { principal: part === 'who' ? undefined : 'required', id: part !== 'what' });
-  return <div className="asking"><Panel><Form list={list} submit="Ask" run={async v => {
-    const resource = { type: v.type, id: v.id ?? '', attributes: v.attributes }, context = v.context, object = v.type + ':' + v.id;
+function Question({ part, all, given }: { part: string; all: Words; given: Asked }) {
+  const [out, show] = useState<ReactNode>(null), { list, more } = useQuestion(all, { principal: part === 'who' ? undefined : 'required', id: part !== 'what' }, given);
+  const [title, none] = part === 'check' ? ['Check one request', 'Choose a person, an object and an action. The answer comes from the engine that decides for your applications, and shows every reason.'] : part === 'who' ? ['See who has access', 'Choose an object and an action to list everyone who can do it.'] : ['See what someone can access', 'Choose a person, a type of object and an action to list every object.'];
+  return <><Form bar list={list} advanced={more} label="Attributes and context" submit={part === 'check' ? 'Check' : 'Show'} run={async v => {
+    const resource = { type: v.type, id: v.id ?? '', attributes: v.attributes }, context = v.context, thing = { type: v.type, id: v.id }, verb = plain(v.action).toLowerCase();
     if (part === 'check') {
-      const [r, names] = await Promise.all([api<Simulation>('POST', 'simulate', { requests: [{ principal: v.principal, action: v.action, resource, context }] }), namesAround(v.principal)]);
-      show(<Decision d={r.before[0]!} object={object} names={names} />);
-    } else if (part === 'who') show(<Who r={await api('POST', 'list-subjects', { action: v.action, resource, context, limit: 500 })} />);
-    else show(<What r={await api('POST', 'list-objects', { principal: v.principal, action: v.action, resource, context })} />);
-  }} /></Panel><section className="panel answer-pane" aria-live="polite" aria-label="Answer"><h2>Answer</h2>{out ?? <p className="empty">The answer appears here.</p>}</section></div>;
+      const r = await api<Simulation>('POST', 'simulate', { requests: [{ principal: v.principal, action: v.action, resource, context }] });
+      show(<><h2 className="question">Can <Named of={{ type: 'user', id: v.principal }} plain /> {verb} <Thing of={thing} plain />?</h2><Decision d={r.before[0]!} object={v.type + ':' + v.id} /></>);
+    } else if (part === 'who') { const r = await api('POST', 'list-subjects', { action: v.action, resource, context, limit: 500 }); show(<><h2 className="question">Who can {verb} <Thing of={thing} plain />?</h2><Who r={r} ask={id => ['explorer', 'check', id, v.type, v.id, v.action]} /></>); }
+    else { const r = await api('POST', 'list-objects', { principal: v.principal, action: v.action, resource, context }); show(<><h2 className="question">What can <Named of={{ type: 'user', id: v.principal }} plain /> {verb}?</h2><What type={v.type} r={r} ask={id => ['explorer', 'check', v.principal, v.type, id, v.action]} /></>); }
+  }} /><Answer icon="explorer" title={title!} none={none!}>{out ?? undefined}</Answer></>;
 }
 
-const Depends = () => <Tag tone="warn">depends on the case</Tag>;
-const Who = ({ r }: { r: SubjectList }) => <>
+const Depends = () => <Tag tone="warn">Depends on the situation</Tag>;
+const Who = ({ r, ask }: { r: SubjectList; ask: (id: string) => string[] }) => <>
   {r.everyone && <p className="warning">Everybody can: a relationship names all users.</p>}
-  {r.policies.length > 0 && <p className="small">These policies can allow it for further people, depending on the case: <Tags of={r.policies} /></p>}
-  <Table name="People" rows={r.users} none="Nobody." text={u => u.username + ' ' + u.name} cols={[['Username', u => <Link to={['users', u.id]}>{u.username}</Link>], ['Name', u => u.name], ['', u => u.conditional && <Depends />]]} />
+  {r.policies.length > 0 && <p className="small">Policies can allow it to further people, depending on the situation: {r.policies.map(x => <Tag key={x}>{plain(x)}</Tag>)}</p>}
+  <Table name="People" rows={r.users} none={<Empty icon="users" title="Nobody has this access" />} text={u => called(u) + ' ' + u.name} cols={[['Person or service', u => <Lead mark={<Avatar name={u.name || called(u)} />} note={u.name && called(u)}><Link to={['users', u.id]}>{u.name || called(u)}</Link></Lead>, u => u.name || called(u)], ['Condition', u => u.conditional ? <Depends /> : <span className="none">Always</span>, u => +u.conditional], ['', u => <Go to={ask(u.id)}>Explain</Go>]]} />
   {!r.complete && <p className="warning">There are more; the list was cut off.</p>}</>;
-const What = ({ r }: { r: ObjectList }) => <>
-  {r.all && <p className="warning">All objects of this type.</p>}{r.all_conditional && <p><Depends /> possibly all objects of this type.</p>}
-  {r.under.length > 0 && <p>Everything inside <Tags of={r.under.map(node)} /></p>}{r.under_conditional.length > 0 && <p><Depends /> everything inside <Tags of={r.under_conditional.map(node)} /></p>}
-  {r.except.length > 0 && <p>Except inside {r.except.map(x => <Tag key={node(x)} tone="bad">{node(x)}</Tag>)}</p>}
-  <Table name="Objects" none="No single object." rows={[...r.ids.map(id => ({ id, maybe: false })), ...r.conditional_ids.map(id => ({ id, maybe: true }))]} text={o => o.id} cols={[['Object', o => <code>{o.id}</code>], ['', o => o.maybe && <Depends />]]} />
-  {!r.complete && <p className="warning">The list was cut off.</p>}</>;
+function What({ type, r, ask }: { type: string; r: ObjectList; ask: (id: string) => string[] }) {
+  const inside = (l: Ref[]) => l.map((x, i) => <span key={node(x)}>{i > 0 && ', '}<Thing of={x} /></span>), kind = kindWord(type);
+  const wide: ReactNode[] = [r.all && <>Every {kind}.</>, r.all_conditional && <>Possibly every {kind}, <Depends /></>, r.under.length > 0 && <>Everything inside {inside(r.under)}.</>, r.under_conditional.length > 0 && <>Everything inside {inside(r.under_conditional)}, <Depends /></>, r.except.length > 0 && <><Tag tone="bad">Blocked</Tag> Not inside {inside(r.except)}.</>].filter(Boolean);
+  const rows = [...r.ids.map(id => ({ id, maybe: false })), ...r.conditional_ids.map(id => ({ id, maybe: true }))];
+  return <>
+    {wide.length > 0 && <ul className="wide-access">{wide.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+    {(rows.length > 0 || !wide.length) && <Table name="Objects" none={<Empty icon="explorer" title="No access">There is no {kind} with which this is possible.</Empty>} rows={rows} cols={[[plain(kind), o => <span className="name"><Named of={{ type, id: o.id }} /></span>], ['Condition', o => o.maybe ? <Depends /> : <span className="none">Always</span>], ['', o => <Go to={ask(o.id)}>Explain</Go>]]} />}
+    {!r.complete && <p className="warning">There are more; the list was cut off.</p>}</>;
+}
+
+// ------------------------------------------------------------------ all that somebody has
+
+function Person({ id }: { id?: string }) {
+  return <><div className="toolbar"><div className="filter"><Select key={id} id="whose" name="" label="Person or service account" placeholder="Choose a person or service account" from={people()} value={id} change={v => v && go('explorer', 'person', v)} /></div></div>
+    {!id ? <Empty icon="users" title="See everything one person can access">Choose a person or a service account.</Empty> : <Load of={() => Promise.all([get<Graph>('graph', { type: 'user', id, up: true }), get<Paged<Delegation>>(p`users/${id}/delegations`), get<Paged<Finding>>('analysis')])} on={[id]}>{([g, d, f]) => <Has id={id} g={g} delegations={d.items} findings={f.items.filter(x => x.subject === 'user:' + id)} />}</Load>}</>;
+}
+const preview = (t: Tuple) => ({ name: 'Preview removing it', icon: 'explorer' as const, to: at('explorer', 'whatif', tuple(t)) });
+function Has({ id, g, delegations, findings }: { id: string; g: Graph; delegations: Delegation[]; findings: Finding[] }) {
+  const mine = (e: Edge) => e.subject.type === 'user', blocked = g.edges.filter(e => e.relation.startsWith('denied')), rest = g.edges.filter(e => !blocked.includes(e)), member = rest.filter(e => e.object.type === 'group' && e.relation === 'member');
+  const direct = rest.filter(e => mine(e) && !member.includes(e)), others = rest.filter(e => !mine(e) && !member.includes(e)), through = others.filter(e => e.subject.type === 'group'), inside = others.filter(e => e.subject.type !== 'group'), passing = rest.filter(e => e.expires_at);
+  const list = (title: string, note: string, l: Edge[]) => l.length > 0 && <Panel title={title} note={note}><Table name={title} rows={l} text={e => (g.names[e.object.id] ?? '') + ' ' + (g.names[node(e.object)] ?? '') + ' ' + e.relation} menu={e => [preview(e)]} cols={[['Access', e => <Said of={e} />], ['Expires', e => <When at={e.expires_at} />, e => e.expires_at ?? '~'], ['Source', e => <Source of={e.source} />]]} /></Panel>;
+  return <>
+    <div className="figures"><Figure label="Direct" value={direct.length} note="Roles and relationships" /><Figure label="Groups" value={member.length} note="Memberships" /><Figure label="Through groups" value={through.length} note="Inherited" /><Figure label="Temporary" value={passing.length} note="Ends by itself" /><Figure label="Blocked" value={blocked.length} note="Always denied" /></div>
+    {!g.complete && <p className="warning">There is more than is shown here.</p>}
+    {findings.length > 0 && <Panel title="Needs attention" actions={<Go tone="quiet" to={['analysis']}>All insights</Go>}><ul className="attention">{findings.map((f, i) => <li key={i} className={f.level === 'critical' ? 'bad' : 'warn'}><Icon name="alert" /><span><Readable text={f.detail} /></span>{f.tuple && <Go to={['explorer', 'whatif', tuple(f.tuple)]}>Preview removing it</Go>}</li>)}</ul></Panel>}
+    {!g.edges.length && <Empty icon="roles" title="No access">This account holds no role, group or relationship.</Empty>}
+    {list('Direct access', 'Roles and relationships that name this account itself.', direct)}
+    {list('Groups', 'Members have everything that their group has.', member)}
+    {list('Through groups', 'What those groups have.', through)}
+    {list('Through other objects', 'What follows because objects lie in others or are related to each other.', inside)}
+    {list('Blocked', 'Denied, whatever else is given.', blocked)}
+    {delegations.length > 0 && <Panel title="Delegations" note="Access that people lent each other for a while."><Delegations list={delegations} end={d => api('DELETE', p`delegations/${d.id}`)} mine={() => can('tenant:access.write')} /></Panel>}
+    <p className="small">Policies can allow or deny more, depending on the situation. To be sure about one object, <Link to={['explorer', 'check', id]}>check it</Link>.</p></>;
+}
 
 // ------------------------------------------------------------------ what if
 
-function WhatIf({ words: all, remove }: { words: Record<string, string[]>; remove?: string }) {
-  const [out, show] = useState<ReactNode>(null), list: (Field | false)[] = [
-    { name: 'remove', label: 'Without these relationships', type: 'lines', rows: 2, value: remove ? [remove] : [], placeholder: 'group:ID#member@user:ID', help: 'One per line, as they stand in the graph and in explanations. Roles are relationships too: tenant:ID#role.admin@user:ID.' },
-    { name: 'add', label: 'With these besides', type: 'lines', rows: 2, placeholder: 'docs.document:7#viewer@group:ID#member' }, ...useQuestion(all, { principal: 'optional', id: true })];
-  return <div className="asking"><Panel note="Nothing is changed: the server answers as if, and then forgets it."><Form list={list} submit="Compare" run={async v => {
-    if (!v.remove.length && !v.add.length) throw wrong('Name at least one relationship to take away or to add.');
-    const resource = { type: v.type, id: v.id, attributes: v.attributes };
-    const [r, names] = await Promise.all([api<Simulation>('POST', 'simulate', {
-      remove: v.remove.map(readTuple), add: v.add.map(readTuple), who: { action: v.action, resource },
-      requests: v.principal ? [{ principal: v.principal, action: v.action, resource, context: v.context }] : [],
-    }), namesAround(v.principal)]);
-    show(<Compared r={r} object={v.type + ':' + v.id} names={names} />);
-  }} /></Panel><section className="panel answer-pane" aria-live="polite" aria-label="Answer"><h2>Answer</h2>{out ?? <p className="empty">The answers before and after appear here.</p>}</section></div>;
+/** Permissions of a role to add and to take away in thought. */
+function RoleChange({ name }: { name: string }) {
+  const [role, choose] = useState<string>(), [add, more] = useState<string[]>([]), [remove, less] = useState<string[]>([]), q = useData(() => Promise.all([get<Paged<RoleRow>>('roles'), get<Paged<Permission>>('permissions/catalog')]));
+  if (!q.data) return <><Value name={name} value={undefined} /><Wait on={q} /></>;
+  const [all, catalog] = [q.data[0].items, q.data[1].items], now = all.find(r => r.name === role)?.effective ?? [], source = (l: Permission[]): From => ({ one: 'permission', find: async s => ({ items: l.filter(x => (x.name + ' ' + x.category + ' ' + x.description).toLowerCase().includes(s.toLowerCase())).slice(0, 100).map(x => ({ id: x.id, name: x.name, note: x.category })) }) });
+  return <div className="where"><Value name={name} value={role && add.length + remove.length ? [{ name: role, add, remove }] : undefined} />
+    <label htmlFor={name + 'r'}>Role</label><Select id={name + 'r'} name="" from={roles(r => r.name !== 'owner')} change={v => { choose(v); less([]); }} />
+    {role && <><label htmlFor={name + 'a'}>Permissions to add</label><Select id={name + 'a'} name="" many from={source(catalog.filter(x => !now.includes(x.id)))} change={more} /><label htmlFor={name + 'd'}>Permissions to remove</label><Select key={role} id={name + 'd'} name="" many from={source(catalog.filter(x => now.includes(x.id)))} change={less} />
+      {now.some(x => x.includes('*')) && <p className="small">This role allows whole areas. Those can only be removed by changing the role itself.</p>}</>}</div>;
+}
+
+function WhatIf({ all, remove }: { all: Words; remove?: string }) {
+  const start = remove ? readTuple(remove) : undefined, who = start?.subject.type === 'user' && start.subject.id !== '*' ? start.subject.id : undefined, on = start?.object.type.includes('.') ? start.object : undefined;
+  const [out, show] = useState<ReactNode>(null), { list, now } = useQuestion(all, { principal: 'optional', id: true }, { principal: who, type: on?.type, id: on?.id });
+  const type = now.type!, app = all.find(x => type.startsWith(x.app.slug + '.'))!, known = Object.assign({}, ...all.map(x => x.model.principal)) as Record<string, string>, see = canAll('tenant:access.read');
+  const versions = useData(async () => can('application:read', 'application:' + app.app.id) ? (await get<Paged<Version>>(p`applications/${app.app.id}/versions`)).items.filter(v => !v.active) : [], app.app.id);
+  const object = now.id ? { type, id: now.id } : undefined;
+  const changes: (Field | false)[] = [
+    see && { name: 'remove', label: 'Remove access', type: 'own', parts: true, view: (c: Common) => <Existing name={c.name} person={now.principal} object={object} value={start ? [start] : []} /> },
+    { name: 'add', label: 'Add access', type: 'own', parts: true, view: (c: Common) => <Several {...c} all={all} /> }];
+  const further: (Field | false)[] = [
+    can('tenant:read') && { name: 'roles', label: 'Change a role', type: 'own', parts: true, view: (c: Common) => <RoleChange name={c.name} /> },
+    !!now.principal && can('tenant:users.read') && { name: 'person', label: 'Other attributes of the person', type: 'own', parts: true, view: (c: Common) => <Facets key={now.principal} name={c.name} known={known} />, help: 'Those you do not name stay as they are.' },
+    facts(all, type, 'thing', 'attributes'), facts(all, type, 'moment', 'context'),
+    ...(['thing', 'moment'] as const).map(x => { const f = facts(all, type, x, x === 'thing' ? 'then.attributes' : 'then.context'); return f && { ...f, label: f.label + ' after the change', help: 'If they would differ from those above.' }; }),
+    !!versions.data?.length && { name: 'version', label: 'Policies of ' + app.app.name, type: 'select', options: [{ value: '', label: 'Active version' }, ...versions.data.map(v => ({ value: v.version, label: 'Version ' + v.version + (v.note ? ' – ' + v.note : '') }))] }];
+  return <><Form bar list={list} below={changes} advanced={further} label="More kinds of changes" submit="Simulate" run={async v => {
+    const other = Object.keys(v['then.attributes'] ?? {}).length > 0 || Object.keys(v['then.context'] ?? {}).length > 0, person = Object.keys(v.person ?? {}).length > 0, taken: Tuple[] = v.remove ?? [], given: Tuple[] = v.add ?? [];
+    if (!taken.length && !given.length && !v.roles && !person && !other && !v.version) throw wrong('Choose what would change: remove or add access, or open the other kinds of changes.');
+    if (!v.principal && (other || v.version)) throw wrong('Choose a person: attributes and policies are compared for one person.');
+    const resource = { type: v.type, id: v.id, attributes: v.attributes }, one = { principal: v.principal, action: v.action, resource, context: v.context }, thing = { type: v.type, id: v.id }, verb = plain(v.action).toLowerCase();
+    const r = await api<Simulation>('POST', 'simulate', {
+      remove: taken, add: given, roles: v.roles, people: person ? [{ id: v.principal, attributes: v.person }] : undefined, versions: v.version ? { [app.app.slug]: Number(v.version) } : undefined, who: v.version ? undefined : { action: v.action, resource },
+      requests: v.principal ? [one] : [], instead: v.principal && other ? [{ ...one, resource: { ...resource, attributes: { ...v.attributes, ...v['then.attributes'] } }, context: { ...v.context, ...v['then.context'] } }] : undefined,
+    });
+    show(<><h2 className="question">{v.principal ? <>Can <Named of={{ type: 'user', id: v.principal }} plain /> {verb} <Thing of={thing} plain />?</> : <>Who can {verb} <Thing of={thing} plain />?</>}</h2>
+      {taken.length + given.length > 0 && <ul className="changes">{taken.map(t => <li key={tuple(t)}><Tag tone="bad">Removed</Tag> <Said of={t} /></li>)}{given.map(t => <li key={tuple(t)}><Tag tone="good">Added</Tag> <Said of={t} /></li>)}</ul>}
+      <Compared r={r} object={v.type + ':' + v.id} people={!v.version} /></>);
+  }} /><Answer icon="explorer" title="Nothing is changed by simulating" none="Choose the access in question and what would change. You see the result before and after, and who would lose or gain access.">{out ?? undefined}</Answer></>;
 }
 
 /** Answers now and then, and who loses or gains by it. */
-export function Compared({ r, object, names, people = true }: { r: Simulation; object?: string; names?: Names; people?: boolean }) {
-  const [a, b] = [r.before[0], r.after[0]], table = (title: string, l: Simulation['lost'], none: string, maybe: string) => <><h3>{title}</h3><Table name={title} rows={l} none={none} cols={[['Username', u => <Link to={['users', u.id]}>{u.username}</Link>], ['Name', u => u.name], ['', u => u.conditional && <Tag tone="warn">{maybe}</Tag>]]} /></>;
+export function Compared({ r, object, people = true }: { r: Simulation; object?: string; people?: boolean }) {
+  const [a, b] = [r.before[0], r.after[0]], table = (title: string, l: Simulation['lost'], none: string, maybe: string) => <Panel title={<>{title} <span className="count-of">{l.length}</span></>}><Table name={title} rows={l} none={none} cols={[['Person or service', u => <Lead mark={<Avatar name={u.name || called(u)} />} note={u.name && called(u)}><Link to={['users', u.id]}>{u.name || called(u)}</Link></Lead>], ['Condition', u => u.conditional ? <Tag tone="warn">{maybe}</Tag> : <span className="none">Always</span>]]} /></Panel>;
   return <>
-    {a && b && <><p className={a.result === b.result ? 'notice' : 'warning'}>{a.result === b.result ? 'The answer stays the same.' : 'The answer changes from ' + a.result + ' to ' + b.result + '.'}</p>
-      <h3>Now <State of={a.result} /></h3><More label="Why"><Decision d={a} object={object} names={names} /></More><h3>Then <State of={b.result} /></h3><More label="Why" open={a.result !== b.result}><Decision d={b} object={object} names={names} /></More></>}
-    {people && <>{table('Who loses it', r.lost, 'Nobody loses it.', 'still can in some cases')}{table('Who gains it', r.gained, 'Nobody gains it.', 'depends on the case')}{!r.complete && <p className="warning">More people can do this than were compared.</p>}</>}
+    <p className="supposed"><Icon name="alert" /><strong>Simulation.</strong> Nothing was changed.</p>
+    {a && b && <><div className="then"><div><span className="small">Now</span><State of={a.result} /></div><Icon name="arrow" /><div><span className="small">After the change</span><State of={b.result} /></div><p>{a.result === b.result ? 'The answer stays the same.' : 'The answer changes.'}</p></div>
+      <More label="Explain the answer now"><Decision d={a} object={object} /></More><More label="Explain the answer after the change" open={a.result !== b.result}><Decision d={b} object={object} /></More></>}
+    {people && <div className="split">{table('Would lose access', r.lost, 'Nobody would lose access.', 'Still possible in some situations')}{table('Would gain access', r.gained, 'Nobody would gain access.', 'Depends on the situation')}</div>}{people && !r.complete && <p className="warning">More people have this access than were compared.</p>}
   </>;
 }
 
 /** Asks a question of one version of an application's policies, beside the active one. */
 export function TryVersion({ app, version, model }: { app: App; version: number; model: Model }) {
-  const [out, show] = useState<ReactNode>(null);
-  const all = Object.fromEntries(Object.entries(model.types ?? {}).map(([t, x]) => [app.slug + '.' + t, Object.keys(x.actions ?? {})]));
-  const list = useQuestion(all, { principal: 'required', id: true });
-  return <div className="asking"><Form list={list} submit="Ask both" run={async v => {
-    const [r, names] = await Promise.all([api<Simulation>('POST', 'simulate', { versions: { [app.slug]: version }, requests: [{ principal: v.principal, action: v.action, resource: { type: v.type, id: v.id, attributes: v.attributes }, context: v.context }] }), namesAround(v.principal)]);
-    show(<Compared r={r} object={v.type + ':' + v.id} names={names} people={false} />);
-  }} /><div aria-live="polite">{out ?? <p className="empty">The answers of the active version and of this one appear here.</p>}</div></div>;
+  const [out, show] = useState<ReactNode>(null), { list, more } = useQuestion([{ app, model }], { principal: 'required', id: true });
+  return <><Form bar list={list} advanced={more} label="Attributes and context" submit="Compare versions" run={async v => {
+    const r = await api<Simulation>('POST', 'simulate', { versions: { [app.slug]: version }, requests: [{ principal: v.principal, action: v.action, resource: { type: v.type, id: v.id, attributes: v.attributes }, context: v.context }] });
+    show(<Compared r={r} object={v.type + ':' + v.id} people={false} />);
+  }} /><div aria-live="polite">{out ?? <Empty>The answers of the active version and of this one appear here.</Empty>}</div></>;
 }
 
-// ------------------------------------------------------------------ graph
+// ------------------------------------------------------------------ drawing
 
-function GraphPage({ type = 'user', id = '' }: { type?: string; id?: string }) {
-  const form = useRef<HTMLFormElement>(null);
-  const find = async (kind: 'user' | 'group') => {
-    const v = await ask({ title: kind === 'user' ? 'A person' : 'A group', submit: 'Show', form: [{ name: 'id', label: kind === 'user' ? 'Username or email' : 'Name of the group', type: kind, required: true }], run: v => v });
-    if (v) go('explorer', 'graph', kind, v.id);
-  };
-  return <><form ref={form} key={type + id} className="row panel" onSubmit={ev => { ev.preventDefault(); const [t, i] = ev.currentTarget.querySelectorAll('input'); go('explorer', 'graph', t!.value.trim(), i!.value.trim()); }}>
-    <input aria-label="Type" defaultValue={type} required placeholder="user, group, tenant or docs.document" /><input aria-label="ID" defaultValue={id} required placeholder="ID" /><button className="primary">Show</button>
-    <Button onClick={() => find('user')}>Find a person</Button><Button onClick={() => find('group')}>Find a group</Button></form>
-    {!id ? <Empty>Name an object, person or group. You see what it reaches and who reaches it.</Empty> :
+function GraphPage({ all, type = 'user', id = '' }: { all: Words; type?: string; id?: string }) {
+  const [kind, set] = useState(type), show = (id?: string) => { if (id) go('explorer', 'graph', kind, id); };
+  return <div className="graph-page"><div className="toolbar"><select aria-label="Center of the graph" value={kind} onChange={ev => { const k = ev.target.value; if (k === 'tenant') go('explorer', 'graph', k, me().tenant.id); else set(k); }}><option value="user">Person</option><option value="group">Group</option><option value="tenant">The whole organization</option><TypeOptions of={all} /></select>
+    {kind !== 'tenant' && <div className="filter"><Select key={kind} id="which" name="" label={'Which ' + kindWord(kind)} placeholder={'Choose a ' + kindWord(kind)} from={kind === 'user' ? people() : kind === 'group' ? groups : objects(kind, true)} value={kind === type ? id : undefined} change={show} /></div>}</div>
+    {!id ? <Empty icon="explorer" title="See how access is connected">Choose a person, a group or an object. The graph shows what it reaches and who reaches it.</Empty> :
       <Load of={() => Promise.all([true, false].map(up => get<Graph>('graph', { type, id, up })))} on={[type, id]}>{([up, down]) => {
-        const names = { ...up!.names, ...down!.names }, start = type + ':' + id;
-        const part = (title: string, g: Graph, upward: boolean) => <Panel title={title}>{g.edges.length ? <><Picture edges={g.edges} start={start} names={names} upward={upward} />{!g.complete && <p className="warning">Only a part is shown.</p>}
-          <More label="As a list"><Table name={title} rows={g.edges} text={tuple} cols={[['Relationship', x => <code>{tuple(x as any)}</code>], ['Until', x => <When at={x.expires_at} none="always" />], ['From', x => x.source || 'by hand'], ['', x => <Link to={['explorer', 'whatif', tuple(x as any)]}>What if?</Link>]]} /></More></> : <p className="empty">Nothing.</p>}</Panel>;
-        return <>{part('What it reaches', up!, true)}{part('Who reaches it', down!, false)}</>;
-      }}</Load>}</>;
+        const start = type + ':' + id;
+        const part = (title: string, none: string, g: Graph, upward: boolean) => <Panel title={title}>{g.edges.length ? <><Picture edges={g.edges} start={start} upward={upward} names={{ ...up!.names, ...down!.names }} />{!g.complete && <p className="warning">Only a part is shown.</p>}
+          <More label="Show as a list"><Table name={title} rows={g.edges} text={e => (g.names[e.object.id] ?? g.names[node(e.object)] ?? '') + ' ' + e.relation + ' ' + (g.names[e.subject.id] ?? '')} menu={x => [preview(x)]} cols={[['Relationship', x => <Said of={x} />], ['Expires', x => <When at={x.expires_at} />], ['Source', x => <Source of={x.source} />]]} /></More></> : <Empty>{none}</Empty>}</Panel>;
+        return <><h2 className="question"><Thing of={{ type, id }} plain />{type === 'tenant' && <ID of={id} />}</h2>{part(type === 'user' ? 'What this person can reach' : type === 'tenant' ? 'What the organization belongs to' : 'What it can reach', 'It has no access to anything.', up!, true)}{(type !== 'user' || down!.edges.length > 0) && part('Who can reach ' + (type === 'user' ? 'this person' : 'it'), 'Nothing has a relationship to it.', down!, false)}</>;
+      }}</Load>}</div>;
 }
+
+/** The name in the drawing. Whatever has none is named after its kind. */
+const Caption = ({ of: r, names, ...at }: { of: Ref; names: Record<string, string>; x: number; y: number }) => { const have = names[r.id] || names[node(r)], asked = useName(have ? null : r), s = r.type === 'tenant' ? 'The organization' : have || asked || nameless(r); return <text {...at}>{s.length > 24 ? s.slice(0, 23) + '…' : s}</text>; };
 
 /** Draws relationships from left to right by their distance from the start. */
-function Picture({ edges, start, names, upward }: { edges: Edge[]; start: string; names: Names; upward: boolean }) {
-  const pos = new Map<string, [number, number]>([[start, [0, 0]]]), rows = [1], key = (n: { type: string; id: string }) => n.type + ':' + n.id, name = (k: string) => names[k] ?? names[k.slice(k.indexOf(':') + 1)] ?? k.slice(k.indexOf(':') + 1);
+function Picture({ edges, start, names, upward }: { edges: Edge[]; start: string; names: Record<string, string>; upward: boolean }) {
+  const pos = new Map<string, [number, number]>([[start, [0, 0]]]), rows = [1], key = (n: Ref) => n.type + ':' + n.id;
   const shown = edges.slice(0, 120);
   for (const x of shown) {
     const to = key(upward ? x.object : x.subject), col = x.depth + 1;
@@ -184,19 +242,18 @@ function Picture({ edges, start, names, upward }: { edges: Edge[]; start: string
     pos.set(to, [col, rows[col] ?? 0]);
     rows[col] = (rows[col] ?? 0) + 1;
   }
-  const W = 260, H = 60, w = 176, cut = (s: string) => s.length > 24 ? s.slice(0, 23) + '…' : s;
+  const W = 260, H = 60, w = 176;
   const height = Math.max(...Array.from(rows, x => x ?? 0)) * H + 10, width = rows.length * W - (W - w) + 10;
-  const xy = (k: string) => { const [c, r] = pos.get(k)!; return [c * W + 5, r * H + 5] as const; };
-  const open = (k: string) => { const i = k.indexOf(':'); location.hash = at('explorer', 'graph', k.slice(0, i), k.slice(i + 1)); };
-  return <div className="scroll" tabIndex={0} role="region" aria-label="Drawing"><svg className="graph" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Relationships; the same as a list below" width={width} height={height}>
+  const xy = (k: string) => { const [c, r] = pos.get(k)!; return [c * W + 5, r * H + 5] as const; }, label = (r: string) => r === 'parent' ? 'contains' : plain(r.replace(/^role\./, '')).toLowerCase();
+  return <div className="graph-box" tabIndex={0} role="region" aria-label="Graph"><svg className="graph" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Relationships; the same as a list below" width={width} height={height}>
     <defs><marker id={'arrow' + upward} viewBox="0 0 8 8" refX="8" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" className="tip" /></marker></defs>
     {shown.map((x, i) => {
       const a = key(upward ? x.subject : x.object), b = key(upward ? x.object : x.subject);
       if (!pos.has(a) || !pos.has(b)) return null;
       const [ax, ay] = xy(a), [bx, by] = xy(b), x1 = ax + w, y1 = ay + 21, y2 = by + 21;
       return <g key={i}><path className={x.expires_at ? 'passing' : undefined} d={bx > ax ? `M${x1} ${y1}C${x1 + 40} ${y1} ${bx - 40} ${y2} ${bx} ${y2}` : `M${ax + w / 2} ${ay + 42}C${ax + w / 2} ${ay + 60} ${bx + w / 2} ${by + 60} ${bx + w / 2} ${by + 42}`} markerEnd={`url(#arrow${upward})`} />
-        <text x={bx > ax ? bx - 8 : bx + w / 2} y={y2 - 6} textAnchor="end">{x.relation}</text></g>;
+        <text x={bx > ax ? bx - 8 : bx + w / 2} y={y2 - 6} textAnchor="end">{label(x.relation)}</text></g>;
     })}
-    {[...pos.keys()].map(k => { const [x, y] = xy(k); return <g key={k} className="stop" onClick={() => open(k)}><rect x={x} y={y} width={w} height={42} rx={6} className={k === start ? 'start' : undefined} /><text x={x + 10} y={y + 18}>{cut(name(k))}</text><text x={x + 10} y={y + 33} className="sub">{cut(k.slice(0, k.indexOf(':')))}</text><title>{k}</title></g>; })}
+    {[...pos.keys()].map(k => { const [x, y] = xy(k), r = refOf(k)!; return <g key={k} className="stop" onClick={() => { location.hash = at('explorer', 'graph', r.type, r.id); }}><rect x={x} y={y} width={w} height={42} rx={6} className={k === start ? 'start' : undefined} /><Caption of={r} names={names} x={x + 10} y={y + 18} /><text x={x + 10} y={y + 33} className="sub">{plain(kindWord(r.type))}</text></g>; })}
   </svg></div>;
 }

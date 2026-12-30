@@ -197,7 +197,7 @@ wardreeve relations remove docs "docs.document:1#viewer@user:ada"
 wardreeve check ada read docs.document:1                        # refused again, at once
 ```
 
-The console shows the same under *Explorer*, *Why?*, with a graph, and under the application's *Decisions* what was refused.
+The console shows the same under *Access explorer*, with a graph, and under the application's *Decisions* what was refused.
 
 ## Let people sign in to your application
 

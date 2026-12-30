@@ -4,12 +4,12 @@
 people, groups, objects and policies. Written in Go, stores everything in PostgreSQL, Apache-2.0.
 
 > [!WARNING]
-> **1.0.0-beta.3 is a beta for evaluation.** All features listed here are built and tested, but **no independent penetration test has taken place**, and
+> **1.0.0-beta.4 is a beta for evaluation.** All features listed here are built and tested, but **no independent penetration test has taken place**, and
 > connections to some identity providers (Entra ID, Okta, Google, Active Directory) have not been tried against the real ones. Do not treat it as
 > production-certified security infrastructure, and do not put other people's accounts on it yet. [What it does not do](docs/limitations.md) ·
 > [security policy](SECURITY.md)
 
-![The access explorer: ulf may read document 7, because ulf is a member of the group Writers, which is its viewer](docs/images/explorer.jpg)
+![The access explorer: adam may read the document Brand guidelines, because adam has the role Workspace admin for the workspace that contains it](docs/images/console/access-explorer.jpg)
 
 ## Why
 
@@ -26,7 +26,7 @@ Here it is one database, one transaction and one engine:
 
 | | |
 |---|---|
-| **Sign-in** | Passkeys, passwords, authenticator apps, recovery codes, codes by mail and SMS, step-up, risk checks |
+| **Sign-in** | Passkeys, passwords, authenticator apps, recovery codes, codes by mail and SMS, step-up, risk checks; on [pages of your own](docs/authentication/own-pages.md) or on hosted ones |
 | **Protocols** | OpenID Connect and OAuth 2 with PKCE, device flow, token exchange, DPoP, mutual TLS, pushed requests, logout in both channels; SAML 2.0 by a bridge; SCIM 2.0; LDAP |
 | **Authorization** | Roles, relationships, attributes, context, denials and [Cedar](https://www.cedarpolicy.com/) policies in one decision; obligations; lists; delegation; AuthZEN 1.0 |
 | **Governance** | Temporary and emergency access, approvals, separation of duties, reviews, unused access |
@@ -88,7 +88,8 @@ app.get('/login', async (_req, res) => {
   const { url, login } = await wardreeve.begin({ redirect: address + '/callback' });
 ```
 
-and `finish` when the browser comes back ([a complete application](sdk/typescript/example/app.ts)).
+and `finish` when the browser comes back ([a complete application](sdk/typescript/example/app.ts)). That uses the hosted pages. If the application is yours, it can also have
+[sign-in, registration and account pages of its own](docs/authentication/own-pages.md), and nobody sees a page of Wardreeve.
 
 **Or from a terminal:**
 
@@ -104,8 +105,8 @@ wardreeve audit query --target ada --json
 ## The console
 
 A React application inside the program, on the public API: an overview of what needs attention, an explorer that answers *why*, *who can* and *what if*, a
-studio for policies with tests and comparison, people, roles, requests, reviews, audit log, and a portal for developers with examples that carry your
-own settings. People manage their own sign-in methods and sessions there. It works by keyboard, in light and dark, and on a phone; every page
+studio for policies with tests and comparison, people, roles, identity providers, webhooks, requests, reviews, audit log, and a portal for developers with examples that carry your
+own settings. It speaks of people and things by their names and never asks for an internal ID. It is for administrators only: people manage their own account on a page apart from it, or on yours. It works by keyboard, in light and dark, and on a phone; every page
 is checked for WCAG 2.2 AA. [Administration](docs/administration/README.md)
 
 ## How it is built

@@ -227,7 +227,7 @@ func apiClient(c Client) bool {
 }
 
 func forAPI(scope string) bool {
-	return scope == ScopeAdmin || scope == ScopeAccount || scope == ScopeCheck || scope == ScopeWrite || scope == ScopeSync
+	return scope == ScopeAdmin || scope == ScopeAccount || scope == ScopeManage || scope == ScopeLogin || scope == ScopeCheck || scope == ScopeWrite || scope == ScopeSync
 }
 
 func ptr(id uuid.UUID) *uuid.UUID {

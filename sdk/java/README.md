@@ -6,7 +6,7 @@ From Maven Central:
 <dependency>
   <groupId>io.github.bloopdex</groupId>
   <artifactId>wardreeve-client</artifactId>
-  <version>1.0.0-beta.3</version>
+  <version>1.0.0-beta.4</version>
 </dependency>
 ```
 

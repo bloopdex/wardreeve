@@ -58,6 +58,9 @@ type Settings struct {
 		SignUp     bool   `json:"sign_up,omitempty"`
 		MFA        string `json:"mfa,omitempty"`  // "", "optional", "admins", "all"
 		Risk       string `json:"risk,omitempty"` // "" (record), "step_up" (ask for a second factor), "block" (refuse high risk)
+
+		Application   string `json:"application,omitempty"`    // client whose pages people see who come from nowhere, such as those who were invited
+		PasskeyDomain string `json:"passkey_domain,omitempty"` // a parent domain of this server's host, to share passkeys with applications there
 	} `json:"login,omitzero"`
 	Password struct {
 		MinLength  int      `json:"min_length,omitempty"`   // default 15, or 8 where a second factor is required
@@ -99,6 +102,9 @@ func (s Settings) Validate() error {
 		if r[0] != 0 && (r[0] < r[1] || r[0] > r[2]) {
 			return authz.Invalid{Msg: fmt.Sprintf("%s must be between %d and %d", name, r[1], r[2])}
 		}
+	}
+	if d := s.Login.PasskeyDomain; d != "" && !hostRE.MatchString(d) {
+		return authz.Invalid{Msg: "login.passkey_domain is not a domain"}
 	}
 	if !oneOf(s.Login.MFA, "", "optional", "admins", "all") || !oneOf(s.Login.Risk, "", "step_up", "block") {
 		return authz.Invalid{Msg: "login.mfa is optional, admins or all; login.risk is step_up or block"}

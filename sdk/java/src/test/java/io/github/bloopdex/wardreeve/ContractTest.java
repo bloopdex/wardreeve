@@ -78,6 +78,31 @@ class ContractTest {
 		});
 	}
 
+	@TestFactory Stream<DynamicTest> own() {
+		return each("own", x -> {
+			var c = connect(x);
+			var browser = new Browser("198.51.100.7", "Test Browser", null);
+			var at = c.signIn(browser).begin(new SignIn.Wanted("openid", (Boolean) x.get("strong"), null, null, null));
+			assertEquals(List.of("identify", List.of("password", "provider"), "okta"), List.of(at.step(), at.methods(), at.providers().get(0).provider()));
+			assertNull(at.person());
+			var answer = Answer.password("ulf", (String) x.get("password"));
+			if (ok(x)) {
+				var done = c.signIn(browser).answer(at.attempt(), answer);
+				assertEquals(List.of("done", "Ulf Ü"), List.of(done.step(), done.person().name()));
+				assertNull(done.attempt());
+				assertEquals("ulf", ((Map<?, ?>) c.account((String) done.person().tokens().get("access_token"), browser).get().get("user")).get("username"));
+				return;
+			}
+			assertEquals(x.get("code"), assertThrows(WardreeveException.class, () -> c.signIn(browser).answer(at.attempt(), answer)).code());
+		});
+	}
+
+	@Test void confirm() {
+		assertEquals(Account.Confirm.NOTHING, Account.confirm(new IllegalStateException()));
+		for (var x : Map.of("require_aal", Account.Confirm.TWO_FACTORS, "reauthenticate", Account.Confirm.SIGN_IN).entrySet())
+			assertEquals(x.getValue(), Account.confirm(new WardreeveException(403, Map.of("code", "step_up_required", "required", List.of(Map.of("kind", x.getKey(), "args", List.of("2")))), "")));
+	}
+
 	@TestFactory Stream<DynamicTest> calls() {
 		return each("calls", x -> {
 			var heard = new ArrayList<Wardreeve.Exchange>();
@@ -85,6 +110,7 @@ class ContractTest {
 			Runnable run = switch ((String) x.get("do")) {
 				case "check" -> () -> assertTrue(connect(x, heard::add).checkAll(List.of(q, q), null).stream().allMatch(Decision::allowed));
 				case "post" -> () -> connect(x, heard::add).call("POST", "/api/v1/things", Map.of());
+				case "name" -> () -> connect(x, heard::add).name("docs", "document", Map.of("1", "Budget"));
 				default -> () -> connect(x, heard::add).call("DELETE", "/api/v1/things/1", null);
 			};
 			if (ok(x)) run.run();
@@ -113,6 +139,6 @@ class ContractTest {
 		var c = connect(Map.of("issuer", "https://id.example.com/t/a"));
 		assertTrue(c.begin(new Login.Options("https://app.test/callback", null, false, false, 0, false, null, true)).url().contains("prompt=create"));
 		assertTrue(c.signOutUrl("https://app.test/", "x.y").endsWith("&id_token_hint=x.y"));
-		assertTrue(c.accountUrl().matches("https://id\\.example\\.com/t/a/console/\\?from=.+#account/signin"));
+		assertTrue(c.accountUrl().matches("https://id\\.example\\.com/t/a/account/\\?from=.+"));
 	}
 }

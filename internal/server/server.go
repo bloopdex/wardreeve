@@ -136,6 +136,9 @@ func (a *App) at(t tenant.Tenant, origin, prefix string) oauth.Site {
 		host = h
 	}
 	s := oauth.Site{Site: authn.Site{Origin: origin, Base: origin + prefix, Host: host, Name: t.Name}, Tenant: t}
+	if d := t.Settings.Login.PasskeyDomain; strings.HasSuffix(host, "."+d) {
+		s.RP = d
+	}
 	if a.Config.MTLSURL != "" {
 		s.MTLS = a.Config.MTLSURL + "/t/" + t.Slug
 	}
@@ -262,6 +265,8 @@ func (a *App) tenant(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	switch {
 	case p == "/.well-known/openid-configuration", p == "/.well-known/oauth-authorization-server":
 		a.OAuth.Metadata(w, r, site)
+	case p == "/.well-known/webauthn" && site.Base == site.Origin:
+		a.OAuth.PasskeyOrigins(w, r, site)
 	case strings.HasPrefix(p, "/api/"), strings.HasPrefix(p, "/scim/"), strings.HasPrefix(p, "/access/"), strings.HasPrefix(p, "/.well-known/"):
 		a.api(w, r, site)
 	default:

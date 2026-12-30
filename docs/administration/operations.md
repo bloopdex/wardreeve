@@ -25,7 +25,7 @@ separate address.
 | `wardreeve_http_request_seconds` | the 95th percentile of `check` exceeds what your applications can bear |
 | `wardreeve_db_connections_busy` ÷ `wardreeve_db_connections_max`, `wardreeve_db_wait_seconds_total` | above 0.8, or the wait grows |
 | `wardreeve_outbox_oldest_seconds` | above 600: mail or webhooks are stuck |
-| `wardreeve_deliveries_given_up_total` | grows: see *Webhooks*, *Not delivered* in the console |
+| `wardreeve_deliveries_given_up_total` | grows: see *Webhooks*, *Undelivered messages* in the console |
 | `time() - wardreeve_jobs_last_success_timestamp_seconds` | above 300: expired data stays, new audit events are not sealed |
 | `wardreeve_tenant_limited_total` | grows: a tenant asks more than it may ([limits](#limits-of-a-tenant)) |
 | `wardreeve_decision_log_dropped_total` | grows: the decision log is incomplete (decisions are not affected) |
@@ -53,7 +53,7 @@ Everything is in PostgreSQL, except the settings and the master key.
 wardreeve backup --keep 14 /backups          # with WARDREEVE_OWNER_DATABASE_URL and WARDREEVE_MASTER_KEYS; needs pg_dump
 ```
 
-This writes one consistent file, **encrypted with the master key**, reads it back, and tells the server, so that *Status* in the console shows how old the last backup is. In a
+This writes one consistent file, **encrypted with the master key**, reads it back, and tells the server, so that *System status* in the console shows how old the last backup is. In a
 directory it chooses the name, and `--keep` removes the oldest of its own files. Run it from cron or a timer once a day or more often, and copy the files to another place.
 Whoever makes it needs a role that sees all rows (`ALTER ROLE wardreeve_owner BYPASSRLS`); the command says so if it does not. With Compose, use
 [`backup.sh`](../deployment/docker.md#one-server).

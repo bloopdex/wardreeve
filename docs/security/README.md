@@ -73,7 +73,7 @@ stored as Argon2id hashes.
 
 - Requests from other sites that change something are refused by `Origin` and `Sec-Fetch-Site`; the console's API calls need a
   header that other sites cannot send.
-- `Content-Security-Policy: default-src 'none'; script-src 'self'`, no inline code, no framing. A tenant can choose a colour and
+- `Content-Security-Policy: default-src 'none'; script-src 'self'; font-src 'self'`, no inline code, no framing. A tenant can choose a colour and
   upload a logo, PNG or JPEG, never markup or an address to load from.
 - Redirect addresses are compared exactly; only the port of `127.0.0.1` and `[::1]` may differ.
 
@@ -113,13 +113,15 @@ which a **checkpoint** kept elsewhere reveals: `wardreeve api GET /api/v1/audit/
 
 ## What a tenant decides
 
-In the console under *Signing in* and *Organization*, or `PATCH /api/v1/tenant`:
+In the console under *Sign-in rules* and *Settings*, or `PATCH /api/v1/tenant`:
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `login.mfa` | `admins` | Who must have a second factor: whoever administers something (`admins`), everybody (`all`), or nobody (`optional`) |
 | `login.no_password` | `false` | Passwords cannot be used |
 | `login.email_code`, `login.sms_code`, `login.sign_up` | `false` | Sign-in by mail; SMS as a second factor; registration by anybody |
+| `login.application` | | The application whose [own pages](../authentication/own-pages.md) people arrive at who come from nowhere, such as those who were invited |
+| `login.passkey_domain` | the server's host | A domain above it, so that passkeys work on the pages of applications too. Cannot be changed while there are passkeys |
 | `login.risk` | `""` | `step_up`: confirm by mail at 50. `block`: also refuse at 80. Empty: only record the score |
 | `password.min_length` | 15; 8 with a required second factor | |
 | `password.max_age_days` | 0 | Forced change; NIST advises against it |

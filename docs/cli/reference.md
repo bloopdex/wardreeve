@@ -78,7 +78,7 @@ Connect a project: make the application, a client and a first policy, and write 
 **`wardreeve app list [--json] | show APPLICATION | create APPLICATION [--name NAME]`**  
 Manage applications.
 
-**`wardreeve client list APPLICATION [--json] | show APPLICATION CLIENT | create APPLICATION NAME [--kind web|spa|device|service|agent] [--return-to ADDRESS]... [--env] | secret APPLICATION CLIENT | env APPLICATION CLIENT`**  
+**`wardreeve client list APPLICATION [--json] | show APPLICATION CLIENT | create APPLICATION NAME [--kind web|own|spa|device|service|agent] [--return-to ADDRESS]... [--env] | secret APPLICATION CLIENT | env APPLICATION CLIENT`**  
 Manage the programs that sign people in or ask for decisions. secret makes one more; env prints settings for your code.
 
 **`wardreeve user list [SEARCH] [--json] | show USER | create USERNAME [--name NAME] [--email ADDRESS] | invite USER | suspend USER | activate USER`**  

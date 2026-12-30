@@ -270,7 +270,7 @@ func TestLoad(t *testing.T) {
 		p := i.person()
 		p.http.Transport = pool
 		p.open("/t/acme/login").submit(`name="password"`, "login", fmt.Sprintf("u%d", 10+next.Add(1)%90), "password", password)
-		if p.at.Path != "/t/acme/console/" {
+		if p.at.Path != "/t/acme/account/" {
 			return errors.New(p.at.Path)
 		}
 		return nil
@@ -326,7 +326,7 @@ func TestLoad(t *testing.T) {
 		p := i.person()
 		p.http.Transport = pool
 		p.open("/t/acme/login").submit(`name="password"`, "login", fmt.Sprintf("u%d", 10+next.Add(1)%90), "password", password)
-		if p.at.Path != "/t/acme/console/" {
+		if p.at.Path != "/t/acme/account/" {
 			return errors.New(p.at.Path)
 		}
 		return nil

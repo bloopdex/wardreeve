@@ -49,7 +49,7 @@ Three questions, three tools:
 |---|---|
 | How would version 4 answer *this*? | `wardreeve policy simulate docs 4 ada write docs.document:7`, or *Try a question* in the studio. It shows the active version beside it |
 | What would change for questions that were really asked? | The studio, *Show the effect on real questions*, or `wardreeve api GET applications/docs/versions/4/impact`. A sample; it says how many questions it covered |
-| Who loses access if I remove this relationship or role? | Console, *Explorer*, *What if?* It compares everybody and changes nothing |
+| Who loses access if I remove this relationship or role? | Console, *Access explorer*, *Simulate a change*. It compares everybody and changes nothing |
 
 `impact` replays questions with their attributes only if the tenant records inputs (`decisions.log_inputs`); they can hold personal data, so it is off by default.
 

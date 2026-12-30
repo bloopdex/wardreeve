@@ -1,5 +1,5 @@
 // What needs no browser, and is tested without one.
-import type { Obligation, Path, Ref, Node as Subject, Tuple } from './schema';
+import type { FederationSettings, Obligation, Offer, Path, Ref, Node as Subject, Tuple } from './schema';
 import type { Model } from './types';
 
 export class Problem extends Error {
@@ -40,6 +40,47 @@ export function readTuple(s: string): Tuple {
   return { object: { type: m[1]!, id: m[2]! }, relation: m[3]!, subject: readNode(m[4]!) };
 }
 export const words = (s: string) => s.replaceAll('_', ' ');
+
+// ------------------------------------------------------------------ what things are called
+
+/** An identifier as words: "read_all" becomes "Read all". */
+export const plain = (s: string) => { const w = s.split(/[_.-]+/).filter(Boolean).join(' '); return w ? w[0]!.toUpperCase() + w.slice(1) : s; };
+const kindWords: Record<string, string> = { user: 'person', tenant: 'organization', connection: 'identity provider', sod_rule: 'separation rule', key: 'signing key', review: 'access review', request: 'access request', grant: 'sign-in' };
+/** What kind of thing a type is: "docs.document" is a document. */
+export const kindWord = (type: string) => kindWords[type] ?? plain(type.slice(type.indexOf('.') + 1)).toLowerCase();
+export const some = (w: string) => (/^[aeiou]/.test(w) ? 'an ' : 'a ') + w;
+/** What somebody is called. The account of a client has an ID for its username, and the client's name. */
+export const called = (u: { username: string; name?: string }) => u.name && /^client-[0-9a-f-]{36}$/.test(u.username) ? u.name : u.username;
+export const isID = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s) || /^[\w-]{30,}$/.test(s);
+/** What to call something without a name. An ID that nobody can read is cut to what tells two of them apart. */
+export function nameless(r: Ref, gone?: boolean): string {
+  const w = kindWord(r.type);
+  if (r.type === 'tenant') return 'the whole organization';
+  if (r.id === '*') return r.type === 'user' ? 'everybody who is signed in' : 'every ' + w;
+  if (r.type.includes('.')) return isID(r.id) ? 'Unnamed ' + w + ' …' + r.id.slice(-4) : plain(w) + ' ' + (r.id.length > 40 ? r.id.slice(0, 39) + '…' : r.id);
+  return gone && ['user', 'group', 'client', 'role', 'application', 'connection', 'webhook', 'review'].includes(r.type) ? some('deleted ' + w) : some(w);
+}
+/** Whether one permission, which may have a *, gives another. */
+export function grants(have: string, want: string): boolean {
+  const [ht = '', ha] = have.split(':'), [t = '', a] = want.split(':');
+  return (ha === '*' || ha === a) && (ht === '*' || ht === t || ht.endsWith('.*') && t.startsWith(ht.slice(0, -1)));
+}
+/** A short name for code out of what somebody typed. */
+export const slug = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 60);
+/** Under what names are kept: people and groups by their ID, all else by "type:id". */
+export const nameKey = (r: Ref) => r.type === 'user' || r.type === 'group' ? r.id : r.type + ':' + r.id;
+/** Text of the server that names things as type:id, in pieces. */
+export function readable(s: string): (string | Ref)[] {
+  const out: (string | Ref)[] = [];
+  let last = 0;
+  for (const m of s.matchAll(/(?<![\w./:])((?:user|group|tenant|application|client|role|session|request|delegation|connection|webhook|review|sod_rule|key|grant)|[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*):(\*|[\w-]+(?:[./:][\w-]+)*)/g)) {
+    if (m.index > last) out.push(s.slice(last, m.index));
+    out.push({ type: m[1]!, id: m[2]! });
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) out.push(s.slice(last));
+  return out;
+}
 
 /** The next round number that is not below n. */
 export function ceiling(n: number): number {
@@ -106,3 +147,53 @@ export function suggest(before: string, model: Model): { typed: string; options:
     ?? pick(/(?:^|[^\w.@:])([a-zA-Z]\w+)$/, keywords)
     ?? none;
 }
+
+// ------------------------------------------------------------------ what a decision asks for
+
+const span = (s: number) => s % 86400 === 0 ? s / 86400 + (s === 86400 ? ' day' : ' days') : s % 3600 === 0 ? s / 3600 + (s === 3600 ? ' hour' : ' hours') : s % 60 === 0 ? s / 60 + (s === 60 ? ' minute' : ' minutes') : s + ' seconds';
+/** A condition of an answer in words. Those of an application's own keep the name it gave them. */
+export function obligation({ kind, args: [a = '', ...more] = [] }: Obligation): string {
+  const all = [a, ...more].filter(Boolean).map(x => plain(x).toLowerCase()).join(', '), n = Number(a);
+  switch (kind) {
+    case 'require_aal': return n > 1 ? 'a sign-in with a second factor' : 'a sign-in';
+    case 'reauthenticate': return 'a sign-in within the last ' + span(n);
+    case 'require_approval': return n === 1 ? 'the approval of somebody else' : 'the approval of ' + n + ' people';
+    case 'audit': return 'a record in the audit log';
+    case 'mask_fields': return 'hiding the fields ' + all;
+    case 'limit_fields': return 'showing only the fields ' + all;
+    case 'no_export': return 'no export';
+    case 'rate': { const [count, per] = a.split('/'); return 'at most ' + count + ' times in ' + span(Number(per)); }
+    case 'expires_in': return 'asking again after ' + span(n);
+    default: return [plain(kind.replace(/^x_/, '')).toLowerCase(), all].filter(Boolean).join(' ');
+  }
+}
+
+// ------------------------------------------------------------------ identity providers and webhooks
+
+/** What stood in the braces of an offer's issuer: nothing if the address is another. */
+export function partsOf(o: Pick<Offer, 'issuer' | 'fields'>, issuer: string): Record<string, string> | undefined {
+  const names = [...o.issuer.matchAll(/\{(\w+)\}/g)].map(m => m[1]!), own = o.fields.some(f => f.key === 'issuer');
+  if (own || !o.issuer) return {};
+  const m = new RegExp('^' + o.issuer.split(/\{\w+\}/).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.+?)') + '$').exec(issuer);
+  return m && names.every((n, i) => new RegExp('^(' + (o.fields.find(f => f.key === n)?.pattern || '.*') + ')$').test(m[i + 1]!)) ? Object.fromEntries(names.map((n, i) => [n, m[i + 1]!])) : undefined;
+}
+
+/** The settings that a draft stands for. */
+export function settingsOf(offer: Offer, d: Record<string, any>, old: FederationSettings = {}): FederationSettings {
+  const out: Record<string, any> = { ...old, provider: old.provider ?? offer.key }, dir: Record<string, any> = { ...offer.ldap, ...old.ldap };
+  if (offer.issuer) out.issuer = offer.issuer.replace(/\{(\w+)\}/g, (_, k) => String(d['f.' + k] ?? '').replace(/^https?:\/\//, '').replace(/\/+$/, ''));
+  for (const f of offer.fields) {
+    const v = d['f.' + f.key];
+    if (f.goes === 'settings') { if (v) out[f.key] = v; } else if (f.goes === 'ldap') { if (v) dir[f.key] = v; else delete dir[f.key]; }
+  }
+  if (offer.kind === 'ldap') out.ldap = dir;
+  if (offer.kind === 'oidc') out.scopes = d.scopes?.length ? d.scopes : offer.scopes;
+  for (const k of ['domains', 'existing_only', 'trust_email', 'hidden', 'mfa', 'group_claim', 'groups', 'attributes']) {
+    const v = d[k], none = !v || typeof v === 'object' && !Object.keys(v).length;
+    if (none) delete out[k]; else out[k] = v;
+  }
+  return out;
+}
+
+/** Whether what was chosen brings events of a type. The server compares beginnings too. */
+export const brings = (chosen: string, type: string) => chosen === '*' || type.startsWith(chosen);

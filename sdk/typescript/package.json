@@ -1,11 +1,14 @@
 {
   "name": "wardreeve-client",
-  "version": "1.0.0-beta.3",
+  "version": "1.0.0-beta.4",
   "private": true,
   "description": "Client for Wardreeve: tokens, decisions, relationships and sign-in",
   "license": "Apache-2.0",
   "type": "module",
-  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./browser": { "types": "./dist/browser.d.ts", "default": "./dist/browser.js" }
+  },
   "files": ["dist"],
   "engines": { "node": ">=22" },
   "scripts": {

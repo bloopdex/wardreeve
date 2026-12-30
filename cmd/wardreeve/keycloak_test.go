@@ -141,7 +141,7 @@ func TestKeycloak(t *testing.T) {
 	olga.do("acme", "POST", "/api/v1/connections", m{"slug": "kc", "kind": "oidc", "name": "Keycloak", "enabled": true, "secret": "oidc-secret-of-the-connection",
 		"settings": m{"issuer": k.url + "/realms/corp", "client_id": "acme", "scopes": []string{"openid", "profile", "email"}, "domains": []string{"corp.test"}, "trust_email": true}}, nil)
 	kim := i.person()
-	kim.open("/t/acme/login").submit("Keycloak").submit("password", "username", "kim", "password", "kims-password").lands("/t/acme/console/")
+	kim.open("/t/acme/login").submit("Keycloak").submit("password", "username", "kim", "password", "kims-password").lands("/t/acme/account/")
 	first := who(kim)
 	if first.User.Email != "kim@corp.test" || !first.User.Verified {
 		t.Errorf("arrived as %+v", first)
@@ -164,7 +164,7 @@ func TestKeycloak(t *testing.T) {
 	sam := i.person()
 	sam.open("/t/acme/login").submit("Corp over SAML")
 	sam.submit("password", "username", "kim", "password", "kims-password").sees("SAMLResponse")
-	sam.submit("SAMLResponse").lands("/t/acme/console/")
+	sam.submit("SAMLResponse").lands("/t/acme/account/")
 	if x := who(sam); x.User.ID != first.User.ID || x.User.Email != "kim@corp.test" {
 		t.Errorf("over SAML, kim arrived as %+v, not %+v", x, first)
 	}

@@ -63,6 +63,33 @@ func TestContract(t *testing.T) {
 			t.Errorf("finish: %s: %+v %v", x.Name, who, err)
 		}
 	}
+	for _, x := range cs.Own {
+		c, browser := connect(x.Issuer, ""), client.Browser{IP: "198.51.100.7", UserAgent: "Test Browser"}
+		at, err := c.SignIn(browser).Begin(t.Context(), client.Wanted{Strong: x.Strong})
+		if err != nil || at.Step != "identify" || len(at.Methods) != 2 || at.Providers[0] != (client.Provider{ID: "p1", Slug: "corp", Name: "Corp", Provider: "okta"}) || at.Person != nil {
+			t.Fatalf("own pages: %s: %+v %v", x.Name, at, err)
+		}
+		done, err := c.SignIn(browser).Answer(t.Context(), at.Attempt, client.Answer{Method: "password", Login: "ulf", Password: x.Password})
+		var e *client.Error
+		if errors.As(err, &e); (err == nil) != x.OK || !x.OK && (done.Person != nil || (e != nil) != (x.Code != "") || e != nil && e.Code != x.Code) {
+			t.Errorf("own pages: %s: %+v %v", x.Name, done, err)
+		}
+		if x.OK {
+			me, err := c.Account(done.Person.Tokens.AccessToken, browser).Get(t.Context())
+			if err != nil || me.User.Username != "ulf" || done.Person.Name != "Ulf Ü" || done.Step != "done" {
+				t.Errorf("own pages: %s: %+v %+v %v", x.Name, done, me, err)
+			}
+		}
+	}
+	if strong, ok := client.Confirm(&client.Error{Code: "step_up_required", Required: []client.Obligation{{Kind: "require_aal", Args: []string{"2"}}}}); !strong || !ok {
+		t.Error("the second factor is not asked for")
+	}
+	if strong, ok := client.Confirm(&client.Error{Code: "step_up_required", Required: []client.Obligation{{Kind: "reauthenticate"}}}); strong || !ok {
+		t.Error("a new sign-in is not asked for")
+	}
+	if _, ok := client.Confirm(errors.New("x")); ok {
+		t.Error("any error asks for a sign-in")
+	}
 	for _, x := range cs.Calls {
 		var heard []client.Exchange
 		c := connect(x.Issuer, x.Agent, func(_ context.Context, e client.Exchange) { heard = append(heard, e) })
@@ -76,6 +103,8 @@ func TestContract(t *testing.T) {
 			}
 		case "post":
 			_, err = c.Do(t.Context(), "POST", "/api/v1/things", map[string]any{}, nil)
+		case "name":
+			err = c.Name(t.Context(), "docs", "document", map[string]string{"1": "Budget"})
 		case "delete":
 			_, err = c.Do(t.Context(), "DELETE", "/api/v1/things/1", nil, nil)
 		}
@@ -113,7 +142,7 @@ func TestContract(t *testing.T) {
 	if a := connect("https://id.example.com/t/a", "").SignOutURL("https://app.test/", "x.y"); !strings.Contains(a, "id_token_hint=x.y") {
 		t.Error(a)
 	}
-	if a := connect("https://id.example.com/t/a", "").AccountURL(); !strings.HasPrefix(a, "https://id.example.com/t/a/console/?from=") || !strings.HasSuffix(a, "#account/signin") {
+	if a := connect("https://id.example.com/t/a", "").AccountURL(); !strings.HasPrefix(a, "https://id.example.com/t/a/account/?from=") {
 		t.Error(a)
 	}
 }

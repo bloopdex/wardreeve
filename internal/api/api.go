@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strconv"
@@ -93,6 +94,7 @@ type Caller struct {
 	Sess   *session.Session // of a browser
 	From   uuid.UUID        // the session that an access token came from, if any
 	Token  bool             // an API token
+	Own    bool             // the client is one that may handle what people sign in with
 }
 
 func route[I, O any](method, path, need, summary string, fn func(*Call, I) (O, error), more ...func(*Route)) Route {
@@ -106,11 +108,14 @@ func route[I, O any](method, path, need, summary string, fn func(*Call, I) (O, e
 
 func scope(s string) func(*Route) { return func(r *Route) { r.Scope = s } }
 func browser(r *Route)            { r.Browser, r.Fresh = true, true }
-func fresh(r *Route)              { r.Fresh = true }
-func noTx(r *Route)               { r.NoTx = true }
-func created(r *Route)            { r.Created = true }
-func snap(r *Route)               { r.Snap = true }
-func authzen(r *Route)            { r.Snap, r.AuthZEN, r.Scope = true, true, oauth.ScopeCheck }
+
+// manage is for the account page, and for applications of the tenant that have one of their own.
+func manage(r *Route)  { r.Browser, r.Fresh, r.Scope = true, true, oauth.ScopeManage }
+func fresh(r *Route)   { r.Fresh = true }
+func noTx(r *Route)    { r.NoTx = true }
+func created(r *Route) { r.Created = true }
+func snap(r *Route)    { r.Snap = true }
+func authzen(r *Route) { r.Snap, r.AuthZEN, r.Scope = true, true, oauth.ScopeCheck }
 
 type none struct{}
 
@@ -202,6 +207,8 @@ func problemOf(err error) Problem {
 		return problem(409, "last_owner", err.Error())
 	case errors.Is(err, authn.ErrWrong):
 		return problem(400, "wrong", err.Error())
+	case errors.Is(err, authn.ErrFlow):
+		return problem(400, "login_expired", err.Error())
 	case errors.As(err, &wait), errors.Is(err, authn.ErrBusy):
 		return problem(429, "too_many_attempts", err.Error())
 	case errors.As(err, &oe):
@@ -287,7 +294,7 @@ func (s *Server) caller(ctx context.Context, tx *db.Tx, r *http.Request, site oa
 	if err != nil {
 		return Caller{}, err
 	}
-	out := Caller{User: user, Client: c.Client, App: cl.AppSlug, Scopes: strings.Fields(c.Scope), Auth: authz.Session{Client: c.Client}}
+	out := Caller{User: user, Client: c.Client, App: cl.AppSlug, Scopes: strings.Fields(c.Scope), Auth: authz.Session{Client: c.Client}, Own: cl.FirstParty()}
 	out.From, _ = uuid.Parse(c.Session) // absent for clients and offline grants
 	if c.AuthTime > 0 {
 		out.Auth = authz.Session{AAL: c.AAL(), AMR: c.AMR, AuthAt: time.Unix(c.AuthTime, 0), Client: c.Client, Present: true}
@@ -330,13 +337,15 @@ func (c *Call) allowed(rt *Route) error {
 	if want == "" {
 		want = oauth.ScopeAdmin
 	}
-	if !slices.Contains(c.Caller.Scopes, want) && !slices.Contains(c.Caller.Scopes, oauth.ScopeAdmin) {
+	admin := slices.Contains(c.Caller.Scopes, oauth.ScopeAdmin)
+	if !slices.Contains(c.Caller.Scopes, want) && !admin {
 		return problem(403, "insufficient_scope", "The access token needs the scope "+want+".")
 	}
-	if rt.Browser && c.Caller.Sess == nil {
-		return problem(403, "browser_only", "Sign-in methods can only be changed on the account page.")
+	// The scope admin alone is not enough: an administrator's token must not become a way to sign in as them.
+	if c.Caller.Sess == nil && (rt.Browser || rt.Scope == oauth.ScopeManage && !admin) && !(rt.Scope == oauth.ScopeManage && c.Caller.Own && slices.Contains(c.Caller.Scopes, oauth.ScopeManage)) {
+		return problem(403, "browser_only", "Sign-in methods can only be changed on the account page, or by an application of the organization with the scope "+oauth.ScopeManage+".")
 	}
-	if rt.Fresh && c.Caller.Sess != nil && time.Since(c.Caller.Sess.AuthTime) > time.Hour {
+	if rt.Fresh && (c.Caller.Sess != nil || rt.Browser || rt.Scope == oauth.ScopeManage && !admin) && time.Since(c.Caller.Auth.AuthAt) > time.Hour {
 		p := problem(403, "step_up_required", "Confirm that it is you: sign in again.")
 		p.Required = []authz.Obligation{{Kind: "reauthenticate", Args: []string{"3600"}}}
 		return p
@@ -364,7 +373,7 @@ func (c *Call) allowed(rt *Route) error {
 
 // Handler builds the API. Its paths start at the tenant's base address.
 func (s *Server) Handler() func(http.ResponseWriter, *http.Request, oauth.Site) {
-	s.routes = slices.Concat(s.me(), s.directory(), s.access(), s.applications(), s.decisions(), s.authzen(), s.agents(), s.administration(), s.insight())
+	s.routes = slices.Concat(s.login(), s.me(), s.directory(), s.access(), s.applications(), s.decisions(), s.authzen(), s.agents(), s.administration(), s.insight(), s.naming())
 	s.mux = http.NewServeMux()
 	doc := s.openapi()
 	for i := range s.routes {
@@ -479,7 +488,12 @@ func (s *Server) do(begin func(context.Context, uuid.UUID, func(*db.Tx) error) e
 		if err != nil {
 			return err
 		}
-		ctx := audit.WithOrigin(r.Context(), "user:"+who.User.String(), audit.IP(r.Context()), audit.Agent(r.Context()))
+		ctx := r.Context()
+		ip, agent := audit.IP(ctx), audit.Agent(ctx)
+		if a, err := netip.ParseAddr(r.Header.Get("X-Browser-IP")); err == nil && who.Own {
+			ctx, ip, agent = audit.Via(ctx), a.Unmap().WithZone("").String(), r.Header.Get("X-Browser-Agent")
+		}
+		ctx = audit.WithOrigin(ctx, "user:"+who.User.String(), ip, agent)
 		c = &Call{Context: ctx, Server: s, Tx: tx, Site: site, Caller: who, r: r}
 		return in(c)
 	})

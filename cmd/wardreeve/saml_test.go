@@ -131,7 +131,7 @@ func TestSAML(t *testing.T) {
 		if carl.code != 200 || carl.at.Host == i.host {
 			t.Fatalf("at %s", carl.at)
 		}
-		carl.submit("SAMLResponse").lands("/t/acme/console/")
+		carl.submit("SAMLResponse").lands("/t/acme/account/")
 	}
 	arrive()
 	var me struct {
