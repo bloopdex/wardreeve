@@ -283,6 +283,12 @@ class Client:
         """Removes every relationship of a deleted object. The type is without the application's name."""
         self.do("DELETE", "/api/v1/applications/" + "/".join(quote(x, safe="") for x in (app, "objects", type, id)))
 
+    def name(self, app: str, type: str, names: Mapping[str, str]) -> None:
+        """Says what objects of a type are called, by their IDs, so that whoever manages access finds and
+        recognizes them: at most 1000 at a time. An empty name forgets it. The type is without the
+        application's name."""
+        self.do("PUT", f"/api/v1/applications/{quote(app, safe='')}/objects", {"objects": [{"type": type, "id": i, "name": n} for i, n in names.items()]})
+
     def do(self, method: str, path: str, body: Any = None) -> tuple[Any, str]:
         """Any request of the API, described in its OpenAPI document: returns the answer and the
         revision. POST and PATCH are not repeated."""

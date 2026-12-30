@@ -66,7 +66,7 @@ func TestContract(t *testing.T) {
 	for _, x := range cs.Own {
 		c, browser := connect(x.Issuer, ""), client.Browser{IP: "198.51.100.7", UserAgent: "Test Browser"}
 		at, err := c.SignIn(browser).Begin(t.Context(), client.Wanted{Strong: x.Strong})
-		if err != nil || at.Step != "identify" || len(at.Methods) != 1 || at.Person != nil {
+		if err != nil || at.Step != "identify" || len(at.Methods) != 2 || at.Providers[0] != (client.Provider{ID: "p1", Slug: "corp", Name: "Corp", Provider: "okta"}) || at.Person != nil {
 			t.Fatalf("own pages: %s: %+v %v", x.Name, at, err)
 		}
 		done, err := c.SignIn(browser).Answer(t.Context(), at.Attempt, client.Answer{Method: "password", Login: "ulf", Password: x.Password})
@@ -103,6 +103,8 @@ func TestContract(t *testing.T) {
 			}
 		case "post":
 			_, err = c.Do(t.Context(), "POST", "/api/v1/things", map[string]any{}, nil)
+		case "name":
+			err = c.Name(t.Context(), "docs", "document", map[string]string{"1": "Budget"})
 		case "delete":
 			_, err = c.Do(t.Context(), "DELETE", "/api/v1/things/1", nil, nil)
 		}

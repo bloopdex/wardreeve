@@ -51,6 +51,8 @@ type Provider struct {
 	ID   string `json:"id"`
 	Slug string `json:"slug"`
 	Name string `json:"name"`
+	// Provider says whose sign it is, for an icon: google, github, microsoft, okta, oidc for any other …
+	Provider string `json:"provider"`
 }
 
 // Person is who signed in, with their tokens.

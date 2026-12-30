@@ -83,7 +83,7 @@ class ContractTest {
 			var c = connect(x);
 			var browser = new Browser("198.51.100.7", "Test Browser", null);
 			var at = c.signIn(browser).begin(new SignIn.Wanted("openid", (Boolean) x.get("strong"), null, null, null));
-			assertEquals(List.of("identify", List.of("password")), List.of(at.step(), at.methods()));
+			assertEquals(List.of("identify", List.of("password", "provider"), "okta"), List.of(at.step(), at.methods(), at.providers().get(0).provider()));
 			assertNull(at.person());
 			var answer = Answer.password("ulf", (String) x.get("password"));
 			if (ok(x)) {
@@ -110,6 +110,7 @@ class ContractTest {
 			Runnable run = switch ((String) x.get("do")) {
 				case "check" -> () -> assertTrue(connect(x, heard::add).checkAll(List.of(q, q), null).stream().allMatch(Decision::allowed));
 				case "post" -> () -> connect(x, heard::add).call("POST", "/api/v1/things", Map.of());
+				case "name" -> () -> connect(x, heard::add).name("docs", "document", Map.of("1", "Budget"));
 				default -> () -> connect(x, heard::add).call("DELETE", "/api/v1/things/1", null);
 			};
 			if (ok(x)) run.run();

@@ -167,6 +167,14 @@ public final class Wardreeve {
 	public void forget(String app, String type, String id) { call("DELETE", "/api/v1/applications/" + segment(app) + "/objects/" + segment(type) + "/" + segment(id), null); }
 
 	/**
+	 * Says what objects of a type are called, by their IDs, so that whoever manages access finds and recognizes them: at
+	 * most 1000 at a time. An empty name forgets it. The type is without the application's name.
+	 */
+	public void name(String app, String type, Map<String, String> names) {
+		call("PUT", "/api/v1/applications/" + segment(app) + "/objects", Map.of("objects", names.entrySet().stream().map(e -> Map.of("type", type, "id", e.getKey(), "name", e.getValue())).toList()));
+	}
+
+	/**
 	 * Any request of the API, described in its OpenAPI document. POST and PATCH are not repeated.
 	 *
 	 * @param body a JSON object, or null

@@ -15,9 +15,9 @@ import java.util.List;
  * @param person when it is done; else null
  */
 public record Stage(Attempt attempt, String step, List<String> methods, String kind, String username, String name, List<Provider> providers, boolean signUp, int minPassword, List<String> recoveryCodes, Identity person) {
-	/** An account elsewhere that people can sign in with. */
-	public record Provider(String id, String slug, String name) {
-		static List<Provider> list(Object v) { return Json.list(v).stream().map(p -> new Provider(Json.text(p, "id"), Json.text(p, "slug"), Json.text(p, "name"))).toList(); }
+	/** An account elsewhere that people can sign in with. The provider says whose sign it is, for an icon: google, github, microsoft, okta, oidc for any other … */
+	public record Provider(String id, String slug, String name, String provider) {
+		static List<Provider> list(Object v) { return Json.list(v).stream().map(p -> new Provider(Json.text(p, "id"), Json.text(p, "slug"), Json.text(p, "name"), Json.text(p, "provider"))).toList(); }
 	}
 
 	@Override public String toString() { return "Stage[" + step + "]"; } // recovery codes do not belong in a log

@@ -140,7 +140,8 @@ export interface Stage {
   /** when it is done */
   person?: { identity: Identity; tokens: Tokens };
 }
-export interface Provider { id: string; slug: string; name: string }
+/** provider says whose sign it is, for an icon: google, github, microsoft, okta, oidc for any other … */
+export interface Provider { id: string; slug: string; name: string; provider: string }
 export interface Wanted {
   /** default "openid profile email" */
   scope?: string;
@@ -238,6 +239,14 @@ export class Client {
   /** Removes every relationship of a deleted object. The type is without the application's name. */
   async forget(app: string, type: string, id: string): Promise<void> {
     await this.do('DELETE', `/api/v1/applications/${[app, 'objects', type, id].map(encodeURIComponent).join('/')}`);
+  }
+
+  /**
+   * Says what objects of a type are called, by their IDs, so that whoever manages access finds and recognizes them: at
+   * most 1000 at a time. An empty name forgets it. The type is without the application's name.
+   */
+  async name(app: string, type: string, names: Record<string, string>): Promise<void> {
+    await this.do('PUT', `/api/v1/applications/${encodeURIComponent(app)}/objects`, { objects: Object.entries(names).map(([id, name]) => ({ type, id, name })) });
   }
 
   /** Any request of the API, described in its OpenAPI document. POST and PATCH are not repeated. */

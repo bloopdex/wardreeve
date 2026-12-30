@@ -54,7 +54,7 @@ class Contract(unittest.TestCase):
             with self.subTest(x["name"]):
                 c = connect(x["issuer"])
                 at = c.sign_in(browser).begin(strong=x["strong"])
-                self.assertEqual((at.step, at.methods, at.identity), ("identify", ["password"], None))
+                self.assertEqual((at.step, at.methods, at.providers[0].provider, at.identity), ("identify", ["password", "provider"], "okta", None))
                 if x["ok"]:
                     done = c.sign_in(browser).answer(at.attempt, "password", login="ulf", password=x["password"])
                     self.assertEqual((done.step, done.attempt, done.identity.name), ("done", None, "Ulf Ü"))
@@ -74,6 +74,7 @@ class Contract(unittest.TestCase):
         do = {
             "check": lambda c: self.assertTrue(all(d.allowed for d in c.check_all([q, q]))),
             "post": lambda c: c.do("POST", "/api/v1/things", {}),
+            "name": lambda c: c.name("docs", "document", {"1": "Budget"}),
             "delete": lambda c: c.do("DELETE", "/api/v1/things/1"),
         }
         for x in CASES["calls"]:

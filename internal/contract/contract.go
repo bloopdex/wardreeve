@@ -15,6 +15,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -80,7 +81,7 @@ type Call struct {
 	Name     string `json:"name"`
 	Issuer   string `json:"issuer"`
 	Agent    string `json:"agent"`
-	Do       string `json:"do"` // "check": two questions; "post": POST /api/v1/things; "delete": DELETE /api/v1/things/1
+	Do       string `json:"do"` // "check": two questions; "post": POST /api/v1/things; "delete": DELETE /api/v1/things/1; "name": document 1 of docs is called Budget
 	OK       bool   `json:"ok"`
 	Status   int    `json:"status"` // of the error, if the server answered
 	Code     string `json:"code"`
@@ -292,6 +293,7 @@ func New(base string) *Server {
 	call("an answer that is none", "nonsense", "check", Call{Requests: 1})
 	call("a change is not repeated", "away", "post", Call{Status: 503, Code: "unavailable", Requests: 1})
 	call("a removal is repeated", "busy", "delete", Call{OK: true, Requests: 3})
+	call("the name of an object", "busy", "name", Call{OK: true, Requests: 3})
 	call("an agent", "agent", "check", Call{OK: true, Requests: 0, Events: 1})
 	call("an agent that is away", "agent-away", "check", Call{Status: 503, Code: "unavailable", Requests: 0, Events: 3})
 
@@ -425,7 +427,8 @@ func New(base string) *Server {
 			switch {
 			case path == "login" && forBrowser && len(in.Nonce) > 20:
 				attempts[n] = attempt{in.Code_Challenge, in.Nonce}
-				answer(w, 200, m{"flow": "f1", "step": "identify", "methods": []string{"password"}, "kind": "login"})
+				answer(w, 200, m{"flow": "f1", "step": "identify", "methods": []string{"password", "provider"}, "kind": "login",
+					"providers": []m{{"id": "p1", "slug": "corp", "name": "Corp", "provider": "okta", "from": "a later server"}}})
 			case path == "login/answer" && forBrowser && in.Flow == "f1" && in.Method == "password" && in.Login == "ulf":
 				if in.Password != "right" {
 					problem(400, "wrong")
@@ -440,6 +443,15 @@ func New(base string) *Server {
 			return
 		}
 		w.Header().Set("X-Authz-Revision", "rev-1")
+		if strings.HasSuffix(r.URL.Path, "/objects") {
+			var in, want any
+			json.NewDecoder(r.Body).Decode(&in)
+			json.Unmarshal([]byte(`{"objects":[{"type":"document","id":"1","name":"Budget"}]}`), &want)
+			if r.Method != "PUT" || !strings.HasSuffix(r.URL.Path, "/api/v1/applications/docs/objects") || !reflect.DeepEqual(in, want) {
+				problem(400, "unexpected")
+				return
+			}
+		}
 		if !strings.HasSuffix(r.URL.Path, "/check") {
 			w.WriteHeader(204)
 			return

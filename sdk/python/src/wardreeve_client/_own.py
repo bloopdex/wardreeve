@@ -49,6 +49,12 @@ class Provider:
     id: str
     slug: str
     name: str
+    provider: str = ""
+    """Whose sign it is, for an icon: google, github, microsoft, okta, oidc for any other …"""
+
+    @staticmethod
+    def _of(v: dict[str, Any]) -> Provider:
+        return Provider(v["id"], v["slug"], v["name"], v.get("provider", ""))
 
 
 @dataclass(frozen=True)
@@ -105,7 +111,7 @@ class SignIn:
 
     def _stage(self, at: Attempt, s: Mapping[str, Any]) -> Stage:
         user = s.get("user") or {}
-        out = Stage(s["step"], s.get("methods") or [], None, s.get("kind", ""), user.get("username", ""), user.get("name", ""), [Provider(**p) for p in s.get("providers") or []], s.get("sign_up", False), s.get("min_password", 0), s.get("recovery_codes") or [])
+        out = Stage(s["step"], s.get("methods") or [], None, s.get("kind", ""), user.get("username", ""), user.get("name", ""), [Provider._of(p) for p in s.get("providers") or []], s.get("sign_up", False), s.get("min_password", 0), s.get("recovery_codes") or [])
         if out.step == "linked":
             return out
         if out.step != "done":
@@ -248,7 +254,7 @@ class Account:
 
     def providers(self) -> list[Provider]:
         """Providers that can be connected."""
-        return [Provider(**p) for p in self._me("GET", "/connections")["items"]]
+        return [Provider._of(p) for p in self._me("GET", "/connections")["items"]]
 
     def link(self, provider: str, return_to: str) -> tuple[Attempt, str]:
         """Begins connecting an account elsewhere: keep the attempt, send the browser to the address, and give what

@@ -33,7 +33,7 @@ for (const x of cases.finish) test('finish: ' + x.name, async () => {
 for (const x of cases.own) test('own pages: ' + x.name, async () => {
   const c = connect(x.issuer), browser = { ip: '198.51.100.7', user_agent: 'Test Browser' };
   const at = await c.signIn(browser).begin({ strong: x.strong });
-  assert.deepEqual([at.step, at.methods, at.person], ['identify', ['password'], undefined]);
+  assert.deepEqual([at.step, at.methods, at.providers?.[0]?.provider, at.person], ['identify', ['password', 'provider'], 'okta', undefined]);
   const p = c.signIn(browser).answer(at.attempt!, { method: 'password', login: 'ulf', password: x.password });
   if (!x.ok) return assert.rejects(p, e => (e instanceof WardreeveError ? e.code : '') === x.code);
   const done = await p;
@@ -45,7 +45,7 @@ for (const x of cases.calls) test('call: ' + x.name, async () => {
   const heard: Exchange[] = [];
   const c = connect(x.issuer, x.agent, e => heard.push(e));
   const q = { principal: 'p', action: 'read', resource: { type: 'docs.document', id: '1' } };
-  const p: Promise<unknown> = x.do === 'check' ? c.checkAll([q, q]) : x.do === 'post' ? c.do('POST', '/api/v1/things', {}) : c.do('DELETE', '/api/v1/things/1');
+  const p: Promise<unknown> = x.do === 'check' ? c.checkAll([q, q]) : x.do === 'post' ? c.do('POST', '/api/v1/things', {}) : x.do === 'name' ? c.name('docs', 'document', { 1: 'Budget' }) : c.do('DELETE', '/api/v1/things/1');
   if (x.ok) await p;
   else await assert.rejects(p, e => (!x.status || (e as WardreeveError).requestID !== '' && heard.at(-1)?.requestID === (e as WardreeveError).requestID) && (e instanceof WardreeveError ? e.status : 0) === x.status && (!x.code || (e as WardreeveError).code === x.code));
   assert.equal(await (await fetch(x.issuer + '/count')).text(), String(x.requests));
