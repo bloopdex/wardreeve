@@ -168,7 +168,7 @@ func (s *Server) me() []Route {
 			return c.firstCodes(u)
 		}, browser),
 		route("DELETE", "/api/v1/me/passkeys/{id}", "", "Remove a passkey", func(c *Call, in struct {
-			ID Base64 `path:"id"`
+			ID authn.KeyID `path:"id"`
 		}) (none, error) {
 			return none{}, c.removeFactor("passkey", in.ID)
 		}, browser),
@@ -376,11 +376,6 @@ type Provider struct {
 	Slug string    `json:"slug"`
 	Name string    `json:"name"`
 }
-
-// Base64 is bytes in an address.
-type Base64 []byte
-
-func (b *Base64) UnmarshalText(t []byte) (err error) { *b, err = unbase64(string(t)); return err }
 
 // strong is for changing how one signs in: that needs a sign-in as strong as the account allows,
 // so that a stolen password alone cannot replace the second factor (AN-07).

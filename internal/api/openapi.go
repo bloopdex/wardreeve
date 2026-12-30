@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 )
@@ -132,7 +133,7 @@ func (g *schemas) of(t reflect.Type) map[string]any {
 		return map[string]any{"type": "object", "description": "JSON Web Key Set (RFC 7517)", "properties": map[string]any{"keys": map[string]any{"type": "array", "items": map[string]any{"type": "object"}}}}
 	case reflect.TypeFor[json.RawMessage]():
 		return map[string]any{}
-	case reflect.TypeFor[Base64]():
+	case reflect.TypeFor[authn.KeyID]():
 		return map[string]any{"type": "string", "description": "base64url"}
 	}
 	switch t.Kind() {

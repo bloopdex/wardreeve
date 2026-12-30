@@ -17,6 +17,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Removing a passkey works.** In 1.0.0-beta.1 and beta.2 the account page and the API answered "There is no such object" when people removed
+  one of their passkeys, so a lost device could still sign in until an administrator reset the sign-in methods of the account. The ID of a
+  passkey is now written as base64url; the earlier spelling is still understood.
 - `setup` and `migrate` give the server's own database login its rights in development mode too.
 - A service that has the scope `admin` besides others can use what the others give it. More scopes never mean less.
 

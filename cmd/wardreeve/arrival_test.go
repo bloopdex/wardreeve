@@ -150,3 +150,28 @@ func TestArrivalFromAnApplication(t *testing.T) {
 		t.Errorf("the token after signing out: %d", s)
 	}
 }
+
+// The ID of a passkey as the list gives it is the one that removes it, whatever its bytes are.
+func TestRemovePasskey(t *testing.T) {
+	_, olga := started(t)
+	type account struct {
+		Factors struct{ Passkeys []struct{ ID string } }
+	}
+	list := func() (a account) { olga.do("acme", "GET", "/api/v1/me", nil, &a); return }
+	olga.do("acme", "PUT", "/api/v1/me/password", map[string]string{"password": "correct horse battery"}, nil)
+	a := list()
+	if len(a.Factors.Passkeys) != 1 {
+		t.Fatalf("%+v", a)
+	}
+	id := a.Factors.Passkeys[0].ID
+	if strings.ContainsAny(id, "+/=") {
+		t.Errorf("%q cannot stand in an address", id)
+	}
+	if s := olga.call("acme", "DELETE", "/api/v1/me/passkeys/AAAA", nil, nil); s != 404 {
+		t.Errorf("another one: %d", s)
+	}
+	olga.do("acme", "DELETE", "/api/v1/me/passkeys/"+id, nil, nil)
+	if a = list(); len(a.Factors.Passkeys) != 0 {
+		t.Errorf("still there: %+v", a)
+	}
+}

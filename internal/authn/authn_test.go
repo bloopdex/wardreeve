@@ -1,7 +1,9 @@
 package authn
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -805,5 +807,20 @@ func TestMessagesAreCounted(t *testing.T) {
 	}
 	if !isThrottled(last) {
 		t.Error("six messages in a row to one name:", last)
+	}
+}
+
+func TestKeyID(t *testing.T) {
+	for _, id := range []KeyID{{}, {0xfb}, {0xff, 0xef}, {0xfb, 0xff, 0xbf}, bytes.Repeat([]byte{0xfb, 0xff}, 16)} {
+		out, _ := id.MarshalText()
+		for _, s := range []string{string(out), base64.StdEncoding.EncodeToString(id)} { // as earlier versions wrote it
+			var back KeyID
+			if err := back.UnmarshalText([]byte(s)); err != nil || !bytes.Equal(back, id) {
+				t.Errorf("%q: %x, not %x: %v", s, back, id, err)
+			}
+		}
+	}
+	if err := new(KeyID).UnmarshalText([]byte("a b")); err == nil {
+		t.Error("nonsense was read")
 	}
 }
