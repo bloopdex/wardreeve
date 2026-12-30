@@ -463,12 +463,20 @@ func TestOwnPagesAccount(t *testing.T) {
 		t.Error(all[len(all)-1].Body)
 	}
 
+	// They can let somebody act for them from the application's page too.
+	s.person("bob")
+	lend := m{"delegatee": "bob", "actions": []string{"read"}, "object_type": "docs.document", "object_id": "1", "expires_at": time.Now().Add(time.Hour)}
+	ok("POST", "/me/delegations", lend)
+
 	// An hour after the sign-in the person has to confirm that it is them. That keeps the session.
 	s.in(func(tx *db.Tx) error {
 		_, err := tx.Exec(s.ctx, `UPDATE grants SET auth_time = now() - interval '2 hours' WHERE tenant_id = $1`, tx.Tenant)
 		return err
 	})
 	tokens = s.form(s.client, s.secret, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens.str("refresh_token")}})
+	if out := s.api(tokens.str("access_token"), "POST", "/me/delegations", lend); out.str("code") != "step_up_required" {
+		t.Error("lent long after the sign-in:", out.raw)
+	}
 	access = tokens.str("access_token")
 	if out := s.api(access, "PUT", "/me/password", m{"password": good}); out.str("code") != "step_up_required" || !strings.Contains(out.raw, "reauthenticate") {
 		t.Error("changed long after the sign-in:", out.raw)
@@ -499,6 +507,9 @@ func TestOwnPagesAccount(t *testing.T) {
 	})
 	if out := s.api(access, "PUT", "/me/password", m{"password": good}); out.str("code") != "browser_only" {
 		t.Error("a client that is not trusted any more:", out.raw)
+	}
+	if out := s.api(access, "POST", "/me/delegations", lend); out.str("code") != "browser_only" {
+		t.Error("a client that is not trusted any more lends:", out.raw)
 	}
 	s.refused("/login", wanted(nil), 403, "insufficient_scope")
 }

@@ -325,7 +325,7 @@ func (s *Server) me() []Route {
 			}
 			out.Delegation, out.Token, err = c.OAuth.Authz.Delegate(c, c.Tx, in.Delegation)
 			return out, err
-		}, fresh, created),
+		}, scope(oauth.ScopeManage), fresh, created),
 		route("DELETE", "/api/v1/me/delegations/{id}", "", "End a delegation you gave", func(c *Call, in byID) (none, error) {
 			return none{}, c.OAuth.Authz.RevokeDelegation(c, c.Tx, in.ID, c.Caller.User)
 		}, scope(oauth.ScopeAccount)),

@@ -337,14 +337,15 @@ func (c *Call) allowed(rt *Route) error {
 	if want == "" {
 		want = oauth.ScopeAdmin
 	}
-	if !slices.Contains(c.Caller.Scopes, want) && !slices.Contains(c.Caller.Scopes, oauth.ScopeAdmin) {
+	admin := slices.Contains(c.Caller.Scopes, oauth.ScopeAdmin)
+	if !slices.Contains(c.Caller.Scopes, want) && !admin {
 		return problem(403, "insufficient_scope", "The access token needs the scope "+want+".")
 	}
 	// The scope admin alone is not enough: an administrator's token must not become a way to sign in as them.
-	if rt.Browser && c.Caller.Sess == nil && !(rt.Scope == oauth.ScopeManage && c.Caller.Own && slices.Contains(c.Caller.Scopes, oauth.ScopeManage)) {
+	if c.Caller.Sess == nil && (rt.Browser || rt.Scope == oauth.ScopeManage && !admin) && !(rt.Scope == oauth.ScopeManage && c.Caller.Own && slices.Contains(c.Caller.Scopes, oauth.ScopeManage)) {
 		return problem(403, "browser_only", "Sign-in methods can only be changed on the account page, or by an application of the organization with the scope "+oauth.ScopeManage+".")
 	}
-	if rt.Fresh && (c.Caller.Sess != nil || rt.Browser) && time.Since(c.Caller.Auth.AuthAt) > time.Hour {
+	if rt.Fresh && (c.Caller.Sess != nil || rt.Browser || rt.Scope == oauth.ScopeManage && !admin) && time.Since(c.Caller.Auth.AuthAt) > time.Hour {
 		p := problem(403, "step_up_required", "Confirm that it is you: sign in again.")
 		p.Required = []authz.Obligation{{Kind: "reauthenticate", Args: []string{"3600"}}}
 		return p
