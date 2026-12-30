@@ -46,14 +46,17 @@ It has a price that no code removes: the application's server sees the password 
 
 ## Results
 
-On 2026-12-30, Windows 11, PostgreSQL 18:
+On 2026-12-30, on Windows 11 with PostgreSQL 18, and then on Linux, Windows and macOS in the [pipeline](https://github.com/bloopdex/wardreeve/actions/runs/52695235207):
 
 | What | Result |
 |---|---|
-| Go: all packages, with the console in a real browser and updates from the three published versions | Passed. 16 tests are new, none was removed |
+| Go: all packages, with the console in a real browser and updates from the three published versions | Passed. 17 tests are new, none was removed |
 | Console: types, and tests of its logic | 11 of 11 |
 | Libraries against the same contract: Go, TypeScript, Python, Java | Passed |
-| Fieldnote | 48 of 48 |
+| Fieldnote, on Windows | 48 of 48 |
+| Conformance suite of the OpenID Foundation | 240 passed, none failed, 16 for review, 12 skipped, 4 warnings: the same as 1.0.0-beta.3 |
+| Keycloak, Kubernetes, failover and recovery, scan of code and image, three minutes of fuzzing per parser | Passed |
+| Load, 920,000 relationships | 1256 checks a second at most (beta.3: 1209), nothing slower beyond what differs between two machines |
 | Accessibility: axe-core for WCAG 2.2 AA on every page of the console, light, dark and narrow | No violation. That is what a program can find; nobody with a screen reader has tried it |
 
 ## Defects that were found on the way
@@ -63,6 +66,7 @@ On 2026-12-30, Windows 11, PostgreSQL 18:
 | Who could change a connection could point it at another address, and its stored secret would have gone there | 1.0.0-beta.1 | The secret has to be entered again with a new address |
 | Events for a webhook that is switched off were counted as delivered | 1.0.0-beta.1 | They are not |
 | Lists wider than a narrow screen | 1.0.0-beta.2 | Checked for twelve pages |
+| Names in the audit log made it read every account of the tenant: 107 ms instead of 2 with 100,000 of them. The load test showed it | Only on this branch | `TestNamesUseTheKeys`; 2.7 ms |
 
 ## What is left
 
