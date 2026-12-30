@@ -198,7 +198,7 @@
 {{with .Consent}}
 <p><strong>{{.Client.Settings.Name}}</strong> wants to act for <strong>{{$.User.Username}}</strong>:</p>
 {{template "scopes" .Scopes}}
-<p class="small">You return to <strong>{{.Host}}</strong>. You can withdraw this under “My account”.</p>
+<p class="small">You return to <strong>{{.Host}}</strong>. You can withdraw this in your account, under “Applications”.</p>
 <form method="post" action="{{$.Base}}/oauth/authorize" class="answer">
 <input type="hidden" name="rid" value="{{.ID}}"><input type="hidden" name="user" value="{{$.User.ID}}">
 <button name="answer" value="deny">Refuse</button>
@@ -241,9 +241,9 @@
 
 {{define "message"}}{{template "head" .}}{{if .Next}}<p><a class="button primary wide" href="{{.Next}}">Continue</a></p>{{end}}{{template "foot" .}}{{end}}
 
-{{define "problem"}}{{template "head" .}}<nav class="below"><a href="{{.Base}}/login?to=account">Start again</a></nav>{{template "foot" .}}{{end}}
+{{define "problem"}}{{template "head" .}}<nav class="below"><a href="{{.Base}}/login?to=">Start again</a></nav>{{template "foot" .}}{{end}}
 
-{{define "console"}}<!doctype html>
+{{define "program"}}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -251,13 +251,13 @@
 <title>{{.Title}}</title>
 <link rel="icon" href="{{.Assets}}/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{{.Assets}}/app.css">
-<link rel="stylesheet" href="{{.Assets}}/console.css">
+<link rel="stylesheet" href="{{.Assets}}/{{.App}}.css">
 <link rel="stylesheet" href="{{.Base}}/brand.css">
-<script type="module" src="{{.Assets}}/console.js"></script>
+<script type="module" src="{{.Assets}}/{{.App}}.js"></script>
 </head>
-<body data-base="{{.Base}}" data-tenant="{{.Title}}">
+<body data-base="{{.Base}}" data-tenant="{{.Title}}" data-app="{{.App}}" data-logo="{{.Logo}}">
 <div id="app"></div>
-<noscript>The console needs JavaScript. Signing in does not.</noscript>
+<noscript>This page needs JavaScript. Signing in does not.</noscript>
 </body>
 </html>
 {{end}}

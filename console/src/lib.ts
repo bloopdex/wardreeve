@@ -6,6 +6,8 @@ export * from './pure.ts';
 
 export const base = document.body.dataset.base!;
 export const tenant = document.body.dataset.tenant!;
+/** Whether this is the account page for everybody, and not the console. */
+export const hosted = document.body.dataset.app === 'account';
 /** The address of the tenant, as tokens name it. */
 export const issuer = base;
 
@@ -39,7 +41,7 @@ export function route(): string[] {
 
 /** Goes to the sign-in pages and comes back to this place. */
 export function signIn(level?: number) {
-  location.href = base + '/login?to=' + encodeURIComponent(location.hash.slice(1) || 'overview') + (level ? '&level=' + level : '');
+  location.href = base + '/login?to=' + encodeURIComponent(location.hash.slice(1)) + (hosted ? '&at=account' : '') + (level ? '&level=' + level : '');
 }
 
 // ------------------------------------------------------------------ requests

@@ -38,7 +38,7 @@ for (const name of ['react', 'react-dom', 'scheduler']) {
 await writeFile(new URL('../internal/web/licenses.txt', import.meta.url), licenses);
 
 const options = {
-  absWorkingDir: import.meta.dirname, entryPoints: { console: 'src/main.tsx' }, outdir: '../internal/web/static', bundle: true, minify: true, format: 'esm',
+  absWorkingDir: import.meta.dirname, entryPoints: { console: 'src/main.tsx', account: 'src/hosted.tsx' }, outdir: '../internal/web/static', bundle: true, minify: true, format: 'esm',
   target: ['es2024', 'chrome124', 'firefox125', 'safari17.5'], jsx: 'automatic', define, legalComments: 'eof', charset: 'utf8', logLevel: 'info', metafile: true,
 };
 if (process.argv.includes('--watch')) await (await context(options)).watch();

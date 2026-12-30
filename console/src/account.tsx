@@ -1,9 +1,10 @@
 // What people do with their own account.
 import type { ReactNode } from 'react';
 import { ask as passkey, reason } from '../../internal/web/static/passkey.js';
-import { api, at, base, can, get, me, p, readScope, refresh, scopeText, useData, wrong, type Paged } from './lib';
-import type { APIToken, AuditRow, Consented, Delegation, Link as Account, Home, MyDelegations, PasskeyStart, Provider, Request, Role, Session, TOTPStart, User } from './types';
-import { Ago, Button, Empty, Facts, Head, Json, Load, More, Pages, Panel, Row, State, Table, Tabs, Tag, Tags, Wait, When, act, ask, askThen, attempt, reveal, stepUp, sure, sureThen, toast, type Col } from './ui';
+import { api, at, base, can, get, hosted, me, p, readScope, refresh, scopeText, useData, wrong, type Paged } from './lib';
+import { type IconName } from './icons';
+import type { APIToken, AuditRow, Consented, Delegation, Link as Account, MyDelegations, PasskeyStart, Provider, Request, Role, Session, TOTPStart, User } from './types';
+import { Ago, Button, Facts, Json, Load, More, Pages, Panel, Row, State, Table, Tag, Tags, Wait, When, act, ask, askThen, attempt, reveal, stepUp, sure, sureThen, toast, type Col } from './ui';
 
 const keep = async (codes?: string[]) => { if (codes?.length) await reveal('Keep your recovery codes', 'Each of these codes signs you in once if you lose your device. Print them or keep them in a safe place.', codes); };
 
@@ -17,7 +18,7 @@ function Profile() {
     form: [{ name: 'email', label: 'Email', type: 'email', value: u.email, required: true, autocomplete: 'email' }], run: v => api('PUT', 'me/email', v),
   });
   return <Panel title="Profile" actions={<><Button onClick={name}>Change name</Button><Button onClick={email}>Change email</Button></>}>
-    <Facts list={[['Username', u.username], ['Name', u.name], ['Email', u.email && <>{u.email} <Confirmed u={u} /></>], ['Phone', u.phone], ['Organization', me().tenant.name], ['ID', <code>{u.id}</code>]]} />
+    <Facts list={[['Username', u.username], ['Name', u.name], ['Email', u.email && <>{u.email} <Confirmed u={u} /></>], ['Phone', u.phone], ['Organization', me().tenant.name]]} />
     {u.email && !u.email_verified && <Button onClick={() => attempt(() => api('POST', 'me/email/verify'), 'A link is on its way.')}>Send the link again</Button>}
   </Panel>;
 }
@@ -180,25 +181,14 @@ type Named = Paged<AuditRow> & { names?: Record<string, string> };
 /** Who did it, or to whom: by name, as long as the person or group exists. */
 const Party = ({ of, names }: { of: string; names?: Record<string, string> }) => {
   const [type, id = ''] = of.split(':'), name = names?.[id];
-  return name ? <a href={at(type + 's', id)} title={of}>{name}</a> : <>{of}</>;
+  return name ? hosted ? <>{id === me().user.id ? 'You' : name}</> : <a href={at(type + 's', id)} title={of}>{name}</a> : <>{of}</>;
 };
 export const eventCols = (names?: Record<string, string>): Col<AuditRow>[] => [['When', r => <When at={r.at} />], ['What', r => <code>{r.type}</code>], ['Who', r => <Party of={r.actor} names={names} />], ['On', r => <Party of={r.target} names={names} />], ['Result', r => <State of={r.outcome} />]];
 export const Events = ({ path, query, none }: { path: string; query?: Record<string, any>; none?: string }) => <Pages<AuditRow, Named> path={path} query={query} name="Events" none={none ?? 'Nothing has happened.'} cols={pages => [
   ...eventCols(Object.assign({}, ...pages.map(x => x.names))), ['Details', r => <EventDetails of={r} />]]} />;
 
-const views: Record<string, [string, () => ReactNode]> = {
-  account: ['Profile', () => <Profile />], signin: ['Sign-in', () => <SignIn />], sessions: ['Sessions', () => <MySessions />], access: ['Access', () => <Access />],
-  applications: ['Applications', () => <Consents />], tokens: ['API tokens', () => <Tokens path="me/tokens" />], activity: ['Activity', () => <Events path="me/activity" />],
+/** The parts of the account page: name, icon, content. */
+export const views: Record<string, [string, IconName, () => ReactNode]> = {
+  account: ['Profile', 'users', () => <Profile />], signin: ['Sign-in and security', 'authentication', () => <SignIn />], sessions: ['Sessions', 'sessions', () => <MySessions />], access: ['Access', 'roles', () => <Access />],
+  applications: ['Applications', 'apps', () => <Consents />], tokens: ['API tokens', 'keys', () => <Tokens path="me/tokens" />], activity: ['Activity', 'audit', () => <Events path="me/activity" />],
 };
-// An application can send people here (?from=its client ID); the tab remembers it, also over a new sign-in.
-const from = (() => { try { const id = new URLSearchParams(location.search).get('from'); if (id) sessionStorage.setItem('from', id); return sessionStorage.getItem('from'); } catch { return null; } })();
-function Back() {
-  const q = useData(async () => from ? await get<Home>(p`me/clients/${from}`).catch(() => null) : null);
-  return q.data?.client_uri ? <a className="button" href={q.data.client_uri}>Back to {q.data.name}</a> : null;
-}
-
-export function Account([part = 'account']: string[]) {
-  return <><Head title="My account" lead={'You are signed in as ' + me().user.username + '.'}><Back /></Head>
-    <Tabs now={part} list={Object.entries(views).map(([k, [name]]) => k === 'account' ? [name, k] : [name, 'account', k])} />
-    {views[part]?.[1]() ?? <Empty>There is no such part.</Empty>}</>;
-}

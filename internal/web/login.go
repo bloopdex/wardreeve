@@ -51,15 +51,18 @@ func (p *Pages) flow(w http.ResponseWriter, r *http.Request, site oauth.Site) (s
 	return t, true
 }
 
-// login shows the present step. With the parameter to, the console starts a sign-in and names the
-// place to come back to; it is used only as a fragment, so it cannot lead anywhere else.
+// login shows the present step. With the parameter to, the console or the account page (at)
+// starts a sign-in and names the place to come back to; it is used only as a fragment, so it cannot lead anywhere else.
 func (p *Pages) login(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	q := r.URL.Query()
 	if token := cookie(r, site, "flow"); token != "" && !q.Has("to") {
 		p.step(w, r, site, token, nil, view{})
 		return
 	}
-	f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/console/"}
+	f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/console/"} // which passes on whoever manages nothing
+	if q.Get("at") == "account" {
+		f.ReturnTo = site.Base + "/account/"
+	}
 	if to := q.Get("to"); to != "" {
 		f.ReturnTo += "#" + url.PathEscape(to)
 	}
@@ -242,7 +245,7 @@ func (p *Pages) callback(w http.ResponseWriter, r *http.Request, site oauth.Site
 		p.fail(w, r, site, err)
 	case linked:
 		dropCookie(w, site, "flow")
-		http.Redirect(w, r, site.Base+"/console/#account", http.StatusSeeOther)
+		http.Redirect(w, r, site.Base+"/account/#signin", http.StatusSeeOther)
 	default:
 		p.next(w, r, site, token, err, view{})
 	}

@@ -297,7 +297,7 @@ func TestSignInPages(t *testing.T) {
 	p.open("/t/acme/login")
 	p.submit(`name="password"`, "login", "erin").sees("Enter your password")
 	p.submit(`name="password"`, "login", "erin", "password", secret)
-	if p.at.Path != "/t/acme/console/" || p.at.Host != i.host {
+	if p.at.Path != "/t/acme/account/" || p.at.Host != i.host {
 		t.Errorf("landed at %s", p.at)
 	}
 
@@ -315,7 +315,7 @@ func TestSignInPages(t *testing.T) {
 		t.Errorf("a wrong code answers %d", q.code)
 	}
 	q.at, q.page = page.at, page.page
-	q.submit(`name="code"`, "code", code).lands("/t/acme/console/")
+	q.submit(`name="code"`, "code", code).lands("/t/acme/account/")
 
 	// Forms of another site, of another sign-in, and without a sign-in.
 	x := i.person()
@@ -354,7 +354,7 @@ func TestSignInPages(t *testing.T) {
 	if x.code != 401 {
 		t.Errorf("the old password: %d", x.code)
 	}
-	x.submit(`name="password"`, "login", "erin", "password", "a wholly new secret").lands("/console/")
+	x.submit(`name="password"`, "login", "erin", "password", "a wholly new secret").lands("/account/")
 
 	// Pages that need nothing.
 	for path, want := range map[string]string{"/nonsense": "There is no such page", "/device": "Enter the code", "/device?user_code=XXXX-XXXX": "That code is not known", "/link?token=x": "This did not work"} {
@@ -389,7 +389,7 @@ func TestFederation(t *testing.T) {
 
 	// Carl has a session at corp, so the way through it needs no further page.
 	carl.open("/t/acme/login").sees("Continue with Corp Login")
-	carl.submit("Corp Login").lands("/t/acme/console/")
+	carl.submit("Corp Login").lands("/t/acme/account/")
 	var me struct {
 		User struct{ Username, ID string }
 	}
@@ -398,7 +398,7 @@ func TestFederation(t *testing.T) {
 		t.Errorf("arrived as %+v", me)
 	}
 	id := me.User.ID
-	carl.open("/t/acme/login").submit("Corp Login").lands("/t/acme/console/")
+	carl.open("/t/acme/login").submit("Corp Login").lands("/t/acme/account/")
 	if carl.do("acme", "GET", "/api/v1/me", nil, &me); me.User.ID != id {
 		t.Error("the second sign-in made another account")
 	}

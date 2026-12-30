@@ -221,10 +221,20 @@ func TestConsole(t *testing.T) {
 	b.clean("overview")
 
 	// Every page of the console.
-	for _, hash := range []string{"overview", "status", "authentication", "sessions", "developers", "developers/libraries", "developers/cli", "developers/api", "developers/tokens", "developers/webhooks", "developers/errors", "explorer/whatif", "account", "account/signin", "account/sessions", "account/access", "account/applications", "account/tokens", "account/activity", "users", "groups", "services", "apps", "explorer", "roles", "assignments", "requests", "requests/unchecked", "reviews", "analysis", "organization", "connections", "webhooks", "keys", "audit", "nonsense"} {
+	for _, hash := range []string{"overview", "status", "authentication", "sessions", "developers", "developers/libraries", "developers/cli", "developers/api", "developers/tokens", "developers/webhooks", "developers/errors", "explorer/whatif", "users", "groups", "services", "apps", "explorer", "roles", "assignments", "requests", "requests/unchecked", "reviews", "analysis", "organization", "connections", "webhooks", "keys", "audit", "nonsense"} {
 		b.open(hash)
 		b.clean(hash)
 	}
+
+	// The account page for everybody, where old addresses of the console lead too.
+	b.do(chromedp.Navigate("http://" + i.host + "/t/acme/console/#account/sessions"))
+	b.js("the account page", `return location.pathname === '/t/acme/account/' && location.hash === '#sessions' && document.querySelector('h1')?.textContent === 'Sessions';`)
+	for _, hash := range []string{"", "signin", "sessions", "access", "applications", "tokens", "activity", "nonsense"} {
+		b.open(hash)
+		b.clean("account " + hash)
+	}
+	b.click("Console")
+	b.js("the console again", `return location.pathname === '/t/acme/console/' && !!document.getElementById('nav')?.children.length;`)
 
 	// People and groups.
 	b.open("users")
@@ -571,11 +581,11 @@ func TestConsoleTrouble(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.join(strings.TrimSpace(ada))
-	b.sees("My account", "ada")
-	b.js("no sections", `return document.querySelectorAll('#nav a').length === 0;`)
-	b.open("users")
-	b.sees("There is no such page, or you may not see it")
+	b.js("the account page", `return location.pathname === '/t/acme/account/';`)
+	b.sees("You are signed in as ada", "Profile")
+	b.js("no way to the console", `return ![...document.querySelectorAll('a')].some(a => a.href.includes('/console/'));`)
+	b.do(chromedp.Navigate("http://" + i.host + "/t/acme/console/#users"))
+	b.js("not in the console", `return location.pathname === '/t/acme/account/';`)
+	b.sees("There is no such page")
 	b.clean("without rights")
-	b.click("ada")
-	b.sees("You are signed in as ada")
 }
