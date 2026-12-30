@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **For applications:** `prompt=create` begins with the registration. After registering or recovering, people go on to the application they came from
+  (`initiate_login_uri` or `client_uri` of the client). The scope `account` shows people their own sessions, activity and delegations inside an
+  application, and changes nothing about how they sign in. Every library has `create` and the address of the account page
+  ([ADR-031](docs/adr/031-account-scope-and-way-back.md)).
+- Delegation takes a username or a confirmed address (`delegatee`), and the account page shows names instead of IDs.
+
 ## [1.0.0-beta.2] - 2026-12-29
 
 **The product is now called Wardreeve.** It was Aegis, a name that many security products have ([why](docs/project/renaming-decision.md)). Your data,

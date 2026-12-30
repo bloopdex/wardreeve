@@ -320,7 +320,7 @@ func scopeText(s string) string {
 	return map[string]string{
 		"openid": "Know who you are", "profile": "See your name and username", "email": "See your email address", "phone": "See your phone number",
 		"groups": "See the groups you belong to", "roles": "See your roles", "offline_access": "Keep this access while you are away, until you withdraw it",
-		"admin": "Manage this organization with all the rights you have", "authz.check": "Ask what people may do", "authz.write": "Change who has access to its objects",
+		"admin": "Manage this organization with all the rights you have", "account": "See your account and its activity, change your name, and end your sessions", "authz.check": "Ask what people may do", "authz.write": "Change who has access to its objects",
 	}[s]
 }
 

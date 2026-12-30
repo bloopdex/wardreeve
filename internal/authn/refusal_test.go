@@ -180,7 +180,7 @@ func TestFactorsStayReachable(t *testing.T) {
 func TestOldPasswordsEnd(t *testing.T) {
 	f := setup(t, nil)
 	u := f.user("ana", goodPassword)
-	f.ok(f.Recover(f.ctx, f.t, f.site, "ana"))
+	f.ok(f.Recover(f.ctx, f.t, f.site, "ana", ""))
 	flow, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), "")
 	f.ok(err)
 	if _, _, err := f.EnrollPasskeyFinish(f.ctx, f.t, flow, f.site, "", []byte(`{}`)); err != ErrWrong {
@@ -218,7 +218,7 @@ func TestOldPasswordsEnd(t *testing.T) {
 
 func TestAddressesAreProven(t *testing.T) {
 	f := setup(t, nil)
-	if err := f.SignUp(f.ctx, f.t, f.site, "zed", "zed@example.com", "", goodPassword); err == nil || len(f.inbox()) != 0 {
+	if err := f.SignUp(f.ctx, f.t, f.site, "zed", "zed@example.com", "", goodPassword, ""); err == nil || len(f.inbox()) != 0 {
 		t.Error("registration is closed:", err)
 	}
 	u := f.user("ana", goodPassword)
@@ -247,7 +247,7 @@ func TestAddressesAreProven(t *testing.T) {
 	}
 	before := len(f.inbox())
 	f.do(func(tx *db.Tx) error { return f.Notify(f.ctx, tx, u, "x") })
-	f.ok(f.Recover(f.ctx, f.t, f.site, "ana"))
+	f.ok(f.Recover(f.ctx, f.t, f.site, "ana", ""))
 	if len(f.inbox()) != before {
 		t.Error("mail to an address nobody has proven")
 	}

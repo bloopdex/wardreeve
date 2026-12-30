@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -75,7 +76,7 @@ func (s *Server) me() []Route {
 			out.Factors, out.MinPassword = &f, authn.MinPassword(t.Settings, f)
 			out.Roles, err = held(authz.Grants(c, c.Tx, authz.Node{Ref: authz.Ref{Type: "user", ID: c.Caller.User.String()}}))
 			return out, err
-		}),
+		}, scope(oauth.ScopeAccount)),
 		route("PATCH", "/api/v1/me", "", "Change your name", func(c *Call, in struct {
 			Name string `json:"name"`
 		}) (directory.User, error) {
@@ -85,7 +86,7 @@ func (s *Server) me() []Route {
 			}
 			u.Name = in.Name
 			return c.OAuth.Authn.Dir.UpdateUser(c, c.Tx, u)
-		}),
+		}, scope(oauth.ScopeAccount)),
 		route("PUT", "/api/v1/me/email", "", "Change your address; a link to confirm it is sent there", func(c *Call, in struct {
 			Email string `json:"email"`
 		}) (directory.User, error) {
@@ -207,24 +208,33 @@ func (s *Server) me() []Route {
 
 		route("GET", "/api/v1/me/sessions", "", "Your sessions", func(c *Call, _ none) (Page[session.Session], error) {
 			return all(session.List(c, c.Tx, c.Caller.User))
-		}),
+		}, scope(oauth.ScopeAccount)),
 		route("DELETE", "/api/v1/me/sessions/{id}", "", "End one of your sessions", func(c *Call, in byID) (none, error) {
 			return none{}, c.endSession(c.Caller.User, in.ID)
-		}),
+		}, scope(oauth.ScopeAccount)),
 		route("DELETE", "/api/v1/me/sessions", "", "End all your other sessions and every token", func(c *Call, _ none) (none, error) {
-			keep := uuid.Nil
+			keep := c.Caller.From
 			if c.Caller.Sess != nil {
 				keep = c.Caller.Sess.ID
 			}
 			return none{}, session.EndUser(c, c.Tx, c.Caller.User, "signed_out_everywhere", keep, true)
-		}),
+		}, scope(oauth.ScopeAccount)),
 		route("GET", "/api/v1/me/consents", "", "Applications you have allowed to act for you", func(c *Call, _ none) (Page[oauth.Consented], error) {
 			return all(oauth.Consents(c, c.Tx, c.Caller.User))
-		}),
+		}, scope(oauth.ScopeAccount)),
 		route("DELETE", "/api/v1/me/consents/{client}", "", "Withdraw an application's access", func(c *Call, in struct {
 			Client string `path:"client"`
 		}) (none, error) {
 			return none{}, oauth.WithdrawConsent(c, c.Tx, c.Caller.User, in.Client)
+		}),
+		route("GET", "/api/v1/me/clients/{client}", "", "Name and home page of an application, to lead back to it", func(c *Call, in struct {
+			Client string `path:"client"`
+		}) (Home, error) {
+			cl, err := oauth.GetClient(c, c.Tx, in.Client)
+			if err == nil && !cl.Enabled {
+				err = db.ErrNotFound
+			}
+			return Home{cl.Settings.Name, cl.Settings.URI}, err
 		}),
 		route("GET", "/api/v1/me/identities", "", "Accounts elsewhere that sign you in", func(c *Call, _ none) (Page[federation.Link], error) {
 			return all(federation.Links(c, c.Tx, c.Caller.User))
@@ -258,7 +268,7 @@ func (s *Server) me() []Route {
 				}
 			}
 			return page(rows, n, func(r audit.Row) string { return r.ID.String() }), nil
-		}),
+		}, scope(oauth.ScopeAccount)),
 
 		route("GET", "/api/v1/me/tokens", "", "Your API tokens", func(c *Call, _ none) (Page[APIToken], error) {
 			return all(apiTokens(c, c.Caller.User))
@@ -273,17 +283,41 @@ func (s *Server) me() []Route {
 			return none{}, revokeToken(c, c.Caller.User, in.ID)
 		}),
 
-		route("GET", "/api/v1/me/delegations", "", "Authority you gave to others, or received", func(c *Call, _ none) (Page[authz.Delegation], error) {
-			return all(authz.Delegations(c, c.Tx, c.Caller.User))
-		}),
-		route("POST", "/api/v1/me/delegations", "", "Let someone else, or the holder of a token, use part of your authority", func(c *Call, in authz.Delegation) (out NewDelegation, err error) {
+		route("GET", "/api/v1/me/delegations", "", "Authority you gave to others, or received", func(c *Call, _ none) (MyDelegations, error) {
+			ds, err := authz.Delegations(c, c.Tx, c.Caller.User)
+			if err != nil {
+				return MyDelegations{}, err
+			}
+			var who []authz.Ref
+			for _, d := range ds {
+				who = append(who, authz.Ref{Type: "user", ID: d.DelegatorID.String()})
+				if d.DelegateeID != nil {
+					who = append(who, authz.Ref{Type: "user", ID: d.DelegateeID.String()})
+				}
+			}
+			names, err := c.names(who)
+			return MyDelegations{append([]authz.Delegation{}, ds...), names}, err
+		}, scope(oauth.ScopeAccount)),
+		route("POST", "/api/v1/me/delegations", "", "Let someone else, or the holder of a token, use part of your authority", func(c *Call, in struct {
+			authz.Delegation
+			Delegatee string `json:"delegatee,omitempty"` // username or confirmed address, instead of delegatee_id
+		}) (out NewDelegation, err error) {
 			in.DelegatorID, in.RevokedAt = c.Caller.User, nil
-			out.Delegation, out.Token, err = c.OAuth.Authz.Delegate(c, c.Tx, in)
+			if in.Delegatee != "" {
+				u, err := directory.FindLogin(c, c.Tx, in.Delegatee)
+				if errors.Is(err, db.ErrNotFound) || err == nil && in.DelegateeID != nil {
+					return out, bad("delegatee is not a username or confirmed address, or delegatee_id is given too")
+				} else if err != nil {
+					return out, err
+				}
+				in.DelegateeID = &u.ID
+			}
+			out.Delegation, out.Token, err = c.OAuth.Authz.Delegate(c, c.Tx, in.Delegation)
 			return out, err
 		}, fresh, created),
 		route("DELETE", "/api/v1/me/delegations/{id}", "", "End a delegation you gave", func(c *Call, in byID) (none, error) {
 			return none{}, c.OAuth.Authz.RevokeDelegation(c, c.Tx, in.ID, c.Caller.User)
-		}),
+		}, scope(oauth.ScopeAccount)),
 
 		route("GET", "/api/v1/me/roles", "", "Roles that can be requested", func(c *Call, _ none) (Page[authz.Role], error) {
 			rs, err := authz.Roles(c, c.Tx)
@@ -322,6 +356,18 @@ type TOTPStart struct {
 type NewDelegation struct {
 	authz.Delegation
 	Token string `json:"token,omitempty"` // of a delegation without delegatee; shown once
+}
+
+// MyDelegations are given and received; Names are the usernames of both sides, by ID.
+type MyDelegations struct {
+	Items []authz.Delegation `json:"items"`
+	Names map[string]string  `json:"names"`
+}
+
+// Home is where an application lives.
+type Home struct {
+	Name string `json:"name"`
+	URI  string `json:"client_uri,omitempty"`
 }
 
 // Provider is an identity provider as everybody may see it.

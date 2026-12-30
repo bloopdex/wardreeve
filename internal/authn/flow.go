@@ -25,8 +25,10 @@ import (
 // the server; the browser holds only a random token for it.
 type Flow struct {
 	Kind     string    `json:"kind"`      // login, recover or invite
-	ReturnTo string    `json:"return_to"` // local path to go on with
+	ReturnTo string    `json:"return_to"` // where to go on: here, or an address registered for the client
 	App      string    `json:"app,omitempty"`
+	Client   string    `json:"client,omitempty"`  // that sent the person here
+	Create   bool      `json:"create,omitempty"`  // show the registration first (prompt=create)
 	MinAAL   int       `json:"min_aal,omitempty"` // asked for by the client or application
 	Hint     string    `json:"hint,omitempty"`
 	Session  uuid.UUID `json:"session,omitzero"` // existing session that is replaced or upgraded

@@ -1470,6 +1470,20 @@
     ],
     "type": "object"
    },
+   "Home": {
+    "properties": {
+     "client_uri": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
    "Identity": {
     "properties": {
      "attributes": {
@@ -1886,6 +1900,27 @@
     },
     "required": [
      "items"
+    ],
+    "type": "object"
+   },
+   "MyDelegations": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Delegation"
+      },
+      "type": "array"
+     },
+     "names": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object"
+     }
+    },
+    "required": [
+     "items",
+     "names"
     ],
     "type": "object"
    },
@@ -2718,6 +2753,9 @@
      "client_secret_expires_at": {
       "type": "integer"
      },
+     "client_uri": {
+      "type": "string"
+     },
      "frontchannel_logout_uri": {
       "type": "string"
      },
@@ -2728,6 +2766,9 @@
       "type": "array"
      },
      "id_token_signed_response_alg": {
+      "type": "string"
+     },
+     "initiate_login_uri": {
       "type": "string"
      },
      "jwks": {
@@ -3440,6 +3481,9 @@
      "client_name": {
       "type": "string"
      },
+     "client_uri": {
+      "type": "string"
+     },
      "frontchannel_logout_uri": {
       "type": "string"
      },
@@ -3450,6 +3494,9 @@
       "type": "array"
      },
      "id_token_signed_response_alg": {
+      "type": "string"
+     },
+     "initiate_login_uri": {
       "type": "string"
      },
      "jwks": {
@@ -5384,6 +5431,9 @@
          "client_name": {
           "type": "string"
          },
+         "client_uri": {
+          "type": "string"
+         },
          "frontchannel_logout_uri": {
           "type": "string"
          },
@@ -5394,6 +5444,9 @@
           "type": "array"
          },
          "id_token_signed_response_alg": {
+          "type": "string"
+         },
+         "initiate_login_uri": {
           "type": "string"
          },
          "jwks": {
@@ -6123,6 +6176,9 @@
          "client_name": {
           "type": "string"
          },
+         "client_uri": {
+          "type": "string"
+         },
          "frontchannel_logout_uri": {
           "type": "string"
          },
@@ -6133,6 +6189,9 @@
           "type": "array"
          },
          "id_token_signed_response_alg": {
+          "type": "string"
+         },
+         "initiate_login_uri": {
           "type": "string"
          },
          "jwks": {
@@ -9272,7 +9331,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -9326,7 +9385,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -9386,7 +9445,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -9394,6 +9453,57 @@
      }
     ],
     "summary": "What happened to your account",
+    "tags": [
+     "me"
+    ]
+   }
+  },
+  "/api/v1/me/clients/{client}": {
+   "get": {
+    "operationId": "get_me_clients_client",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "client",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Home"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Name and home page of an application, to lead back to it",
     "tags": [
      "me"
     ]
@@ -9463,7 +9573,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -9528,7 +9638,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/DelegationPage"
+         "$ref": "#/components/schemas/MyDelegations"
         }
        }
       },
@@ -9548,7 +9658,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -9575,6 +9685,9 @@
          },
          "created_at": {
           "format": "date-time",
+          "type": "string"
+         },
+         "delegatee": {
           "type": "string"
          },
          "delegatee_id": {
@@ -9694,7 +9807,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -10278,7 +10391,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -10317,7 +10430,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -10362,7 +10475,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {

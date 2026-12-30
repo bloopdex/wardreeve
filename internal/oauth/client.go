@@ -30,7 +30,9 @@ import (
 type Settings struct {
 	Name             string              `json:"client_name"`
 	LogoURI          string              `json:"logo_uri,omitempty"`
-	Auth             string              `json:"token_endpoint_auth_method"` // none, client_secret_basic, client_secret_post, private_key_jwt, tls_client_auth, self_signed_tls_client_auth
+	URI              string              `json:"client_uri,omitempty"`         // its home page: where the account page leads back to
+	LoginURI         string              `json:"initiate_login_uri,omitempty"` // where it begins a sign-in: people go on there after registering or recovering
+	Auth             string              `json:"token_endpoint_auth_method"`   // none, client_secret_basic, client_secret_post, private_key_jwt, tls_client_auth, self_signed_tls_client_auth
 	RedirectURIs     []string            `json:"redirect_uris,omitempty"`
 	PostLogoutURIs   []string            `json:"post_logout_redirect_uris,omitempty"`
 	BackchannelURI   string              `json:"backchannel_logout_uri,omitempty"`
@@ -85,6 +87,7 @@ const (
 	ScopeOpenID  = "openid"
 	ScopeOffline = "offline_access"
 	ScopeAdmin   = "admin"       // use the management API with the user's own permissions
+	ScopeAccount = "account"     // see the person's own account, and end its sessions; nothing that changes how they sign in
 	ScopeCheck   = "authz.check" // ask for decisions about the application's objects
 	ScopeWrite   = "authz.write" // change the application's relationships
 	ScopeSync    = "authz.sync"  // for an agent that decides beside the application: copy what decisions need
@@ -177,7 +180,7 @@ func (s *Settings) check(net *safehttp.Client) error {
 			}
 		}
 	}
-	for _, u := range []string{s.LogoURI, s.FrontchannelURI} {
+	for _, u := range []string{s.LogoURI, s.FrontchannelURI, s.URI, s.LoginURI} {
 		if p, err := url.Parse(u); u != "" && (err != nil || p.Scheme != "https" && !loopback(p) || p.Host == "") {
 			return invalid("%q must be an https address", u)
 		}
@@ -280,6 +283,12 @@ func redirectAllowed(list []string, got string) bool {
 func (s *Server) mayChange(ctx context.Context, tx *db.Tx, app uuid.UUID, old Client, set Settings) error {
 	if slices.Contains(set.Scopes, ScopeAdmin) || slices.Contains(old.Settings.Scopes, ScopeAdmin) {
 		if err := s.Authz.MayOwn(ctx, tx); err != nil {
+			return err
+		}
+	}
+	// With this scope an application sees where people are signed in, and can end that.
+	if slices.Contains(set.Scopes, ScopeAccount) && !slices.Contains(old.Settings.Scopes, ScopeAccount) {
+		if err := s.Authz.MayGive(ctx, tx, []string{"tenant:users.read", "tenant:users.write"}, authz.Ref{Type: "tenant", ID: tx.Tenant.String()}, nil); err != nil {
 			return err
 		}
 	}

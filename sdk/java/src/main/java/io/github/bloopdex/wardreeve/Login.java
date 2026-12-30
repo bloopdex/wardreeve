@@ -17,8 +17,11 @@ public record Login(String state, String nonce, String verifier, String redirect
 	 * @param maxAge seconds: sign in again if the last time is longer ago; or 0
 	 * @param silent fail with login_required instead of showing a page
 	 * @param hint a username or email address to fill in, or null
+	 * @param create show the registration first, if the tenant allows it
 	 */
-	public record Options(String redirect, String scope, boolean strong, boolean fresh, long maxAge, boolean silent, String hint) {
+	public record Options(String redirect, String scope, boolean strong, boolean fresh, long maxAge, boolean silent, String hint, boolean create) {
+		public Options(String redirect, String scope, boolean strong, boolean fresh, long maxAge, boolean silent, String hint) { this(redirect, scope, strong, fresh, maxAge, silent, hint, false); }
+
 		public Options(String redirect) { this(redirect, null, false, false, 0, false, null); }
 	}
 

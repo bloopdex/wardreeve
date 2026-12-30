@@ -59,4 +59,7 @@ test('begin', async () => {
   assert.equal(u.pathname, '/t/a/oauth/authorize');
   assert.deepEqual([q.get('state'), q.get('nonce'), q.get('code_challenge_method'), q.get('acr_values')], [login.state, login.nonce, 'S256', 'aal2']);
   assert.ok(login.verifier.length >= 43 && q.get('code_challenge') !== login.verifier);
+  const c = connect('https://id.example.com/t/a');
+  assert.match((await c.begin({ redirect: 'https://app.test/callback', create: true })).url, /prompt=create/);
+  assert.match(c.accountURL(), /^https:\/\/id\.example\.com\/t\/a\/console\/\?from=.+#account\/signin$/);
 });

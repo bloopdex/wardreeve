@@ -55,6 +55,8 @@ type NewClient struct {
 type Registration struct {
 	Name            string              `json:"client_name,omitempty"`
 	LogoURI         string              `json:"logo_uri,omitempty"`
+	URI             string              `json:"client_uri,omitempty"`
+	LoginURI        string              `json:"initiate_login_uri,omitempty"`
 	RedirectURIs    []string            `json:"redirect_uris,omitempty"`
 	PostLogoutURIs  []string            `json:"post_logout_redirect_uris,omitempty"`
 	BackchannelURI  string              `json:"backchannel_logout_uri,omitempty"`
@@ -77,7 +79,7 @@ func (r Registration) settings() oauth.Settings {
 	if r.Name == "" {
 		r.Name = "Unnamed client"
 	}
-	return oauth.Settings{Name: r.Name, LogoURI: r.LogoURI, Auth: r.Auth, RedirectURIs: r.RedirectURIs, PostLogoutURIs: r.PostLogoutURIs, BackchannelURI: r.BackchannelURI, FrontchannelURI: r.FrontchannelURI,
+	return oauth.Settings{Name: r.Name, LogoURI: r.LogoURI, URI: r.URI, LoginURI: r.LoginURI, Auth: r.Auth, RedirectURIs: r.RedirectURIs, PostLogoutURIs: r.PostLogoutURIs, BackchannelURI: r.BackchannelURI, FrontchannelURI: r.FrontchannelURI,
 		Grants: r.Grants, Scopes: strings.Fields(r.Scope), JWKS: r.JWKS, JWKSURI: r.JWKSURI, IDTokenAlg: r.IDTokenAlg, RequirePAR: r.RequirePAR}
 }
 

@@ -87,7 +87,7 @@ const Logo = () => <svg className="logo" viewBox="0 0 32 32" width="28" height="
 // ------------------------------------------------------------------ light and dark
 
 const themes = { system: 'As the system', light: 'Light', dark: 'Dark' };
-/** The only thing the console keeps in the browser. */
+/** Kept in the browser, besides the application that sent somebody to their account (account.tsx). */
 const kept = () => { try { return localStorage.getItem('theme') ?? 'system'; } catch { return 'system'; } };
 const dress = (t: string) => { if (t === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; };
 dress(kept());

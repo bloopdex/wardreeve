@@ -503,11 +503,11 @@ func TestRecovery(t *testing.T) {
 	f.ok(err)
 
 	before := len(f.inbox())
-	f.ok(f.Recover(f.ctx, f.t, f.site, "nobody@example.com"))
+	f.ok(f.Recover(f.ctx, f.t, f.site, "nobody@example.com", ""))
 	if len(f.inbox()) != before {
 		t.Fatal("mail to an unknown address")
 	}
-	f.ok(f.Recover(f.ctx, f.t, f.site, "ana@example.com"))
+	f.ok(f.Recover(f.ctx, f.t, f.site, "ana@example.com", ""))
 	link := f.lastLink()
 	flow, _, err := f.OpenLink(f.ctx, f.t, link, "")
 	f.ok(err)
@@ -548,7 +548,7 @@ func TestRecovery(t *testing.T) {
 func TestLinksWorkOnceInParallel(t *testing.T) {
 	f := setup(t, nil)
 	f.user("ana", goodPassword)
-	f.ok(f.Recover(f.ctx, f.t, f.site, "ana"))
+	f.ok(f.Recover(f.ctx, f.t, f.site, "ana", ""))
 	link := f.lastLink()
 	var n atomic.Int64
 	var wg sync.WaitGroup
@@ -586,15 +586,14 @@ func TestInviteAndSignUp(t *testing.T) {
 	if u.Status != "active" || !u.EmailVerified {
 		t.Fatalf("%+v", u)
 	}
-	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed", "zed@example.com", "Zed", goodPassword))
-	_, done, err := f.OpenLink(f.ctx, f.t, f.lastLink(), "")
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed", "zed@example.com", "Zed", goodPassword, ""))
+	tok, done, err := f.OpenLink(f.ctx, f.t, f.lastLink(), "")
 	if err != nil || done == "" {
 		t.Fatal(err)
 	}
-	tok := f.begin(Flow{})
-	f.ok(f.Password(f.ctx, f.t, tok, "zed", goodPassword))
+	f.ok(f.Password(f.ctx, f.t, tok, "zed", goodPassword)) // the link has begun a sign-in, and still asks for the password
 	// A known address gives the same answer and tells only its owner.
-	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed2", "new@example.com", "", goodPassword))
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed2", "new@example.com", "", goodPassword, ""))
 	all := f.inbox()
 	if !strings.Contains(all[len(all)-1].Subject, "already have an account") {
 		t.Error(all[len(all)-1])
@@ -772,17 +771,17 @@ func TestNamesThatLookLikeAddresses(t *testing.T) {
 		}
 		return nil
 	})
-	if err := f.SignUp(f.ctx, f.t, f.site, "bob@example.com", "eve@example.com", "", goodPassword); err == nil {
+	if err := f.SignUp(f.ctx, f.t, f.site, "bob@example.com", "eve@example.com", "", goodPassword, ""); err == nil {
 		t.Error("somebody registers another's address as a name")
 	}
-	f.ok(f.SignUp(f.ctx, f.t, f.site, "Bob@example.com", "bob@example.com", "", goodPassword))
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "Bob@example.com", "bob@example.com", "", goodPassword, ""))
 	// A name that looks like an address, held by somebody without any.
 	f.do(func(tx *db.Tx) (err error) {
 		squatter.Username = "zoe@example.com"
 		squatter, err = f.Dir.UpdateUser(f.ctx, tx, squatter)
 		return err
 	})
-	f.ok(f.SignUp(f.ctx, f.t, f.site, "zoe", "zoe@example.com", "", goodPassword))
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "zoe", "zoe@example.com", "", goodPassword, ""))
 	if all := f.inbox(); all[len(all)-1].To != "zoe@example.com" {
 		t.Error(all[len(all)-1])
 	}

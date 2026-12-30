@@ -90,6 +90,7 @@ type Caller struct {
 	Scopes []string
 	Auth   authz.Session
 	Sess   *session.Session // of a browser
+	From   uuid.UUID        // the session that an access token came from, if any
 	Token  bool             // an API token
 }
 
@@ -283,6 +284,7 @@ func (s *Server) caller(ctx context.Context, tx *db.Tx, r *http.Request, site oa
 		return Caller{}, err
 	}
 	out := Caller{User: user, Client: c.Client, App: cl.AppSlug, Scopes: strings.Fields(c.Scope), Auth: authz.Session{Client: c.Client}}
+	out.From, _ = uuid.Parse(c.Session) // absent for clients and offline grants
 	if c.AuthTime > 0 {
 		out.Auth = authz.Session{AAL: c.AAL(), AMR: c.AMR, AuthAt: time.Unix(c.AuthTime, 0), Client: c.Client, Present: true}
 	}

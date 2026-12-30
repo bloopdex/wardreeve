@@ -27,6 +27,7 @@ type LoginOptions struct {
 	MaxAge   time.Duration // sign in again if the last time is longer ago
 	Silent   bool          // fail with login_required instead of showing a page
 	Hint     string        // a username or email address to fill in
+	Create   bool          // show the registration first, if the tenant allows it
 }
 
 // Login is a sign-in on its way. Keep it for this one browser, for example as an encrypted cookie,
@@ -82,8 +83,11 @@ func (c *Client) Begin(o LoginOptions) (string, Login) {
 		q.Set("max_age", strconv.Itoa(int(o.MaxAge.Seconds())))
 		l.After = time.Now().Add(-o.MaxAge)
 	}
-	if o.Silent {
+	switch {
+	case o.Silent:
 		q.Set("prompt", "none")
+	case o.Create:
+		q.Set("prompt", "create")
 	}
 	if o.Hint != "" {
 		q.Set("login_hint", o.Hint)
@@ -140,6 +144,12 @@ func (c *Client) Finish(ctx context.Context, l Login, q url.Values) (id Identity
 // SignOutURL returns the address that ends the person's session and then leads back.
 func (c *Client) SignOutURL(back string) string {
 	return c.issuer + "/oauth/logout?" + url.Values{"client_id": {c.o.ClientID}, "post_logout_redirect_uri": {back}}.Encode()
+}
+
+// AccountURL returns the page where people manage passkeys, password, second factors and sessions. It
+// leads back to the home page that is registered for the client (client_uri).
+func (c *Client) AccountURL() string {
+	return c.issuer + "/console/?" + url.Values{"from": {c.o.ClientID}}.Encode() + "#account/signin"
 }
 
 // SignedOut reads the message of a back-channel logout (the form field logout_token). End the

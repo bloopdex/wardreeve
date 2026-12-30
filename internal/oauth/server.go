@@ -175,7 +175,7 @@ func (s *Server) Metadata(w http.ResponseWriter, r *http.Request, site Site) {
 		"code_challenge_methods_supported": []string{"S256"}, "authorization_response_iss_parameter_supported": true, "dpop_signing_alg_values_supported": algs,
 		"tls_client_certificate_bound_access_tokens": true, "scopes_supported": []string{"openid", "profile", "email", "phone", "groups", "roles", "offline_access"},
 		"claims_supported":     []string{"sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "sid", "name", "preferred_username", "updated_at", "email", "email_verified", "phone_number", "phone_number_verified", "groups", "roles"},
-		"acr_values_supported": []string{"aal1", "aal2"}, "prompt_values_supported": []string{"none", "login", "consent", "select_account"},
+		"acr_values_supported": []string{"aal1", "aal2"}, "prompt_values_supported": []string{"none", "login", "consent", "select_account", "create"},
 		"claims_parameter_supported": false, "request_parameter_supported": false, "request_uri_parameter_supported": false,
 		"backchannel_logout_supported": true, "backchannel_logout_session_supported": true, "frontchannel_logout_supported": true, "frontchannel_logout_session_supported": true,
 	}
@@ -227,7 +227,7 @@ func apiClient(c Client) bool {
 }
 
 func forAPI(scope string) bool {
-	return scope == ScopeAdmin || scope == ScopeCheck || scope == ScopeWrite || scope == ScopeSync
+	return scope == ScopeAdmin || scope == ScopeAccount || scope == ScopeCheck || scope == ScopeWrite || scope == ScopeSync
 }
 
 func ptr(id uuid.UUID) *uuid.UUID {

@@ -22,7 +22,11 @@ func (p *Pages) SignIn(w http.ResponseWriter, r *http.Request, site oauth.Site, 
 		p.fail(w, r, site, err)
 		return
 	}
-	http.Redirect(w, r, site.Base+"/login", http.StatusSeeOther)
+	to := "/login"
+	if f.Create && site.Tenant.Settings.Login.SignUp {
+		to = "/signup"
+	}
+	http.Redirect(w, r, site.Base+to, http.StatusSeeOther)
 }
 
 func (p *Pages) begin(w http.ResponseWriter, r *http.Request, site oauth.Site, f authn.Flow) (token string, err error) {
@@ -109,6 +113,8 @@ func (p *Pages) step(w http.ResponseWriter, r *http.Request, site oauth.Site, to
 	}
 	if r.URL.Query().Has("done") {
 		v.Notice = "That is set. Now sign in with it."
+	} else if r.URL.Query().Has("ready") {
+		v.Notice = "Your account is ready. You can sign in now."
 	}
 	v.Title = map[string]string{"identify": "Sign in", "second": "Confirm it is you", "confirm_email": "Confirm it is you", "enroll": "Protect your account", "password": "Choose how to sign in", "blocked": "This sign-in was stopped"}[st.Name]
 	p.show(w, r, site, status, st.Name, v)
@@ -349,7 +355,7 @@ func (p *Pages) restart(w http.ResponseWriter, r *http.Request, site oauth.Site)
 	}
 	var f authn.Flow
 	err := p.OAuth.Authn.With(r.Context(), site.Tenant.ID, token, func(_ *db.Tx, old *authn.Flow) error {
-		f = authn.Flow{Kind: "login", ReturnTo: old.ReturnTo, App: old.App, MinAAL: old.MinAAL}
+		f = authn.Flow{Kind: "login", ReturnTo: old.ReturnTo, App: old.App, Client: old.Client, MinAAL: old.MinAAL}
 		return nil
 	})
 	if err != nil {

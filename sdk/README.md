@@ -43,6 +43,7 @@ In other languages use an OpenID Connect library for sign-in, and [plain HTTP](.
 | Check an access token | `Verify` | `verify` | `verify` | `verify` |
 | Sign a person in | `Begin`, `Finish` | `begin`, `finish` | `begin`, `finish` | `begin`, `finish` |
 | Sign out | `SignOutURL`, `SignedOut` | `signOutURL`, `signedOut` | `sign_out_url`, `signed_out` | `signOutUrl`, `signedOut` |
+| Let them manage passkeys and password | `AccountURL` | `accountURL` | `account_url` | `accountUrl` |
 | In a web framework | `Authenticate`, `Authorize` for `net/http` | the same for Express, Connect and `node:http` | `wardreeve_client.fastapi` | – |
 
 ## What you can rely on

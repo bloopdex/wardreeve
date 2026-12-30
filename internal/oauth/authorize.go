@@ -141,7 +141,7 @@ func (s *Server) parse(ctx context.Context, tx *db.Tx, site Site, c Client, to s
 	}
 	r.Prompt = strings.Fields(q.Get("prompt"))
 	for _, p := range r.Prompt {
-		if !slices.Contains([]string{"none", "login", "consent", "select_account"}, p) || p == "none" && len(r.Prompt) > 1 {
+		if !slices.Contains([]string{"none", "login", "consent", "select_account", "create"}, p) || p == "none" && len(r.Prompt) > 1 {
 			return r, fail("invalid_request", "The prompt value is not valid.")
 		}
 	}
@@ -347,7 +347,7 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 		return err
 	}
 	fresh := sess != nil && !sess.AuthTime.Before(req.Started)
-	again := sess != nil && !fresh && (slices.Contains(req.Prompt, "login") || slices.Contains(req.Prompt, "select_account") ||
+	again := sess != nil && !fresh && (slices.ContainsFunc(req.Prompt, func(p string) bool { return p == "login" || p == "select_account" || p == "create" }) ||
 		req.MaxAge != nil && time.Since(sess.AuthTime) > time.Duration(*req.MaxAge)*time.Second)
 	other := sess != nil && req.Subject != "" && req.Subject != sess.UserID.String()
 	if sess == nil || again || other || sess.AAL < req.AAL {
@@ -360,7 +360,7 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 		if err := wait(); err != nil {
 			return outcome{}, err
 		}
-		f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/oauth/authorize?rid=" + id, App: c.AppName, MinAAL: req.AAL, Hint: req.Hint}
+		f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/oauth/authorize?rid=" + id, App: c.AppName, Client: c.ID, MinAAL: req.AAL, Hint: req.Hint, Create: slices.Contains(req.Prompt, "create")}
 		if sess != nil {
 			f.Session = sess.ID
 			if !again && !other { // only the level is missing

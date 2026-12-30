@@ -37,6 +37,7 @@ rewritten when things change: a later one supersedes or amends them, and the ear
 | [028](028-react-console.md) | The console is written in React and TypeScript | Accepted |
 | [029](029-moving-database.md) | The server follows its database to another machine by itself | Accepted |
 | [030](030-backup-command.md) | Backup and restore are commands | Accepted |
+| [031](031-account-scope-and-way-back.md) | Applications send people to Wardreeve's pages and get them back | Accepted |
 
 The records of Phase 0 (001 to 015) use other headings: *Problem* and *Context* hold the context and requirements,
 *Options* the alternatives, *Why* and *Assessment* the criteria and evidence, *Proposed direction* the decision,
