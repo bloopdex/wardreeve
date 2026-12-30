@@ -225,6 +225,7 @@ func upgrade(t *testing.T, before, after string) {
 		}
 	}
 	had0 := rows()
+	unfair := had0["schema_migrations"] < 4 // the change that ends unused sessions is still to come
 	if _, changes, _ := db.Version(t.Context(), login("owner")); had0["schema_migrations"] < changes {
 		// The new program says what is missing, and does nothing with tables that are not its own.
 		if out, err := command(after, "WARDREEVE_", "serve").CombinedOutput(); err == nil || !bytes.Contains(out, []byte("run `wardreeve migrate`")) {
@@ -273,7 +274,7 @@ func upgrade(t *testing.T, before, after string) {
 	}
 	works("old server, new tables")
 	var on string
-	if err := look.QueryRow(t.Context(), "SELECT coalesce(string_agg(user_agent, ' ' ORDER BY user_agent), '') FROM sessions WHERE user_agent IN ('changes', 'keeps', 'nothing') AND revoked_at IS NULL").Scan(&on); err != nil || on != "changes keeps" {
+	if err := look.QueryRow(t.Context(), "SELECT coalesce(string_agg(user_agent, ' ' ORDER BY user_agent), '') FROM sessions WHERE user_agent IN ('changes', 'keeps', 'nothing') AND revoked_at IS NULL").Scan(&on); err != nil || unfair && on != "changes keeps" {
 		t.Errorf("still signed in: %q %v", on, err)
 	}
 	for table, n := range rows() {
