@@ -110,6 +110,9 @@ func TestContract(t *testing.T) {
 	if address, _ = connect("https://id.example.com/t/a", "").Begin(client.LoginOptions{Create: true}); !strings.Contains(address, "prompt=create") {
 		t.Error(address)
 	}
+	if a := connect("https://id.example.com/t/a", "").SignOutURL("https://app.test/", "x.y"); !strings.Contains(a, "id_token_hint=x.y") {
+		t.Error(a)
+	}
 	if a := connect("https://id.example.com/t/a", "").AccountURL(); !strings.HasPrefix(a, "https://id.example.com/t/a/console/?from=") || !strings.HasSuffix(a, "#account/signin") {
 		t.Error(a)
 	}

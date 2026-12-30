@@ -112,6 +112,7 @@ class ContractTest {
 		assertFalse(s.url().contains(s.login().verifier()));
 		var c = connect(Map.of("issuer", "https://id.example.com/t/a"));
 		assertTrue(c.begin(new Login.Options("https://app.test/callback", null, false, false, 0, false, null, true)).url().contains("prompt=create"));
+		assertTrue(c.signOutUrl("https://app.test/", "x.y").endsWith("&id_token_hint=x.y"));
 		assertTrue(c.accountUrl().matches("https://id\\.example\\.com/t/a/console/\\?from=.+#account/signin"));
 	}
 }

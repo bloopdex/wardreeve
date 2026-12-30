@@ -330,9 +330,9 @@ export class Client {
     return { identity: { ...c, ...info } as unknown as Identity, tokens };
   }
 
-  /** The address that ends the person's session and then leads back. */
-  signOutURL(back: string): string {
-    return `${this.issuer}/oauth/logout?${new URLSearchParams({ client_id: this.#o.clientID ?? '', post_logout_redirect_uri: back })}`;
+  /** The address that ends the person's session and then leads back. With the ID token of the sign-in, Wardreeve does not ask again whether they want that. */
+  signOutURL(back: string, idToken?: string): string {
+    return `${this.issuer}/oauth/logout?${new URLSearchParams({ client_id: this.#o.clientID ?? '', post_logout_redirect_uri: back, ...(idToken && { id_token_hint: idToken }) })}`;
   }
 
   /** The page where people manage passkeys, password, second factors and sessions. It leads back to the home page that is registered for the client (client_uri). */

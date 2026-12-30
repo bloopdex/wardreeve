@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -18,12 +19,16 @@ func TestArrivalFromAnApplication(t *testing.T) {
 	olga.do("acme", "PATCH", "/api/v1/tenant", m{"settings": m{"login": m{"sign_up": true, "mfa": "optional"}, "password": m{"min_length": 12}}}, nil)
 	olga.do("acme", "POST", "/api/v1/applications", m{"slug": "docs", "name": "Documents"}, nil)
 	const back, begin = "http://localhost:1/back", "http://localhost:1/begin"
-	var cl struct {
+	olga.do("acme", "POST", "/api/v1/applications/docs/versions", m{"model": json.RawMessage(docsModel)}, nil)
+	olga.do("acme", "POST", "/api/v1/applications/docs/versions/1/submit", nil, nil)
+	olga.do("acme", "POST", "/api/v1/applications/docs/versions/1/activate", nil, nil)
+	var cl, wiki struct {
 		ID     string `json:"client_id"`
 		Secret string `json:"client_secret"`
 	}
 	reg := m{"client_name": "Docs web", "redirect_uris": []string{back}, "client_uri": "http://localhost:1/", "initiate_login_uri": begin,
-		"grant_types": []string{"authorization_code", "refresh_token"}, "scopes": []string{"openid", "account"}}
+		"post_logout_redirect_uris": []string{"http://localhost:1/bye"},
+		"grant_types":               []string{"authorization_code", "refresh_token", "client_credentials"}, "scopes": []string{"openid", "account", "authz.check"}}
 	for _, bad := range []string{"http://docs.example/begin", "javascript:alert(1)", "/begin"} {
 		reg["initiate_login_uri"] = bad
 		if s := olga.call("acme", "POST", "/api/v1/applications/docs/clients", reg, nil); s != 400 {
@@ -76,7 +81,7 @@ func TestArrivalFromAnApplication(t *testing.T) {
 	// The token of the application reads and tidies the account, and no more.
 	p.open(authorize()).sees("Allow access?", "Docs web").submit("answer", "answer", "allow")
 	to, _ := url.Parse(p.head.Get("Location"))
-	c, err := client.New(issuer, client.Options{ClientID: cl.ID, ClientSecret: cl.Secret})
+	c, err := client.New(issuer, client.Options{ClientID: cl.ID, ClientSecret: cl.Secret, Scopes: []string{"authz.check"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,16 +111,42 @@ func TestArrivalFromAnApplication(t *testing.T) {
 		}
 	}
 
+	// The same token says whose decision is asked for: to the application whose client got it, and to no other.
+	of := func(typ string) client.Question {
+		return client.Question{Token: tok.AccessToken, Action: "read", Resource: client.Resource{Type: typ, ID: "1"}}
+	}
+	if d, err := c.Check(t.Context(), of("docs.document")); err != nil || d.Allowed || d.Reason != "no_match" {
+		t.Errorf("a decision about the person of the token: %+v %v", d, err)
+	}
+	olga.do("acme", "POST", "/api/v1/applications", m{"slug": "wiki", "name": "Wiki"}, nil)
+	olga.do("acme", "POST", "/api/v1/applications/wiki/clients", m{"client_name": "Wiki", "grant_types": []string{"client_credentials"}, "scopes": []string{"authz.check"}}, &wiki)
+	other, err := client.New(issuer, client.Options{ClientID: wiki.ID, ClientSecret: wiki.Secret, Scopes: []string{"authz.check"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Check(t.Context(), of("wiki.page")); err == nil || !strings.Contains(err.Error(), "invalid_subject_token") {
+		t.Errorf("another application uses the person's token: %v", err)
+	}
+
 	// Ending all sessions keeps the one that the application acts for.
-	other := i.person()
-	other.open("/t/acme/login").submit(`name="password"`, "login", "erin", "password", second).lands("/t/acme/console/")
+	elsewhere := i.person()
+	elsewhere.open("/t/acme/login").submit(`name="password"`, "login", "erin", "password", second).lands("/t/acme/console/")
 	if s := ask("DELETE", "me/sessions"); s != 204 && s != 200 {
 		t.Errorf("ending the other sessions: %d", s)
 	}
-	if s := other.call("acme", "GET", "/api/v1/me", nil, nil); s != 401 {
+	if s := elsewhere.call("acme", "GET", "/api/v1/me", nil, nil); s != 401 {
 		t.Errorf("the other session goes on: %d", s)
 	}
 	if s := ask("GET", "me"); s != 200 {
 		t.Errorf("the application's own session ended: %d", s)
+	}
+
+	// With the ID token there is no question; the token ends with the session.
+	p.open(c.SignOutURL("http://localhost:1/bye", tok.IDToken))
+	if l := p.head.Get("Location"); l != "http://localhost:1/bye" {
+		t.Errorf("signed out to %q: %s", l, p.page)
+	}
+	if s := ask("GET", "me"); s != 401 {
+		t.Errorf("the token after signing out: %d", s)
 	}
 }

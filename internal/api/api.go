@@ -77,8 +77,9 @@ type Call struct {
 	Tx     *db.Tx
 	Site   oauth.Site
 	Caller Caller
-	App    authz.App       // of a path with {app}
-	Group  directory.Group // of a path with {group}
+	App    authz.App          // of a path with {app}
+	Group  directory.Group    // of a path with {group}
+	people map[string]subject // by the tokens of questions
 	r      *http.Request
 }
 

@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (`initiate_login_uri` or `client_uri` of the client). The scope `account` shows people their own sessions, activity and delegations inside an
   application, and changes nothing about how they sign in. Every library has `create` and the address of the account page
   ([ADR-031](docs/adr/031-account-scope-and-way-back.md)).
+- Signing out from an application no longer asks again if it passes the ID token of the sign-in; every library can (`signOutURL(back, idToken)`).
 - Delegation takes a username or a confirmed address (`delegatee`), and the account page shows names instead of IDs.
 
 ## [1.0.0-beta.2] - 2026-12-29

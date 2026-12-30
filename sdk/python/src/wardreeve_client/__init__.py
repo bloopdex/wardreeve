@@ -445,9 +445,11 @@ class Client:
         c |= info
         return Identity(c["sub"], c.get("sid", ""), c.get("preferred_username", ""), c.get("name", ""), c.get("email", ""), c.get("email_verified", False), c.get("groups") or [], c.get("roles") or [], c), tokens
 
-    def sign_out_url(self, back: str) -> str:
-        """The address that ends the person's session and then leads back."""
-        return f"{self.issuer}/oauth/logout?{urlencode({'client_id': self._id, 'post_logout_redirect_uri': back})}"
+    def sign_out_url(self, back: str, id_token: str = "") -> str:
+        """The address that ends the person's session and then leads back. With the ID token of the sign-in,
+        Wardreeve does not ask again whether they want that."""
+        q = {"client_id": self._id, "post_logout_redirect_uri": back} | ({"id_token_hint": id_token} if id_token else {})
+        return f"{self.issuer}/oauth/logout?{urlencode(q)}"
 
     def account_url(self) -> str:
         """The page where people manage passkeys, password, second factors and sessions. It leads back to the

@@ -86,6 +86,7 @@ class Contract(unittest.TestCase):
         self.assertNotEqual(u.params["code_challenge"], login.verifier)
         c = connect("https://id.example.com/t/a")
         self.assertIn("prompt=create", c.begin("https://app.test/callback", create=True)[0])
+        self.assertIn("id_token_hint=x.y", c.sign_out_url("https://app.test/", "x.y"))
         self.assertRegex(c.account_url(), "^https://id.example.com/t/a/console/[?]from=.+#account/signin$")
 
 

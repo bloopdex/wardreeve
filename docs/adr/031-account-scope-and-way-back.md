@@ -24,6 +24,8 @@
 - `prompt=create` ([standard](https://openid.net/specs/openid-connect-prompt-create-1_0.html)) shows the registration, if the tenant allows it.
 - The flow remembers the client. After the link for registration or recovery, people go on to the client's `initiate_login_uri`, or its `client_uri`. The link can be opened in another browser, so the interrupted request is not resumed.
 - The scope `account` lets an application read the person's own account, sessions, activity, consents and delegations, end sessions and withdraw delegations. Ending "all other sessions" keeps the one that the token came from. Everything that changes how somebody signs in refuses it.
+- `check` takes a token with this scope as the person's token, if a client of the asked application got it. An application then needs one token for a person, not one for itself and one for Wardreeve's interface.
+- With the ID token, signing out from the application does not ask again.
 - Each library has a link to the account page, which leads back to `client_uri`.
 - `delegatee` takes a username or a confirmed address.
 
@@ -31,6 +33,6 @@
 
 **Compatibility.** Only additions.
 
-**Security.** `delegatee` tells a signed-in person whether an exact name exists in their tenant. The page is limited to people who signed in a short while ago, and does not list names. A wrong name is refused: without `delegatee_id`, the interface makes a token that anybody may use, and a typing error must not lead there.
+**Security.** `delegatee` tells a signed-in person whether an exact name exists in their tenant. The interface is limited to people who signed in within the last hour, and does not list names. A wrong name is refused: without `delegatee_id`, the interface makes a token that anybody may use, and a typing error must not lead there.
 
 **Reconsider when** an application needs to add passkeys on its own domain, which the browser would tie to that domain.
