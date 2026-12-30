@@ -160,6 +160,10 @@ func Migrate(ctx context.Context, ownerURL string) (from, to int, err error) {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(748120931)`); err != nil {
 			return err
 		}
+		// Whoever waits for a table makes everybody after it wait, so a running pg_dump would stop the servers for as long as it takes.
+		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
+			return err
+		}
 		// Roles are shared by all databases of the server.
 		if err := EnsureRole(ctx, tx, "wardreeve_runtime"); err != nil {
 			return err
@@ -187,6 +191,9 @@ func Migrate(ctx context.Context, ownerURL string) (from, to int, err error) {
 		to = len(names)
 		return nil
 	})
+	if e := new(pgconn.PgError); errors.As(err, &e) && e.Code == "55P03" {
+		err = fmt.Errorf("something uses the tables, such as a running backup or an open transaction. Nothing was changed; try again when it has ended: %w", err)
+	}
 	return from, to, err
 }
 

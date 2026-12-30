@@ -174,9 +174,12 @@ func (p *pair) either() string {
 	return p.url(strings.Join(p.addresses[:], ",")) + "&target_session_attrs=read-write"
 }
 
-// promote makes the standby the primary. Standby settings came with the copy, so it must not wait for one.
+func (p *pair) urls() [2]string { return [2]string{p.url(p.addresses[0]), p.url(p.addresses[1])} }
+
+// promote ends the primary and makes the standby the next one. Standby settings came with the copy, so it must not wait for one.
 func (p *pair) promote() {
 	p.Helper()
+	p.tool("pg_ctl", "stop", "-m", "immediate", "-D", p.dirs[0])
 	p.tool("pg_ctl", "promote", "-w", "-D", p.dirs[1])
 	c, err := pgx.Connect(p.Context(), p.url(p.addresses[1]))
 	if err != nil {
@@ -276,16 +279,16 @@ func TestFailover(t *testing.T) {
 	t.Run("the process dies, one address", func(t *testing.T) {
 		p := newPair(t)
 		g := newGate(t, p.addresses[0])
-		failover(t, p, p.url(g.Addr().String()), nil, func() { g.point(p.addresses[1]) })
+		failover(t, p.urls(), p.url(g.Addr().String()), nil, func() { p.promote(); g.point(p.addresses[1]) })
 	})
 	t.Run("the process dies, two addresses", func(t *testing.T) {
 		p := newPair(t)
-		failover(t, p, p.either(), nil, func() {})
+		failover(t, p.urls(), p.either(), nil, p.promote)
 	})
 	t.Run("the connection falls silent", func(t *testing.T) {
 		p := newPair(t)
 		g := newGate(t, p.addresses[0])
-		failover(t, p, p.url(g.Addr().String()), g.hang, func() { g.point(p.addresses[1]) })
+		failover(t, p.urls(), p.url(g.Addr().String()), g.hang, func() { p.promote(); g.point(p.addresses[1]) })
 	})
 	t.Run("the machine is gone", func(t *testing.T) { // the network drops what is sent to it, which only Linux lets a test do
 		if exec.Command("sudo", "-n", "iptables", "-L", "INPUT").Run() != nil {
@@ -298,18 +301,18 @@ func TestFailover(t *testing.T) {
 				t.Errorf("%v %s", err, out)
 			}
 		}
-		failover(t, p, p.either(), func() {
+		failover(t, p.urls(), p.either(), func() {
 			for _, side := range []string{"--dport", "--sport"} {
 				rule("-I", side)
 				t.Cleanup(func() { rule("-D", side) })
 			}
-		}, func() {})
+		}, p.promote)
 	})
 }
 
-// failover takes the primary away, first by silence if that is given, and moves to the standby.
-func failover(t *testing.T, p *pair, address string, silence, move func()) {
-	if _, _, err := db.Migrate(t.Context(), p.url(p.addresses[0])); err != nil {
+// failover takes the primary away, first by silence if that is given; move ends it and returns when the standby has taken over.
+func failover(t *testing.T, urls [2]string, address string, silence, move func()) {
+	if _, _, err := db.Migrate(t.Context(), urls[0]); err != nil {
 		t.Fatal(err)
 	}
 	i, olga := installOn(t, address).started()
@@ -381,6 +384,19 @@ func failover(t *testing.T, p *pair, address string, silence, move func()) {
 			}
 		})
 	}
+	// One of them creates people, and repeats each until it is there: a change that was interrupted must have
+	// happened once or not at all.
+	people := 0
+	wg.Go(func() {
+		for ctx.Err() == nil {
+			_, err := c.Do(ctx, "POST", "/api/v1/users", m{"username": fmt.Sprint("p", people)}, nil)
+			var refused *client.Error
+			if err == nil || errors.As(err, &refused) && refused.Status == http.StatusConflict {
+				people++
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
 	time.Sleep(3 * time.Second)
 
 	gone := time.Now()
@@ -391,8 +407,6 @@ func failover(t *testing.T, p *pair, address string, silence, move func()) {
 			t.Errorf("ready without a database: %v %v", r, err)
 		}
 	}
-	p.tool("pg_ctl", "stop", "-m", "immediate", "-D", p.dirs[0])
-	p.promote()
 	move()
 	back := time.Now()
 
@@ -428,7 +442,7 @@ func failover(t *testing.T, p *pair, address string, silence, move func()) {
 
 	// Nothing that was confirmed is lost, and the log is whole.
 	have := map[string]bool{}
-	d, err := pgx.Connect(t.Context(), p.url(p.addresses[1]))
+	d, err := pgx.Connect(t.Context(), urls[1])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,6 +461,14 @@ func failover(t *testing.T, p *pair, address string, silence, move func()) {
 		}
 	}
 	t.Logf("%d changes were confirmed, none lost", len(confirmed))
+	var there, recorded int
+	if err := d.QueryRow(t.Context(), `SELECT count(*), (SELECT count(*) FROM audit_events e JOIN users u ON e.target = 'user:' || u.id WHERE e.type = 'user.created' AND u.username ~ '^p[0-9]+$')
+		FROM users WHERE username ~ '^p[0-9]+$'`).Scan(&there, &recorded); err != nil {
+		t.Fatal(err)
+	}
+	if there < people || there > people+1 || recorded != there { // the last one may have been cut off by the end of the test
+		t.Errorf("%d people were created, %d are there and %d recorded", people, there, recorded)
+	}
 	if out := i.must("audit", "verify", "acme"); !strings.Contains(out, `"ok": true`) {
 		t.Error(out)
 	}

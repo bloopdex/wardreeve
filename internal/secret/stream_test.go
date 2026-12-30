@@ -91,3 +91,22 @@ func TestFileFormatIsFrozen(t *testing.T) {
 }
 
 const frozenFile = `d2FyZHJlZXZlLWJhY2t1cC8xCmFib3V0CnvB5AOquudF0JRr1uQJJv+/Zr+rVA4LQxSGiZfJJwzr/n09et3Efc/a4ON598F1iPojzEaQ1phv2A==`
+
+// A backup from anywhere is opened completely as it was written, or refused.
+func FuzzOpenFile(f *testing.F) {
+	key := make([]byte, 32)
+	b, err := NewBox(base64.StdEncoding.EncodeToString(key))
+	if err != nil {
+		f.Fatal(err)
+	}
+	plain := bytes.Repeat([]byte("wardreeve"), 9000)
+	whole := sealFile(f, b, `{"n":1}`, plain)
+	for _, s := range [][]byte{nil, whole, whole[:100], []byte(magic), []byte(magic + "\n{}\n")} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, file []byte) {
+		if line, got, err := openFile(b, file); err == nil && (line != `{"n":1}` || !bytes.Equal(got, plain)) {
+			t.Fatalf("a file that nobody wrote was opened: %q", line)
+		}
+	})
+}

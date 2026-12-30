@@ -150,7 +150,8 @@ type PolicyInfo struct {
 	Description string       `json:"description,omitempty"`
 	Message     string       `json:"message,omitempty"` // may be shown to the person who was refused
 	Obligations []Obligation `json:"obligations,omitempty"`
-	Reads       []string     `json:"reads,omitempty"` // attributes the policy refers to
+	Reads       []string     `json:"reads,omitempty"`     // attributes the policy refers to
+	Everybody   bool         `json:"everybody,omitempty"` // a permit that looks at nothing about who asks: relations do not matter to it
 	Line        int          `json:"line"`
 	Text        string       `json:"text"`
 
@@ -304,6 +305,8 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 		}
 		return ""
 	}
+	who, _ := doc["principal"].(map[string]any)
+	named := who["op"] != "All"
 	var walk func(any)
 	walk = func(n any) {
 		switch n := n.(type) {
@@ -313,6 +316,7 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 			}
 		case map[string]any:
 			for op, arg := range n {
+				named = named || op == "Var" && arg == "principal"
 				if a, ok := arg.(map[string]any); ok && (op == "." || op == "has") {
 					full := path(a["left"])
 					if full != "" {
@@ -330,6 +334,7 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 	walk(doc["conditions"])
 	inf.Reads = uniq(inf.Reads)
 	inf.Reads = slices.DeleteFunc(inf.Reads, func(r string) bool { return r == "context.sys" })
+	inf.Everybody = inf.Effect == "permit" && !named && !slices.Contains(inf.Reads, "context.sys.granted")
 	delete(doc, "conditions")
 	if raw, err = json.Marshal(doc); err != nil {
 		return nil, err

@@ -2538,6 +2538,9 @@
      "effect": {
       "type": "string"
      },
+     "everybody": {
+      "type": "boolean"
+     },
      "id": {
       "type": "string"
      },

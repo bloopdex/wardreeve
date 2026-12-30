@@ -211,7 +211,8 @@ function Result({ found: { f, broken } }: { found: { f?: Findings; broken?: stri
     {f.policies.length > 0 && <><h3>What the policies say</h3>{f.policies.map(x => <PolicyCard key={x.id} of={x} />)}</>}
   </>;
 }
-const PolicyCard = ({ of: x }: { of: PolicyInfo }) => <More label={<><Tag tone={x.effect === 'permit' ? 'good' : 'bad'}>{x.effect}</Tag> {x.id}</>}>
+const PolicyCard = ({ of: x }: { of: PolicyInfo }) => <More label={<><Tag tone={x.effect === 'permit' ? 'good' : 'bad'}>{x.effect}</Tag> {x.id}{x.everybody && <> <Tag tone="warn">for everybody</Tag></>}</>}>
+  {x.everybody && <p><strong>This lets in everybody who meets its conditions, related to the object or not.</strong> For people who have access anyway, write <code>context.sys.granted</code> first in the condition. To ask more of them, for example a second factor, use a <code>forbid</code>.</p>}
   <p>{x.description || 'No description. Add @description("…") above the policy.'}</p>{x.message && <p className="small">The person is told: {x.message}</p>}
   {x.reads && x.reads.length > 0 && <p>Looks at <Tags of={x.reads} /></p>}{x.obligations && x.obligations.length > 0 && <p>Obliges to <Tags of={x.obligations.map(o => [o.kind, ...(o.args ?? [])].join(' '))} /></p>}</More>;
 
