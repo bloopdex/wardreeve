@@ -57,7 +57,7 @@ func setup(t *testing.T, change func(*tenant.Settings)) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{t, &Service{DB: d, Box: box, Dir: &directory.Directory{Authz: authz.NewEngine(d)}, Hash: NewHasher(4)}, ten.ID, ctx, Site{"https://id.test", "https://id.test/t/acme", "id.test", "Acme"}}
+	f := &fixture{t, &Service{DB: d, Box: box, Dir: &directory.Directory{Authz: authz.NewEngine(d)}, Hash: NewHasher(4)}, ten.ID, ctx, Site{Origin: "https://id.test", Base: "https://id.test/t/acme", Host: "id.test", Name: "Acme"}}
 	if change != nil {
 		change(&ten.Settings)
 		f.do(func(tx *db.Tx) error { return tenant.Update(ctx, tx, "Acme", ten.Settings) })
@@ -539,9 +539,9 @@ func TestRecovery(t *testing.T) {
 	}
 	f.ok(f.Recover(f.ctx, f.t, f.site, "ana@example.com", ""))
 	link := f.lastLink()
-	flow, _, err := f.OpenLink(f.ctx, f.t, link, "")
+	flow, _, err := f.OpenLink(f.ctx, f.t, link, Flow{})
 	f.ok(err)
-	if _, _, err := f.OpenLink(f.ctx, f.t, link, ""); err == nil {
+	if _, _, err := f.OpenLink(f.ctx, f.t, link, Flow{}); err == nil {
 		t.Fatal("a recovery link worked twice")
 	}
 	f.want(flow, "second")
@@ -584,7 +584,7 @@ func TestLinksWorkOnceInParallel(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 32 {
 		wg.Go(func() {
-			if _, _, err := f.OpenLink(f.ctx, f.t, link, ""); err == nil {
+			if _, _, err := f.OpenLink(f.ctx, f.t, link, Flow{}); err == nil {
 				n.Add(1)
 			}
 		})
@@ -606,7 +606,7 @@ func TestInviteAndSignUp(t *testing.T) {
 		_, err = f.Invite(f.ctx, tx, f.site, u)
 		return err
 	})
-	flow, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), "")
+	flow, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
 	f.ok(err)
 	f.want(flow, "password")
 	if _, err := f.ChangePassword(f.ctx, f.t, flow, goodPassword); err != nil {
@@ -617,7 +617,7 @@ func TestInviteAndSignUp(t *testing.T) {
 		t.Fatalf("%+v", u)
 	}
 	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed", "zed@example.com", "Zed", goodPassword, ""))
-	tok, done, err := f.OpenLink(f.ctx, f.t, f.lastLink(), "")
+	tok, done, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
 	if err != nil || done == "" {
 		t.Fatal(err)
 	}

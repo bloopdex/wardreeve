@@ -104,8 +104,8 @@ func find(ctx context.Context, tx *db.Tx, slug string) (Connection, error) {
 	return c, err
 }
 
-// Start returns the provider's address to send the browser to.
-func (s *Service) Start(ctx context.Context, t uuid.UUID, flow, slug string, site authn.Site) (string, error) {
+// Start returns the provider's address to send the browser to. state comes back with the answer; if empty, a random one is made.
+func (s *Service) Start(ctx context.Context, t uuid.UUID, flow, slug string, site authn.Site, state string) (string, error) {
 	var c Connection
 	err := s.DB.InTenant(ctx, t, func(tx *db.Tx) (err error) { c, err = find(ctx, tx, slug); return err })
 	if err != nil {
@@ -115,7 +115,10 @@ func (s *Service) Start(ctx context.Context, t uuid.UUID, flow, slug string, sit
 	if err != nil {
 		return "", s.trouble(ctx, t, c, "discovery", err)
 	}
-	u := upstream{c.ID, secret.Token(), secret.Token(), secret.Token()}
+	if state == "" {
+		state = secret.Token()
+	}
+	u := upstream{c.ID, state, secret.Token(), secret.Token()}
 	hint := ""
 	if err := s.Authn.With(ctx, t, flow, func(tx *db.Tx, f *authn.Flow) error {
 		if f.Kind != "login" && f.Kind != "link" {
@@ -156,16 +159,25 @@ func (s *Service) trouble(ctx context.Context, t uuid.UUID, c Connection, step s
 }
 
 // Callback handles the provider's answer. For a flow of kind link it connects the identity to the
-// signed-in person and reports linked.
+// signed-in person and reports linked. slug names the connection that the answer came to; an application that hands
+// the answer over does not know it, and leaves it empty.
 func (s *Service) Callback(ctx context.Context, t uuid.UUID, flow, slug string, q url.Values, site authn.Site) (linked bool, err error) {
 	var c Connection
 	var u upstream
 	var password string
 	err = s.Authn.With(ctx, t, flow, func(tx *db.Tx, f *authn.Flow) (err error) {
-		if c, err = find(ctx, tx, slug); err != nil {
+		if f.Upstream == nil || json.Unmarshal(f.Upstream, &u) != nil {
+			return authn.ErrFlow
+		}
+		if slug == "" {
+			c, err = Get(ctx, tx, u.Connection)
+		} else {
+			c, err = find(ctx, tx, slug)
+		}
+		if err != nil {
 			return err
 		}
-		if f.Upstream == nil || json.Unmarshal(f.Upstream, &u) != nil || u.Connection != c.ID || subtle.ConstantTimeCompare([]byte(u.State), []byte(q.Get("state"))) != 1 {
+		if !c.Enabled || u.Connection != c.ID || subtle.ConstantTimeCompare([]byte(u.State), []byte(q.Get("state"))) != 1 {
 			return authn.ErrFlow
 		}
 		f.Upstream = nil // each answer counts once

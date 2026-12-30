@@ -205,7 +205,7 @@ func (s *Server) fromRefresh(ctx context.Context, tx *db.Tx, site Site, c Client
 
 // own returns the scopes a client may use on its own behalf.
 func (c Client) own(asked string) ([]string, error) {
-	user := []string{ScopeOpenID, ScopeOffline, ScopeAccount, "profile", "email", "phone", "groups", "roles"}
+	user := []string{ScopeOpenID, ScopeOffline, ScopeAccount, ScopeManage, "profile", "email", "phone", "groups", "roles"}
 	mine := slices.DeleteFunc(slices.Clone(c.Settings.Scopes), func(a string) bool { return slices.Contains(user, a) })
 	v := strings.Fields(asked)
 	if len(v) == 0 {

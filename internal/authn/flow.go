@@ -24,15 +24,18 @@ import (
 // Flow is one attempt to sign in, step up, accept an invitation or recover an account. It lives on
 // the server; the browser holds only a random token for it.
 type Flow struct {
-	Kind     string    `json:"kind"`      // login, recover or invite
-	ReturnTo string    `json:"return_to"` // where to go on: here, or an address registered for the client
-	App      string    `json:"app,omitempty"`
-	Client   string    `json:"client,omitempty"`  // that sent the person here
-	Create   bool      `json:"create,omitempty"`  // show the registration first (prompt=create)
-	MinAAL   int       `json:"min_aal,omitempty"` // asked for by the client or application
-	Hint     string    `json:"hint,omitempty"`
-	Session  uuid.UUID `json:"session,omitzero"` // existing session that is replaced or upgraded
-	Device   string    `json:"device,omitempty"` // hash of the browser's device cookie
+	Kind     string `json:"kind"`      // login, recover or invite
+	ReturnTo string `json:"return_to"` // where to go on: here, or an address registered for the client
+	App      string `json:"app,omitempty"`
+	Client   string `json:"client,omitempty"`  // that sent the person here
+	Create   bool   `json:"create,omitempty"`  // show the registration first (prompt=create)
+	MinAAL   int    `json:"min_aal,omitempty"` // asked for by the client or application
+	Hint     string `json:"hint,omitempty"`
+	// Own marks a sign-in on pages of the client. Want is the request that its authorization code answers.
+	Own     bool            `json:"own,omitempty"`
+	Want    json.RawMessage `json:"want,omitempty"`
+	Session uuid.UUID       `json:"session,omitzero"` // existing session that is replaced or upgraded
+	Device  string          `json:"device,omitempty"` // hash of the browser's device cookie
 
 	User       uuid.UUID       `json:"user,omitzero"` // proven by the first factor, or fixed for step-up
 	Fixed      bool            `json:"fixed,omitempty"`
@@ -61,10 +64,18 @@ const flowLife = 15 * time.Minute
 // ErrFlow means that the sign-in expired or went on elsewhere.
 var ErrFlow = errors.New("This sign-in has expired or continued in another window. Please start again.")
 
+// OwnKey is under which a sign-in on a client's own pages is kept. With the client in it, the token
+// works neither for another client nor on the hosted pages.
+func OwnKey(client, token string) string { return client + ":" + token }
+
 // Begin stores a new flow.
 func (s *Service) Begin(ctx context.Context, tx *db.Tx, f Flow) (string, error) {
 	token := secret.Token()
-	_, err := tx.Exec(ctx, `INSERT INTO login_flows (tenant_id, hash, data, expires_at) VALUES ($1,$2,$3,$4)`, tx.Tenant, secret.Hash(token), f, time.Now().Add(flowLife))
+	key := token
+	if f.Own {
+		key = OwnKey(f.Client, token)
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO login_flows (tenant_id, hash, data, expires_at) VALUES ($1,$2,$3,$4)`, tx.Tenant, secret.Hash(key), f, time.Now().Add(flowLife))
 	return token, err
 }
 
@@ -682,7 +693,7 @@ func (s *Service) settled(ctx context.Context, tx *db.Tx, f *Flow, user director
 	if err := clear(ctx, tx, "pw:"+user.ID.String(), "code:"+user.ID.String()); err != nil {
 		return err
 	}
-	*f = Flow{Kind: "login", ReturnTo: f.ReturnTo, Hint: user.Username, Device: f.Device}
+	*f = Flow{Kind: "login", ReturnTo: f.ReturnTo, Hint: user.Username, Device: f.Device, Own: f.Own, Want: f.Want, Client: f.Client, App: f.App, MinAAL: f.MinAAL}
 	return nil
 }
 
@@ -761,8 +772,20 @@ func (s *Service) EnrollPasskeyFinish(ctx context.Context, t uuid.UUID, token st
 
 // Finish turns a completed flow into a session, once.
 func (s *Service) Finish(ctx context.Context, t uuid.UUID, token string) (sess session.Session, cookie, returnTo string, err error) {
-	err = s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
-		f, version, err := load(ctx, tx, token)
+	return s.FinishThen(ctx, t, token, nil)
+}
+
+// FinishThen does more in the same transaction.
+func (s *Service) FinishThen(ctx context.Context, t uuid.UUID, token string, then func(*db.Tx, Flow, session.Session) error) (sess session.Session, cookie, returnTo string, err error) {
+	err = s.DB.InTenant(ctx, t, func(tx *db.Tx) (err error) {
+		var f Flow
+		var version int
+		defer func() {
+			if err == nil && then != nil {
+				err = then(tx, f, sess)
+			}
+		}()
+		f, version, err = load(ctx, tx, token)
 		if err != nil {
 			return err
 		}

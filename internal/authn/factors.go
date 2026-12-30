@@ -54,6 +54,15 @@ type Site struct {
 	Base   string // https://id.example.com/t/acme
 	Host   string // id.example.com
 	Name   string
+
+	RP      string   // to which domain passkeys belong, if that is a parent of Host
+	Origins []string // where passkeys are asked for, if that is not on our own pages
+}
+
+// PasskeyDomain is what browsers call the relying party ID.
+func (st Site) PasskeyDomain() string {
+	host, _, _ := strings.Cut(st.Host, ":")
+	return cmpOr(st.RP, host)
 }
 
 // ErrWrong is the one answer to every wrong secret, unknown user or used code.
@@ -357,8 +366,11 @@ func cmpOr(a, b string) string {
 }
 
 func (st Site) rp() (*webauthn.WebAuthn, error) {
-	host, _, _ := strings.Cut(st.Host, ":")
-	return webauthn.New(&webauthn.Config{RPID: host, RPDisplayName: st.Name, RPOrigins: []string{st.Origin}, AttestationPreference: protocol.PreferNoAttestation})
+	origins := st.Origins
+	if origins == nil {
+		origins = []string{st.Origin}
+	}
+	return webauthn.New(&webauthn.Config{RPID: st.PasskeyDomain(), RPDisplayName: st.Name, RPOrigins: origins, AttestationPreference: protocol.PreferNoAttestation})
 }
 
 func credentials(ctx context.Context, tx *db.Tx, user uuid.UUID) ([]webauthn.Credential, error) {

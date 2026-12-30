@@ -167,7 +167,7 @@ func (f *fix) signIn(p *provider, kind string, user uuid.UUID, change func(url.V
 		flow, err = f.Authn.Begin(f.ctx, tx, authn.Flow{Kind: kind, User: user})
 		return err
 	})
-	to, err := f.Start(f.ctx, f.t, flow, "corp", f.site)
+	to, err := f.Start(f.ctx, f.t, flow, "corp", f.site, "")
 	if err != nil {
 		f.Fatal(err)
 	}

@@ -34,7 +34,7 @@ func (p *Pages) showLink(w http.ResponseWriter, r *http.Request, site oauth.Site
 }
 
 func (p *Pages) openLink(w http.ResponseWriter, r *http.Request, site oauth.Site) {
-	flow, done, err := p.OAuth.Authn.OpenLink(r.Context(), site.Tenant.ID, r.PostForm.Get("token"), deviceOf(w, r, site))
+	flow, done, err := p.OAuth.Authn.OpenLink(r.Context(), site.Tenant.ID, r.PostForm.Get("token"), authn.Flow{Device: deviceOf(w, r, site)})
 	if err != nil {
 		p.fail(w, r, site, err)
 		return

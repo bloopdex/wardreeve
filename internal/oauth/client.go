@@ -9,6 +9,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
@@ -33,6 +35,8 @@ type Settings struct {
 	URI              string              `json:"client_uri,omitempty"`         // its home page: where the account page leads back to
 	LoginURI         string              `json:"initiate_login_uri,omitempty"` // where it begins a sign-in: people go on there after registering or recovering
 	Auth             string              `json:"token_endpoint_auth_method"`   // none, client_secret_basic, client_secret_post, private_key_jwt, tls_client_auth, self_signed_tls_client_auth
+	LoginOrigins     []string            `json:"login_origins,omitempty"`      // of its own sign-in and account pages: where its passkeys are asked for
+	LinkURI          string              `json:"link_uri,omitempty"`           // its page for links in mail, which get ?token=
 	RedirectURIs     []string            `json:"redirect_uris,omitempty"`
 	PostLogoutURIs   []string            `json:"post_logout_redirect_uris,omitempty"`
 	BackchannelURI   string              `json:"backchannel_logout_uri,omitempty"`
@@ -86,11 +90,13 @@ var allAuth = []string{"none", "client_secret_basic", "client_secret_post", "pri
 const (
 	ScopeOpenID  = "openid"
 	ScopeOffline = "offline_access"
-	ScopeAdmin   = "admin"       // use the management API with the user's own permissions
-	ScopeAccount = "account"     // see the person's own account, and end its sessions; nothing that changes how they sign in
-	ScopeCheck   = "authz.check" // ask for decisions about the application's objects
-	ScopeWrite   = "authz.write" // change the application's relationships
-	ScopeSync    = "authz.sync"  // for an agent that decides beside the application: copy what decisions need
+	ScopeAdmin   = "admin"          // use the management API with the user's own permissions
+	ScopeAccount = "account"        // see the person's own account, and end its sessions; nothing that changes how they sign in
+	ScopeManage  = "account.manage" // change how the person signs in, from the application's own account pages
+	ScopeLogin   = "login"          // for the client itself: sign people in on its own pages
+	ScopeCheck   = "authz.check"    // ask for decisions about the application's objects
+	ScopeWrite   = "authz.write"    // change the application's relationships
+	ScopeSync    = "authz.sync"     // for an agent that decides beside the application: copy what decisions need
 )
 
 var scopeRE = regexp.MustCompile(`^[\x21\x23-\x5b\x5d-\x7e]{1,100}$`)
@@ -130,6 +136,38 @@ func Clients(ctx context.Context, tx *db.Tx, app uuid.UUID) ([]Client, error) {
 }
 
 func (c Client) public() bool { return c.Settings.Auth == "none" }
+
+// FirstParty reports whether the client may handle what people sign in with: the tenant runs it, and it can keep a secret.
+func (c Client) FirstParty() bool { return c.Enabled && c.Settings.Trusted && !c.public() }
+
+// PasskeyOrigins lets browsers use the tenant's passkeys on applications of other domains (WebAuthn, related
+// origins). It is served only on a host of the tenant's own: on a shared one it would speak for the other tenants.
+func (s *Server) PasskeyOrigins(w http.ResponseWriter, r *http.Request, site Site) {
+	var out struct {
+		Origins []string `json:"origins"`
+	}
+	if err := s.DB.InTenant(r.Context(), site.Tenant.ID, func(tx *db.Tx) (err error) {
+		out.Origins, err = db.Column[string](r.Context(), tx, `SELECT DISTINCT o FROM clients c, jsonb_array_elements_text(c.settings->'login_origins') o WHERE c.tenant_id = $1 AND c.enabled ORDER BY 1`, tx.Tenant)
+		return err
+	}); err != nil {
+		s.sendError(w, r, site, err)
+		return
+	}
+	if out.Origins == nil {
+		out.Origins = []string{}
+	}
+	send(w, http.StatusOK, out)
+}
+
+// Site is where the client's own pages ask for passkeys.
+func (c Client) Site(at Site) authn.Site {
+	st := at.Site
+	st.Origins = c.Settings.LoginOrigins
+	if st.Origins == nil {
+		st.Origins = []string{}
+	}
+	return st
+}
 
 func (c Client) may(grant string) bool { return slices.Contains(c.Settings.Grants, grant) }
 
@@ -183,6 +221,30 @@ func (s *Settings) check(net *safehttp.Client) error {
 	for _, u := range []string{s.LogoURI, s.FrontchannelURI, s.URI, s.LoginURI} {
 		if p, err := url.Parse(u); u != "" && (err != nil || p.Scheme != "https" && !loopback(p) || p.Host == "") {
 			return invalid("%q must be an https address", u)
+		}
+	}
+	own := slices.Contains(s.Scopes, ScopeLogin)
+	if own || slices.Contains(s.Scopes, ScopeManage) {
+		if s.Auth == "none" || !s.Trusted {
+			return invalid("the scopes login and account.manage are for the organization's own applications: they need trusted, and a client that can keep a secret")
+		}
+	} else if len(s.LoginOrigins) > 0 {
+		return invalid("login_origins needs the scope login or account.manage")
+	}
+	if own && (!slices.Contains(s.Grants, grantClient) || !slices.Contains(s.Grants, grantCode)) {
+		return invalid("the scope login needs the grant types client_credentials and authorization_code")
+	}
+	if s.LinkURI != "" {
+		if !own {
+			return invalid("link_uri needs the scope login")
+		}
+		if p, err := url.Parse(s.LinkURI); err != nil || p.Scheme != "https" && !loopback(p) || p.Host == "" || p.Fragment != "" || p.Query().Has("token") {
+			return invalid("%q must be an https address without a fragment", s.LinkURI)
+		}
+	}
+	for _, o := range s.LoginOrigins {
+		if p, err := url.Parse(o); err != nil || p.Scheme != "https" && !loopback(p) || p.Host == "" || o != p.Scheme+"://"+strings.ToLower(p.Host) {
+			return invalid("login_origins: %q is not an origin such as https://app.example.com", o)
 		}
 	}
 	switch s.Auth {
@@ -281,7 +343,8 @@ func redirectAllowed(list []string, got string) bool {
 // the management API with other people's sign-ins, into other applications, or into what the
 // client's service account may do.
 func (s *Server) mayChange(ctx context.Context, tx *db.Tx, app uuid.UUID, old Client, set Settings) error {
-	if slices.Contains(set.Scopes, ScopeAdmin) || slices.Contains(old.Settings.Scopes, ScopeAdmin) {
+	// Whoever controls a client with one of these can act as an administrator, or gets to see passwords.
+	if slices.ContainsFunc(slices.Concat(set.Scopes, old.Settings.Scopes), func(x string) bool { return x == ScopeAdmin || x == ScopeLogin || x == ScopeManage }) {
 		if err := s.Authz.MayOwn(ctx, tx); err != nil {
 			return err
 		}

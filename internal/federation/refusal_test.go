@@ -144,7 +144,7 @@ func TestAnswersRefused(t *testing.T) {
 		flow, err = f.Authn.Begin(f.ctx, tx, authn.Flow{Kind: "login"})
 		return err
 	})
-	if _, err := f.Start(f.ctx, f.t, flow, "corp", f.site); err == nil {
+	if _, err := f.Start(f.ctx, f.t, flow, "corp", f.site, ""); err == nil {
 		t.Error("a sign-in through a connection that is switched off")
 	}
 	f.do(func(tx *db.Tx) error { return Delete(f.ctx, tx, c.ID) })

@@ -433,6 +433,20 @@
     ],
     "type": "object"
    },
+   "Browser": {
+    "properties": {
+     "device": {
+      "type": "string"
+     },
+     "ip": {
+      "type": "string"
+     },
+     "user_agent": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
    "Checkpoint": {
     "properties": {
      "at": {
@@ -1723,6 +1737,23 @@
     ],
     "type": "object"
    },
+   "LinkOpened": {
+    "properties": {
+     "done": {
+      "type": "string"
+     },
+     "login": {
+      "$ref": "#/components/schemas/LoginStep"
+     },
+     "purpose": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "purpose"
+    ],
+    "type": "object"
+   },
    "LinkPage": {
     "properties": {
      "items": {
@@ -1737,6 +1768,21 @@
     },
     "required": [
      "items"
+    ],
+    "type": "object"
+   },
+   "LinkStart": {
+    "properties": {
+     "flow": {
+      "type": "string"
+     },
+     "location": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "flow",
+     "location"
     ],
     "type": "object"
    },
@@ -1802,6 +1848,86 @@
     },
     "required": [
      "items"
+    ],
+    "type": "object"
+   },
+   "LoginPrepared": {
+    "properties": {
+     "key": {
+      "type": "string"
+     },
+     "location": {
+      "type": "string"
+     },
+     "options": {},
+     "qr": {
+      "type": "string"
+     },
+     "uri": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "LoginStep": {
+    "properties": {
+     "code": {
+      "type": "string"
+     },
+     "flow": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "methods": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "min_password": {
+      "type": "integer"
+     },
+     "providers": {
+      "items": {
+       "$ref": "#/components/schemas/Provider"
+      },
+      "type": "array"
+     },
+     "recovery_codes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "sign_up": {
+      "type": "boolean"
+     },
+     "step": {
+      "type": "string"
+     },
+     "user": {
+      "$ref": "#/components/schemas/LoginUser"
+     }
+    },
+    "required": [
+     "step",
+     "methods"
+    ],
+    "type": "object"
+   },
+   "LoginUser": {
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "username": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "username"
     ],
     "type": "object"
    },
@@ -3586,6 +3712,15 @@
      "keep_refresh": {
       "type": "boolean"
      },
+     "link_uri": {
+      "type": "string"
+     },
+     "login_origins": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
      "logo_uri": {
       "type": "string"
      },
@@ -4069,6 +4204,9 @@
      },
      "login": {
       "properties": {
+       "application": {
+        "type": "string"
+       },
        "email_code": {
         "type": "boolean"
        },
@@ -4077,6 +4215,9 @@
        },
        "no_password": {
         "type": "boolean"
+       },
+       "passkey_domain": {
+        "type": "string"
        },
        "risk": {
         "type": "string"
@@ -5558,6 +5699,15 @@
          },
          "keep_refresh": {
           "type": "boolean"
+         },
+         "link_uri": {
+          "type": "string"
+         },
+         "login_origins": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
          },
          "logo_uri": {
           "type": "string"
@@ -9395,6 +9545,537 @@
     "x-permission": "depends on the objects named in the request"
    }
   },
+  "/api/v1/login": {
+   "post": {
+    "operationId": "post_login",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "access_token": {
+          "type": "string"
+         },
+         "acr_values": {
+          "type": "string"
+         },
+         "browser": {
+          "$ref": "#/components/schemas/Browser"
+         },
+         "code_challenge": {
+          "type": "string"
+         },
+         "login_hint": {
+          "type": "string"
+         },
+         "nonce": {
+          "type": "string"
+         },
+         "resource": {
+          "type": "string"
+         },
+         "scope": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LoginStep"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "login"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Begin a sign-in on the application's own pages, or confirm a session again",
+    "tags": [
+     "login"
+    ]
+   }
+  },
+  "/api/v1/login/answer": {
+   "post": {
+    "operationId": "post_login_answer",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "browser": {
+          "$ref": "#/components/schemas/Browser"
+         },
+         "code": {
+          "type": "string"
+         },
+         "flow": {
+          "type": "string"
+         },
+         "login": {
+          "type": "string"
+         },
+         "method": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "password": {
+          "type": "string"
+         },
+         "query": {
+          "additionalProperties": {
+           "type": "string"
+          },
+          "type": "object"
+         },
+         "response": {}
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LoginStep"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "login"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Answer a step. The last answer brings the authorization code",
+    "tags": [
+     "login"
+    ]
+   }
+  },
+  "/api/v1/login/end": {
+   "post": {
+    "operationId": "post_login_end",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "browser": {
+          "$ref": "#/components/schemas/Browser"
+         },
+         "session": {
+          "format": "uuid",
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "login"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Sign out: end a session in which this application signed somebody in",
+    "tags": [
+     "login"
+    ]
+   }
+  },
+  "/api/v1/login/link": {
+   "post": {
+    "operationId": "post_login_link",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "acr_values": {
+          "type": "string"
+         },
+         "browser": {
+          "$ref": "#/components/schemas/Browser"
+         },
+         "code_challenge": {
+          "type": "string"
+         },
+         "nonce": {
+          "type": "string"
+         },
+         "open": {
+          "type": "boolean"
+         },
+         "resource": {
+          "type": "string"
+         },
+         "scope": {
+          "type": "string"
+         },
+         "token": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LinkOpened"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "login"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Look at a link from a mail, or open it, once",
+    "tags": [
+     "login"
+    ]
+   }
+  },
+  "/api/v1/login/prepare": {
+   "post": {
+    "operationId": "post_login_prepare",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "browser": {
+          "$ref": "#/components/schemas/Browser"
+         },
+         "flow": {
+          "type": "string"
+         },
+         "login": {
+          "type": "string"
+         },
+         "method": {
+          "type": "string"
+         },
+         "provider": {
+          "type": "string"
+         },
+         "return_to": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LoginPrepared"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "login"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "What a method needs first: passkey options, a key for an authenticator app, a code by mail or SMS, or the address of a provider",
+    "tags": [
+     "login"
+    ]
+   }
+  },
+  "/api/v1/login/recover": {
+   "post": {
+    "operationId": "post_login_recover",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "browser": {
+          "$ref": "#/components/schemas/Browser"
+         },
+         "login": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "login"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Send a recovery link, if the account exists and has a confirmed address. The answer does not say",
+    "tags": [
+     "login"
+    ]
+   }
+  },
+  "/api/v1/login/register": {
+   "post": {
+    "operationId": "post_login_register",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "browser": {
+          "$ref": "#/components/schemas/Browser"
+         },
+         "email": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "password": {
+          "type": "string"
+         },
+         "username": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "login"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Register a new person. A link to finish it goes to their address; the answer is the same if they have an account",
+    "tags": [
+     "login"
+    ]
+   }
+  },
+  "/api/v1/login/step": {
+   "post": {
+    "operationId": "post_login_step",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "browser": {
+          "$ref": "#/components/schemas/Browser"
+         },
+         "flow": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LoginStep"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "login"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "What comes next in a sign-in",
+    "tags": [
+     "login"
+    ]
+   }
+  },
   "/api/v1/me": {
    "get": {
     "operationId": "get_me",
@@ -9627,6 +10308,11 @@
      }
     },
     "security": [
+     {
+      "token": [
+       "account.manage"
+      ]
+     },
      {
       "session": []
      }
@@ -9954,6 +10640,11 @@
     },
     "security": [
      {
+      "token": [
+       "account.manage"
+      ]
+     },
+     {
       "session": []
      }
     ],
@@ -9982,6 +10673,11 @@
      }
     },
     "security": [
+     {
+      "token": [
+       "account.manage"
+      ]
+     },
      {
       "session": []
      }
@@ -10020,7 +10716,7 @@
     "security": [
      {
       "token": [
-       "admin"
+       "account"
       ]
      },
      {
@@ -10028,6 +10724,66 @@
      }
     ],
     "summary": "Accounts elsewhere that sign you in",
+    "tags": [
+     "me"
+    ]
+   },
+   "post": {
+    "operationId": "post_me_identities",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "browser": {
+          "$ref": "#/components/schemas/Browser"
+         },
+         "provider": {
+          "type": "string"
+         },
+         "return_to": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LinkStart"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "account.manage"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "For applications with their own account pages: begin connecting an account elsewhere. The answer goes to /login/answer",
     "tags": [
      "me"
     ]
@@ -10063,6 +10819,11 @@
      }
     },
     "security": [
+     {
+      "token": [
+       "account.manage"
+      ]
+     },
      {
       "session": []
      }
@@ -10119,6 +10880,11 @@
     },
     "security": [
      {
+      "token": [
+       "account.manage"
+      ]
+     },
+     {
       "session": []
      }
     ],
@@ -10154,6 +10920,11 @@
      }
     },
     "security": [
+     {
+      "token": [
+       "account.manage"
+      ]
+     },
      {
       "session": []
      }
@@ -10195,6 +10966,11 @@
     },
     "security": [
      {
+      "token": [
+       "account.manage"
+      ]
+     },
+     {
       "session": []
      }
     ],
@@ -10223,6 +10999,11 @@
      }
     },
     "security": [
+     {
+      "token": [
+       "account.manage"
+      ]
+     },
      {
       "session": []
      }
@@ -10266,6 +11047,11 @@
     },
     "security": [
      {
+      "token": [
+       "account.manage"
+      ]
+     },
+     {
       "session": []
      }
     ],
@@ -10301,6 +11087,11 @@
      }
     },
     "security": [
+     {
+      "token": [
+       "account.manage"
+      ]
+     },
      {
       "session": []
      }
@@ -10751,6 +11542,11 @@
     },
     "security": [
      {
+      "token": [
+       "account.manage"
+      ]
+     },
+     {
       "session": []
      }
     ],
@@ -10805,6 +11601,11 @@
     },
     "security": [
      {
+      "token": [
+       "account.manage"
+      ]
+     },
+     {
       "session": []
      }
     ],
@@ -10844,6 +11645,11 @@
      }
     },
     "security": [
+     {
+      "token": [
+       "account.manage"
+      ]
+     },
      {
       "session": []
      }

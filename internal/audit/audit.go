@@ -34,6 +34,11 @@ type Event struct {
 type origin struct{ actor, ip, agent string }
 type originKey struct{}
 type requestKey struct{}
+type viaKey struct{}
+
+// Via keeps the address in the context as that of the application, before WithOrigin names the browser
+// that the application says it serves.
+func Via(ctx context.Context) context.Context { return context.WithValue(ctx, viaKey{}, IP(ctx)) }
 
 // WithRequest records the ID under which the request that causes the events is in the server's log.
 func WithRequest(ctx context.Context, id string) context.Context {
@@ -78,6 +83,9 @@ func Record(ctx context.Context, tx *db.Tx, e Event) error {
 		p := map[string]any{"ip": ip, "user_agent": Agent(ctx)}
 		if id, ok := ctx.Value(requestKey{}).(string); ok {
 			p["request_id"] = id
+		}
+		if via, ok := ctx.Value(viaKey{}).(string); ok && via != ip {
+			p["via"] = via
 		}
 		for k, v := range e.Personal {
 			p[k] = v

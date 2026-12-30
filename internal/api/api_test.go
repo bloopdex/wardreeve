@@ -11,6 +11,7 @@ import (
 
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 )
@@ -28,6 +29,12 @@ func TestEveryRouteHasAPermission(t *testing.T) {
 		seen[operationID(&rt)] = true
 		if rt.Summary == "" {
 			t.Errorf("%s has no summary", name)
+		}
+		if strings.HasPrefix(rt.Path, "/api/v1/login") { // for applications, not people: the scope is the permission, and an owner gives it
+			if rt.Scope != oauth.ScopeLogin {
+				t.Errorf("%s does not need the scope", name)
+			}
+			continue
 		}
 		if rt.Need == "" && !strings.HasPrefix(rt.Path, "/api/v1/me") && !slices.Contains(open, rt.Path) {
 			t.Errorf("%s needs no permission", name)

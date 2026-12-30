@@ -11,6 +11,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/federation"
 	"github.com/bloopdex/wardreeve/internal/keys"
+	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/ops"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/tenant"
@@ -82,6 +83,32 @@ func (c *Call) checkWebhook(w WebhookChange) error {
 	return nil
 }
 
+// checkLogin looks at the settings that depend on more than themselves.
+func (c *Call) checkLogin(old, set tenant.Settings) error {
+	if id := set.Login.Application; id != "" && id != old.Login.Application {
+		if cl, err := oauth.GetClient(c, c.Tx, id); err == db.ErrNotFound || err == nil && (!cl.Enabled || cl.Settings.LoginURI == "" && cl.Settings.URI == "") {
+			return bad("login.application must be an enabled client with client_uri or initiate_login_uri")
+		} else if err != nil {
+			return err
+		}
+	}
+	d := set.Login.PasskeyDomain
+	if d == old.Login.PasskeyDomain {
+		return nil
+	}
+	if d != "" && !strings.HasSuffix(c.Site.Host, "."+d) {
+		return bad("login.passkey_domain must be a parent of %s", c.Site.Host)
+	}
+	var some bool
+	if err := c.Tx.QueryRow(c, `SELECT EXISTS (SELECT 1 FROM passkeys WHERE tenant_id = $1)`, c.Tx.Tenant).Scan(&some); err != nil {
+		return err
+	}
+	if some {
+		return problem(409, "passkeys_exist", "People already have passkeys, which belong to the present domain and would stop working. This can only be changed while there are none.")
+	}
+	return nil
+}
+
 func (s *Server) administration() []Route {
 	k := s.OAuth.Keys
 	return []Route{
@@ -95,6 +122,9 @@ func (s *Server) administration() []Route {
 			}
 			n, err := in.Into(TenantChange{t.Name, t.Settings})
 			if err != nil {
+				return t, err
+			}
+			if err := c.checkLogin(t.Settings, n.Settings); err != nil {
 				return t, err
 			}
 			if err := tenant.Update(c, c.Tx, n.Name, n.Settings); err != nil {

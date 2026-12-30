@@ -101,15 +101,15 @@ func (s *Server) me() []Route {
 			if u, err = c.OAuth.Authn.Dir.UpdateUser(c, c.Tx, u); err != nil {
 				return u, err
 			}
-			return u, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u)
-		}, browser),
+			return u, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u, c.Caller.Client)
+		}, manage),
 		route("POST", "/api/v1/me/email/verify", "", "Send the link again", func(c *Call, _ none) (none, error) {
 			u, err := c.me()
 			if err != nil {
 				return none{}, err
 			}
-			return none{}, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u)
-		}, browser),
+			return none{}, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u, c.Caller.Client)
+		}, manage),
 
 		route("PUT", "/api/v1/me/password", "", "Set a new password and end all other sessions", func(c *Call, in struct {
 			Password string `json:"password"`
@@ -121,31 +121,35 @@ func (s *Server) me() []Route {
 			if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, false); err != nil {
 				return none{}, err
 			}
-			if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.Caller.Sess.ID, true); err != nil {
+			if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.keep(), true); err != nil {
 				return none{}, err
 			}
 			return none{}, c.OAuth.Authn.Notify(c, c.Tx, u, "The password of your account was changed.")
-		}, browser),
+		}, manage),
 		route("DELETE", "/api/v1/me/password", "", "Remove your password; a passkey must remain", func(c *Call, _ none) (none, error) {
 			u, err := c.strong()
 			if err != nil {
 				return none{}, err
 			}
 			return none{}, c.OAuth.Authn.RemovePassword(c, c.Tx, u)
-		}, browser),
+		}, manage),
 		route("POST", "/api/v1/me/passkeys/options", "", "Begin adding a passkey", func(c *Call, _ none) (out PasskeyStart, err error) {
 			u, err := c.strong()
 			if err != nil {
 				return out, err
 			}
-			opt, sess, err := c.OAuth.Authn.BeginPasskey(c, c.Tx, c.Site.Site, u)
+			at, err := c.passkeySite(c.Tx)
+			if err != nil {
+				return out, err
+			}
+			opt, sess, err := c.OAuth.Authn.BeginPasskey(c, c.Tx, at, u)
 			if err != nil {
 				return out, err
 			}
 			out.Options = opt
 			out.Ceremony, err = authn.Issue(c, c.Tx, "passkey", u.ID, sess, 5*time.Minute)
 			return out, err
-		}, browser),
+		}, manage),
 		route("POST", "/api/v1/me/passkeys", "", "Finish adding a passkey", func(c *Call, in struct {
 			Ceremony string          `json:"ceremony"`
 			Name     string          `json:"name"`
@@ -162,16 +166,20 @@ func (s *Server) me() []Route {
 			if t.Purpose != "passkey" || t.UserID == nil || *t.UserID != u.ID {
 				return codes{}, bad("the ceremony has expired; begin again")
 			}
-			if _, err := c.OAuth.Authn.FinishPasskey(c, c.Tx, c.Site.Site, u, t.Data, in.Name, in.Response); err != nil {
+			at, err := c.passkeySite(c.Tx)
+			if err != nil {
+				return codes{}, err
+			}
+			if _, err := c.OAuth.Authn.FinishPasskey(c, c.Tx, at, u, t.Data, in.Name, in.Response); err != nil {
 				return codes{}, err
 			}
 			return c.firstCodes(u)
-		}, browser),
+		}, manage),
 		route("DELETE", "/api/v1/me/passkeys/{id}", "", "Remove a passkey", func(c *Call, in struct {
 			ID authn.KeyID `path:"id"`
 		}) (none, error) {
 			return none{}, c.removeFactor("passkey", in.ID)
-		}, browser),
+		}, manage),
 		route("POST", "/api/v1/me/totp", "", "Begin adding an authenticator app", func(c *Call, _ none) (out TOTPStart, err error) {
 			u, err := c.strong()
 			if err != nil {
@@ -180,7 +188,7 @@ func (s *Server) me() []Route {
 			_, out.Key, out.URI, err = c.OAuth.Authn.BeginTOTP(c, c.Tx, u, c.Site.Tenant.Name)
 			out.QR = authn.QR(out.URI)
 			return out, err
-		}, browser),
+		}, manage),
 		route("POST", "/api/v1/me/totp/confirm", "", "Finish adding an authenticator app with its first code", func(c *Call, in struct {
 			Name string `json:"name"`
 			Code string `json:"code"`
@@ -193,10 +201,10 @@ func (s *Server) me() []Route {
 				return codes{}, err
 			}
 			return c.firstCodes(u)
-		}, browser),
+		}, manage),
 		route("DELETE", "/api/v1/me/totp/{id}", "", "Remove an authenticator app", func(c *Call, in byID) (none, error) {
 			return none{}, c.removeFactor("totp", in.ID[:])
-		}, browser),
+		}, manage),
 		route("POST", "/api/v1/me/recovery-codes", "", "Replace your recovery codes", func(c *Call, _ none) (codes, error) {
 			u, err := c.strong()
 			if err != nil {
@@ -204,7 +212,7 @@ func (s *Server) me() []Route {
 			}
 			list, err := c.OAuth.Authn.NewRecoveryCodes(c, c.Tx, u)
 			return codes{list}, err
-		}, browser),
+		}, manage),
 
 		route("GET", "/api/v1/me/sessions", "", "Your sessions", func(c *Call, _ none) (Page[session.Session], error) {
 			return all(session.List(c, c.Tx, c.Caller.User))
@@ -213,11 +221,7 @@ func (s *Server) me() []Route {
 			return none{}, c.endSession(c.Caller.User, in.ID)
 		}, scope(oauth.ScopeAccount)),
 		route("DELETE", "/api/v1/me/sessions", "", "End all your other sessions and every token", func(c *Call, _ none) (none, error) {
-			keep := c.Caller.From
-			if c.Caller.Sess != nil {
-				keep = c.Caller.Sess.ID
-			}
-			return none{}, session.EndUser(c, c.Tx, c.Caller.User, "signed_out_everywhere", keep, true)
+			return none{}, session.EndUser(c, c.Tx, c.Caller.User, "signed_out_everywhere", c.keep(), true)
 		}, scope(oauth.ScopeAccount)),
 		route("GET", "/api/v1/me/consents", "", "Applications you have allowed to act for you", func(c *Call, _ none) (Page[oauth.Consented], error) {
 			return all(oauth.Consents(c, c.Tx, c.Caller.User))
@@ -238,7 +242,14 @@ func (s *Server) me() []Route {
 		}),
 		route("GET", "/api/v1/me/identities", "", "Accounts elsewhere that sign you in", func(c *Call, _ none) (Page[federation.Link], error) {
 			return all(federation.Links(c, c.Tx, c.Caller.User))
-		}),
+		}, scope(oauth.ScopeAccount)),
+		route("POST", "/api/v1/me/identities", "", "For applications with their own account pages: begin connecting an account elsewhere. The answer goes to /login/answer", func(c *Call, in struct {
+			Provider string  `json:"provider"`  // short name of the connection
+			ReturnTo string  `json:"return_to"` // a redirect address of the client
+			Browser  Browser `json:"browser"`
+		}) (LinkStart, error) {
+			return c.linkAccount(in.Provider, in.ReturnTo, in.Browser)
+		}, manage, noTx),
 		route("GET", "/api/v1/me/connections", "", "Providers whose accounts can be connected to yours, from the sign-in pages", func(c *Call, _ none) (Page[Provider], error) {
 			cs, err := federation.Buttons(c, c.Tx)
 			out := make([]Provider, len(cs))
@@ -246,13 +257,13 @@ func (s *Server) me() []Route {
 				out[i] = Provider{x.ID, x.Slug, x.Name}
 			}
 			return Page[Provider]{Items: out}, err
-		}, browser),
+		}, manage),
 		route("DELETE", "/api/v1/me/identities/{id}", "", "Disconnect an account elsewhere", func(c *Call, in byID) (none, error) {
 			if _, err := c.strong(); err != nil {
 				return none{}, err
 			}
 			return none{}, federation.Unlink(c, c.Tx, c.Caller.User, in.ID)
-		}, browser),
+		}, manage),
 		route("GET", "/api/v1/me/activity", "", "What happened to your account", func(c *Call, in struct {
 			After uuid.UUID `query:"after"`
 			Limit int       `query:"limit"`
@@ -375,6 +386,14 @@ type Provider struct {
 	ID   uuid.UUID `json:"id"`
 	Slug string    `json:"slug"`
 	Name string    `json:"name"`
+}
+
+// keep is the session that the caller is in, which stays when the others end.
+func (c *Call) keep() uuid.UUID {
+	if c.Caller.Sess != nil {
+		return c.Caller.Sess.ID
+	}
+	return c.Caller.From
 }
 
 // strong is for changing how one signs in: that needs a sign-in as strong as the account allows,
