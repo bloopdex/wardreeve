@@ -127,10 +127,7 @@ func End(ctx context.Context, tx *db.Tx, why string, ids ...uuid.UUID) error {
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO outbox (tenant_id, kind, target, payload)
-		SELECT DISTINCT g.tenant_id, 'logout', g.client_id, jsonb_build_object('sub', g.user_id, 'sid', g.session_id, 'iss', g.data->>'iss')
-		FROM grants g JOIN clients c ON c.tenant_id = g.tenant_id AND c.id = g.client_id
-		WHERE g.tenant_id = $1 AND g.session_id = ANY($2) AND coalesce(c.settings->>'backchannel_logout_uri', '') <> ''`, tx.Tenant, ids); err != nil {
+	if err := Tell(ctx, tx, ids); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND session_id = ANY($2) AND NOT offline AND revoked_at IS NULL`, tx.Tenant, ids); err != nil {
@@ -142,6 +139,15 @@ func End(ctx context.Context, tx *db.Tx, why string, ids ...uuid.UUID) error {
 		}
 	}
 	return nil
+}
+
+// Tell queues a back-channel sign-out message for every application that took part in the sessions and wants one.
+func Tell(ctx context.Context, tx *db.Tx, ids []uuid.UUID) error {
+	_, err := tx.Exec(ctx, `INSERT INTO outbox (tenant_id, kind, target, payload)
+		SELECT DISTINCT g.tenant_id, 'logout', g.client_id, jsonb_build_object('sub', g.user_id, 'sid', g.session_id, 'iss', g.data->>'iss')
+		FROM grants g JOIN clients c ON c.tenant_id = g.tenant_id AND c.id = g.client_id
+		WHERE g.tenant_id = $1 AND g.session_id = ANY($2) AND coalesce(c.settings->>'backchannel_logout_uri', '') <> ''`, tx.Tenant, ids)
+	return err
 }
 
 // EndUser ends all sessions of a user except keep, and with everything also offline grants and

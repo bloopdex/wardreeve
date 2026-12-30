@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -336,6 +337,23 @@ func TestBackupAndRestore(t *testing.T) {
 	if left, _ := filepath.Glob(file + ".*"); len(left) > 0 {
 		t.Error("left behind: ", left)
 	}
+	raw, _ := os.ReadFile(file)
+	if bytes.Contains(raw, []byte("PGDMP")) || bytes.Contains(raw, []byte("olga")) || !bytes.Contains(raw[:300], []byte(`"tenants":`)) {
+		t.Errorf("not encrypted, or without its line: %.300q", raw)
+	}
+	if out := i.must("backup", "--check", file); !strings.Contains(out, "is complete") {
+		t.Error(out)
+	}
+	// In a directory it names the files itself, and removes only its own.
+	kept := t.TempDir()
+	for _, name := range []string{"wardreeve-20250101T000000Z.backup", "wardreeve-20250102T000000Z.backup", "wardreeve-20250101T000000Z.backup.txt", "mine.backup"} {
+		os.WriteFile(filepath.Join(kept, name), nil, 0o600)
+	}
+	i.must("backup", "--keep", "2", kept)
+	names, _ := os.ReadDir(kept)
+	if len(names) != 4 || names[0].Name() != "mine.backup" || names[1].Name() != "wardreeve-20250101T000000Z.backup.txt" || names[2].Name() != "wardreeve-20250102T000000Z.backup" {
+		t.Error("kept: ", names)
+	}
 
 	t.Setenv("WARDREEVE_DATABASE_URL", testkit.URL(name))
 	t.Setenv("WARDREEVE_OWNER_DATABASE_URL", owner(name))
@@ -343,12 +361,15 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Errorf("an empty database: %d %s", code, out)
 	}
 	broken := filepath.Join(t.TempDir(), "broken.dump")
-	raw, _ := os.ReadFile(file)
-	os.WriteFile(broken, raw[:len(raw)/50], 0o600)
-	if out, code := i.wardreeve("restore", broken); code != 1 {
-		t.Errorf("a broken file: %d %s", code, out)
+	altered := bytes.Clone(raw)
+	altered[len(raw)/2] ^= 1
+	for _, bad := range [][]byte{raw[:len(raw)/50], raw[:len(raw)-1], altered, []byte("hello")} {
+		os.WriteFile(broken, bad, 0o600)
+		if out, code := i.wardreeve("restore", broken); code != 1 || !strings.Contains(out, "Nothing was changed") {
+			t.Errorf("a broken file of %d bytes: %d %s", len(bad), code, out)
+		}
 	}
-	if out := i.must("restore", file); !strings.Contains(out, "People sign in again") {
+	if out := i.must("restore", file); !strings.Contains(out, "People sign in again") || !strings.Contains(out, "were ended, because some may have been withdrawn") {
 		t.Error(out)
 	}
 	i.must("migrate", "status")

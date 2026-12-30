@@ -30,14 +30,14 @@ Check the configuration, the database and the keys.
 **`wardreeve diagnostics`**  
 Print what a report of a problem needs: versions, names of settings, and what doctor says; no secrets.
 
-**`wardreeve backup FILE | --record BYTES`**  
-Write a backup with pg_dump and note the time for the status page, or only note one that another tool made.
+**`wardreeve backup FILE [--plain] | DIRECTORY [--keep NUMBER] [--plain] | --check FILE | --seal | --open | --record BYTES`**  
+Write an encrypted backup with pg_dump, check it, and note the time for the status page. --keep deletes all but the newest in the directory. --seal encrypts a dump from standard input, --open does the reverse; --record notes a backup that another tool made.
 
-**`wardreeve restore FILE`**  
-Put a backup into an empty database, and end the sessions and tokens in it.
+**`wardreeve restore FILE [--nothing-lost]`**  
+Put a backup into an empty database, end what must not come back to life, and say what to look at. --nothing-lost keeps API tokens and recovery codes: only if nothing changed after the backup.
 
-**`wardreeve restored`**  
-Must run after restoring a backup with another tool than wardreeve restore: ends sessions, tokens, links and remote copies from before it.
+**`wardreeve restored [--nothing-lost]`**  
+Must run after restoring a backup with another tool than wardreeve restore: ends sessions, tokens, recovery codes, links and remote copies from before it.
 
 **`wardreeve healthcheck`**  
 Ask the running server whether it is ready, for containers.

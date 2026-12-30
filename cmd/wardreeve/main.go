@@ -65,15 +65,15 @@ func init() {
 		"agent":       {"", "Run beside an application and answer its questions from a copy of the state; needs WARDREEVE_ISSUER and the WARDREEVE_AGENT_* settings", runAgent},
 		"setup":       {"--owner NAME [--email ADDRESS] [--tenant SLUG [--name NAME]]", "Create the tables, the platform tenant and its owner, and a first tenant", setup},
 		"migrate":     {"[status]", "Bring the tables to this version, or only say whether they are", migrate},
-		"backup":      {"FILE | --record BYTES", "Write a backup with pg_dump and note the time for the status page, or only note one that another tool made", backup},
-		"restore":     {"FILE", "Put a backup into an empty database, and end the sessions and tokens in it", restore},
+		"backup":      {"FILE [--plain] | DIRECTORY [--keep NUMBER] [--plain] | --check FILE | --seal | --open | --record BYTES", "Write an encrypted backup with pg_dump, check it, and note the time for the status page. --keep deletes all but the newest in the directory. --seal encrypts a dump from standard input, --open does the reverse; --record notes a backup that another tool made", backup},
+		"restore":     {"FILE [--nothing-lost]", "Put a backup into an empty database, end what must not come back to life, and say what to look at. --nothing-lost keeps API tokens and recovery codes: only if nothing changed after the backup", restore},
 		"doctor":      {"", "Check the configuration, the database and the keys", doctor},
 		"diagnostics": {"", "Print what a report of a problem needs: versions, names of settings, and what doctor says; no secrets", diagnostics},
 		"healthcheck": {"", "Ask the running server whether it is ready, for containers", healthcheck},
 		"config":      {"", "List every setting", printSettings},
 		"genkey":      {"", "Make a master key", func(context.Context, []string) error { fmt.Println(secret.NewKey()); return nil }},
 		"rekey":       {"", "Encrypt all secrets under the first master key", rekey},
-		"restored":    {"", "Must run after restoring a backup with another tool than wardreeve restore: ends sessions, tokens, links and remote copies from before it", restored},
+		"restored":    {"[--nothing-lost]", "Must run after restoring a backup with another tool than wardreeve restore: ends sessions, tokens, recovery codes, links and remote copies from before it", restored},
 		"tenant":      {"list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | limits SLUG [--requests N] [--users N] [--applications N] [--relationships N] | export SLUG [--secrets] | import", "Manage tenants on this server", tenants},
 		"version":     {"", "Print the version", func(context.Context, []string) error { fmt.Println(versionText()); return nil }},
 
@@ -453,19 +453,28 @@ func rekey(ctx context.Context, args []string) error {
 }
 
 func restored(ctx context.Context, args []string) error {
-	if _, err := parse(args, 0, 0, nil); err != nil {
+	lost := true
+	if _, err := parse(args, 0, 0, func(f *flag.FlagSet) { f.BoolFunc("nothing-lost", "", func(string) error { lost = false; return nil }) }); err != nil {
 		return err
 	}
+	return afterRestore(ctx, lost)
+}
+
+func afterRestore(ctx context.Context, lost bool) error {
 	a, err := open(ctx)
 	if err != nil {
 		return err
 	}
 	defer a.Close()
-	n, err := ops.Restored(system(ctx), a.DB)
-	if err == nil {
-		fmt.Printf("%d tenants: sessions, tokens, links and remote copies from before the backup are no longer accepted. People sign in again.\n", n)
+	all, err := ops.Restored(system(ctx), a.DB, lost)
+	if err != nil {
+		return err
 	}
-	return err
+	fmt.Printf("%d tenants: sessions, tokens, links and remote copies from before the backup are no longer accepted. People sign in again.\n", len(all))
+	for _, r := range all {
+		fmt.Printf("\n%s\n%s", r.Tenant, r)
+	}
+	return nil
 }
 
 func auditLog(ctx context.Context, args []string) error {

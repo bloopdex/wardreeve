@@ -26,6 +26,7 @@ start, so a misspelled one cannot pass in silence.
 | `WARDREEVE_SMS_URL` |  | HTTPS address of an SMS gateway that takes a JSON POST with to and text. Without it SMS codes are not offered. |
 | `WARDREEVE_SMS_TOKEN` |  | Bearer token for the SMS gateway. |
 | `WARDREEVE_OUTBOUND_ALLOW` |  | Private networks that Wardreeve may call, for directories, providers and webhooks inside your own network. |
+| `WARDREEVE_OUTBOUND_CA` |  | PEM file with certificate authorities of your own, trusted besides those of the system when Wardreeve calls providers, directories, webhooks and mail servers. |
 | `WARDREEVE_RATE_LIMIT` | `300` | Form posts per minute from one address on the sign-in pages. 0 switches it off. |
 | `WARDREEVE_HASH_PARALLEL` | `0` | Passwords hashed at the same time; each takes 32 MiB. 0 uses the number of processors. |
 | `WARDREEVE_DATABASE_CONNECTIONS` | `0` | Size of the connection pool. 0 uses four per processor. |

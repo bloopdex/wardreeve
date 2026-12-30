@@ -3024,6 +3024,51 @@
     ],
     "type": "object"
    },
+   "Restored": {
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "codes": {
+      "type": "integer"
+     },
+     "invited": {
+      "type": "integer"
+     },
+     "roles": {
+      "type": "integer"
+     },
+     "secrets": {
+      "type": "integer"
+     },
+     "suspended": {
+      "type": "integer"
+     },
+     "tokens": {
+      "type": "integer"
+     },
+     "until": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "voided": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "at",
+     "until",
+     "voided",
+     "tokens",
+     "codes",
+     "secrets",
+     "suspended",
+     "invited",
+     "roles"
+    ],
+    "type": "object"
+   },
    "Review": {
     "properties": {
      "closed_at": {
@@ -3777,6 +3822,16 @@
      "queue": {
       "$ref": "#/components/schemas/Queue"
      },
+     "restored": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Restored"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "revision": {
       "type": "string"
      },
@@ -3790,6 +3845,7 @@
      "revision",
      "jobs_at",
      "backup",
+     "restored",
      "queue",
      "audit",
      "agents",
@@ -11981,6 +12037,41 @@
      "status"
     ],
     "x-permission": "tenant:read"
+   }
+  },
+  "/api/v1/status/restored": {
+   "delete": {
+    "operationId": "delete_status_restored",
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Confirm that what a restored backup brought back was gone through",
+    "tags": [
+     "status"
+    ],
+    "x-permission": "tenant:settings.write"
    }
   },
   "/api/v1/tenant": {

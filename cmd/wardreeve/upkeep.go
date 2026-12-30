@@ -1,22 +1,28 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"maps"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/ops"
+	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/server"
 	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/jackc/pgx/v5"
@@ -72,20 +78,67 @@ func pg(ctx context.Context, name, at string, args ...string) (*exec.Cmd, error)
 	return c, nil
 }
 
+// about is the line in front of an encrypted backup, which can be read without a key.
+type about struct {
+	At      time.Time `json:"at"`
+	Version string    `json:"version"`
+	Schema  int       `json:"schema"`
+	Tenants int       `json:"tenants"`
+}
+
+func (a about) String() string {
+	return fmt.Sprintf("Backup of %s by wardreeve %s: %d tenants, tables of version %d", a.At.Format(time.RFC3339), a.Version, a.Tenants, a.Schema)
+}
+
 func backup(ctx context.Context, args []string) error {
 	var size int64
-	rest, err := parse(args, 0, 1, func(f *flag.FlagSet) { f.Int64Var(&size, "record", 0, "") })
-	if err != nil || (len(rest) == 1) == (size != 0) || size < 0 {
+	var keep int
+	var plain, check, seal, unseal bool
+	rest, err := parse(args, 0, 1, func(f *flag.FlagSet) {
+		f.Int64Var(&size, "record", 0, "")
+		f.IntVar(&keep, "keep", 0, "")
+		f.BoolVar(&plain, "plain", false, "")
+		f.BoolVar(&check, "check", false, "")
+		f.BoolVar(&seal, "seal", false, "")
+		f.BoolVar(&unseal, "open", false, "")
+	})
+	ways := 0
+	for _, x := range []bool{size != 0, seal, unseal, len(rest) == 1} {
+		if x {
+			ways++
+		}
+	}
+	if err != nil || ways != 1 || size < 0 || keep < 0 || (keep > 0 || plain || check) && len(rest) == 0 || check && (keep > 0 || plain) {
 		return errUsage
 	}
 	c, err := config()
 	if err != nil {
 		return err
 	}
-	if size == 0 {
-		if size, err = dump(ctx, c, rest[0]); err != nil {
+	box, err := secret.NewBox(c.MasterKeys...)
+	if err != nil {
+		return err
+	}
+	switch {
+	case check:
+		f, err := os.Open(rest[0])
+		if err != nil {
 			return err
 		}
+		defer f.Close()
+		what, err := inspect(ctx, box, f)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s. The file is complete.\n", what.about)
+		return nil
+	case unseal: // for pg_restore on another machine
+		_, r, err := contents(box, os.Stdin)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(os.Stdout, r)
+		return err
 	}
 	a, err := open(ctx)
 	if err != nil {
@@ -96,17 +149,84 @@ func backup(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	line := about{At: time.Now().UTC().Truncate(time.Second), Version: versionText(), Tenants: len(ts)}
+	if err := a.DB.Pool.QueryRow(ctx, `SELECT max(version) FROM schema_migrations`).Scan(&line.Schema); err != nil {
+		return err
+	}
+	switch {
+	case seal: // a dump that PostgreSQL's machine made comes in, the encrypted file goes out; --record follows if all went well
+		return sealed(box, line, os.Stdout, os.Stdin)
+	case len(rest) == 1:
+		file, dir := rest[0], ""
+		if s, err := os.Stat(file); err == nil && s.IsDir() {
+			dir = file
+			file = filepath.Join(dir, "wardreeve-"+line.At.Format("20060102T150405Z")+".backup")
+		} else if keep > 0 {
+			return errors.New("--keep needs a directory, where the command gives the files their names")
+		}
+		if plain {
+			box = nil
+		}
+		if size, err = dump(ctx, c, box, line, file); err != nil {
+			return err
+		}
+		if keep > 0 {
+			if err := tidy(dir, keep); err != nil {
+				return err
+			}
+		}
+	}
 	for _, t := range ts {
 		if err := ops.Mark(ctx, a.DB, t.ID, "backup", map[string]any{"Bytes": size}); err != nil {
 			return err
 		}
 	}
-	fmt.Printf("Backup of %d tenants, %d bytes. It cannot be read without the master key: keep that in another place.\n", len(ts), size)
+	if plain {
+		fmt.Fprintf(os.Stderr, "Backup of %d tenants, %d bytes, NOT encrypted: it shows people's names and addresses and the hashes of their passwords to everybody who gets it.\n", len(ts), size)
+	} else if len(rest) == 1 {
+		fmt.Fprintf(os.Stderr, "Backup of %d tenants, %d bytes. It cannot be read without the master key: keep that in another place.\n", len(ts), size)
+	} else {
+		fmt.Fprintf(os.Stderr, "Noted: a backup of %d bytes.\n", size)
+	}
 	return nil
 }
 
-// dump writes file completely or not at all.
-func dump(ctx context.Context, c server.Config, file string) (int64, error) {
+func sealed(box *secret.Box, line about, w io.Writer, r io.Reader) error {
+	b := bufio.NewReader(r)
+	if head, _ := b.Peek(5); string(head) != "PGDMP" {
+		return errors.New("what came in is not a dump of pg_dump --format=custom")
+	}
+	raw, _ := json.Marshal(line)
+	out, err := box.SealFile(w, string(raw))
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, b); err != nil {
+		return err
+	}
+	return out.Close()
+}
+
+// ours are the names that backup gives itself. tidy deletes nothing else.
+var ours = regexp.MustCompile(`^wardreeve-\d{8}T\d{6}Z\.backup$`)
+
+// tidy keeps the newest backups in a directory.
+func tidy(dir string, keep int) error {
+	all, err := os.ReadDir(dir) // sorted by name, which is by time
+	if err != nil {
+		return err
+	}
+	all = slices.DeleteFunc(all, func(e os.DirEntry) bool { return !ours.MatchString(e.Name()) || !e.Type().IsRegular() })
+	for _, e := range all[:max(0, len(all)-keep)] {
+		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dump writes file completely or not at all. Without a box it is not encrypted.
+func dump(ctx context.Context, c server.Config, box *secret.Box, line about, file string) (int64, error) {
 	at, err := ownerURL(c)
 	if err != nil {
 		return 0, err
@@ -134,52 +254,114 @@ func dump(ctx context.Context, c server.Config, file string) (int64, error) {
 		return 0, err
 	}
 	part := file + ".part"
-	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_RDWR, 0o600)
 	if err != nil {
 		return 0, err
 	}
 	defer os.Remove(part)
 	defer f.Close()
-	run.Stdout = f
-	if err := run.Run(); err != nil {
+	if box == nil {
+		run.Stdout = f
+		err = run.Run()
+	} else {
+		var out io.ReadCloser
+		if out, err = run.StdoutPipe(); err != nil {
+			return 0, err
+		}
+		if err = run.Start(); err != nil {
+			return 0, err
+		}
+		wrote := sealed(box, line, f, out)
+		if wrote != nil {
+			io.Copy(io.Discard, out) // or pg_dump never ends
+		}
+		err = errors.Join(run.Wait(), wrote)
+	}
+	if err != nil {
 		return 0, fmt.Errorf("pg_dump: %w", err)
 	}
-	if err := errors.Join(f.Sync(), f.Close()); err != nil {
+	if err := f.Sync(); err != nil {
 		return 0, err
 	}
-	if _, err := contents(ctx, part); err != nil {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return 0, err
 	}
-	s, err := os.Stat(part)
+	if _, err := inspect(ctx, box, f); err != nil {
+		return 0, err
+	}
+	s, err := f.Stat()
 	if err != nil {
+		return 0, err
+	}
+	if err := f.Close(); err != nil {
 		return 0, err
 	}
 	return s.Size(), os.Rename(part, file)
 }
 
-// contents returns the statements in a dump that make tables and give rights. It reads the whole table of contents.
-func contents(ctx context.Context, file string) (string, error) {
-	var out bytes.Buffer
-	run, err := pg(ctx, "pg_restore", "", "--schema-only", "--file=-", file)
+type inspected struct {
+	about string
+	sql   string // the statements that make tables and give rights
+}
+
+// contents opens a backup, encrypted or not.
+func contents(box *secret.Box, f io.Reader) (string, io.Reader, error) {
+	b := bufio.NewReader(f)
+	if head, _ := b.Peek(5); string(head) == "PGDMP" {
+		return "A dump that is not encrypted", b, nil
+	}
+	if box == nil {
+		return "", nil, secret.ErrNotSealed
+	}
+	line, r, err := box.OpenFile(b)
+	if errors.Is(err, secret.ErrNotSealed) {
+		return "", nil, errors.New("this is neither a backup of wardreeve nor a dump of pg_dump --format=custom")
+	} else if err != nil {
+		return "", nil, err
+	}
+	var a about
+	if err := json.Unmarshal([]byte(line), &a); err != nil {
+		return "", nil, err
+	}
+	return a.String(), r, nil
+}
+
+// inspect reads a backup to its end, which proves that it is whole and unchanged if it is encrypted, and its table of contents.
+func inspect(ctx context.Context, box *secret.Box, f io.Reader) (out inspected, err error) {
+	about, r, err := contents(box, f)
 	if err != nil {
-		return "", err
+		return out, err
 	}
-	run.Stdout = &out
-	if err := run.Run(); err != nil {
-		return "", fmt.Errorf("%s cannot be read back: %w", file, err)
+	var sql bytes.Buffer
+	run, err := pg(ctx, "pg_restore", "", "--schema-only", "--file=-")
+	if err != nil {
+		return out, err
 	}
-	if !strings.Contains(out.String(), "schema_migrations") {
-		return "", fmt.Errorf("%s is not a backup of Wardreeve", file)
+	run.Stdin, run.Stdout = r, &sql
+	ran := run.Run()
+	if _, err := io.Copy(io.Discard, r); err != nil { // the rest, which pg_restore did not need
+		return out, err
 	}
-	return out.String(), nil
+	if ran != nil {
+		return out, fmt.Errorf("the backup cannot be read back: %w", ran)
+	}
+	if !strings.Contains(sql.String(), "schema_migrations") {
+		return out, errors.New("this is not a backup of Wardreeve")
+	}
+	return inspected{about, sql.String()}, nil
 }
 
 func restore(ctx context.Context, args []string) error {
-	rest, err := parse(args, 1, 1, nil)
+	lost := true
+	rest, err := parse(args, 1, 1, func(f *flag.FlagSet) { f.BoolFunc("nothing-lost", "", func(string) error { lost = false; return nil }) })
 	if err != nil {
 		return err
 	}
 	c, err := config()
+	if err != nil {
+		return err
+	}
+	box, err := secret.NewBox(c.MasterKeys...)
 	if err != nil {
 		return err
 	}
@@ -199,21 +381,33 @@ func restore(ctx context.Context, args []string) error {
 	if tables > 0 {
 		return errors.New("the database is not empty. Nothing was changed; restore into a new one")
 	}
-	sql, err := contents(ctx, rest[0])
+	f, err := os.Open(rest[0])
 	if err != nil {
 		return err
 	}
+	defer f.Close()
+	what, err := inspect(ctx, box, f)
+	if err != nil {
+		return fmt.Errorf("%s: %w. Nothing was changed", rest[0], err)
+	}
+	fmt.Println(what.about)
 	// Roles belong to the whole server and are in no dump. Upgraded tables still name the role of the old product name.
 	for _, role := range []string{"wardreeve_runtime", "aegis_runtime"} {
-		if !strings.Contains(sql, "TO "+role+";") {
+		if !strings.Contains(what.sql, "TO "+role+";") {
 			continue
 		}
 		if err := db.EnsureRole(ctx, conn, role); err != nil {
 			return err
 		}
 	}
-	run, err := pg(ctx, "pg_restore", at, "--exit-on-error", "--single-transaction", "--no-owner", "--no-password", rest[0])
+	run, err := pg(ctx, "pg_restore", at, "--exit-on-error", "--single-transaction", "--no-owner", "--no-password")
 	if err != nil {
+		return err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	if _, run.Stdin, err = contents(box, f); err != nil {
 		return err
 	}
 	if err := run.Run(); err != nil {
@@ -225,7 +419,7 @@ func restore(ctx context.Context, args []string) error {
 	if err := bringUp(ctx, c); err != nil {
 		return err
 	}
-	if err := restored(ctx, nil); err != nil {
+	if err := afterRestore(ctx, lost); err != nil {
 		return fmt.Errorf("%w. The data is back, but tokens from before the backup still work: run wardreeve restored before any server starts", err)
 	}
 	return nil
