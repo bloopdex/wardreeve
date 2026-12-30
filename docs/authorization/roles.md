@@ -32,19 +32,19 @@ They cannot be changed. *Duplicate* makes one of your own from them.
 
 *Roles*, *New role*:
 
-1. **Purpose.** Name it after what people do, not after what it permits. You can start from another role.
+1. **Name.** Name it after what people do, not after what it permits. You can start from another role.
 2. **Scope.** What it is about. The next step shows only the permissions of that.
 3. **Permissions.** In groups, with a search, each in words, with what else it needs. **Sensitive** ones can widen somebody's access, expose data or lock people out. *Everything in …* also takes in what
    is added later. A role can contain other roles, and changes with them.
-4. **Asking for it.** Whether people can ask for the role themselves, how many must agree, for how long at most, and whether it can be taken at once in an emergency, which is looked at afterwards.
+4. **Requests.** Whether people can ask for the role themselves, how many must agree, for how long at most, and whether it can be taken at once in an emergency, which is looked at afterwards.
 5. **Review.** What it permits in the end, with everything from contained roles, and a warning if that is much. When you change a role, it says what is new, what goes, and how many hold it: they are
    all affected at once.
 
 You cannot put more into a role than you hold yourself.
 
-## Give it
+## Assign it
 
-*Assignments*, *Give a role*: to whom (people or groups), which role, where, and until when. Give roles to groups and put people into groups; then somebody new needs one step. For a day's work, give it an end. In a script:
+*Roles*, *Assignments*, *Assign role*: to whom (people or groups), which role, where, and until when. Give roles to groups and put people into groups; then somebody new needs one step. For a day's work, give it an end. In a script:
 
 ```sh
 wardreeve role assign support ada --on application:docs --for 8h
@@ -52,11 +52,11 @@ wardreeve role assign support ada --on application:docs --for 8h
 
 A place counts for everything inside: a role for an application counts for all its objects, one for a folder for the documents in it, if the model says that they inherit.
 
-The page of a role shows who has it, where it can be given, what contains it, and its history. *What if not?* beside an assignment shows who would lose what, before you take it away.
+The page of a role shows who has it, where it can be given, what contains it, and its history. The menu beside an assignment shows who would lose what, before you remove it.
 
 ## Keep it small
 
-- *Analysis* finds access that nobody uses, roles that give the same twice, and ways in which somebody could give themselves more.
+- *Governance*, *Insights* finds access that nobody uses, roles that give the same twice, and ways in which somebody could give themselves more.
 - *Separation of duties* says which roles nobody may hold together, through groups too.
 - *Reviews* ask the people responsible, at regular times, whether each one is still needed.
 - *Explorer*, *What somebody has*, lists everything of one person: direct, through groups, and what ends by itself.

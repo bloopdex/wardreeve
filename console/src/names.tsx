@@ -11,9 +11,9 @@ const sees: Record<string, string> = { user: 'tenant:users.read', group: 'tenant
 /** Something by its name, as a link to its page if it has one. */
 export function Named({ of: r, plain: bare }: { of: Ref | Node; /** Without a link. */ plain?: boolean }) {
   const name = useName(r.type === 'tenant' ? null : r), relation = 'relation' in r && r.relation, page = pages[r.type];
-  const text = name ?? nameless(r, name === null && can(sees[r.type] ?? 'tenant:read'));
+  const text = r.type === 'role' && (!name || name === r.id) && !isID(r.id) ? plain(r.id) : name ?? nameless(r, name === null && can(sees[r.type] ?? 'tenant:read'));
   const to = bare || hosted || r.id === '*' || r.type === 'tenant' ? undefined : page ? name && at(page, r.id) : r.type.includes('.') && canAll('tenant:access.read') ? at('explorer', 'graph', r.type, r.id) : undefined;
-  const shown = <>{to ? <a href={to}>{text}</a> : name || r.id === '*' ? text : <span className="nameless">{text}</span>}<ID of={r.id} /></>;
+  const shown = <>{to ? <a href={to}>{text}</a> : name || r.id === '*' || r.type === 'tenant' ? text : <span className="nameless">{text}</span>}<ID of={r.id} /></>;
   return relation ? <>{relation === 'member' ? 'members of ' : relation === 'manager' ? 'managers of ' : plain(relation).toLowerCase() + ' of '}{shown}</> : shown;
 }
 /** The same with what kind of thing it is before its name: “Document Budget 2027”. */
@@ -21,6 +21,8 @@ export function Thing({ of: r, plain: bare }: { of: Ref; plain?: boolean }) {
   const name = useName(r.type === 'tenant' ? null : r); // without one, what stands instead says the kind already
   return <>{name && <span className="kind">{plain(kindWord(r.type))} </span>}<Named of={r} plain={bare} /></>;
 }
+/** What something applies to, standing alone in a list. */
+export const Scope = ({ of }: { of: Ref }) => of.type === 'tenant' ? <>Whole organization</> : <Thing of={of} />;
 /** An ID, for developers who asked for them. */
 export function ID({ of }: { of?: string | null }) { return technical.use() && of && of !== '*' ? <> <code className="id">{of}</code></> : null; }
 
@@ -44,8 +46,11 @@ export function RoleName({ of, link }: { of: string; link?: boolean }) {
 /** Values of any shape, readable: names for IDs, words for keys. */
 export function Values({ of }: { of: Record<string, unknown> }) {
   const list = Object.entries(of).filter(([, v]) => v !== '' && v !== null && v !== undefined && !(Array.isArray(v) && !v.length));
-  return <dl className="values">{list.map(([k, v]) => <div key={k}><dt>{plain(k)}</dt><dd><Value of={v} name={k} /></dd></div>)}</dl>;
+  return <dl className="values">{list.map(([k, v]) => <div key={k}><dt>{labels[k] ?? plain(k)}</dt><dd><Value of={v} name={k} /></dd></div>)}</dl>;
 }
+/** What the log calls by the short words of the standards. */
+const labels: Record<string, string> = { aal: 'Assurance level', amr: 'Signed in with', alg: 'Algorithm', slug: 'Short name', idp: 'Identity provider', acr: 'Assurance level' };
+export const ways: Record<string, string> = { hwk: 'Passkey', swk: 'Passkey', pwd: 'Password', otp: 'Code from an app', fed: 'Identity provider', mfa: 'Two factors', rc: 'Recovery code', email: 'Code by email', sms: 'Code by text message', link: 'Link by email' };
 const kindsOfKeys: Record<string, string> = { to: 'user', user: 'user', client: 'client', role: 'role', group: 'group', session: 'session', connection: 'connection' };
 function Value({ of: v, name }: { of: unknown; name: string }): ReactNode {
   if (typeof v === 'boolean') return v ? 'yes' : 'no';
@@ -53,6 +58,8 @@ function Value({ of: v, name }: { of: unknown; name: string }): ReactNode {
   if (v && typeof v === 'object') return <Values of={v as Record<string, unknown>} />;
   const s = String(v);
   if (/^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/.test(s)) return <time dateTime={s}>{new Date(s).toLocaleString()}</time>;
+  if (name === 'amr' && ways[s]) return <>{ways[s]}</>;
+  if (name === 'signals' || name === 'fields') return <>{plain(s)}</>;
   if (name === 'role') return <RoleName of={s} />;
   if (isID(s) || kindsOfKeys[name] === 'client') { const type = kindsOfKeys[name]; return type ? <Named of={{ type, id: s }} /> : <><span className="nameless">not shown</span><ID of={s} /></>; }
   return <Readable text={s} />;

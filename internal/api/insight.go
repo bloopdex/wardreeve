@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -24,9 +25,9 @@ import (
 type Overview struct {
 	People       *PeopleCount      `json:"people,omitempty"`
 	Applications ApplicationsCount `json:"applications"`
-	SignIns      []SignInDay       `json:"sign_ins,omitempty"`  // the last 14 days, in UTC, without gaps
-	Methods      []Count           `json:"methods,omitempty"`   // how the sessions of the last 30 days began
-	Decisions    []DecisionDay     `json:"decisions,omitempty"` // the last 14 days, from the decision log
+	SignIns      []SignInDay       `json:"sign_ins,omitempty"`  // the last 14 days unless days says otherwise, in UTC, without gaps
+	Methods      []Count           `json:"methods,omitempty"`   // how the sessions of the last 30 days, or of days, began
+	Decisions    []DecisionDay     `json:"decisions,omitempty"` // as many days as sign_ins, from the decision log
 	LogsPermits  bool              `json:"logs_permits"`        // otherwise Decisions holds refusals only
 	Attention    []Notice          `json:"attention"`
 }
@@ -45,6 +46,7 @@ type ApplicationsCount struct {
 	Applications int `json:"applications"`
 	Clients      int `json:"clients"`
 	WithPolicy   int `json:"with_policy"`
+	Builtin      int `json:"builtin"` // the application and client for the command line, which every tenant begins with
 }
 
 type SignInDay struct {
@@ -198,8 +200,13 @@ type TokenReport struct {
 // has is can for parts of an answer: a permission that is missing hides the part.
 func (c *Call) has(permission string) (bool, error) { return c.can(permission, c.tenant()) }
 
-func (c *Call) overview() (out Overview, err error) {
-	t := c.Tx.Tenant
+// overview counts over days, up to today. 0 keeps to what each number covers when nobody says: 14 days, and 30 for methods.
+func (c *Call) overview(days int) (out Overview, err error) {
+	if days < 0 || days > 90 {
+		return out, bad("days has to be between 1 and 90")
+	}
+	t, sessions := c.Tx.Tenant, cmp.Or(days, 30)
+	days = cmp.Or(days, 14)
 	out.Attention = []Notice{}
 	out.LogsPermits = c.Site.Tenant.Settings.Decisions.LogPermits
 	rights := map[string]bool{}
@@ -210,7 +217,8 @@ func (c *Call) overview() (out Overview, err error) {
 	}
 	if out.Applications, err = db.One[ApplicationsCount](c, c.Tx, `SELECT (SELECT count(*) FROM applications WHERE tenant_id = $1)::int AS applications,
 		(SELECT count(*) FROM clients WHERE tenant_id = $1 AND enabled)::int AS clients,
-		(SELECT count(*) FROM applications WHERE tenant_id = $1 AND active_version IS NOT NULL)::int AS with_policy`, t); err != nil {
+		(SELECT count(*) FROM applications WHERE tenant_id = $1 AND active_version IS NOT NULL)::int AS with_policy,
+		(SELECT count(*) FROM clients WHERE tenant_id = $1 AND id = $2)::int AS builtin`, t, ops.CLIClient); err != nil {
 		return out, err
 	}
 	notices := []string{}
@@ -233,12 +241,12 @@ func (c *Call) overview() (out Overview, err error) {
 	}
 	if rights["tenant:audit.read"] {
 		if out.SignIns, err = db.All[SignInDay](c, c.Tx, `SELECT d AS day, count(e.id) FILTER (WHERE type = 'login.succeeded')::int AS succeeded, count(e.id) FILTER (WHERE type = 'login.failed')::int AS failed
-			FROM generate_series(date_trunc('day', now(), 'UTC') - interval '13 days', now(), interval '1 day') d
-			LEFT JOIN audit_events e ON e.tenant_id = $1 AND e.type IN ('login.succeeded', 'login.failed') AND e.at >= d AND e.at < d + interval '1 day' GROUP BY d ORDER BY d`, t); err != nil {
+			FROM generate_series(date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1), now(), interval '1 day') d
+			LEFT JOIN audit_events e ON e.tenant_id = $1 AND e.type IN ('login.succeeded', 'login.failed') AND e.at >= d AND e.at < d + interval '1 day' GROUP BY d ORDER BY d`, t, days); err != nil {
 			return out, err
 		}
 		if out.Methods, err = db.All[Count](c, c.Tx, `SELECT m AS name, sum(n)::int AS count FROM (SELECT amr, count(*) AS n FROM sessions
-			WHERE tenant_id = $1 AND created_at > now() - interval '30 days' GROUP BY amr) x, unnest(amr) m GROUP BY m ORDER BY sum(n) DESC, m`, t); err != nil {
+			WHERE tenant_id = $1 AND created_at > now() - make_interval(days => $2) GROUP BY amr) x, unnest(amr) m GROUP BY m ORDER BY sum(n) DESC, m`, t, sessions); err != nil {
 			return out, err
 		}
 		notices = append(notices, `SELECT 'audit_unsealed', count(*)::int FROM audit_events WHERE tenant_id = $1 AND seal IS NULL AND at < now() - interval '15 minutes'`,
@@ -247,8 +255,8 @@ func (c *Call) overview() (out Overview, err error) {
 	if rights["tenant:access.read"] {
 		if out.Decisions, err = db.All[DecisionDay](c, c.Tx, `SELECT d AS day, count(l.id) FILTER (WHERE result = 'allow')::int AS allow, count(l.id) FILTER (WHERE result = 'deny')::int AS deny,
 			count(l.id) FILTER (WHERE result = 'indeterminate')::int AS indeterminate
-			FROM generate_series(date_trunc('day', now(), 'UTC') - interval '13 days', now(), interval '1 day') d
-			LEFT JOIN decision_log l ON l.tenant_id = $1 AND strpos(split_part(l.object, ':', 1), '.') > 0 AND l.at >= d AND l.at < d + interval '1 day' GROUP BY d ORDER BY d`, t); err != nil {
+			FROM generate_series(date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1), now(), interval '1 day') d
+			LEFT JOIN decision_log l ON l.tenant_id = $1 AND strpos(split_part(l.object, ':', 1), '.') > 0 AND l.at >= d AND l.at < d + interval '1 day' GROUP BY d ORDER BY d`, t, days); err != nil {
 			return out, err
 		}
 		notices = append(notices, `SELECT 'requests_pending', count(*)::int FROM access_requests WHERE tenant_id = $1 AND state = 'pending' AND expires_at > now()`,
@@ -356,8 +364,10 @@ func (c *Call) mayKnow(ts []authz.Tuple) error {
 
 func (s *Server) insight() []Route {
 	return []Route{
-		route("GET", "/api/v1/overview", "tenant:read", "What an administrator should know at a glance. Parts that need another permission are absent", func(c *Call, _ none) (Overview, error) {
-			return c.overview()
+		route("GET", "/api/v1/overview", "tenant:read", "What an administrator should know at a glance. Parts that need another permission are absent", func(c *Call, in struct {
+			Days int `query:"days"` // how far sign-ins, methods and decisions go back
+		}) (Overview, error) {
+			return c.overview(in.Days)
 		}),
 		route("GET", "/api/v1/status", "tenant:read", "Background work, deliveries, audit seals and agents; for the platform's administrators the server too", func(c *Call, _ none) (Status, error) {
 			return c.status()

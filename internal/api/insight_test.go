@@ -158,6 +158,14 @@ func TestOverviewAndStatus(t *testing.T) {
 	if len(a.body["sign_ins"].([]any)) != 14 || last("sign_ins")["failed"] != 1.0 || last("decisions")["deny"] != 1.0 || a.body["applications"].(m)["with_policy"] != 1.0 {
 		t.Error("numbers:", a.raw)
 	}
+	for _, days := range []int{1, 30, 90} {
+		if a := f.ok(sp, o, "GET", fmt.Sprintf("/api/v1/overview?days=%d", days), nil); len(a.body["sign_ins"].([]any)) != days || len(a.body["decisions"].([]any)) != days || last("sign_ins")["failed"] != 1.0 {
+			t.Error("numbers of", days, "days:", a.raw)
+		}
+	}
+	for _, days := range []string{"-1", "91", "x"} {
+		f.no(sp, o, "GET", "/api/v1/overview?days="+days, nil, 400, "invalid")
+	}
 	if !strings.Contains(a.raw, "single_owner") {
 		t.Error("one owner is one too few:", a.raw)
 	}

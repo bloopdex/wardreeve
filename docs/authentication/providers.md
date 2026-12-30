@@ -1,6 +1,6 @@
 # Identity providers
 
-Let people sign in with an account that they have elsewhere. Console: *Identity providers*, *Add a provider*. You choose the provider, and the next steps ask only
+Let people sign in with an account that they have elsewhere. Console: *Identity providers*, *Connect provider*. You choose the provider, and the next steps ask only
 for what that one needs, tell what to do in its own console, and show the **redirect address** to copy there.
 
 ## Which ones, and how far they were tried
@@ -21,7 +21,7 @@ The console says the same beside each. Take it seriously: whoever depends on a p
 ## Steps
 
 1. **Prepare.** Give the button a name. The short name becomes part of the redirect address and cannot be changed later. Register that address at the provider, exactly as it stands.
-2. **Connection.** Client ID and secret, and what else this provider needs, such as the directory ID of Entra. For LDAP: server, search account, where people are.
+2. **Credentials.** Client ID and secret, and what else this provider needs, such as the directory ID of Entra. For LDAP: server, search account, where people are.
 3. **People.**
 
    | Question | Think about |
@@ -30,14 +30,14 @@ The console says the same beside each. Take it seriously: whoever depends on a p
    | Which mail domains does it speak for? | For these it may join somebody to an existing account with the same confirmed address. Only owners decide this: whoever controls the provider controls those accounts. Without a domain it joins nobody |
    | Is its second factor enough? | Wardreeve asks for its own, believes what the provider says about the sign-in, or you know that it always asks |
 
-4. **Check and save.** *Check the connection* asks the provider with your settings, before anything is saved: whether it can be found, its keys, what it supports, and, as far as this can
-   be told without a person, whether it takes the ID and secret. Then switch it on, or save it switched off.
+4. **Check and save.** *Test connection* asks the provider with your settings, before anything is saved: whether it can be found, its keys, what it supports, and, as far as this can
+   be told without a person, whether it takes the ID and secret. Then connect it, or save it disabled.
 
 Then sign in with your own account in a private window. No check replaces that.
 
 ## The secret
 
-It is encrypted when you save it, and never shown again, not to you and not over the API: only whether there is one. *New secret* replaces it. Change the address of the
+It is encrypted when you save it, and never shown again, not to you and not over the API: only whether there is one. *New client secret* replaces it. Change the address of the
 provider, and the secret has to be given again, so that nobody can point the connection at a server of their own and collect it. Every change is in the audit log, without the secret, and on the
 page of the provider under *History*.
 
@@ -71,4 +71,4 @@ The provider's buttons are yours to draw; `providers` in the first [stage](own-p
 | "There is already an account with this email address" | The provider does not speak for their domain, so it is not joined to the account. They sign in as usual and connect the provider on their account page |
 | "There is no account for you here" | *Only people who have an account* is on, and nobody with this identity is known |
 | It worked, and stopped | The secret has ended (Entra, Apple), or somebody withdrew it. *Check* on the provider's page tells most of it |
-| Active Directory finds nobody | *Look somebody up* tries it without a password. Look at the filter and at where people are |
+| Active Directory finds nobody | *Look up a person* tries it without a password. Look at the filter and at where people are |

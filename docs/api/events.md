@@ -7,10 +7,10 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 
 | Event | What | When |
 |---|---|---|
-| `login.succeeded` | Somebody signed in | A person finished signing in and got a session. |
+| `login.succeeded` | A person signed in | A person finished signing in and got a session. |
 | `login.failed` | A sign-in failed **!** | A wrong password, code or passkey, a blocked account, or too many attempts. |
-| `login.renewed` | Somebody confirmed that it is them | A person who was signed in proved it again, such as before a sensitive change. |
-| `login.recovery_requested` | A recovery link was asked for **!** | Somebody asked for a link to regain an account that exists. |
+| `login.renewed` | A person confirmed their identity | A person who was signed in proved it again, such as before a sensitive change. |
+| `login.recovery_requested` | A recovery link was requested **!** | Somebody asked for a link to regain an account that exists. |
 | `session.ended` | A session ended | Signed out, ended by somebody, or over by its time. |
 
 ## Sign-in methods
@@ -24,25 +24,25 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `credential.passkey_clone_warning` | A passkey may have been copied **!** | A passkey's counter went backwards. The sign-in was refused. |
 | `credential.totp_added` | An authenticator app was added **!** | A person confirmed an authenticator app. |
 | `credential.totp_removed` | An authenticator app was removed **!** | A person removed an authenticator app. |
-| `credential.recovery_codes_made` | New recovery codes were made **!** | The earlier codes stopped working. |
+| `credential.recovery_codes_made` | Recovery codes were created **!** | The earlier codes stopped working. |
 | `credential.factors_reset` | Passkeys and second factors were reset **!** | An administrator removed all of a person's passkeys, apps and codes. |
 
 ## People
 
 | Event | What | When |
 |---|---|---|
-| `user.created` | An account was made | By an administrator, by registration, by your directory, or at a first sign-in through a provider. |
+| `user.created` | An account was created | By an administrator, by registration, by your directory, or at a first sign-in through a provider. |
 | `user.updated` | An account was changed | Its profile, attributes or status. The names of the changed fields are given, not their values. |
 | `user.deleted` | An account was deleted **!** | Its access and personal data were erased. |
-| `user.email_verified` | An address was confirmed | Somebody opened the link that was sent to it. |
-| `user.invite_link` | An invitation was made | A link with which a new person chooses how to sign in. |
-| `user.recover_link` | A recovery link was made **!** | An administrator made a link to regain an account. |
+| `user.email_verified` | An email address was verified | Somebody opened the link that was sent to it. |
+| `user.invite_link` | An invitation was created | A link with which a new person chooses how to sign in. |
+| `user.recover_link` | A recovery link was created **!** | An administrator made a link to regain an account. |
 
 ## Groups
 
 | Event | What | When |
 |---|---|---|
-| `group.created` | A group was made | By an administrator or your directory. |
+| `group.created` | A group was created | By an administrator or your directory. |
 | `group.updated` | A group was changed | Its name, kind, description or attributes. |
 | `group.deleted` | A group was deleted | Its members lost what they had through it. |
 
@@ -50,14 +50,14 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 
 | Event | What | When |
 |---|---|---|
-| `role.saved` | A role was defined or changed **!** | Everybody who holds it has the new permissions at once. |
+| `role.saved` | A role was created or changed **!** | Everybody who holds it has the new permissions at once. |
 | `role.deleted` | A role was deleted | Only a role that nobody holds can be. |
-| `role.assigned` | A role was given **!** | To a person or to the members of a group. |
-| `role.unassigned` | A role was taken away **!** | From a person or from the members of a group. |
+| `role.assigned` | A role was assigned **!** | To a person or to the members of a group. |
+| `role.unassigned` | A role was removed from someone **!** | From a person or from the members of a group. |
 | `relationships.changed` | Relationships changed | Memberships, owners, shares, parents or blocks were written or removed. |
 | `delegation.created` | Somebody lets another act for them **!** | A person gave a part of their access to somebody else or to a program. |
 | `delegation.revoked` | A delegation ended | By whoever gave it, or by an administrator. |
-| `sod_rule.created` | A separation-of-duties rule was made | It limits which roles one person may hold together. |
+| `sod_rule.created` | A separation-of-duties rule was created | It limits which roles one person may hold together. |
 | `sod_rule.deleted` | A separation-of-duties rule was removed **!** | The roles may be held together again. |
 | `decision.allowed` | A decision was allowed that a policy wants recorded | Only for policies with the obligation to record it. |
 
@@ -65,11 +65,11 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 
 | Event | What | When |
 |---|---|---|
-| `access.requested` | Somebody asked for access | A request, or emergency access that was taken at once. |
+| `access.requested` | Access was requested | A request, or emergency access that was taken at once. |
 | `access.decided` | A request was decided | Somebody approved or refused it. More approvals may be needed. |
 | `access.granted` | Requested access began **!** | All approvals were there, or it was an emergency. |
 | `access.ended` | Requested access ended early | It was withdrawn or ended before its time. |
-| `access.reviewed` | Emergency access was looked at | Somebody closed the look back at it. |
+| `access.reviewed` | Emergency access was reviewed | Somebody closed the look back at it. |
 | `review.started` | An access review began | It lists existing access for somebody to confirm. |
 | `review.closed` | An access review ended | What was withdrawn in it is removed. |
 
@@ -77,10 +77,10 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 
 | Event | What | When |
 |---|---|---|
-| `application.created` | An application was registered |  |
+| `application.created` | An application was created |  |
 | `application.updated` | An application was changed | Its name, audience or settings. |
 | `application.deleted` | An application was deleted **!** | With its clients, policies and relationships. |
-| `policy.submitted` | A policy version waits for approval | A draft was handed in for review. |
+| `policy.submitted` | A policy version waits for approval | A draft was submitted for review. |
 | `policy.approved` | A policy version was approved | Somebody else than its authors approved it. |
 | `policy.discarded` | A policy version was discarded | A draft, or a version in review. |
 | `policy.published` | A policy version was published **!** | It decides from now on. |
@@ -91,17 +91,17 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 
 | Event | What | When |
 |---|---|---|
-| `client.created` | A client was registered **!** | A program that can ask for tokens. |
+| `client.created` | A client was created **!** | A program that can ask for tokens. |
 | `client.updated` | A client was changed **!** | Its name, addresses, grants or scopes, or whether it is enabled. |
 | `client.deleted` | A client was deleted | Its tokens stopped working. |
-| `client.secret_rotated` | A client got a new secret **!** | The earlier one works for the given minutes, or not at all. |
+| `client.secret_rotated` | A client secret was created **!** | The earlier one works for the given minutes, or not at all. |
 | `client.authentication_failed` | A client could not prove who it is **!** | A wrong secret, key or certificate. |
 | `client.authorized` | A client got access for a person | A person signed in to it, and it got its first tokens. |
 | `client.access_refused` | A person may not use an application **!** | It lets in only people who hold a role there. |
 | `consent.given` | Somebody agreed to an application | A person allowed a client what it asked for. |
 | `consent.withdrawn` | Somebody took back an agreement | The client's tokens for this person stopped working. |
 | `grant.revoked` | Tokens were revoked **!** | Because of a sign-out, a change, or because a token was used twice and may be stolen. |
-| `token.created` | An API token was made **!** | A person or an administrator made a long-lived token. |
+| `token.created` | An API token was created **!** | A person or an administrator made a long-lived token. |
 | `token.revoked` | An API token was revoked |  |
 | `token.exchanged` | A token was exchanged | A service got a token to act for a person at another one. |
 
@@ -112,29 +112,29 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `connection.created` | An identity provider was added **!** |  |
 | `connection.updated` | An identity provider was changed **!** | Its settings or secret. The secret itself is never told. |
 | `connection.deleted` | An identity provider was removed **!** | Accounts stay, but nobody signs in through it any more. |
-| `identity.linked` | An account elsewhere was connected **!** | To an account here, by the person or at a first sign-in. |
-| `identity.unlinked` | An account elsewhere was disconnected **!** |  |
+| `identity.linked` | An external account was linked **!** | To an account here, by the person or at a first sign-in. |
+| `identity.unlinked` | An external account was unlinked **!** |  |
 | `identity.failed` | A provider's answer was refused **!** | The provider could not be reached, or its answer was not valid. |
-| `identity.groups_refused` | Groups from a provider were not taken over **!** | Taking them over would have broken a rule. |
+| `identity.groups_refused` | Groups from a provider were rejected **!** | Taking them over would have broken a rule. |
 
 ## Organization and records
 
 | Event | What | When |
 |---|---|---|
-| `tenant.created` | The organization was made |  |
+| `tenant.created` | The organization was created |  |
 | `tenant.updated` | Settings were changed **!** | With the settings before and after. |
 | `tenant.active` | The organization was activated | By the operator of the platform. |
 | `tenant.suspended` | The organization was suspended **!** | By the operator of the platform. Nobody can sign in. |
 | `tenant.limits` | Limits were changed | How much the organization may use, by the operator of the platform. |
-| `tenant.exported` | Everything was exported **!** | A file with all data except secrets. |
+| `tenant.exported` | All data was exported **!** | A file with all data except secrets. |
 | `tenant.imported` | The organization was imported **!** | From such a file. |
 | `tenant.restored` | A backup was restored **!** | Changes since the backup are undone. |
-| `tenant.restore_checked` | A restored backup was gone through | Somebody confirmed that access is in order again. |
+| `tenant.restore_checked` | A restored backup was processed | Somebody confirmed that access is in order again. |
 | `domain.added` | A host name was added |  |
 | `domain.verified` | A host name was verified |  |
 | `domain.removed` | A host name was removed **!** | Passkeys that were made there stopped working. |
 | `key.rotated` | Signing keys were rotated | The next key signs; the earlier one still verifies. |
-| `key.revoked` | A signing key was withdrawn **!** | Tokens that were signed with it stopped working. |
+| `key.revoked` | A signing key was revoked **!** | Tokens that were signed with it stopped working. |
 | `audit.exported` | The audit log was exported **!** |  |
 | `webhook.created` | A webhook was added **!** |  |
 | `webhook.updated` | A webhook was changed **!** | Its address, events or state. |

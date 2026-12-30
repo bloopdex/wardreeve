@@ -96,7 +96,7 @@ wardreeve api PATCH tenant '{"settings": {"login": {"mfa": "all", "no_password":
 
 ## Sign in with another provider
 
-Console, *Identity providers*, *Add a provider*: Google, GitHub, Microsoft, Entra ID, Apple, GitLab, Okta and others, any OpenID Connect provider, SAML 2.0 through a bridge, LDAP and Active Directory. The console
+Console, *Identity providers*, *Connect provider*: Google, GitHub, Microsoft, Entra ID, Apple, GitLab, Okta and others, any OpenID Connect provider, SAML 2.0 through a bridge, LDAP and Active Directory. The console
 asks for what each needs, tells what to do there, and tries the connection before it is saved. [Setting up a provider](providers.md) has the steps, and says honestly which of them
 were tried with the real service.
 

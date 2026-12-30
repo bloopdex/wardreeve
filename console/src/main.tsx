@@ -3,73 +3,67 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './console.css';
 import { Analysis, Assignments, RequestsPage, Reviews } from './access';
-import { Applications } from './apps';
+import { Applications, newApplication } from './apps';
+import { Audit } from './audit';
 import { Developers } from './developers';
 import { Explorer } from './explorer';
-import { Icon, type IconName } from './icons';
-import { base, busy, called, can, get, go, me, plain, technical, tenant, whoami, type Paged } from './lib';
+import { Icon, Mark, type IconName } from './icons';
+import { at, base, called, can, canAll, get, plain, technical, tenant, whoami, type Paged } from './lib';
 import { Overview, Status } from './overview';
-import { AllSessions, Groups, Services, Users } from './people';
-import { Audit } from './audit';
+import { AllSessions, Groups, Services, Users, newGroup, newService, newUser } from './people';
+import { may, nav } from './places';
 import { Connections } from './providers';
 import { Roles } from './roles';
 import { Authentication, Keys, Organization, Tenants } from './settings';
-import { Webhooks } from './webhooks';
-import { Skip, Theme, useShell } from './shell';
+import { Frame, useShell } from './shell';
 import type { App, Group, RoleRow, User } from './types';
-import { Button, Dialogs, Failure, Guard, Head, Toasts } from './ui';
+import { Empty, Failure, Go, Head, docs } from './ui';
+import { Webhooks } from './webhooks';
 
-type Page = { key: IconName; name: string; view: (rest: string[]) => ReactNode; may: () => boolean };
-const page = (key: IconName, name: string, view: Page['view'], ...any: string[]): Page => ({ key, name, view, may: () => any.some(x => can(x)) });
-const menu: [string, Page[]][] = [
-  ['', [page('overview', 'Overview', () => <Overview />, 'tenant:read')]],
-  ['Identity', [page('users', 'Users', Users, 'tenant:users.read'), page('groups', 'Groups', Groups, 'tenant:groups.read'), page('services', 'Service accounts', Services, 'tenant:users.read'), page('sessions', 'Sessions', () => <AllSessions />, 'tenant:users.read')]],
-  ['Applications', [page('apps', 'Applications', Applications, 'application:read'), { key: 'developers', name: 'Developers', view: Developers, may: () => can('application:read') || can('tenant:read') }]],
-  ['Authorization', [page('explorer', 'Explorer', Explorer, 'application:decisions.explain'), page('roles', 'Roles', Roles, 'tenant:read'), page('assignments', 'Assignments', Assignments, 'tenant:access.read'),
-    page('requests', 'Requests', RequestsPage, 'tenant:requests.approve', 'application:requests.approve', 'group:requests.approve', 'tenant:access.read'), page('reviews', 'Reviews', Reviews, 'tenant:access.read', 'tenant:reviews.write'), page('analysis', 'Analysis', () => <Analysis />, 'tenant:access.read')]],
-  ['Authentication', [page('authentication', 'Signing in', () => <Authentication />, 'tenant:read'), page('connections', 'Identity providers', Connections, 'tenant:connections.read'), page('keys', 'Signing keys', () => <Keys />, 'tenant:keys.read')]],
-  ['Organization', [page('organization', 'Organization', () => <Organization />, 'tenant:read'), page('audit', 'Audit log', Audit, 'tenant:audit.read'), page('webhooks', 'Webhooks', Webhooks, 'tenant:webhooks.write'), page('status', 'Status', () => <Status />, 'tenant:read'),
-    { key: 'tenants', name: 'Tenants', view: () => <Tenants />, may: () => me().tenant.slug === 'system' && can('tenant:read') }]],
-];
-
+const views: Record<string, (rest: string[]) => ReactNode> = {
+  overview: rest => <Overview days={rest[0]} />, apps: Applications, users: Users, groups: Groups, services: Services, sessions: () => <AllSessions />, explorer: Explorer, roles: Roles, assignments: Assignments, requests: RequestsPage, reviews: Reviews, analysis: () => <Analysis />,
+  authentication: () => <Authentication />, keys: () => <Keys />, connections: Connections, developers: Developers, webhooks: Webhooks, audit: Audit, status: () => <Status />, organization: () => <Organization />, tenants: () => <Tenants />,
+};
 /** The account page, which is not a part of the console. */
 const mine = base + '/account/';
-const Missing = () => <><Head title="Not found" /><p>There is no such page, or you may not see it.</p></>;
+const Missing = () => <><Head title="Page not found" /><Empty icon="search" title="There is nothing at this address" action={<Go to={['']}>Go to the start</Go>}>The page may have been removed, or your role does not include it.</Empty></>;
 
 function Shell() {
-  const [open, unfold] = useState(false), [finding, find] = useState(false), { place, address, error, main } = useShell(() => unfold(false)), who = whoami.use(), waiting = busy.use(), dev = technical.use();
+  const [finding, find] = useState(false), shell = useShell(), who = whoami.use(), dev = technical.use();
   useEffect(() => {
     const key = (ev: KeyboardEvent) => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'k') { ev.preventDefault(); find(true); } };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, []);
-
-  if (!who) return <main id="main" aria-busy={!error || undefined}>{error && <><h1>{tenant}</h1><Failure error={error} /></>}</main>;
-  const seen = menu.map(([title, pages]) => [title, pages.filter(x => x.may())] as const).filter(([, pages]) => pages.length), pages = seen.flatMap(x => x[1]);
-  const [name = '', ...rest] = place, now = name ? pages.find(x => x.key === name) : pages[0];
-  if (!pages.length || name === 'account') { location.replace(mine + '#' + (name === 'account' ? rest : place).join('/')); return null; } // nothing to manage here
-  return <>
-    <Skip to={main} />
-    <header id="top">
-      <button id="menu" className="quiet" aria-expanded={open} aria-controls="nav" onClick={() => unfold(!open)}><Icon name="menu" />Menu</button>
-      <a className="mark" href="#"><Logo /><span><strong>{tenant}</strong><small>Wardreeve</small></span></a>
-      <button className="find" onClick={() => find(true)}><Icon name="search" /><span>Search or go to</span><kbd>Ctrl K</kbd></button>
-      <span id="who">{dev && <Button tone="quiet" title="Identifiers are shown. Switch this off." onClick={() => technical.set(false)}>Technical view ×</Button>}<Theme /><a href={mine} title="Your account">{who.user.name || who.user.username}</a><Button tone="quiet" onClick={() => { location.href = base + '/oauth/logout'; }}>Sign out</Button></span>
-    </header>
-    <nav id="nav" aria-label="Sections" className={open ? 'open' : undefined}>{seen.map(([title, pages]) => <div key={title}>{title && <h2>{title}</h2>}<ul>{pages.map(x => <li key={x.key}><a href={'#' + x.key} aria-current={x === now ? 'page' : undefined}><Icon name={x.key} />{x.name}</a></li>)}</ul></div>)}</nav>
-    <main id="main" ref={main} tabIndex={-1} aria-busy={waiting > 0 || undefined}><Guard key={address}><View of={now?.view ?? Missing} rest={rest} /></Guard></main>
-    <Toasts /><Dialogs />{finding && <Finder pages={pages} close={() => find(false)} />}
-  </>;
+  if (!who) return <main id="main" aria-busy={!shell.error || undefined}>{shell.error && <><h1>{tenant}</h1><Failure error={shell.error} /></>}</main>;
+  const { place } = shell, seen = nav.map(([title, list]) => [title, list.map(x => ({ ...x, keys: x.keys.filter(may) })).filter(x => x.keys.length)] as const).filter(([, list]) => list.length);
+  if (!seen.length || place[0] === 'account') { location.replace(mine + '#' + (place[0] === 'account' ? place.slice(1) : place).join('/')); return null; } // nothing to manage here
+  const [name = '', ...rest] = place, key = name || seen[0]![1][0]!.keys[0]!, View = may(key) ? views[key]! : Missing;
+  return <><Frame shell={shell} home="Sections" note="Wardreeve" logo={<Mark size={26} />} find={() => find(true)}
+    nav={seen.map(([title, list]) => [title, list.map(x => ({ icon: x.icon, name: x.name, to: at(x.keys[0]!), now: x.keys.includes(key) }))])}
+    extra={dev && <button type="button" className="pill" data-tip="Identifiers and raw data are shown. Switch this off." onClick={() => technical.set(false)}><Icon name="terminal" /><span>Technical view</span><Icon name="no" /></button>}
+    items={[{ name: 'Your account', icon: 'account', to: mine }, { name: (dev ? 'Hide' : 'Show') + ' technical details', icon: 'terminal', run: () => technical.set(!dev) }, { name: 'Documentation', icon: 'book', run: () => { open(docs, '_blank', 'noreferrer'); } }]}>
+    <Page of={View} rest={rest} /></Frame>{finding && <Finder close={() => find(false)} />}</>;
 }
-const View = ({ of, rest }: { of: (rest: string[]) => ReactNode; rest: string[] }) => <>{of(rest)}</>;
-
-const Logo = () => <svg className="logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><path d="M7 2h18a3 3 0 0 1 3 3v12.500C28 24 22.500 28 16 30 9.500 28 4 24 4 17.500V5a3 3 0 0 1 3-3z" /><path className="wards" d="M9 9h3.200v6.200h2.200V11h3.200v4.200h2.200V9H23v12.200h-5.400v-3h-3.200v3H9z" /></svg>;
+const Page = ({ of, rest }: { of: (rest: string[]) => ReactNode; rest: string[] }) => <>{of(rest)}</>;
 
 // ------------------------------------------------------------------ search and go
 
-type Hit = { key: string; name: string; note: string; icon: IconName; to: string[] };
-function Finder({ pages, close }: { pages: Page[]; close: () => void }) {
-  const box = useRef<HTMLDialogElement>(null), [q, ask] = useState(''), [things, meet] = useState<Hit[]>([]), [pick, choose] = useState(0);
+type Hit = { key: string; name: string; note?: string; icon: IconName; to?: string[]; run?: () => unknown; /** other words that find it */ also?: string };
+/** Everything one can go to or begin, for the person who is here. */
+function commands(): [string, Hit[]][] {
+  const page = (name: string, icon: IconName, to: string[], also = ''): Hit | false => may(to[0]!) && { key: 'page ' + name, name, icon, to, also }, write = canAll('tenant:users.write');
+  const pages = [...nav.flatMap(([, l]) => l.flatMap(x => x.keys.slice(0, 1).map(k => page(x.name, x.icon, [k])))),
+    page('Role assignments', 'roles', ['assignments'], 'who has which role'), page('Access requests', 'governance', ['requests'], 'approve'), page('Access reviews', 'governance', ['reviews'], 'recertification'), page('Access insights', 'governance', ['analysis'], 'analysis unused'), page('Signing keys', 'keys', ['keys'], 'jwks rotate'),
+    page('Who has access?', 'explorer', ['explorer', 'who']), page('Relationship graph', 'explorer', ['explorer', 'graph']), page('Simulate a change', 'explorer', ['explorer', 'whatif'], 'what if'), page('Quickstart', 'developers', ['developers'], 'sdk connect'), page('API reference', 'developers', ['developers', 'api'], 'openapi endpoints errors')].filter(x => !!x);
+  const actions = [canAll('application:write') && { name: 'Create an application', icon: 'apps', run: newApplication }, write && { name: 'Add a user', icon: 'users', also: 'invite person', run: newUser }, canAll('tenant:groups.write') && { name: 'Create a group', icon: 'groups', run: newGroup }, write && { name: 'Create a service account', icon: 'services', also: 'machine token', run: newService },
+    canAll('tenant:roles.write') && { name: 'Create a role', icon: 'roles', to: ['roles', 'new'] }, canAll('tenant:connections.write') && { name: 'Connect an identity provider', icon: 'connections', also: 'sso google microsoft saml', to: ['connections', 'new'] }, canAll('tenant:webhooks.write') && { name: 'Add a webhook', icon: 'webhooks', also: 'endpoint', to: ['webhooks', 'new'] },
+    may('explorer') && { name: 'Check someone’s access', icon: 'explorer', also: 'explain decision why', to: ['explorer'] }, { name: technical.now ? 'Hide technical details' : 'Show technical details', icon: 'terminal', also: 'ids debug developer', run: () => technical.set(!technical.now) }].filter(x => !!x).map(x => ({ ...x, key: 'do ' + x.name })) as Hit[];
+  return [['Actions', actions], ['Pages', pages]];
+}
+
+function Finder({ close }: { close: () => void }) {
+  const box = useRef<HTMLDialogElement>(null), list = useRef<HTMLUListElement>(null), [q, ask] = useState(''), [things, meet] = useState<Hit[]>([]), [pick, choose] = useState(0), [all] = useState(commands);
   useEffect(() => { box.current!.showModal(); }, []);
   useEffect(() => {
     const search = q.trim(), fits = (s: string) => s.toLowerCase().includes(search.toLowerCase());
@@ -77,23 +71,26 @@ function Finder({ pages, close }: { pages: Page[]; close: () => void }) {
     let wanted = true;
     const look = <T,>(may: string, path: string, query: Record<string, string | number>, hit: (x: T) => Hit | false) => can(may) ? get<Paged<T>>(path, query).then(r => r.items.map(hit).filter(x => !!x).slice(0, 6), () => []) : [];
     const timer = setTimeout(async () => {
-      const all = await Promise.all([look<User>('tenant:users.read', 'users', { search, limit: 6 }, u => ({ key: u.id, name: called(u), note: u.name || (u.kind === 'service' ? 'Service account' : 'Person'), icon: 'users', to: ['users', u.id] })),
+      const found = await Promise.all([look<User>('tenant:users.read', 'users', { search, limit: 6 }, u => ({ key: u.id, name: called(u), note: u.name || (u.kind === 'service' ? 'Service account' : 'User'), icon: u.kind === 'service' ? 'services' : 'users', to: ['users', u.id] })),
         look<Group>('tenant:groups.read', 'groups', { search, limit: 6 }, g => ({ key: g.id, name: g.name, note: 'Group', icon: 'groups', to: ['groups', g.id] })),
         look<App>('application:read', 'applications', {}, a => fits(a.name + ' ' + a.slug) && { key: a.id, name: a.name, note: 'Application', icon: 'apps', to: ['apps', a.slug] }),
         look<RoleRow>('tenant:read', 'roles', {}, r => { const name = r.settings.title || plain(r.name); return fits(name + ' ' + r.name) && { key: 'role ' + r.name, name, note: 'Role', icon: 'roles', to: ['roles', r.name] }; })]);
-      if (wanted) meet(all.flat());
+      if (wanted) meet(found.flat());
     }, 150);
     return () => { wanted = false; clearTimeout(timer); };
   }, [q]);
-  const words = q.toLowerCase().trim(), all: Hit[] = [...pages.map(x => ({ key: x.key, name: x.name, note: 'Page', icon: x.key, to: [x.key] }))];
-  const hits = [...all.filter(x => x.name.toLowerCase().includes(words)), ...things], now = Math.min(pick, hits.length - 1);
-  const take = (h?: Hit) => { if (h) { box.current!.close(); go(...h.to); } };
+  // What was found by name comes first. Without a word the pages do, which are what one goes to most.
+  const words = q.toLowerCase().trim().split(/\s+/), fit = (x: Hit) => words.every(w => (x.name + ' ' + (x.also ?? '')).toLowerCase().includes(w));
+  const groups = ([['Results', things], ...(q.trim() ? all : [...all].reverse()).map(([t, l]) => [t, l.filter(fit)])] as [string, Hit[]][]).filter(([, l]) => l.length), hits = groups.flatMap(([, l]) => l), now = Math.min(pick, hits.length - 1);
+  useEffect(() => { list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }); }, [now]);
+  const take = (h?: Hit) => { if (!h) return; box.current!.close(); if (h.to) location.hash = at(...h.to); else h.run!(); };
   return <dialog ref={box} className="finder" aria-label="Search or go to" onClose={close} onClick={ev => { if (ev.target === box.current) box.current.close(); }}>
-    <input type="text" role="combobox" aria-label="A page, a person or a thing" aria-expanded="true" aria-controls="hits" aria-activedescendant={hits[now] ? 'hit' + now : undefined} aria-autocomplete="list" placeholder="A page, a person, a group, an application or a role" autoComplete="off" spellCheck={false} value={q} onChange={ev => { ask(ev.target.value); choose(0); }}
+    <input type="text" role="combobox" aria-label="Search or go to" aria-expanded="true" aria-controls="hits" aria-activedescendant={hits[now] ? 'hit' + now : undefined} aria-autocomplete="list" placeholder="Search for people, applications, roles, pages and actions" autoComplete="off" spellCheck={false} value={q} onChange={ev => { ask(ev.target.value); choose(0); }}
       onKeyDown={ev => { const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key]; if (step) { ev.preventDefault(); choose((now + step + hits.length) % (hits.length || 1)); } else if (ev.key === 'Enter') { ev.preventDefault(); take(hits[now]); } }} />
-    <ul id="hits" role="listbox" aria-label="Found">{hits.map((h, i) => <li key={h.key} id={'hit' + i} role="option" aria-selected={i === now} onClick={() => take(h)} onMouseMove={() => choose(i)}><Icon name={h.icon} /><span>{h.name}</span><small>{h.note}</small></li>)}</ul>
-    {!hits.length && <p className="empty">Nothing is called that.</p>}
+    <ul ref={list} id="hits" role="listbox" aria-label="Results">{groups.flatMap(([title, l]) => [<li key={title} role="presentation">{title}</li>, ...l.map(h => { const i = hits.indexOf(h); return <li key={h.key} id={'hit' + i} role="option" aria-selected={i === now} onClick={() => take(h)} onMouseMove={() => { if (i !== now) choose(i); }}><Icon name={h.icon} /><span>{h.name}</span>{h.note && <small>{h.note}</small>}</li>; })])}</ul>
+    {!hits.length && <p className="empty" role="status">Nothing matches “{q}”.</p>}
+    <p className="keys" aria-hidden="true"><span><kbd>↑</kbd> <kbd>↓</kbd> to choose</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></p>
   </dialog>;
 }
 
-createRoot(document.getElementById('app')!, { onUncaughtError: console.error }).render(<Guard><Shell /></Guard>);
+createRoot(document.getElementById('app')!, { onUncaughtError: console.error }).render(<Shell />);

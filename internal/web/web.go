@@ -248,7 +248,7 @@ type view struct {
 
 // policy for the pages. form-action is missing on purpose: browsers apply it to the redirects that
 // follow a form, and signing in ends with one to the application.
-const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 func headers(w http.ResponseWriter, csp string) {
 	h := w.Header()
@@ -336,7 +336,7 @@ func scopeText(s string) string {
 // ---------------------------------------------------------------- static files
 
 // Fixed here, because Windows takes types from the registry, where they may be wrong.
-var types = map[string]string{".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+var types = map[string]string{".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 
 func asset(w http.ResponseWriter, r *http.Request, _ oauth.Site) {
 	b, err := fs.ReadFile(static, r.PathValue("file"))
@@ -432,7 +432,7 @@ func app(w http.ResponseWriter, site oauth.Site, name string) {
 	if logo := site.Tenant.Settings.Branding.Logo; logo != "" {
 		v.Logo = site.Base + "/logo/" + logo
 	}
-	headers(w, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
+	headers(w, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
 	pages.ExecuteTemplate(w, "program", v)
 }
 

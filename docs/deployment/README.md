@@ -70,7 +70,7 @@ otherwise the last changes before a failover, revocations among them, can be los
 
 ## Host names of tenants
 
-A tenant can use its own host name instead of `/t/{slug}`: console, *Organization*, *Host names*. It shows a TXT record for
+A tenant can use its own host name instead of `/t/{slug}`: console, *Settings*, *Domains*. It shows a TXT record for
 `_wardreeve-challenge.HOST`; after checking, the tenant answers there. Let your proxy get certificates for these names. **Decide before
 people make passkeys:** a passkey belongs to the host name where it was made.
 

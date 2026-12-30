@@ -31,10 +31,19 @@ Applications can have sign-in and account pages of their own, and the console sp
 - `wardreeve client create APP NAME --kind own` for a client with pages of its own.
 - An application with `account.manage` can let people delegate, as it could already show their delegations.
 
+- API: `days` (1 to 90) for `GET /api/v1/overview`, and `builtin` in its count of applications: what comes with every tenant, the command line. Both are additions.
+- **First steps** in the overview of a new tenant, a range from 7 to 90 days for all its figures, and actions in the command search (`Ctrl K`).
+
 ### Changed
 
+- **The console was designed anew** ([design system](docs/design/README.md), [information architecture](docs/design/information-architecture.md), [report](docs/project/redesign-report.md)): fourteen entries by task instead of twenty-one,
+  pages without boxes, menus for rows, drawers for details, the usual words, light and dark of equal quality, and layouts for a phone and a tablet. Addresses, rights and everything one can do are the same.
+- The color of buttons that a tenant chooses is used on its sign-in and account pages, no longer in the console ([ADR-040](docs/adr/040-design-language.md)).
+- Titles of events use the words of the console: "A role was assigned" instead of "A role was given". Their types are unchanged.
+- The pages use two fonts that Wardreeve serves itself. The content security policy got `font-src 'self'`.
+
 - **The console was written anew around tasks** ([guide](docs/administration/README.md), [ADR-039](docs/adr/039-names-and-catalogs.md)). It shows names instead of internal IDs and never asks for one; things are chosen from a field that searches. Developers
-  switch IDs on under *Developers*, *Identifiers*. Connections, attributes and conditions are forms instead of JSON. Several rows can be changed at once, and unsaved work is not lost unasked.
+  switch IDs on under *Developers*, *ID lookup*. Connections, attributes and conditions are forms instead of JSON. Several rows can be changed at once, and unsaved work is not lost unasked.
 - `accountURL` of the libraries leads to `/account/`, which needs a server of this version or newer.
 - Whoever manages nothing no longer lands in the console after signing in.
 - Service accounts of clients carry the name of the client.

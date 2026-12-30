@@ -46,6 +46,8 @@ rewritten when things change: a later one supersedes or amends them, and the ear
 | [037](037-application-owned-sign-in.md) | An application may own its sign-in and account pages | Accepted |
 | [038](038-two-kinds-of-pages.md) | The management console and the account page are two things | Accepted |
 | [039](039-names-and-catalogs.md) | People see names, and the server says what there is to choose from | Accepted |
+| [040](040-design-language.md) | A design language of its own, and the console keeps its colors | Accepted |
+| [041](041-navigation-by-task.md) | The console is ordered by tasks, and addresses stay | Accepted |
 
 The records of Phase 0 (001 to 015) use other headings: *Problem* and *Context* hold the context and requirements,
 *Options* the alternatives, *Why* and *Assessment* the criteria and evidence, *Proposed direction* the decision,

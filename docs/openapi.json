@@ -211,6 +211,9 @@
      "applications": {
       "type": "integer"
      },
+     "builtin": {
+      "type": "integer"
+     },
      "clients": {
       "type": "integer"
      },
@@ -221,7 +224,8 @@
     "required": [
      "applications",
      "clients",
-     "with_policy"
+     "with_policy",
+     "builtin"
     ],
     "type": "object"
    },
@@ -12660,6 +12664,16 @@
   "/api/v1/overview": {
    "get": {
     "operationId": "get_overview",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "days",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {

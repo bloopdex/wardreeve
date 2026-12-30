@@ -101,7 +101,7 @@ export function Select({ from, many, value, change, label, name, required, ...co
   };
   const take1 = (x: Item) => { if (many) { give([...chosen, x]); type(''); } else { give([x]); type(x.name); } };
   return <div className="pick" onBlur={ev => { if (!ev.currentTarget.contains(ev.relatedTarget)) leave(); }}>
-    <Value name={name} value={many ? chosen.length ? chosen.map(val) : undefined : one && val(one)} problem={!(many ? 0 : one) && typed ? 'There is no ' + from.one + ' “' + typed + '” chosen. Pick one from the list.' : required && !chosen.length ? 'Choose ' + some(from.one) + '.' : undefined} />
+    <Value name={name} value={many ? chosen.length ? chosen.map(val) : undefined : one && val(one)} problem={!(many ? 0 : one) && typed ? 'Choose ' + some(from.one) + ' from the list.' : required && !chosen.length ? 'Choose ' + some(from.one) + '.' : undefined} />
     {many && chosen.length > 0 && <ul className="chosen">{chosen.map(x => <li key={x.id}><Chip of={x} from={from} /><button type="button" className="quiet" aria-label={'Remove ' + (x.name || 'it')} onClick={() => { give(chosen.filter(y => y !== x)); box.current?.focus(); }}><Icon name="no" /></button></li>)}</ul>}
     <input {...common} ref={box} type="text" role="combobox" aria-label={label} aria-expanded={open} aria-controls={open ? list : undefined} aria-activedescendant={open && pick >= 0 ? list + pick : undefined} aria-autocomplete="list" autoComplete="off" autoCapitalize="none" spellCheck={false}
       required={required && !chosen.length} placeholder={common.placeholder ?? 'Search for ' + some(from.one)} value={shown}
@@ -110,7 +110,7 @@ export function Select({ from, many, value, change, label, name, required, ...co
     {open && <div className="offer">
       <ul id={list} role="listbox" aria-label={plain(from.one) + ' to choose'}>{options.map((o, i) => <li key={o === 'more' ? 'more' : o.id} id={list + i} role="option" aria-selected={i === pick} onMouseDown={ev => ev.preventDefault()} onMouseMove={() => { if (i !== pick) point(i); }} onClick={() => act(o)}>
         {o === 'more' ? <em>Show more</em> : <>{o.icon && <Icon name={o.icon} />}<span>{o === free ? 'Use “' + typed + '”' : o.name}</span>{o.note && <small>{o.note}</small>}</>}</li>)}</ul>
-      <p role="status" className="small">{state === 'busy' ? 'Searching …' : state ? <span className="error-text">{state}</span> : !options.length ? found?.q ? 'No ' + from.one + ' matches “' + found.q + '”.' : 'There is nothing to choose.' : <span className="sr">{options.length} to choose from</span>}</p></div>}
+      <p role="status" className="small">{state === 'busy' ? 'Searching …' : state ? <span className="error-text">{state}</span> : !options.length ? found?.q ? 'No ' + from.one + ' matches “' + found.q + '”.' : 'Nothing to choose from yet.' : <span className="sr">{options.length} to choose from</span>}</p></div>}
   </div>;
 }
 const Chip = ({ of: x, from }: { of: Item; from: Source }) => { const n = useName(x.name || !(x.type ?? from.type) ? null : { type: (x.type ?? from.type)!, id: x.id }); return <>{x.name || n || '…'}</>; };
@@ -139,9 +139,9 @@ export const typeOf = (all: Words, type: string) => { const [a, t] = type.split(
 export function Where({ value, only, change, name, required, id, ...common }: Common & { value?: Ref; /** What a role can be given on. */ only?: string[]; change?: (r?: Ref) => void }) {
   const all = useModels(), [kind, set] = useState(value?.type ?? 'tenant'), [place, put] = useState<Ref | undefined>(value ?? { type: 'tenant', id: me().tenant.id });
   const say = (r?: Ref) => { put(r); change?.(r); }, fits = (t: string) => !only || only.includes(t);
-  return <div className="where"><Value name={name} value={place} problem={place ? undefined : 'Say where: choose the ' + kindWord(kind) + '.'} />
+  return <div className="where"><Value name={name} value={place} problem={place ? undefined : 'Choose the ' + kindWord(kind) + '.'} />
     <select {...common} id={id} value={kind} onChange={ev => { const k = ev.target.value; set(k); say(k === 'tenant' ? { type: 'tenant', id: me().tenant.id } : undefined); }}>
-      <option value="tenant">In the whole organization</option>{fits('application') && <option value="application">In one application</option>}{fits('group') && <option value="group">In one group</option>}
+      <option value="tenant">The whole organization</option>{fits('application') && <option value="application">One application</option>}{fits('group') && <option value="group">One group</option>}
       {all.data && <TypeOptions of={all.data.map(x => ({ ...x, model: { types: Object.fromEntries(Object.entries(x.model.types ?? {}).filter(([t]) => fits(x.app.slug + '.' + t))) } })).filter(x => Object.keys(x.model.types).length)} />}
       {kind.includes('.') && !all.data && <option value={kind}>{plain(kindWord(kind))}</option>}</select>
     {kind !== 'tenant' && <Select key={kind} id={id + 'o'} name={name + '-of'} label={'Which ' + kindWord(kind)} required from={kind === 'application' ? applications : kind === 'group' ? groups : objects(kind)} value={value?.type === kind ? value.id : undefined} change={v => say(v ? { type: kind, id: v } : undefined)} />}
@@ -153,7 +153,7 @@ export function Where({ value, only, change, name, required, id, ...common }: Co
 /** One value of a type of the model: string, long, bool, user or set<string>. */
 export function Typed({ type, value, change, id, label }: { type: string; value: unknown; change: (v: unknown) => void; id?: string; label?: string }) {
   switch (type.replace(/\?$/, '')) {
-    case 'bool': return <select id={id} aria-label={label} value={value === undefined ? '' : String(value)} onChange={ev => change(ev.target.value === '' ? undefined : ev.target.value === 'true')}><option value="">not set</option><option value="true">yes</option><option value="false">no</option></select>;
+    case 'bool': return <select id={id} aria-label={label} value={value === undefined ? '' : String(value)} onChange={ev => change(ev.target.value === '' ? undefined : ev.target.value === 'true')}><option value="">Not set</option><option value="true">Yes</option><option value="false">No</option></select>;
     case 'long': return <input id={id} aria-label={label} type="number" step={1} value={value === undefined ? '' : String(value)} onChange={ev => change(ev.target.value === '' ? undefined : Number(ev.target.value))} />;
     case 'set<string>': return <input id={id} aria-label={label} placeholder="one, two, three" defaultValue={Array.isArray(value) ? value.join(', ') : ''} onChange={ev => { const l = ev.target.value.split(',').map(s => s.trim()).filter(Boolean); change(l.length ? l : undefined); }} />;
     case 'user': return <Select id={id ?? ''} name="" label={label} from={people()} value={typeof value === 'string' ? value : undefined} change={change} />;
@@ -182,7 +182,7 @@ export function Facets({ name, value, known }: { name: string; value?: Record<st
       <select aria-label="Kind of value" value={r.kind} onChange={ev => put(i, { kind: ev.target.value, value: undefined })}>{Object.entries(forms).filter(([k]) => k !== 'other' || r.kind === 'other').map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
       {r.kind === 'other' ? <textarea aria-label="Value" className="code-text" rows={3} defaultValue={JSON.stringify(r.value, null, 2)} onChange={ev => { let v: unknown; try { v = JSON.parse(ev.target.value); } catch (x) { v = x; } put(i, { value: v }); }} /> : <Typed key={r.kind} label="Value" type={r.kind} value={r.value} change={v => put(i, { value: v })} />}
       <button type="button" className="quiet" aria-label={'Remove ' + (r.key || 'the attribute')} onClick={() => set(rows.filter((_, j) => j !== i))}><Icon name="no" /></button></div>)}
-      <button type="button" onClick={() => set([...rows, { n: ++lines, key: '', kind: 'string', value: undefined }])}>Add an attribute</button></div></>;
+      <button type="button" onClick={() => set([...rows, { n: ++lines, key: '', kind: 'string', value: undefined }])}>Add attribute</button></div></>;
 }
 
 /** Pairs of a text and something chosen or typed, such as a provider's group and one of here. */

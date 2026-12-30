@@ -1,81 +1,71 @@
 // The organization's settings, how people sign in, keys, and tenants.
-import { useState } from 'react';
 import { api, canAll, download, get, me, p, refresh, useData, type Paged } from './lib';
 import type { Domain, Info, Tenant, Limits, TenantSettings } from './types';
 import { ID } from './names';
+import { together } from './places';
 import { clients } from './select';
-import { Button, Fields, Head, Link, Load, Panel, Row, State, Table, Tag, Wait, When, act, ask, askThen, attempt, read, reveal, sureThen, toast, useUnsaved, type Field } from './ui';
+import { Avatar, Button, Copyable, Empty, Go, Head, Lead, Load, Menu, Panel, Setting, Sheet, State, Table, Tag, Wait, When, act, ask, askThen, attempt, reveal, sureThen, toast, type Field, type Section } from './ui';
+import { Icon } from './icons';
 
 // ------------------------------------------------------------------ settings of the tenant
 
-type Section = { title: string; note?: string; fields: Field[] };
 const sections = {
-  organization: (s: TenantSettings): Section[] => [
-    { title: 'Appearance', note: 'What people see on the sign-in pages. A button’s text turns black or white by itself, so that it can be read.', fields: [
-      { name: 'branding.color', label: 'Color of buttons', placeholder: '#0b5a77', value: s.branding?.color }, { name: 'branding.support', label: 'Whom to ask for help', help: 'Shown on the sign-in pages.', max: 200, value: s.branding?.support }] },
-    { title: 'Policies and records', fields: [
-      { name: 'timezone', label: 'Time zone for policies', placeholder: 'Europe/Berlin', help: 'For rules about hours and weekdays. Empty means UTC.', value: s.timezone },
-      { name: 'decisions.log_permits', label: 'Log permits too, not only refusals', type: 'check', value: s.decisions?.log_permits }, { name: 'decisions.log_inputs', label: 'Keep the questions, so that new policies can be tried on them', type: 'check', help: 'Questions can contain personal data.', value: s.decisions?.log_inputs },
-      { name: 'decisions.retention_days', label: 'Days to keep decisions', type: 'number', help: 'Empty or 0 means the default.', value: s.decisions?.retention_days }, { name: 'governance.stale_days', label: 'Access counts as unused after so many days', type: 'number', help: 'Empty or 0 means 90.', value: s.governance?.stale_days }] },
+  organization: (s: TenantSettings, name: string): Section[] => [
+    { title: 'General', fields: [{ name: 'name', label: 'Organization name', value: name, required: true, max: 200 }, { name: 'timezone', label: 'Time zone', placeholder: 'UTC', help: 'For policies about hours and weekdays, such as Europe/Berlin.', value: s.timezone }] },
+    { title: 'Sign-in page', note: 'What people see when they sign in. The text on buttons turns black or white by itself, so that it stays readable.', fields: [
+      { name: 'branding.color', label: 'Button color', placeholder: '#1a1f29', value: s.branding?.color, help: 'A color such as #0b5a77.' }, { name: 'branding.support', label: 'Help contact', help: 'Whom to ask when signing in fails. An address, a phone number or a sentence.', max: 200, value: s.branding?.support }] },
+    { title: 'Decision log', note: 'Denied decisions are always recorded.', fields: [
+      { name: 'decisions.log_permits', label: 'Also record allowed decisions', type: 'check', value: s.decisions?.log_permits }, { name: 'decisions.log_inputs', label: 'Keep the details of each question', type: 'check', help: 'New policies can then be tested against them. They can contain personal data.', value: s.decisions?.log_inputs },
+      { name: 'decisions.retention_days', label: 'Keep decisions for', unit: 'days', placeholder: 'Default', type: 'number', value: s.decisions?.retention_days }] },
+    { title: 'Governance', fields: [{ name: 'governance.stale_days', label: 'Access counts as unused after', unit: 'days', placeholder: '90', type: 'number', value: s.governance?.stale_days, help: 'Access insights point it out.' }] },
   ],
   authentication: (s: TenantSettings): Section[] => [
-    { title: 'Signing in', note: 'Passkeys always work, and count as two factors.', fields: [
-      { name: 'login.mfa', label: 'Second factor', type: 'select', value: s.login?.mfa, options: [{ value: '', label: 'for everyone who administers something' }, { value: 'all', label: 'for everybody' }, { value: 'optional', label: 'only for those who set one up' }] },
-      { name: 'login.risk', label: 'When a sign-in looks unusual', type: 'select', value: s.login?.risk, options: [{ value: '', label: 'record it' }, { value: 'step_up', label: 'ask for more proof' }, { value: 'block', label: 'ask for more proof, and refuse the most unusual' }] },
-      { name: 'login.no_password', label: 'No passwords: people sign in with passkeys or through a provider', type: 'check', value: s.login?.no_password }, { name: 'login.email_code', label: 'People can sign in with a code sent by email', type: 'check', value: s.login?.email_code },
-      { name: 'login.sms_code', label: 'Codes by text message as a second factor, for those who have no other', type: 'check', help: 'Text messages can be intercepted. Prefer passkeys and authenticator apps.', value: s.login?.sms_code }, { name: 'login.sign_up', label: 'Anybody can create an account', type: 'check', value: s.login?.sign_up }] },
-    { title: 'Where people sign in', note: 'Applications can have sign-in pages of their own. Links in emails, such as those for a new password, lead to the application that you choose here.', fields: [
-      { name: 'login.application', label: 'Application with its own sign-in pages (optional)', type: 'pick', from: clients(c => c.enabled && !!(c.settings.client_uri || c.settings.initiate_login_uri)), placeholder: 'Wardreeve’s own pages', value: s.login?.application, help: 'Only applications that say where their pages are can be chosen.' },
-      { name: 'login.passkey_domain', label: 'Domain of passkeys (optional)', value: s.login?.passkey_domain, placeholder: 'example.com', help: 'A domain above the address of this server, so that a passkey works here and on the pages of your applications. It cannot be changed once people have passkeys.' }] },
-    { title: 'Passwords', note: 'New passwords are also checked against a list of common ones, and against the name and address of the person.', fields: [
-      { name: 'password.min_length', label: 'Shortest length', type: 'number', help: 'Empty or 0 means 15, or 8 for people with a second factor.', value: s.password?.min_length }, { name: 'password.max_age_days', label: 'Must be changed after so many days', type: 'number', help: 'Empty or 0 means never, which is what NIST SP 800-63B recommends.', value: s.password?.max_age_days },
-      { name: 'password.blocked', label: 'Words that passwords must not contain', type: 'lines', value: s.password?.blocked }] },
-    { title: 'Sessions', note: 'Applications can demand a second factor or a fresh sign-in on top: in their settings, in a client, or by a policy.', fields: [
-      { name: 'session.idle_minutes', label: 'End after so many minutes without use', type: 'number', help: 'Empty or 0 means the default.', value: s.session?.idle_minutes }, { name: 'session.max_hours', label: 'End after so many hours in any case', type: 'number', help: 'Empty or 0 means the default.', value: s.session?.max_hours },
-      { name: 'session.max_concurrent', label: 'Sessions one person may have at a time', type: 'number', help: 'Empty or 0 means any number; otherwise the oldest ends.', value: s.session?.max_concurrent }] },
+    { title: 'Methods', note: 'Passkeys always work, and count as two factors.', fields: [
+      { name: 'login.no_password', label: 'Turn passwords off', type: 'check', value: s.login?.no_password, help: 'People sign in with a passkey or through an identity provider.' }, { name: 'login.email_code', label: 'Allow codes by email', type: 'check', value: s.login?.email_code },
+      { name: 'login.sms_code', label: 'Allow text messages as a second factor', type: 'check', help: 'Only for people without another one. Text messages can be intercepted: prefer passkeys and authenticator apps.', value: s.login?.sms_code }, { name: 'login.sign_up', label: 'Let anybody create an account', type: 'check', value: s.login?.sign_up }] },
+    { title: 'Protection', note: 'Applications and policies can ask for more on top.', fields: [
+      { name: 'login.mfa', label: 'Two-factor authentication', type: 'select', value: s.login?.mfa, options: [{ value: '', label: 'Required for administrators' }, { value: 'all', label: 'Required for everybody' }, { value: 'optional', label: 'Optional' }] },
+      { name: 'login.risk', label: 'When a sign-in looks unusual', type: 'select', value: s.login?.risk, options: [{ value: '', label: 'Record it' }, { value: 'step_up', label: 'Ask for more proof' }, { value: 'block', label: 'Ask for more proof, and refuse the most unusual' }] }] },
+    { title: 'Passwords', note: 'New passwords are also checked against common ones and the person’s own name and address.', fields: [
+      { name: 'password.min_length', label: 'Minimum length', unit: 'characters', placeholder: '15', type: 'number', help: 'By default 15, or 8 for people with a second factor.', value: s.password?.min_length }, { name: 'password.max_age_days', label: 'Expire after', unit: 'days', placeholder: 'Never', type: 'number', help: 'NIST SP 800-63B recommends that passwords do not expire.', value: s.password?.max_age_days },
+      { name: 'password.blocked', label: 'Blocked words', type: 'lines', value: s.password?.blocked, help: 'One per line. Passwords must not contain them.' }] },
+    { title: 'Sessions', note: 'How long a sign-in lasts.', fields: [
+      { name: 'session.idle_minutes', label: 'End when unused for', unit: 'minutes', placeholder: 'Default', type: 'number', value: s.session?.idle_minutes }, { name: 'session.max_hours', label: 'End in any case after', unit: 'hours', placeholder: 'Default', type: 'number', value: s.session?.max_hours },
+      { name: 'session.max_concurrent', label: 'Sessions per person', placeholder: 'Unlimited', type: 'number', help: 'With one more, the oldest ends.', value: s.session?.max_concurrent }] },
+    { title: 'Your own sign-in pages', note: 'Applications can have sign-in pages of their own. Links in emails then lead to the application chosen here.', fields: [
+      { name: 'login.application', label: 'Application (optional)', type: 'pick', from: clients(c => c.enabled && !!(c.settings.client_uri || c.settings.initiate_login_uri)), placeholder: 'Wardreeve’s own pages', value: s.login?.application, help: 'Only applications that say where their pages are can be chosen.' },
+      { name: 'login.passkey_domain', label: 'Passkey domain (optional)', value: s.login?.passkey_domain, placeholder: 'example.com', help: 'A domain above the address of this server, so that a passkey works here and in your applications. It cannot be changed once people have passkeys.' }] },
   ],
 };
 
-function SettingsForm({ of, name }: { of: Section[]; name?: string }) {
-  const write = canAll('tenant:settings.write'), all = of.flatMap(x => x.fields), [waiting, wait] = useState(false), [touched, touch] = useState(false), saved = useUnsaved(touched, 'What you have changed in the settings is not saved.');
-  const own: Field[] = name === undefined ? [] : [{ name: 'name', label: 'Name of the organization', value: name, required: true, max: 200 }];
-  return <form onInput={() => touch(true)} onSubmit={async ev => {
-    ev.preventDefault();
-    const root = ev.currentTarget;
-    wait(true);
-    await attempt(async () => {
-      const settings: Record<string, any> = {};
-      for (const [k, v] of Object.entries(await read(root, all))) {
-        const [a, b] = k.split('.') as [string, string?];
-        if (b) (settings[a] ??= {})[b] = v ?? ''; else settings[a] = v;
-      }
-      await api('PATCH', 'tenant', { ...await read(root, own), settings });
-      saved.current = false;
-      touch(false);
-      refresh();
-    }, 'The settings are saved.');
-    wait(false);
-  }}><fieldset className="plain" disabled={!write}>
-    {own.length > 0 && <Panel title="General"><Fields list={own} /></Panel>}
-    {of.map(x => <Panel key={x.title} title={x.title} note={x.note}><div className="cols"><Fields list={x.fields} /></div></Panel>)}
-    {write && <p><button className="primary" disabled={waiting}>Save</button>{touched && <span className="small" role="status"> There are changes that are not saved.</span>}</p>}</fieldset></form>;
+/** Saves settings by their names, such as “login.mfa”. */
+async function save(v: Record<string, any>) {
+  const settings: Record<string, any> = {}, { name, ...rest } = v;
+  for (const [k, x] of Object.entries(rest)) {
+    const [a, b] = k.split('.') as [string, string?];
+    if (b) (settings[a] ??= {})[b] = x ?? ''; else settings[a] = x;
+  }
+  await api('PATCH', 'tenant', { ...(name !== undefined && { name }), settings });
 }
+const SettingsForm = ({ of }: { of: Section[] }) => <Sheet of={of} run={save} disabled={!canAll('tenant:settings.write')} text="Your changes to the settings are not saved." />;
 
 export function Organization() {
-  const q = useData(() => Promise.all([get<Tenant>('tenant'), get<Paged<Domain>>('domains')]));
-  if (!q.data) return <><Head title="Organization" /><Wait on={q} /></>;
-  const [t, domains] = q.data, write = canAll('tenant:settings.write');
-  const add = () => askThen({ title: 'Add a host name', form: [{ name: 'host', label: 'Host name', required: true, placeholder: 'login.example.com' }], submit: 'Add', run: v => api('POST', 'domains', v), done: 'Now publish the record that is shown beside it.' });
-  return <>
-    <Head title="Organization" lead="A tenant of its own: its people, applications, policies and keys are seen by nobody outside it, administrators of the server’s platform tenant included." />
-    <SettingsForm key={JSON.stringify(t)} name={t.name} of={sections.organization(t.settings as TenantSettings)} />
-    <Logo hash={(t.settings as TenantSettings).branding?.logo} />
-    <Panel title="Host names" note="People can reach this organization under your own host name. Passkeys belong to the host name where they were made." actions={write && <Button onClick={add}>Add a host name</Button>}>
-      <Table name="Host names" rows={domains.items} none="Only the address of this server." cols={[['Host', d => <code>{d.host}</code>],
-        ['State', d => d.verified_at ? <Tag tone="good">verified</Tag> : <><Tag tone="warn">waiting</Tag><p className="small">Publish this TXT record, then verify: <code>_wardreeve-challenge.{d.host}</code> <code>{d.token}</code></p></>],
-        ['', d => write && <Row>{!d.verified_at && <Button onClick={() => act(() => api('POST', p`domains/${d.host}/verify`), 'The host name is verified.')}>Verify</Button>}
-          <Button tone="danger" onClick={() => sureThen('Remove ' + d.host + '?', 'Passkeys that were made there stop working.', 'Remove', () => api('DELETE', p`domains/${d.host}`))}>Remove</Button></Row>]]} /></Panel>
-    {canAll('tenant:export') && <Panel title="Export" note="Everything about the organization except secrets, as one JSON object per line."><Button onClick={() => attempt(() => download('export', me().tenant.slug + '.jsonl'), 'The export was saved.')}>Export</Button></Panel>}
+  const q = useData(() => Promise.all([get<Tenant>('tenant'), get<Paged<Domain>>('domains')])), head = <Head title="Settings" name="Organization settings" lead={<>Organization-wide settings of {me().tenant.name}.</>} />;
+  if (!q.data) return <>{head}<Wait on={q} /></>;
+  const [t, domains] = q.data, write = canAll('tenant:settings.write'), s = t.settings as TenantSettings;
+  const add = () => askThen({ title: 'Add a domain', text: 'People can then reach this organization under your own host name.', form: [{ name: 'host', label: 'Host name', required: true, placeholder: 'login.example.com' }], submit: 'Add domain', run: v => api('POST', 'domains', v), done: 'Now publish the DNS record that is shown beside it.' });
+  return <>{head}
+    <SettingsForm key={JSON.stringify(t)} of={sections.organization(s, t.name)} />
+    <div className="after-sheet">
+      <Logo hash={s.branding?.logo} />
+      <Setting title="Domains" note="Your own host names for the sign-in pages. A passkey belongs to the host name where it was made.">
+        {domains.items.length > 0 && <ul className="rows">{domains.items.map(d => <li key={d.host}><div className="grow"><p><code>{d.host}</code> {d.verified_at ? <Tag tone="good">Verified</Tag> : <Tag tone="warn">Not verified</Tag>}</p>
+          {!d.verified_at && <><p className="small">Publish this TXT record in your DNS, then verify it.</p><p><Copyable line label="Name of the record" text={'_wardreeve-challenge.' + d.host} /></p><p><Copyable line label="Value of the record" text={d.token} /></p></>}</div>
+          {write && <>{!d.verified_at && <Button onClick={() => act(() => api('POST', p`domains/${d.host}/verify`), d.host + ' is verified.')}>Verify</Button>}
+            <Button tone="danger" icon="trash" label={'Remove ' + d.host} onClick={() => sureThen('Remove ' + d.host + '?', 'Passkeys that were made there stop working.', 'Remove', () => api('DELETE', p`domains/${d.host}`), 'The domain was removed.')} /></>}</li>)}</ul>}
+        {!domains.items.length && <p className="none">Only the address of this server is used.</p>}{write && <p className="below-it"><Button icon="plus" onClick={add}>Add domain</Button></p>}</Setting>
+      {canAll('tenant:export') && <Setting title="Data export" note="Everything about the organization except secrets, as one JSON object per line."><Button icon="download" onClick={() => attempt(() => download('export', me().tenant.slug + '.jsonl'), 'The export was saved.')}>Export data</Button></Setting>}
+    </div>
   </>;
 }
 
@@ -87,25 +77,26 @@ function Logo({ hash }: { hash?: string }) {
     const address = await new Promise<string>((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result as string); r.onerror = () => fail(r.error); r.readAsDataURL(file); });
     act(() => api('PUT', 'tenant/logo', { image: address.slice(address.indexOf(',') + 1) }), 'The logo is on the sign-in pages.');
   };
-  return <Panel title="Logo" note="On the sign-in pages, 40 pixels high. A PNG or JPEG picture of at most 256 KiB. It is stored here, so no other server sees who signs in.">
-    {hash ? <p><img src={me().tenant.base + '/logo/' + hash} alt="The logo" height={40} /></p> : <p>There is none; the pages show the organization’s name.</p>}
-    {write && <Row><label className="file">{hash ? 'Replace it' : 'Upload a picture'} <input type="file" accept="image/png,image/jpeg" onChange={ev => { upload(ev.currentTarget.files?.[0]); ev.currentTarget.value = ''; }} /></label>
-      {hash && <Button tone="danger" onClick={() => act(() => api('DELETE', 'tenant/logo'), 'The logo was removed.')}>Remove</Button>}</Row>}</Panel>;
+  return <Setting title="Logo" note="Shown on the sign-in pages, 40 pixels high. PNG or JPEG, at most 256 KiB. It is stored here, so no other server sees who signs in.">
+    {hash ? <p className="logo-now"><img src={me().tenant.base + '/logo/' + hash} alt="The logo" height={40} /></p> : <p className="none">No logo; the pages show the organization’s name.</p>}
+    {write && <div className="row"><label className="button file">{hash ? 'Replace logo' : 'Upload logo'}<input type="file" accept="image/png,image/jpeg" onChange={ev => { upload(ev.currentTarget.files?.[0]); ev.currentTarget.value = ''; }} /></label>
+      {hash && <Button tone="danger" onClick={() => act(() => api('DELETE', 'tenant/logo'), 'The logo was removed.')}>Remove</Button>}</div>}</Setting>;
 }
 
 export const Authentication = () => <>
-  <Head title="Signing in" lead="How people prove who they are, and how long that lasts."><Link to={['connections']}>Identity providers</Link></Head>
+  <Head title="Sign-in rules" lead="How people prove who they are, and how long that lasts." tabs={together('authentication')}><Go to={['connections']} icon="connections">Identity providers</Go></Head>
   <Load of={() => get<Tenant>('tenant')}>{t => <SettingsForm key={JSON.stringify(t)} of={sections.authentication(t.settings as TenantSettings)} />}</Load></>;
 
 // ------------------------------------------------------------------ keys
 
 export function Keys() {
   const q = useData(() => get<Paged<Info>>('keys')), write = canAll('tenant:keys.write'), items = q.data?.items ?? [];
-  const rotate = (alg: string) => sureThen('Switch to the next ' + alg + ' key?', 'New tokens are signed with it. The old key still verifies until the last token it signed has expired.', 'Rotate', () => api('POST', 'keys/rotate', { alg }), 'New tokens are signed with the next key.');
+  const rotate = (alg: string) => sureThen('Rotate the ' + alg + ' key?', 'New tokens are signed with the next key. The old one still verifies until the last token it signed has expired.', 'Rotate', () => api('POST', 'keys/rotate', { alg }), 'New tokens are signed with the next key.');
   return <>
-    <Head title="Signing keys" lead="Keys are rotated by themselves. The next key is published long before it is used, so that applications know it in time.">{write && [...new Set(items.map(k => k.alg))].map(alg => <Button key={alg} onClick={() => rotate(alg)}>{'Rotate ' + alg}</Button>)}</Head>
-    {!q.data ? <Wait on={q} /> : <Table name="Keys" rows={items} cols={[['Key', k => <>{k.alg}<ID of={k.id} /></>], ['State', k => <State of={k.state} />], ['Made', k => <When at={k.created_at} />], ['In use since', k => <When at={k.activated_at} />], ['Retired', k => <When at={k.retired_at} />],
-      ['', k => write && <Button tone="danger" onClick={() => sureThen('Withdraw this key?', 'Do this only if it has leaked. Tokens signed with it stop working, and people may have to sign in again.', 'Withdraw', () => api('DELETE', p`keys/${k.id}`), 'The key is withdrawn.')}>Withdraw</Button>]]} />}
+    <Head title={together('keys') ? 'Sign-in rules' : 'Signing keys'} name="Signing keys" tabs={together('keys')} />
+    <Panel title="Signing keys" note="Tokens are signed with these. Keys rotate by themselves, and the next one is published long before it is used, so that applications know it in time." actions={write && <Menu label="Rotate key" button={<><Icon name="refresh" />Rotate key</>} className="" items={[...new Set(items.map(k => k.alg))].map(alg => ({ name: 'Rotate ' + alg, run: () => rotate(alg) }))} />}>
+      {!q.data ? <Wait on={q} /> : <Table name="Keys" rows={items} called={k => k.alg + ' key'} menu={k => [write && { name: 'Revoke key', icon: 'trash', danger: true, run: () => sureThen('Revoke this key?', 'Do this only if it has leaked. Tokens signed with it stop working, and people may have to sign in again.', 'Revoke', () => api('DELETE', p`keys/${k.id}`), 'The key was revoked.') }]}
+        cols={[['Key', k => <span className="name">{k.alg}<ID of={k.id} /></span>], ['Status', k => <State of={k.state} />], ['Created', k => <When at={k.created_at} />], ['Active since', k => <When at={k.activated_at} none="Not yet" />], ['Retired', k => <When at={k.retired_at} none="–" />]]} />}</Panel>
   </>;
 }
 
@@ -115,20 +106,22 @@ export function Tenants() {
   const write = canAll('tenant:settings.write'), set = (t: Tenant, status: string) => api('PUT', p`tenants/${t.id}/status`, { status });
   const add = async () => {
     const t = await ask({
-      title: 'New tenant', submit: 'Create', run: v => api('POST', 'tenants', { slug: v.slug, name: v.name, owner: { username: v.username, ...(v.email && { email: v.email }) } }),
-      form: [{ name: 'slug', label: 'Short name', required: true, help: 'Part of its address; it cannot be changed.' }, { name: 'name', label: 'Name', required: true, max: 200 }, { name: 'username', label: 'Username of its owner', required: true }, { name: 'email', label: 'Email of its owner', type: 'email' }],
+      title: 'Create a tenant', submit: 'Create tenant', run: v => api('POST', 'tenants', { slug: v.slug, name: v.name, owner: { username: v.username, ...(v.email && { email: v.email }) } }),
+      form: [{ name: 'name', label: 'Name', required: true, max: 200 }, { name: 'slug', label: 'Short name', required: true, help: 'Part of its address; it cannot be changed.' }, { name: 'username', label: 'Username of its owner', required: true }, { name: 'email', label: 'Email of its owner', type: 'email' }],
     });
-    if (t?.link) await reveal('The invitation', 'Give this link to the owner of ' + t.name + '. It works once.', t.link);
+    if (t?.link) await reveal('Invitation link', 'Give this link to the owner of ' + t.name + '. It works once.', t.link);
     if (t) { toast(t.name + ' was created.'); refresh(); }
   };
   const limit = (t: Tenant) => {
-    const field = (name: keyof Limits, label: string, help?: string): Field => ({ name, label, help, type: 'number', min: 0, value: t.limits?.[name] ?? 0 });
-    return askThen({ title: 'Limits of ' + t.name, text: 'So that one tenant cannot take everything from the others. 0 means no limit. What it has already stays.', submit: 'Save', run: v => api('PUT', p`tenants/${t.id}/limits`, v),
+    const field = (name: keyof Limits, label: string, help?: string): Field => ({ name, label, help, placeholder: 'No limit', type: 'number', min: 0, value: t.limits?.[name] || undefined });
+    return askThen({ title: 'Limits of ' + t.name, text: 'So that one tenant cannot take everything from the others. Empty means no limit. What it has already stays.', submit: 'Save', run: v => api('PUT', p`tenants/${t.id}/limits`, v), done: 'The limits were saved.',
       form: [field('requests_per_minute', 'Requests per minute', 'To each server. More are refused until the minute is over.'), field('users', 'Users'), field('applications', 'Applications'), field('relationships', 'Relationships')] });
   };
+  const button = write && <Button tone="primary" icon="plus" onClick={add}>New tenant</Button>;
   return <>
-    <Head title="Tenants" lead="Each tenant has its own people, applications, policies and keys. Administrators here can create and suspend tenants, and cannot see into them.">{write && <Button tone="primary" onClick={add}>New tenant</Button>}</Head>
-    <Load of={() => get<Paged<Tenant>>('tenants')}>{q => <Table name="Tenants" rows={q.items} text={t => t.name + ' ' + t.slug} cols={[['Name', t => <strong>{t.name}</strong>], ['Short name', t => <code>{t.slug}</code>], ['State', t => <State of={t.status} />], ['Created', t => <When at={t.created_at} />],
-      ['', t => t.slug !== me().tenant.slug && write && <Row><Button onClick={() => limit(t)}>Limits</Button>{(t.status === 'active' ? <Button tone="danger" onClick={() => sureThen('Suspend ' + t.name + '?', 'Nobody can sign in or be authorized there until you resume it.', 'Suspend', () => set(t, 'suspended'))}>Suspend</Button> : <Button onClick={() => act(() => set(t, 'active'))}>Resume</Button>)}</Row>]]} />}</Load>
+    <Head title="Tenants" lead="Each tenant has its own people, applications, policies and keys. You can create and suspend tenants here, but not see into them.">{button}</Head>
+    <Load of={() => get<Paged<Tenant>>('tenants')}>{q => <Table name="Tenants" rows={q.items} text={t => t.name + ' ' + t.slug} called={t => t.name} none={<Empty icon="tenants" title="No tenants yet" action={button} />}
+      menu={t => t.slug !== me().tenant.slug && write ? [{ name: 'Limits', icon: 'settings', run: () => limit(t) }, t.status === 'active' ? { name: 'Suspend', icon: 'power', danger: true, run: () => sureThen('Suspend ' + t.name + '?', 'Nobody can sign in or be authorized there until you resume it.', 'Suspend', () => set(t, 'suspended'), t.name + ' is suspended.') } : { name: 'Resume', icon: 'power', run: () => act(() => set(t, 'active'), t.name + ' is active.') }] : []}
+      cols={[['Tenant', t => <Lead mark={<Avatar name={t.name} kind="app" />} note={t.slug}>{t.name}{t.slug === me().tenant.slug && <> <Tag>This one</Tag></>}</Lead>, t => t.name], ['Status', t => <State of={t.status} />, t => t.status], ['Created', t => <When at={t.created_at} />, t => t.created_at]]} />}</Load>
   </>;
 }

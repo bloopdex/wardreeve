@@ -1,183 +1,222 @@
 // Applications: registering them, their clients, relationships, and what was decided about them.
 import { useState, type ReactNode } from 'react';
-import { api, can, canAll, change, get, go, kindWord, p, plain, refresh, technical, useData, type Paged } from './lib';
+import { api, at, can, canAll, change, get, go, kindWord, p, plain, refresh, slug as short, technical, useData, wrong, type Paged } from './lib';
 import type { App, Client, LoggedDecision, NewClient, Settings, Tuple } from './types';
 import { Scopes, Source } from './account';
 import { Connect } from './developers';
 import { reasonOf } from './explorer';
+import { Icon } from './icons';
 import { ID, Named, Thing, refOf } from './names';
 import { Relationship, Said } from './relations';
-import { Select, objects, useModels, type Common } from './select';
+import { Select, Value, objects, useModels, type Common } from './select';
 import { Studio, Versions } from './studio';
-import { Button, Facts, Head, Json, Link, More, Pages, Panel, Row, State, Table, Tabs, Tag, Technical, Wait, When, act, ask, askThen, reveal, sure, sureThen, type Field } from './ui';
+import { Ago, Avatar, Button, Copyable, Empty, Facts, Figure, Go, Head, Json, Lead, Link, Menu, Pages, Panel, Radios, Segments, Setting, Sheet, Tag, Technical, Table, Wait, When, act, ask, askThen, inspect, many, reveal, State, sure, sureThen, type TabList } from './ui';
 
 export type May = (x: string) => boolean;
 
-export function Applications([slug, part = 'clients', id]: string[]) {
-  return slug ? <OneApplication slug={slug} part={part} id={id} /> : <List />;
+export function Applications([slug, part = '', id, more]: string[]) {
+  return slug ? <OneApplication slug={slug} part={part} id={id} more={more} /> : <List />;
 }
 
-const settingsForm = (a?: App): Field[] => [
-  { name: 'name', label: 'Name', value: a?.name, required: true, max: 100 }, { name: 'audience', label: 'Audience (optional)', value: a?.audience, help: 'For whom access tokens of this application are, usually the address of its API. It is made from the short name if you leave it empty.' },
-  { name: 'require_assignment', label: 'Only people with a role in it may sign in', type: 'check', value: a?.settings.require_assignment }, { name: 'four_eyes', label: 'Someone else must approve policies before they are published', type: 'check', value: a?.settings.four_eyes },
-  { name: 'min_aal', label: 'Signing in needs', type: 'select', value: a?.settings.min_aal ?? 0, options: [{ value: 0, label: 'what the organization demands' }, { value: 2, label: 'always a second factor' }] }];
-const pack = ({ name, slug, audience, ...s }: Record<string, any>) => ({ name, ...(slug && { slug }), ...(audience && { audience }), settings: { ...s, min_aal: Number(s.min_aal) } });
+const mark = (a: App) => <Avatar name={a.name} kind="app" />;
+export async function newApplication() {
+  const a = await ask<App>({
+    title: 'Create an application', submit: 'Create application', done: 'The application was created.', run: v => {
+      const slug = v.slug || short(v.name);
+      if (!slug) throw wrong('Enter a short name of lower-case letters.');
+      return api('POST', 'applications', { name: v.name, slug, settings: { require_assignment: v.require_assignment } });
+    },
+    form: [{ name: 'name', label: 'Name', required: true, max: 100, placeholder: 'Customer portal' }, { name: 'slug', label: 'Short name (optional)', placeholder: 'customer-portal', help: 'Lower-case letters, digits and -. Policies and your code use it, such as docs.document. Made from the name if you leave it empty, and it cannot be changed later.' },
+      { name: 'require_assignment', label: 'Only people with a role in it may sign in', type: 'check' }],
+  });
+  if (a) go('apps', a.slug);
+}
 
 function List() {
-  const add = async () => {
-    const a = await ask<App>({
-      title: 'New application', submit: 'Create', run: v => api('POST', 'applications', pack(v)),
-      form: [{ name: 'slug', label: 'Short name', required: true, help: 'Lower-case letters, digits and -. It is part of type names, such as docs.document, and cannot be changed.' }, ...settingsForm()],
-    });
-    if (a) go('apps', a.slug);
-  };
-  const button = canAll('tenant:applications.write') && <Button tone="primary" onClick={add}>New application</Button>, q = useData(() => get<Paged<App>>('applications'));
+  const button = canAll('tenant:applications.write') && <Button tone="primary" icon="plus" onClick={newApplication}>New application</Button>, q = useData(() => get<Paged<App>>('applications'));
   return <>
-    <Head title="Applications" lead="What people sign in to, and what asks for decisions. Each has clients that connect it, and policies of its own.">{button}</Head>
-    {!q.data ? <Wait on={q} /> : <Table name="Applications" rows={q.data.items} text={a => a.name + ' ' + a.slug} none={canAll('tenant:applications.write') ? 'Register your first application: give it a name, add a client, and copy the settings into your code. That takes a few minutes.' : 'There are no applications you may see.'} cols={[
-      ['Name', a => <Link to={['apps', a.slug]}>{a.name}</Link>, a => a.name], ['Short name', a => <code>{a.slug}</code>, a => a.slug], ['Policies', a => a.active_version ? <Tag tone="good">{'version ' + a.active_version}</Tag> : <Tag tone="warn">none yet</Tag>, a => a.active_version ?? 0], ['Who may sign in', a => a.settings.require_assignment ? 'people with a role in it' : 'everybody here'], ['Created', a => <When at={a.created_at} />, a => a.created_at]]} />}
+    <Head title="Applications" lead="Everything people sign in to and everything that asks for access decisions.">{button}</Head>
+    {!q.data ? <Wait on={q} /> : <Table name="Applications" rows={q.data.items} text={a => a.name + ' ' + a.slug} none={<Empty icon="apps" title="No applications yet" action={button}>{button ? 'Create one, add a client, and copy the settings into your code. That takes a few minutes.' : 'There are no applications that you may see.'}</Empty>}
+      menu={a => [{ name: 'Open', icon: 'arrow', to: at('apps', a.slug) }, { name: 'Clients', icon: 'keys', to: at('apps', a.slug, 'clients') }, { name: 'Policies', icon: 'edit', to: at('apps', a.slug, 'policies') }, { name: 'Settings', icon: 'settings', to: at('apps', a.slug, 'settings') }]} cols={[
+        ['Application', a => <Lead mark={mark(a)} note={a.slug}><Link to={['apps', a.slug]}>{a.name}</Link></Lead>, a => a.name], ['Policies', a => a.active_version ? <Tag tone="good">{'Version ' + a.active_version}</Tag> : <Tag tone="warn">Not published</Tag>, a => a.active_version ?? 0], ['Open to', a => a.settings.require_assignment ? 'People with a role in it' : 'Everyone here'], ['Created', a => <When at={a.created_at} />, a => a.created_at]]} />}
   </>;
 }
 
-function OneApplication({ slug, part, id }: { slug: string; part: string; id?: string }) {
+function OneApplication({ slug, part, id, more }: { slug: string; part: string; id?: string; more?: string }) {
   const q = useData(() => get<App>(p`applications/${slug}`), slug);
   if (!q.data) return <><Head title="Application" up={['Applications', 'apps']} /><Wait on={q} /></>;
-  const app = q.data, may: May = x => can('application:' + x, 'application:' + app.id);
-  const remove = async () => { if (await sure('Delete ' + app.name + '?', 'Its clients, policies and relationships are erased. Applications that sign in through it stop working.', 'Delete', () => api('DELETE', p`applications/${app.id}`), app.name + ' is deleted.')) go('apps'); };
-  let view: ReactNode;
-  switch (part) {
-    case 'policies': view = id ? <Studio key={id} app={app} may={may} id={id} /> : <Versions app={app} may={may} />; break;
-    case 'relations': view = <Relations app={app} may={may} search={id} />; break;
-    case 'decisions': view = <Decisions app={app} result={id} />; break;
-    default: view = id ? <OneClient key={id} app={app} may={may} id={id} /> : <Clients app={app} may={may} />;
-  }
+  const app = q.data, may: May = x => can('application:' + x, 'application:' + app.id), up: [string, ...string[]][] = [['Applications', 'apps'], [app.name, 'apps', slug]];
+  if (part === 'clients' && id) return <OneClient key={id} app={app} may={may} id={id} part={more} up={[...up, ['Clients', 'apps', slug, 'clients']]} />;
+  if (part === 'policies' && id) return <Studio key={id} app={app} may={may} id={id} up={[...up, ['Policies', 'apps', slug, 'policies']]} />;
+  const views: Record<string, () => ReactNode> = { '': () => <Summary app={app} may={may} />, clients: () => <Clients app={app} may={may} />, policies: () => <Versions app={app} may={may} />, relations: () => <Relations app={app} may={may} search={id} />, decisions: () => <Decisions app={app} result={id} />, settings: () => <AppSettings app={app} may={may} /> }, now = views[part] ? part : '';
+  const tabs: TabList = { now: now || slug, list: [['Overview', 'apps', slug], ['Clients', 'apps', slug, 'clients'], ['Policies', 'apps', slug, 'policies'], may('relations.read') && ['Relationships', 'apps', slug, 'relations'], may('decisions.explain') && ['Decisions', 'apps', slug, 'decisions'], ['Settings', 'apps', slug, 'settings']] };
+  return <><Head title={app.name} mark={<Avatar name={app.name} kind="app" big />} up={['Applications', 'apps']} lead={app.slug} state={app.active_version ? undefined : <Tag tone="warn">Setup not finished</Tag>} tabs={tabs} />{views[now]!()}</>;
+}
+
+/** What one wants to know first: is it connected, what answers its questions, and what was asked last. */
+function Summary({ app, may }: { app: App; may: May }) {
+  const see = may('decisions.explain'), q = useData(() => Promise.all([get<Paged<Client>>(p`applications/${app.id}/clients`), see ? get<Paged<LoggedDecision>>(p`applications/${app.id}/decisions`, { limit: 6 }) : null]), app.id), to = (...x: string[]) => ['apps', app.slug, ...x];
+  if (!q.data) return <Wait on={q} />;
+  const [{ items: clients }, decisions] = q.data, last = decisions?.items ?? [], done = [true, clients.length > 0, !!app.active_version], step = (i: number, title: string, note: ReactNode, action: ReactNode) => <li className={done[i] ? 'done' : undefined}><span className="n" aria-hidden="true">{done[i] ? <Icon name="ok" /> : i + 1}</span><div><strong>{title}</strong>{done[i] && <span className="sr"> (done)</span>}{!done[i] && <p>{note}</p>}</div>{!done[i] && action}</li>;
   return <>
-    <Head title={app.name} up={['Applications', 'apps']} lead={<><code>{app.slug}</code> · audience <code>{app.audience}</code></>}>
-      {may('write') && <Button onClick={() => askThen({ title: 'Settings of ' + app.name, form: settingsForm(app), run: v => api('PATCH', p`applications/${app.id}`, pack(v)), done: 'The settings are saved.' })}>Settings</Button>}
-      {canAll('tenant:applications.write') && <Button tone="danger" onClick={remove}>Delete</Button>}</Head>
-    <Tabs now={part} list={[['Clients', 'apps', slug, 'clients'], ['Policies', 'apps', slug, 'policies'], may('relations.read') && ['Relationships', 'apps', slug, 'relations'], may('decisions.explain') && ['Decisions', 'apps', slug, 'decisions']]} />
-    {view}<Technical of={{ ID: app.id, Settings: app.settings }} />
-  </>;
+    {done.includes(false) && <Panel title="Finish setting up" note={'Until policies are published, every request about ' + app.name + ' is denied.'}><ol className="todo">
+      {step(0, 'Create the application', '', null)}
+      {step(1, 'Add a client', 'It gives your website, app or service the credentials to connect.', may('clients.write') && <Button tone="primary" onClick={() => newClient(app)}>Add client</Button>)}
+      {step(2, 'Publish policies', 'Say who may do what. You start from a small example that works.', may('policies.write') && <Go to={to('policies', 'new')} tone={clients.length ? 'primary' : undefined}>Write policies</Go>)}</ol></Panel>}
+    <div className="figures"><Figure label="Clients" value={clients.length} note={clients.length ? clients.filter(c => c.enabled).length + ' enabled' : 'None yet'} to={to('clients')} />
+      <Figure label="Active policies" value={app.active_version ? 'Version ' + app.active_version : 'None'} note={app.active_version ? 'Answers every request' : 'Everything is denied'} to={to('policies')} />
+      <Figure label="Who can sign in" value={app.settings.require_assignment ? 'Assigned' : 'Everyone'} note={app.settings.require_assignment ? 'Only people with a role in it' : 'Anyone in the organization'} to={to('settings')} />
+      <Figure label="Two-factor sign-in" value={(app.settings.min_aal ?? 0) > 1 ? 'Required' : 'Default'} note={(app.settings.min_aal ?? 0) > 1 ? 'For everyone, every time' : 'As the organization demands'} to={to('settings')} /></div>
+    <div className="split">
+      <Panel title="Clients" actions={clients.length > 0 && <Go tone="quiet" to={to('clients')}>View all</Go>}>{clients.length ? <ul className="rows">{clients.slice(0, 5).map(c => <li key={c.client_id}><Icon name="keys" /><Lead note={kindOf(c.settings)}><Link to={to('clients', c.client_id)}>{c.settings.client_name}</Link></Lead><Enabled c={c} /></li>)}</ul> : <Empty>Clients appear here once you add one.</Empty>}</Panel>
+      {decisions && <Panel title="Recent decisions" actions={last.length > 0 && <Go tone="quiet" to={to('decisions')}>View all</Go>}>{last.length ? <ul className="rows">{last.map((d, i) => <li key={i}><Lead note={<><Named of={{ type: 'user', id: d.principal }} /> · <Ago at={d.at} /></>}>{plain(d.action)} <Thing of={on(d)} /></Lead><State of={d.result} /></li>)}</ul> : <Empty>Denied requests appear here. Allowed ones too, if the organization’s settings record them.</Empty>}</Panel>}
+    </div><Technical of={{ ID: app.id, Settings: app.settings }} /></>;
+}
+
+function AppSettings({ app: a, may }: { app: App; may: May }) {
+  const remove = async () => { if (await sure('Delete ' + a.name + '?', 'Its clients, policies and relationships are erased. Applications that sign in through it stop working.', 'Delete application', () => api('DELETE', p`applications/${a.id}`), a.name + ' was deleted.')) go('apps'); };
+  return <><Sheet key={JSON.stringify(a)} disabled={!may('write')} text="Your changes to the application are not saved." run={({ name, audience, ...s }) => api('PATCH', p`applications/${a.id}`, { name, ...(audience && { audience }), settings: { ...s, min_aal: Number(s.min_aal) } })} of={[
+    { title: 'General', fields: [{ name: 'name', label: 'Name', value: a.name, required: true, max: 100 }, { name: 'audience', label: 'Audience', value: a.audience, help: 'Access tokens name it as their recipient, usually the address of the application’s API.' }] },
+    { title: 'Sign-in', note: 'On top of the sign-in rules of the organization.', fields: [{ name: 'require_assignment', label: 'Only people with a role in it may sign in', type: 'check', value: a.settings.require_assignment },
+      { name: 'min_aal', label: 'Two-factor authentication', type: 'select', value: a.settings.min_aal ?? 0, options: [{ value: 0, label: 'As the organization demands' }, { value: 2, label: 'Always required' }] }] },
+    { title: 'Policy changes', fields: [{ name: 'four_eyes', label: 'Require approval by a second person', type: 'check', value: a.settings.four_eyes, help: 'Someone else has to approve a version before it can be published.' }] }]} />
+    {canAll('tenant:applications.write') && <div className="after-sheet"><Setting title="Delete application" note="Erases its clients, policies and relationships."><Button tone="danger" onClick={remove}>Delete application</Button></Setting></div>}</>;
 }
 
 // ------------------------------------------------------------------ clients
 
 const device = 'urn:ietf:params:oauth:grant-type:device_code', exchange = 'urn:ietf:params:oauth:grant-type:token-exchange';
-const presets: Record<string, { label: string; auth: string; grants: string[]; scopes: string[]; own?: boolean }> = {
-  web: { label: 'Website with a server: signs people in and asks for decisions', auth: 'client_secret_basic', grants: ['authorization_code', 'refresh_token', 'client_credentials'], scopes: ['openid', 'profile', 'email', 'offline_access', 'authz.check', 'authz.write'] },
-  own: { label: 'Website with its own sign-in and account pages', auth: 'client_secret_basic', grants: ['authorization_code', 'refresh_token', 'client_credentials'], scopes: ['openid', 'profile', 'email', 'offline_access', 'account', 'account.manage', 'login', 'authz.check', 'authz.write'], own: true },
-  spa: { label: 'Browser or mobile app without a server', auth: 'none', grants: ['authorization_code', 'refresh_token'], scopes: ['openid', 'profile', 'email', 'offline_access'] },
-  device: { label: 'Television or command line', auth: 'none', grants: [device, 'refresh_token'], scopes: ['openid', 'profile', 'offline_access'] },
-  service: { label: 'Program that acts for itself', auth: 'client_secret_basic', grants: ['client_credentials'], scopes: ['authz.check', 'authz.write'] },
-  agent: { label: 'Agent that decides beside the application', auth: 'client_secret_basic', grants: ['client_credentials'], scopes: ['authz.check', 'authz.sync'] },
+const presets: Record<string, { label: string; note: string; auth: string; grants: string[]; scopes: string[]; own?: boolean }> = {
+  web: { label: 'Website with a server', note: 'Signs people in and asks for decisions. The usual choice.', auth: 'client_secret_basic', grants: ['authorization_code', 'refresh_token', 'client_credentials'], scopes: ['openid', 'profile', 'email', 'offline_access', 'authz.check', 'authz.write'] },
+  spa: { label: 'Browser or mobile app', note: 'Runs on the user’s device, without a server that could keep a secret.', auth: 'none', grants: ['authorization_code', 'refresh_token'], scopes: ['openid', 'profile', 'email', 'offline_access'] },
+  service: { label: 'Service or job', note: 'Acts for itself, without anybody signing in.', auth: 'client_secret_basic', grants: ['client_credentials'], scopes: ['authz.check', 'authz.write'] },
+  own: { label: 'Website with its own sign-in pages', note: 'People never see a page of Wardreeve. Its server then handles their passwords, so only an owner can create it, for applications of this organization.', auth: 'client_secret_basic', grants: ['authorization_code', 'refresh_token', 'client_credentials'], scopes: ['openid', 'profile', 'email', 'offline_access', 'account', 'account.manage', 'login', 'authz.check', 'authz.write'], own: true },
+  device: { label: 'Television or command line', note: 'People confirm the sign-in on another device.', auth: 'none', grants: [device, 'refresh_token'], scopes: ['openid', 'profile', 'offline_access'] },
+  agent: { label: 'Decision agent', note: 'Decides beside the application from a copy of the policies.', auth: 'client_secret_basic', grants: ['client_credentials'], scopes: ['authz.check', 'authz.sync'] },
 };
+/** Which of these a client is, or nearly. */
+const kindOf = (s: Settings) => presets[s.login_origins?.length ? 'own' : s.scopes.includes('authz.sync') ? 'agent' : s.grant_types.includes(device) ? 'device' : s.grant_types.includes('authorization_code') ? s.token_endpoint_auth_method === 'none' ? 'spa' : 'web' : 'service']!.label;
 const grantNames: Record<string, string> = { authorization_code: 'Sign people in', refresh_token: 'Keep people signed in', client_credentials: 'Act for itself', [device]: 'Sign in on another device', [exchange]: 'Act on somebody’s behalf' };
-const auths: Record<string, string> = { none: 'nothing: it runs where a secret could be read', client_secret_basic: 'a secret', client_secret_post: 'a secret, sent in the form', private_key_jwt: 'a key of its own', tls_client_auth: 'a certificate of an authority', self_signed_tls_client_auth: 'a certificate of its own' };
+const auths: Record<string, string> = { none: 'None: public client', client_secret_basic: 'Client secret', client_secret_post: 'Client secret, sent in the form', private_key_jwt: 'Private key', tls_client_auth: 'Certificate of an authority', self_signed_tls_client_auth: 'Self-signed certificate' };
 /** The name that the standard has, for those who configure a library. */
 const standard = (name: string) => name.replace('urn:ietf:params:oauth:grant-type:', '');
 const choices = (of: Record<string, string>) => Object.entries(of).map(([value, label]) => ({ value, label: plain(label) + ' (' + standard(value) + ')' }));
-const Can = ({ s }: { s: Settings }) => <>{s.grant_types.map(g => <Tag key={g}>{grantNames[g] ?? standard(g)}</Tag>)}</>;
-const Enabled = ({ c }: { c: Client }) => c.enabled ? <Tag tone="good">on</Tag> : <Tag tone="bad">off</Tag>;
+const Enabled = ({ c }: { c: Client }) => c.enabled ? <Tag tone="good">Enabled</Tag> : <Tag tone="bad">Disabled</Tag>;
 
+/** What kind of client it is, and what has to be known for that kind. */
+function How({ name }: Common) {
+  const [kind, set] = useState('web'), [uris, type] = useState(''), x = presets[kind]!, back = x.grants.includes('authorization_code');
+  return <><Radios label="Type" name={name + '-kind'} value={kind} set={set} of={Object.entries(presets).map(([value, x]) => ({ value, label: x.label, note: x.note }))} />
+    {back && <div className="field spaced"><label htmlFor={name + '-uris'}>Redirect URIs</label><textarea id={name + '-uris'} name={name + '-uris'} className="code-text" rows={3} placeholder="http://localhost:8081/callback" value={uris} onChange={ev => type(ev.target.value)} aria-describedby={name + '-note'} /><p className="small" id={name + '-note'}>Where people return after signing in: exact addresses, one per line. You can add them later.</p></div>}
+    <Value name={name} value={{ kind, redirect_uris: back ? uris.split('\n').map(s => s.trim()).filter(Boolean) : [] }} /></>;
+}
 export async function newClient(app: App) {
   const c = await ask<NewClient>({
-    title: 'New client', submit: 'Create', form: [{ name: 'client_name', label: 'Name', required: true, max: 100, help: 'People see it when they are asked for consent.' }, { name: 'preset', label: 'Kind', type: 'select', help: 'With pages of its own, people never see a page of Wardreeve. Its server then handles their passwords, so it is only for applications of this organization, and only an owner can make it.', options: Object.entries(presets).map(([value, x]) => ({ value, label: x.label })) },
-      { name: 'redirect_uris', label: 'Addresses to return to after signing in', type: 'lines', help: 'Exact addresses, one per line, such as http://localhost:8081/callback while you develop.' }, { name: 'trusted', label: 'It is our own: do not ask people for consent', type: 'check' }],
+    title: 'Add a client to ' + app.name, submit: 'Create client', wide: true, form: [{ name: 'client_name', label: 'Name', required: true, max: 100, placeholder: 'Website', help: 'People see it when they are asked for consent.' }, { name: 'how', label: 'Type', type: 'own', parts: true, view: (c: Common) => <How {...c} /> },
+      { name: 'trusted', label: 'First-party: skip the consent page', type: 'check', help: 'For applications of this organization.' }],
     run: v => {
-      const x = presets[v.preset]!;
-      return api('POST', p`applications/${app.id}/clients`, { client_name: v.client_name, redirect_uris: v.redirect_uris, token_endpoint_auth_method: x.auth, grant_types: x.grants, scopes: x.scopes, trusted: v.trusted || !!x.own,
+      const x = presets[v.how.kind]!, uris: string[] = v.how.redirect_uris;
+      return api('POST', p`applications/${app.id}/clients`, { client_name: v.client_name, redirect_uris: uris, token_endpoint_auth_method: x.auth, grant_types: x.grants, scopes: x.scopes, trusted: v.trusted || !!x.own,
         // Its pages are where people come back to, unless its settings say otherwise.
-        ...(x.own && { login_origins: [...new Set((v.redirect_uris as string[]).map(u => { try { return new URL(u).origin; } catch { return u; } }))] }) });
+        ...(x.own && { login_origins: [...new Set(uris.map(u => { try { return new URL(u).origin; } catch { return u; } }))] }) });
     },
   });
-  if (c?.client_secret) await reveal('The client secret', 'Copy it now. It is not shown again. The other settings for your code stand on the next page.', c.client_secret);
+  if (c?.client_secret) await reveal('Client secret', 'Copy it now: it is not shown again. The next page has the other settings for your code.', c.client_secret);
   if (c) go('apps', app.slug, 'clients', c.client_id);
 }
 
 function Clients({ app, may }: { app: App; may: May }) {
   const q = useData(() => get<Paged<Client>>(p`applications/${app.id}/clients`), app.id);
   if (!q.data) return <Wait on={q} />;
-  const write = may('clients.write'), list = q.data.items;
-  return <>
-    {!app.active_version && list.length > 0 && <p className="warning">No policies are active, so every question about {app.name} is refused. <Link to={['apps', app.slug, 'policies']}>Write them</Link></p>}
-    <Panel title="Clients" note="A client is what signs people in or asks for decisions for this application: one for the website, one for the mobile app, one for a job." actions={write && <Button tone="primary" onClick={() => newClient(app)}>New client</Button>}>
-      <Table name="Clients" rows={list} none={<>No clients yet. The first connects {app.name} to Wardreeve.</>} cols={[['Name', c => <Link to={['apps', app.slug, 'clients', c.client_id]}>{c.settings.client_name}</Link>], 
-        ['Can', c => <Can s={c.settings} />], ['Proves itself with', c => auths[c.settings.token_endpoint_auth_method] ?? c.settings.token_endpoint_auth_method], ['State', c => <Enabled c={c} />]]} />
-    </Panel>
-  </>;
+  const list = q.data.items, add = may('clients.write') && <Button tone="primary" icon="plus" onClick={() => newClient(app)}>Add client</Button>;
+  return <Panel title="Clients" note="A client is what connects: one for the website, one for the mobile app, one for a nightly job." actions={add}>
+    <Table name="Clients" rows={list} text={c => c.settings.client_name} none={<Empty icon="keys" title="No clients yet" action={add}>The first client connects {app.name} to Wardreeve.</Empty>} menu={c => [{ name: 'Connect your code', icon: 'terminal', to: at('apps', app.slug, 'clients', c.client_id) }, ...doings(app, c, may)]} cols={[['Client', c => <Lead note={kindOf(c.settings)}><Link to={['apps', app.slug, 'clients', c.client_id]}>{c.settings.client_name}</Link></Lead>, c => c.settings.client_name],
+      ['Authenticates with', c => auths[c.settings.token_endpoint_auth_method] ?? c.settings.token_endpoint_auth_method], ['Status', c => <Enabled c={c} />, c => +c.enabled], ['Created', c => <When at={c.created_at} />, c => c.created_at]]} />
+  </Panel>;
 }
 
 /** The settings most clients need. Empty means the default, so empty ones are left out. */
-const clientForm = (s: Settings): Field[] => [
-  { name: 'client_name', label: 'Name', value: s.client_name, required: true, max: 100 }, { name: 'redirect_uris', label: 'Addresses to return to after signing in', type: 'lines', value: s.redirect_uris, help: 'Exact addresses, one per line.' },
-  { name: 'post_logout_redirect_uris', label: 'Addresses to return to after signing out', type: 'lines', value: s.post_logout_redirect_uris, rows: 2 }, { name: 'backchannel_logout_uri', label: 'Address to tell when a session ends', type: 'url', value: s.backchannel_logout_uri, help: 'Called by the server (back-channel logout).' },
-  { name: 'client_uri', label: 'Its home page', type: 'url', value: s.client_uri, help: 'The account page leads back there.' }, { name: 'initiate_login_uri', label: 'Its address that begins a sign-in', type: 'url', value: s.initiate_login_uri, help: 'People go on there after they registered or recovered their account.' },
-  { name: 'login_origins', label: 'Addresses of its own sign-in pages', type: 'lines', value: s.login_origins, rows: 2, help: 'If it signs people in on its own pages, with the scope “login”: the beginnings of their addresses, such as https://app.example.com. Passkeys work only there.' },
-  { name: 'link_uri', label: 'Address for links in emails', type: 'url', value: s.link_uri, help: 'Where people arrive on its own pages with a link for a new password or an invitation.' },
-  { name: 'grant_types', label: 'It can', type: 'checks', value: s.grant_types, options: choices(grantNames) }, { name: 'scopes', label: 'Scopes it may ask for', type: 'lines', value: s.scopes, rows: 4 },
-  { name: 'token_endpoint_auth_method', label: 'Proves itself with', type: 'select', value: s.token_endpoint_auth_method, options: choices(auths) }, { name: 'min_aal', label: 'Signing in needs', type: 'select', value: s.min_aal ?? 0, options: [{ value: 0, label: 'what the application demands' }, { value: 2, label: 'always a second factor' }] },
-  { name: 'access_token_minutes', label: 'Minutes an access token is good for', type: 'number', value: s.access_token_minutes, help: 'Empty means the default.' }, { name: 'refresh_max_days', label: 'Days people stay signed in at most', type: 'number', value: s.refresh_max_days, help: 'Empty means the default.' },
-  { name: 'trusted', label: 'It is our own: do not ask people for consent', type: 'check', value: s.trusted }, { name: 'roles_in_tokens', label: 'Name the person’s roles in access tokens', type: 'check', value: s.roles_in_tokens },
-  { name: 'opaque_tokens', label: 'Access tokens that only this server can read', type: 'check', value: s.opaque_tokens }, { name: 'require_pushed_authorization_requests', label: 'Requests must be pushed first (PAR)', type: 'check', value: s.require_pushed_authorization_requests }];
+const clientSections = (s: Settings) => [
+  { title: 'General', fields: [{ name: 'client_name', label: 'Name', value: s.client_name, required: true, max: 100 }, { name: 'client_uri', label: 'Home page', type: 'url' as const, value: s.client_uri, help: 'The account page leads back there.' }, { name: 'trusted', label: 'First-party: skip the consent page', type: 'check' as const, value: s.trusted }] },
+  { title: 'Redirect URIs', note: 'Exact addresses, one per line. People are sent nowhere else.', fields: [{ name: 'redirect_uris', label: 'After signing in', type: 'lines' as const, value: s.redirect_uris }, { name: 'post_logout_redirect_uris', label: 'After signing out', type: 'lines' as const, value: s.post_logout_redirect_uris, rows: 2 }] },
+  { title: 'Authentication', note: 'How the client proves itself, and what it may do.', fields: [{ name: 'token_endpoint_auth_method', label: 'Authenticates with', type: 'select' as const, value: s.token_endpoint_auth_method, options: choices(auths) }, { name: 'grant_types', label: 'Allowed grants', type: 'checks' as const, value: s.grant_types, options: choices(grantNames) }, { name: 'scopes', label: 'Allowed scopes', type: 'lines' as const, value: s.scopes, rows: 4, help: 'One per line.' }] },
+  { title: 'Tokens and sessions', fields: [{ name: 'min_aal', label: 'Two-factor authentication', type: 'select' as const, value: s.min_aal ?? 0, options: [{ value: 0, label: 'As the application demands' }, { value: 2, label: 'Always required' }] }, { name: 'access_token_minutes', label: 'Access tokens last', unit: 'minutes', placeholder: 'Default', type: 'number' as const, value: s.access_token_minutes }, { name: 'refresh_max_days', label: 'People stay signed in for at most', unit: 'days', placeholder: 'Default', type: 'number' as const, value: s.refresh_max_days },
+    { name: 'roles_in_tokens', label: 'Include roles in access tokens', type: 'check' as const, value: s.roles_in_tokens }, { name: 'opaque_tokens', label: 'Opaque access tokens', type: 'check' as const, value: s.opaque_tokens, help: 'Only this server can read them.' }, { name: 'require_pushed_authorization_requests', label: 'Require pushed authorization requests (PAR)', type: 'check' as const, value: s.require_pushed_authorization_requests }] },
+  { title: 'Own sign-in pages', note: 'Only for clients that sign people in on pages of their own, with the scope “login”.', fields: [{ name: 'login_origins', label: 'Origins of the sign-in pages', type: 'lines' as const, value: s.login_origins, rows: 2, help: 'The beginnings of their addresses, such as https://app.example.com. Passkeys work only there.' }, { name: 'initiate_login_uri', label: 'Address that begins a sign-in', type: 'url' as const, value: s.initiate_login_uri, help: 'People go on there after they registered or recovered their account.' }, { name: 'link_uri', label: 'Address for links in emails', type: 'url' as const, value: s.link_uri, help: 'Where people arrive with a link for a new password or an invitation.' }] },
+  { title: 'Sign-out', fields: [{ name: 'backchannel_logout_uri', label: 'Back-channel logout address', type: 'url' as const, value: s.backchannel_logout_uri, help: 'The server calls it when a session ends.' }] },
+];
 function merged(s: Settings, v: Record<string, any>) {
   const now: Record<string, any> = { ...s, ...v, min_aal: Number(v.min_aal) };
   for (const k in v) if (!now[k] || Array.isArray(now[k]) && !now[k].length) delete now[k];
   return now;
 }
 
-function OneClient({ app, may, id }: { app: App; may: May; id: string }) {
+/** What one can do with a client, in its row and on its page. */
+function doings(app: App, c: Client, may: May) {
+  const path = p`applications/${app.id}/clients/${c.client_id}`, name = c.settings.client_name;
+  if (!may('clients.write')) return [];
+  return [c.enabled ? { name: 'Disable', icon: 'power' as const, run: () => sureThen('Disable ' + name + '?', 'Its tokens stop working at once. You can enable it again.', 'Disable', () => api('PATCH', path, { enabled: false }), name + ' is disabled.') } : { name: 'Enable', icon: 'power' as const, run: () => act(() => api('PATCH', path, { enabled: true }), name + ' is enabled.') },
+    { name: 'Delete', icon: 'trash' as const, danger: true, run: async () => { if (await sure('Delete ' + name + '?', 'Whatever uses it stops working.', 'Delete', () => api('DELETE', path), 'The client was deleted.')) { go('apps', app.slug, 'clients'); refresh(); } } }];
+}
+
+function OneClient({ app, may, id, part = '', up }: { app: App; may: May; id: string; part?: string; up: [string, ...string[]][] }) {
   const path = p`applications/${app.id}/clients/${id}`, q = useData(() => get<Client>(path), id), dev = technical.use();
-  if (!q.data) return <Wait on={q} />;
-  const c = q.data, s = c.settings, write = may('clients.write'), uris = (l: string[]) => l.map(u => <div key={u}><code>{u}</code></div>);
+  if (!q.data) return <><Head title="Client" up={up} /><Wait on={q} /></>;
+  const c = q.data, s = c.settings, write = may('clients.write'), hidden = s.token_endpoint_auth_method.startsWith('client_secret');
   const secret = async () => {
-    const v = await ask({ title: 'New client secret', text: 'The old secret keeps working for a while, so that you can change it everywhere.', submit: 'Make a new secret', form: [{ name: 'overlap_minutes', label: 'Minutes the old one still works', type: 'number', value: 1440 }], run: v => api('POST', path + '/secret', v) });
-    if (v) { await reveal('The client secret', 'Copy it now. It is not shown again.', v.client_secret); refresh(); }
+    const v = await ask({ title: 'Create a new client secret', text: 'The old secret keeps working for a while, so that you can change it everywhere.', submit: 'Create secret', form: [{ name: 'overlap_minutes', label: 'The old one works for', unit: 'minutes', type: 'number', value: 1440, help: 'A day has 1440. With 0 it stops at once.' }], run: v => api('POST', path + '/secret', v) });
+    if (v) { await reveal('Client secret', 'Copy it now: it is not shown again.', v.client_secret); refresh(); }
   };
-  const remove = async () => { if (await sure('Delete this client?', 'Whatever uses it stops working.', 'Delete', () => api('DELETE', path), 'The client is deleted.')) go('apps', app.slug); };
+  const json = () => askThen({ title: 'All settings of ' + s.client_name, wide: true, text: 'Everything a client can be set to, as in the API.', form: [{ name: 'settings', label: 'Settings', type: 'json', rows: 22, value: s }], run: v => api('PATCH', path, { settings: change(s, v.settings) }), done: 'The settings were saved.' });
+  const views: Record<string, () => ReactNode> = {
+    '': () => <Connect app={app} client={c} />,
+    settings: () => <Sheet key={JSON.stringify(s)} disabled={!write} text="Your changes to the client are not saved." of={clientSections(s)} run={v => api('PATCH', path, { settings: change(s, merged(s, v)) })} />,
+    credentials: () => <><Panel title="Client ID" note="Public. It names the client in every request."><Copyable label="Client ID" text={c.client_id} /></Panel>
+      <Panel title="Client secrets" note={hidden ? 'Only a fingerprint is kept, so an existing secret cannot be shown again.' : undefined} actions={write && hidden && <Button icon="refresh" onClick={secret}>New secret</Button>}>
+        {hidden ? <Table name="Secrets" rows={c.secrets} none="There is no secret." cols={[['Secret', x => <code>…{x.hint}</code>], ['Created', x => <When at={x.created_at} />], ['Expires', x => <When at={x.expires_at} />]]} /> : <p className="none">This client uses no secret. It authenticates with: {(auths[s.token_endpoint_auth_method] ?? s.token_endpoint_auth_method).toLowerCase()}.</p>}</Panel>
+      <Panel title="Permissions"><Facts list={[['Can', s.grant_types.map(g => grantNames[g] ?? standard(g)).join(', ')], ['Scopes', <Scopes of={s.scopes} />], !!c.service_account_id && ['Acts as', <Named of={{ type: 'user', id: c.service_account_id }} />], ['Consent page', s.trusted ? 'Skipped' : 'Shown'], s.bound_tokens && ['Tokens bound by', s.bound_tokens]]} /></Panel></>,
+  }, now = views[part] ? part : '';
   return <>
-    <Panel title={<>{s.client_name} <Enabled c={c} /></>} actions={write && <>
-      <Button onClick={() => askThen({ title: 'Settings of ' + s.client_name, wide: true, form: clientForm(s), run: v => api('PATCH', path, { settings: change(s, merged(s, v)) }), done: 'The settings are saved.' })}>Edit</Button>
-      {dev && <Button onClick={() => askThen({ title: 'All settings of ' + s.client_name, wide: true, text: 'Everything a client can be set to, as in the API.', form: [{ name: 'settings', label: 'Settings', type: 'json', rows: 22, value: s }], run: v => api('PATCH', path, { settings: change(s, v.settings) }), done: 'The settings are saved.' })}>Edit as JSON</Button>}
-      {s.token_endpoint_auth_method.startsWith('client_secret') && <Button onClick={secret}>New secret</Button>}
-      <Button onClick={() => c.enabled ? sureThen('Switch this client off?', 'Its tokens stop working at once.', 'Switch off', () => api('PATCH', path, { enabled: false }), 'The client is switched off.') : act(() => api('PATCH', path, { enabled: true }), 'The client is switched on.')}>{c.enabled ? 'Switch off' : 'Switch on'}</Button>
-      <Button tone="danger" onClick={remove}>Delete</Button></>}>
-      <Facts list={[['Can', <Can s={s} />], ['Proves itself with', auths[s.token_endpoint_auth_method] ?? s.token_endpoint_auth_method], ['May ask for', <Scopes of={s.scopes} />], !!c.service_account_id && ['Acts as', <Named of={{ type: 'user', id: c.service_account_id }} />], !!s.login_origins?.length && ['Its own sign-in pages', uris(s.login_origins)], !!s.link_uri && ['Links in emails lead to', <code>{s.link_uri}</code>],
-        s.redirect_uris && ['Returns to', uris(s.redirect_uris)], s.post_logout_redirect_uris && ['After signing out', uris(s.post_logout_redirect_uris)], ['Consent page', s.trusted ? 'never' : 'yes'], (s.min_aal ?? 0) > 1 && ['Second factor', 'always'], s.bound_tokens && ['Tokens bound by', s.bound_tokens],
-        ['Secrets', c.secrets.length ? c.secrets.map((x, i) => <div key={i}>…{x.hint} since <When at={x.created_at} />{x.expires_at && <> until <When at={x.expires_at} /></>}</div>) : 'none']]} /><Technical of={{ 'Client ID': c.client_id, 'Service account': c.service_account_id, Settings: s }} />
-    </Panel>
-    <Connect app={app} client={c} />
+    <Head title={s.client_name} state={<Enabled c={c} />} lead={kindOf(s)} up={up} tabs={{ now: now || id, list: [['Connect', 'apps', app.slug, 'clients', id], ['Settings', 'apps', app.slug, 'clients', id, 'settings'], ['Credentials', 'apps', app.slug, 'clients', id, 'credentials']] }}>
+      <Menu label="More actions for the client" items={[dev && write && { name: 'Edit as JSON', icon: 'terminal', run: json }, write && hidden && { name: 'New secret', icon: 'refresh', run: secret }, ...doings(app, c, may)]} /></Head>
+    {!app.active_version && now === '' && <p className="warning">No policies are published, so every request about {app.name} is denied. <Link to={['apps', app.slug, 'policies']}>Write policies</Link></p>}
+    {views[now]!()}<Technical of={{ 'Client ID': c.client_id, 'Service account': c.service_account_id, Settings: s }} />
   </>;
 }
 
 // ------------------------------------------------------------------ relationships and decisions
 
+const on = (d: LoggedDecision) => refOf(d.object) ?? { type: '', id: d.object };
+
 function Relations({ app, may, search = '' }: { app: App; may: May; search?: string }) {
   const r = refOf(search), q = useModels(), mine = q.data?.filter(x => x.app.id === app.id) ?? [], types = Object.keys(mine[0]?.model.types ?? {}).sort().map(t => app.slug + '.' + t);
   const path = p`applications/${app.id}/relations`, write = may('relations.write');
   const add = () => askThen({
-    title: 'New relationship', submit: 'Add', wide: true, done: 'It holds from now on.', form: [{ name: 'said', label: 'Relationship', type: 'own', parts: true, view: (c: Common) => <Relationship {...c} all={mine} /> }, { name: 'expires_at', label: 'Until (optional)', type: 'when' }],
+    title: 'Add a relationship', submit: 'Add', wide: true, done: 'The relationship was added.', form: [{ name: 'said', label: 'Relationship', type: 'own', parts: true, view: (c: Common) => <Relationship {...c} all={mine} /> }, { name: 'expires_at', label: 'Ends on (optional)', type: 'when' }],
     run: v => api('POST', path, { add: [{ ...v.said, expires_at: v.expires_at }] }),
   });
-  const away = (l: Tuple[]) => sureThen(l.length === 1 ? 'Remove this relationship?' : 'Remove ' + l.length + ' relationships?', l.length === 1 ? <><Said of={l[0]!} />. This ends at once.</> : 'What they give ends at once.', 'Remove', () => api('POST', path, { remove: l }), l.length === 1 ? 'It is removed.' : l.length + ' are removed.');
-  return <Panel title="Relationships" note="Who has what relation to which thing, as the application or a person has written it. Your application normally keeps these up to date through the API." actions={write && types.length > 0 && <Button tone="primary" onClick={add}>New relationship</Button>}>
-    {q.data && !types.length && <p className="warning">No model is active, so there is nothing to relate yet. <Link to={['apps', app.slug, 'policies']}>To the policies</Link></p>}
-    {types.length > 0 && <Around key={search} types={types} given={r} show={(t, id) => go('apps', app.slug, 'relations', ...(id ? [t + ':' + id] : []))} />}
-    <Pages<Tuple> path={path} query={r && { object_type: r.type, object_id: r.id }} name="Relationships" none={r ? 'Nothing is related to it.' : 'There are no relationships.'} bulk={[write && { name: 'Remove', danger: true, run: away }]} cols={[['Relationship', t => <Said of={t} />], ['Until', t => <When at={t.expires_at} none="always" />], ['From', t => <Source of={t.source} />],
-      ['', t => <Row><Link to={['explorer', 'graph', t.object.type, t.object.id]}>Drawing</Link>{write && <Button tone="danger" onClick={() => away([t])}>Remove</Button>}</Row>]]} />
+  const away = (l: Tuple[]) => sureThen(l.length === 1 ? 'Remove this relationship?' : 'Remove ' + l.length + ' relationships?', l.length === 1 ? <><Said of={l[0]!} />. This ends at once.</> : 'The access they give ends at once.', 'Remove', () => api('POST', path, { remove: l }), many(l.length, 'relationship was', 'relationships were') + ' removed.');
+  const button = write && types.length > 0 && <Button tone="primary" icon="plus" onClick={add}>Add relationship</Button>;
+  return <Panel title="Relationships" note="Who is what to which object, such as “Ana is editor of Budget”. Your application normally keeps these up to date through the API." actions={button}>
+    {q.data && !types.length ? <Empty icon="explorer" title="No model is active" action={<Go to={['apps', app.slug, 'policies']}>Write policies</Go>}>Relationships need a published model that says which kinds of objects there are.</Empty> : <>
+      {types.length > 0 && <Around key={search} types={types} given={r} show={(t, id) => go('apps', app.slug, 'relations', ...(id ? [t + ':' + id] : []))} />}
+      <Pages<Tuple> path={path} query={r && { object_type: r.type, object_id: r.id }} name="Relationships" none={<Empty icon="explorer" title={r ? 'Nothing is related to it' : 'No relationships yet'} action={button}>{!r && 'They appear once your application writes them, or you add one.'}</Empty>} bulk={[write && { name: 'Remove', danger: true, run: away }]} cols={[['Relationship', t => <Said of={t} />], ['Expires', t => <When at={t.expires_at} />], ['Added by', t => <Source of={t.source} />]]}
+        menu={t => [{ name: 'Show as a graph', icon: 'explorer', to: at('explorer', 'graph', t.object.type, t.object.id) }, write && { name: 'Remove', icon: 'trash', danger: true, run: () => away([t]) }]} /></>}
   </Panel>;
 }
 /** Only what is around one thing. */
 function Around({ types, given, show }: { types: string[]; given?: { type: string; id: string }; show: (type: string, id?: string) => void }) {
   const [type, set] = useState(given && types.includes(given.type) ? given.type : types[0]!);
-  return <div className="row narrow"><div><label htmlFor="around">Only one</label><select id="around" value={type} onChange={ev => set(ev.target.value)}>{types.map(t => <option key={t} value={t}>{plain(kindWord(t))}</option>)}</select></div>
-    <div><label htmlFor="which">{'Which ' + kindWord(type)}</label><Select key={type} id="which" name="" from={objects(type, true)} placeholder={'Every ' + kindWord(type)} value={given?.type === type ? given.id : undefined} change={id => (id || given) && show(type, id)} /></div></div>;
+  return <div className="toolbar"><select aria-label="Type of object" value={type} onChange={ev => set(ev.target.value)}>{types.map(t => <option key={t} value={t}>{plain(kindWord(t))}</option>)}</select>
+    <div className="filter"><Select key={type} id="which" name="" label={'Which ' + kindWord(type)} from={objects(type, true)} placeholder={'Any ' + kindWord(type)} value={given?.type === type ? given.id : undefined} change={id => (id || given) && show(type, id)} /></div></div>;
 }
 
 function Decisions({ app, result = '' }: { app: App; result?: string }) {
-  const on = (d: LoggedDecision) => refOf(d.object) ?? { type: '', id: d.object };
-  return <Panel title="Decisions" note="What was asked and answered. Refusals are always kept; permits, and the questions themselves, if the organization’s settings say so.">
-    <Row>{[['', 'All'], ['allow', 'Allowed'], ['deny', 'Refused'], ['indeterminate', 'Could not tell']].map(([k, name]) => <a key={k} className="button small-button" aria-current={result === k ? 'true' : undefined} href={'#apps/' + app.slug + '/decisions' + (k && '/' + k)}>{name}</a>)}</Row>
-    <Pages<LoggedDecision> path={p`applications/${app.id}/decisions`} query={{ result }} name="Decisions" none="Nothing was logged." cols={[['When', d => <When at={d.at} />], ['Who', d => <Named of={{ type: 'user', id: d.principal }} />], ['Wanted to', d => <>{plain(d.action)}<ID of={d.action} /></>], ['On', d => <Thing of={on(d)} />],
-      ['Answer', d => <State of={d.result} />], ['Why', d => <>{reasonOf(d.reason)}{d.policy_version ? <div className="small">by version {d.policy_version}</div> : null}</>], ['', d => <Row><Link to={['explorer', 'check', d.principal, on(d).type, on(d).id, d.action]}>Ask again</Link>{d.request && <More label="What was asked"><Json of={d.request} /></More>}</Row>]]} />
+  const show = (d: LoggedDecision) => inspect(plain(d.action), <><Facts list={[['Result', <State of={d.result} />], ['Reason', reasonOf(d.reason)], ['Time', <When at={d.at} />], ['Person or service', <Named of={{ type: 'user', id: d.principal }} />], ['Object', <Thing of={on(d)} />], !!d.policy_version && ['Policies', 'Version ' + d.policy_version]]} />
+    <p className="below-it"><Go to={['explorer', 'check', d.principal, on(d).type, on(d).id, d.action]} icon="explorer">Check it again now</Go></p>{!!d.request && <><h3>The request</h3><Json of={d.request} /></>}</>);
+  return <Panel title="Decisions" note="What was asked and answered. Denied requests are always recorded; the organization’s settings say whether allowed ones and their details are too.">
+    <div className="toolbar"><Segments label="Result" now={result} list={[['', 'All'], ['allow', 'Allowed'], ['deny', 'Denied'], ['indeterminate', 'No decision']].map(([k, name]) => [k!, name!, at('apps', app.slug, 'decisions', ...(k ? [k] : []))])} /></div>
+    <Pages<LoggedDecision> path={p`applications/${app.id}/decisions`} query={{ result }} name="Decisions" none={<Empty icon="explorer" title="No decisions recorded">{result ? 'None has this result.' : 'They appear once ' + app.name + ' asks for access decisions.'}</Empty>} cols={[['Person or service', d => <span className="name"><Named of={{ type: 'user', id: d.principal }} /></span>], ['Request', d => <>{plain(d.action)} <Thing of={on(d)} /><ID of={d.action} /></>],
+      ['Result', d => <Lead note={reasonOf(d.reason)}><State of={d.result} /></Lead>], ['Time', d => <When at={d.at} />], ['', d => <Button tone="quiet" onClick={() => { show(d); }}>Details</Button>]]} />
   </Panel>;
 }

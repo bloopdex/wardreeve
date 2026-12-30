@@ -1,17 +1,17 @@
 # Webhooks
 
-Wardreeve tells a server of yours when something happens: somebody signed in, an account was made, a role was given. Every event that the audit log records can be sent. The
+Wardreeve tells a server of yours when something happens: somebody signed in, an account was created, a role was assigned. Every event that the audit log records can be sent. The
 [catalog](events.md) names them all; the console shows the same one, from the server.
 
 ## Make one
 
-Console: *Webhooks*, *New webhook*.
+Console: *Webhooks*, *Add webhook*.
 
-1. **Address.** An `https` address of your server. Private networks are refused unless the operator [opened](../security/README.md#outgoing-requests) them.
-2. **Events.** Search, choose single ones or a whole category, or everything, also what is added later. *What arrives* shows an example of each.
+1. **Endpoint.** An `https` address of your server. Private networks are refused unless the operator [opened](../security/README.md#outgoing-requests) them.
+2. **Events.** Search, choose single ones or a whole category, or everything, also what is added later. *Example message* shows an example of each.
 3. **Review.** Then you see the signing secret, once. Put it where your server finds it.
 
-*Send a test* sends a message of the type `webhook.test`. Whether it arrived stands in the history of the webhook.
+*Send test* sends a message of the type `webhook.test`. Whether it arrived stands under *Deliveries*.
 
 In a script, `events` names event types. A name matches the start, so `user.` brings `user.created`, `user.deleted` and what is added below it later; `*` brings everything:
 
@@ -36,7 +36,7 @@ The signature follows [Standard Webhooks](https://www.standardwebhooks.com/) (`w
 ## When it does not arrive
 
 A message is tried 12 times over about two days, with growing pauses. The answers 400 and 410 end it at once. The page of the webhook shows what waits, what was delivered and what was
-given up in the last 30 days, with the reason, and sends one again on request. A webhook that is switched off gets nothing; what happened meanwhile is not sent later.
+given up in the last 30 days, with the reason, and sends one again with *Retry now* or *Resend*. A disabled webhook gets nothing; what happened meanwhile is not sent later.
 
 ## A new secret
 

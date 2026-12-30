@@ -76,7 +76,7 @@ Use a separate tenant for tests and one for production. They share nothing.
 
 ## 7. See what happens
 
-- *Developers*, *Identifiers* in the console says what an ID from a log belongs to, and shows IDs beside the names while you develop.
+- *Developers*, *ID lookup* in the console says what an ID from a log belongs to, and shows IDs beside the names while you develop.
 - [Webhooks](../api/webhooks.md) tell your systems what changes.
 - Pass the ID of the request that you are answering (`requestID`): it appears as `callers_id` in the server's log.
 - `observe` tells you method, path, duration, status and attempt of every request, for your metrics and traces. It never sees tokens or bodies.

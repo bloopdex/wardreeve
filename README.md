@@ -9,7 +9,7 @@ people, groups, objects and policies. Written in Go, stores everything in Postgr
 > production-certified security infrastructure, and do not put other people's accounts on it yet. [What it does not do](docs/limitations.md) ·
 > [security policy](SECURITY.md)
 
-![The access explorer: ulf may read document 7, because ulf is a member of the group Writers, which is its viewer](docs/images/explorer.jpg)
+![The access explorer: adam may read the document Brand guidelines, because adam has the role Workspace admin for the workspace that contains it](docs/images/console/access-explorer.jpg)
 
 ## Why
 

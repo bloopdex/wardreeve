@@ -1,6 +1,6 @@
 # ADR-028: The console is written in React and TypeScript
 
-- Status: **Accepted.** Amends [ADR-021](021-console-as-static-modules.md): the console stays a static program on the public API, but is no longer written by hand without a build. [ADR-014](014-server-rendered-pages.md) still holds for the sign-in pages. Amended by [ADR-038](038-two-kinds-of-pages.md): the account page is a program of its own.
+- Status: **Accepted.** Amends [ADR-021](021-console-as-static-modules.md): the console stays a static program on the public API, but is no longer written by hand without a build. [ADR-014](014-server-rendered-pages.md) still holds for the sign-in pages. Amended by [ADR-038](038-two-kinds-of-pages.md): the account page is a program of its own. Look and components: [ADR-040](040-design-language.md).
 - Date: 2026-12-29
 
 **Context.** The console grows from forms and tables to an overview, a policy studio with suggestions, comparisons of access, a portal for developers and the state of the system. The owner of the product asked for React and TypeScript. ADR-021 rejected a framework because of the hundreds of packages it usually brings into a program that administrators use.
@@ -25,7 +25,7 @@
 
 **Compatibility.** Addresses inside the console are the same. The console belongs to its server: both come from one program.
 
-**Security.** React sets text as text; `dangerouslySetInnerHTML` is not used, and Trusted Types would stop it. The session stays in an `HttpOnly` cookie. The browser keeps one thing: the choice of colors. The console has no rights of its own; the server checks each request.
+**Security.** React sets text as text; `dangerouslySetInnerHTML` is not used, and Trusted Types would stop it. The session stays in an `HttpOnly` cookie. The browser keeps the choice of colors and, since [ADR-040](040-design-language.md), whether the sidebar is narrow. The console has no rights of its own; the server checks each request.
 
 **Risks.** A flaw in React reaches administrators. Dependabot reports new versions; the three packages are the whole surface.
 

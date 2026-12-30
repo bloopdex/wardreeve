@@ -24,6 +24,10 @@ Not released yet. Nothing has to be done: people stay signed in, and application
 | People without any right to manage no longer see the console | They get their account page instead |
 | Changing the address of a provider needs its secret again | Scripts that change `issuer` or `ldap.url` have to send `secret` too |
 | A webhook that is switched off no longer counts its events as delivered | Nothing. What happens meanwhile is not sent later, as before |
+| The console is ordered anew: *Analysis* is *Governance*, *Insights*; *Organization* is *Settings*; *Assignments* stands with *Roles* ([all](../design/information-architecture.md)) | Nothing: addresses and rights are the same. Guides of your own may name buttons that are called differently now |
+| The color of buttons that a tenant chose is no longer used in the console, only on the sign-in and account pages | Nothing |
+| Titles of events (`name` in `GET /api/v1/events`) use other words, such as "A role was assigned" | Nothing, unless a program compares titles. Types, such as `role.assigned`, are the same |
+| The pages load fonts from the server itself: `font-src 'self'` in the policy | Only if a proxy in front replaces the `Content-Security-Policy` header: permit it there. Without it the system's font is used |
 | Service accounts of clients are called after the client in lists | Nothing, unless a script compares these names. The usernames are the same |
 
 ## From 1.0.0-beta.2
@@ -31,7 +35,7 @@ Not released yet. Nothing has to be done: people stay signed in, and application
 | What | What to do |
 |---|---|
 | **People could not remove their own passkeys** ([advisory](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-r9vr-5f3g-hjmf)) | Tell people who lost a device to remove its passkey again |
-| Logos of tenants were addresses | They are gone. Upload the picture under *Organization*, PNG or JPEG up to 256 KiB. `branding.logo_url` is no longer accepted |
+| Logos of tenants were addresses | They are gone. Upload the picture under *Settings*, PNG or JPEG up to 256 KiB. `branding.logo_url` is no longer accepted |
 | Attributes of people have a permission of their own, `tenant:users.attributes` | Roles that had `tenant:users.write` got it. Take it from those that should not change what policies read |
 | "Somebody else must approve" now means somebody who wrote nothing of the version | If two people always edit together, a third must approve |
 | A session that ends for lack of use now also ends its refresh tokens and tells the applications | Applications that need to work without the person ask for `offline_access`, as before. Using a refresh token counts as use |

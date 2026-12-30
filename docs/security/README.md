@@ -73,7 +73,7 @@ stored as Argon2id hashes.
 
 - Requests from other sites that change something are refused by `Origin` and `Sec-Fetch-Site`; the console's API calls need a
   header that other sites cannot send.
-- `Content-Security-Policy: default-src 'none'; script-src 'self'`, no inline code, no framing. A tenant can choose a colour and
+- `Content-Security-Policy: default-src 'none'; script-src 'self'; font-src 'self'`, no inline code, no framing. A tenant can choose a colour and
   upload a logo, PNG or JPEG, never markup or an address to load from.
 - Redirect addresses are compared exactly; only the port of `127.0.0.1` and `[::1]` may differ.
 
@@ -113,7 +113,7 @@ which a **checkpoint** kept elsewhere reveals: `wardreeve api GET /api/v1/audit/
 
 ## What a tenant decides
 
-In the console under *Signing in* and *Organization*, or `PATCH /api/v1/tenant`:
+In the console under *Sign-in rules* and *Settings*, or `PATCH /api/v1/tenant`:
 
 | Setting | Default | Meaning |
 |---|---|---|

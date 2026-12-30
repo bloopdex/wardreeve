@@ -11,7 +11,7 @@ const Subject = ({ of: s }: { of: Node }) => s.type === 'user' && !s.relation ? 
 /** A relationship as a sentence: “ana is viewer of Document Budget”. */
 export function Said({ of: t }: { of: Pick<Tuple, 'object' | 'relation' | 'subject'> }) {
   const r = t.relation, many = !!t.subject.relation || t.subject.type === 'user' && t.subject.id === me().user.id;
-  if (r === 'parent') return <><Thing of={t.object} /> lies in <Thing of={t.subject} /></>;
+  if (r === 'parent') return <><Thing of={t.object} /> is in <Thing of={t.subject} /></>;
   if (r === 'denied' || r.startsWith('denied.')) return <><Subject of={t.subject} /> <strong>{many ? 'are' : 'is'} blocked from {r === 'denied' ? 'everything' : '“' + plain(r.slice(7)) + '”'}</strong> on <Thing of={t.object} /></>;
   if (r.startsWith('role.')) return <><Subject of={t.subject} /> {many ? 'have' : 'has'} the role <strong><RoleName of={r.slice(5)} link /></strong> for <Thing of={t.object} /></>;
   return <><Subject of={t.subject} /> {many ? 'are' : 'is'} <strong>{plain(r).toLowerCase()}</strong> of <Thing of={t.object} /></>;
@@ -35,10 +35,10 @@ export function Relationship({ name, all, wide, id, change: tell }: Omit<Common,
   const problem = value ? undefined : missing;
   useEffect(() => tell?.({ value, problem }), [JSON.stringify(value), problem]);
   return <div className="where">{name && <Value name={name} value={value} problem={problem} />}
-    <label htmlFor={id + 't'}>About</label><select id={id + 't'} value={type} onChange={ev => change(ev.target.value)}>{wide && <option value="group">Being in a group</option>}{wide && <option value="role">Having a role</option>}<TypeOptions of={all} /></select>
-    {type === 'role' ? <><label htmlFor={id + 'r'}>Role</label><Select id={id + 'r'} name="" from={roles()} change={setRole} /><label htmlFor={id + 'w'}>Where</label><Where id={id + 'w'} name="" change={setScope} /><label htmlFor={id + 's'}>Who</label><Select id={id + 's'} name="" from={subjects} change={setHolder} /></>
+    <label htmlFor={id + 't'}>Kind</label><select id={id + 't'} value={type} onChange={ev => change(ev.target.value)}>{wide && <option value="group">Group membership</option>}{wide && <option value="role">Role assignment</option>}<TypeOptions of={all} /></select>
+    {type === 'role' ? <><label htmlFor={id + 'r'}>Role</label><Select id={id + 'r'} name="" from={roles()} change={setRole} /><label htmlFor={id + 'w'}>Applies to</label><Where id={id + 'w'} name="" change={setScope} /><label htmlFor={id + 's'}>Person or group</label><Select id={id + 's'} name="" from={subjects} change={setHolder} /></>
       : <><label htmlFor={id + 'o'}>{'Which ' + kindWord(type)}</label><Select key={type} id={id + 'o'} name="" from={type === 'group' ? groups : objects(type, true)} change={setObject} />
-        <label htmlFor={id + 'l'}>Relation</label><select id={id + 'l'} value={relation} onChange={ev => { setRel(ev.target.value); setWho(undefined); }}>{relations.map(r => <option key={r} value={r}>{r === 'parent' ? 'Lies in' : plain(r)}</option>)}{blocks.length > 0 && <optgroup label="Taking away">{blocks.map(r => <option key={r} value={r}>{r === 'denied' ? 'Blocked from everything' : 'Blocked from “' + plain(r.slice(7)) + '”'}</option>)}</optgroup>}</select>
+        <label htmlFor={id + 'l'}>Relation</label><select id={id + 'l'} value={relation} onChange={ev => { setRel(ev.target.value); setWho(undefined); }}>{relations.map(r => <option key={r} value={r}>{r === 'parent' ? 'Is inside' : plain(r)}</option>)}{blocks.length > 0 && <optgroup label="Blocks">{blocks.map(r => <option key={r} value={r}>{r === 'denied' ? 'Blocked from everything' : 'Blocked from “' + plain(r.slice(7)) + '”'}</option>)}</optgroup>}</select>
         <label htmlFor={id + 'k'}>Who or what</label><select id={id + 'k'} value={now} onChange={ev => { setForm(ev.target.value); setWho(undefined); }}>{forms.map(f => <option key={f} value={f}>{formName(f)}</option>)}</select>
         {now !== 'user:*' && <Select key={type + relation + now} id={id + 's'} name="" label={formName(now)} from={s.type === 'user' ? people() : s.type === 'group' ? groups : objects(s.type, true)} change={setWho} />}</>}
   </div>;
@@ -47,8 +47,8 @@ export function Relationship({ name, all, wide, id, change: tell }: Omit<Common,
 /** Any number of relationships that do not exist. */
 export function Several({ name, id, all }: Common & { all: Words }) {
   const [list, set] = useState<{ n: number; value?: Tuple; problem?: string }[]>([]), [next, count] = useState(0);
-  return <><Value name={name} value={list.map(x => x.value)} problem={list.find(x => x.problem)?.problem} />{list.map((x, i) => <fieldset key={x.n} className="plain several"><legend className="sr">{'Relationship ' + (i + 1)}</legend><Relationship id={id + x.n} all={all} wide change={v => set(l => l.map(y => y.n === x.n ? { n: y.n, ...v } : y))} /><button type="button" className="quiet" onClick={() => set(list.filter(y => y !== x))}>Without this one</button></fieldset>)}
-    <button type="button" onClick={() => { set([...list, { n: next }]); count(next + 1); }}>{list.length ? 'Give another' : 'Give a relationship or role'}</button></>;
+  return <><Value name={name} value={list.map(x => x.value)} problem={list.find(x => x.problem)?.problem} />{list.map((x, i) => <fieldset key={x.n} className="plain several"><legend className="sr">{'Relationship ' + (i + 1)}</legend><Relationship id={id + x.n} all={all} wide change={v => set(l => l.map(y => y.n === x.n ? { n: y.n, ...v } : y))} /><button type="button" className="quiet" onClick={() => set(list.filter(y => y !== x))}>Remove this one</button></fieldset>)}
+    <button type="button" onClick={() => { set([...list, { n: next }]); count(next + 1); }}>{list.length ? 'Add another' : 'Add a relationship or role'}</button></>;
 }
 
 /** Existing relationships around a person and an object, to take some away in thought. */
@@ -63,8 +63,8 @@ export function Existing({ name, person, object, value }: { name: string; person
   const hits = list.filter(t => !text || (word(t.object) + ' ' + t.relation + ' ' + word(t.subject)).toLowerCase().includes(text.toLowerCase())), rows: Tuple[] = [...chosen.filter(t => !known.has(key(t))), ...hits];
   const on = (t: Tuple) => chosen.some(x => key(x) === key(t));
   return <><Value name={name} value={chosen.map(({ object, relation, subject }) => ({ object, relation, subject }))} />
-    {!person && !object && !chosen.length ? <p className="small">First choose a person or a thing: then what they have now stands here.</p> : <>
+    {!person && !object && !chosen.length ? <p className="small">Choose a person or an object above to see what they have now.</p> : <>
       {list.length > 8 && <input type="search" aria-label="Filter relationships" placeholder="Filter" value={text} onChange={ev => filter(ev.target.value)} />}
-      <div className="tall">{rows.slice(0, 100).map(t => <label key={key(t)} className="check"><input type="checkbox" checked={on(t)} onChange={() => choose(on(t) ? chosen.filter(x => key(x) !== key(t)) : [...chosen, t])} /><span><Said of={t} />{t.expires_at && <> <Tag tone="warn">until <When at={t.expires_at} /></Tag></>}</span></label>)}</div>
-      {rows.length > 100 && <p className="small">The first 100 of {rows.length} are shown. Filter for the others.</p>}{q.error ? <p className="error-text">{q.error.message}</p> : !q.data ? <p className="small" role="status">Loading …</p> : !rows.length && <p className="small">There is nothing.</p>}</>}</>;
+      <div className="tall">{rows.slice(0, 100).map(t => <label key={key(t)} className="check"><input type="checkbox" checked={on(t)} onChange={() => choose(on(t) ? chosen.filter(x => key(x) !== key(t)) : [...chosen, t])} /><span><Said of={t} />{t.expires_at && <> <Tag>Until <When at={t.expires_at} /></Tag></>}</span></label>)}</div>
+      {rows.length > 100 && <p className="small">The first 100 of {rows.length} are shown. Filter for the others.</p>}{q.error ? <p className="error-text">{q.error.message}</p> : !q.data ? <p className="small" role="status">Loading …</p> : !rows.length && <p className="small">They have nothing that could be removed.</p>}</>}</>;
 }

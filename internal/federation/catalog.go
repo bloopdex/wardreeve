@@ -77,7 +77,7 @@ func directoryFields(url, bind, base, filter string) []Field {
 const standIn = "Written to the provider's documentation and tried with a stand-in. Nobody has run it against the real service for this project yet: try it with your own account before you rely on it."
 const standard = "Uses standard OpenID Connect. This project has not tried it with the real service: test it with your own account before you rely on it."
 
-var callbackStep = "Enter the redirect address from below exactly as it is."
+var callbackStep = "Enter the redirect URI from below exactly as it is."
 var oidcScopes = []string{"openid", "profile", "email"}
 
 // Offers is the catalog, in the order in which people look for them.
@@ -122,7 +122,7 @@ var Offers = []Offer{
 		Fields: []Field{{Key: "issuer", Goes: "settings", Label: "Issuer address", Help: "What the provider calls itself. Its description must be at this address followed by /.well-known/openid-configuration.", Placeholder: "https://login.example.com/realms/main", Type: "url", Required: true},
 			clientID("Client ID", "", ""), clientSecret("Client secret", "")}},
 	{Key: "saml", Name: "SAML 2.0", Description: "Providers that speak only SAML, through the SAML bridge that comes with Wardreeve.", Kind: "oidc", Status: Tested, Note: "Tested with the bridge on both sides. Products of other makers were not tried. The bridge is a program of its own that you run beside Wardreeve.", Scopes: []string{"openid"},
-		Steps: []string{"Run wardreeve-saml and give it the metadata of the provider.", "Enter there the redirect address from below, and a client ID and secret of your choice.", "Give the provider the metadata of the bridge."},
+		Steps: []string{"Run wardreeve-saml and give it the metadata of the provider.", "Enter there the redirect URI from below, and a client ID and secret of your choice.", "Give the provider the metadata of the bridge."},
 		Fields: []Field{{Key: "issuer", Goes: "settings", Label: "Address of the bridge for this provider", Help: "The bridge's own address, followed by /idp/ and the name you gave the provider there.", Placeholder: "https://saml.example.com/idp/partner", Type: "url", Required: true},
 			clientID("Client ID", "As in the configuration of the bridge.", ""), clientSecret("Client secret", "As in the configuration of the bridge.")}},
 	{Key: "ldap", Name: "LDAP directory", Description: "People sign in with their directory password. Those who leave the directory are suspended here.", Kind: "ldap", Status: Tested, Note: "Tested with an UnboundID directory server in this project's tests.", Scopes: []string{},

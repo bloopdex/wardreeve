@@ -18,7 +18,7 @@ are safe in both: an answer is good for one address only. That is why A is only 
 
 ## Set it up
 
-1. Make a client of the kind *Website with its own sign-in and account pages* in the console, or:
+1. Make a client of the type *Website with its own sign-in pages* in the console, or:
 
    ```sh
    wardreeve client create shop "Shop" --kind own --return-to https://shop.example.com/callback --env
