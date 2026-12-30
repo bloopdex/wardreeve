@@ -72,7 +72,8 @@ killed in the middle changes nothing (`TestUpgrade`).
 
 - **The advisory (L44).** Tests removed passkeys by an ID that they knew, not by the one in the list. The rule is now: a test uses what the previous answer gave it.
 - `wardreeve tenant limits` without options removed all limits in an early form, never released. Without options it shows them.
-- A share of three quarters of the connections per tenant was tried before seven eighths ([performance](../performance.md)).
+- The share per tenant shortens the queue under too much load: refusals come after three seconds instead of six, and fewer of the waiting are answered. In ordinary use nothing changed
+  ([measured](../performance.md#100-beta3-against-beta2)).
 
 - **The change was read once more before the release**, by a second AI agent that had not written it. It found five defects in what was new, none of them ever released: a role without the permission for
   attributes could change them by writing the field as `Attributes`; a malformed trace header ended the connection; whoever runs one application could have sent the sign-ins of a client with
