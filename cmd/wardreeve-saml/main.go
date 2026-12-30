@@ -45,9 +45,10 @@ type config struct {
 	SecretFile string              `json:"secret_file"` // from: wardreeve genkey
 	KeyFile    string              `json:"key_file"`    // from: wardreeve-saml keygen
 	CertFile   string              `json:"cert_file"`
-	Issuer     string              `json:"issuer"`    // the tenant that signs people in for the apps
-	Upstreams  map[string]upstream `json:"upstreams"` // identity providers that people come from
-	Apps       map[string]app      `json:"apps"`      // applications that people go to
+	StoreFile  string              `json:"store_file"` // address of a PostgreSQL database that remembers used assertions; needed for more than one bridge
+	Issuer     string              `json:"issuer"`     // the tenant that signs people in for the apps
+	Upstreams  map[string]upstream `json:"upstreams"`  // identity providers that people come from
+	Apps       map[string]app      `json:"apps"`       // applications that people go to
 }
 
 type upstream struct {
@@ -86,7 +87,7 @@ type bridge struct {
 	key   *rsa.PrivateKey    // for SAML
 	cert  *x509.Certificate
 	log   *slog.Logger
-	once  *once
+	once  once
 	idp   *saml.IdentityProvider
 	bySP  map[string]*app // by entity ID
 	ups   map[string]*upstream
@@ -96,7 +97,7 @@ type bridge struct {
 var slugRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,38}$`)
 
 func load(file string, log *slog.Logger) (*bridge, error) {
-	b := &bridge{log: log, once: newOnce(), bySP: map[string]*app{}, ups: map[string]*upstream{}}
+	b := &bridge{log: log, bySP: map[string]*app{}, ups: map[string]*upstream{}}
 	f, err := os.Open(file)
 	if err != nil {
 		return nil, err
@@ -133,6 +134,15 @@ func load(file string, log *slog.Logger) (*bridge, error) {
 	}
 	if b.box, err = secret.NewBox(text); err != nil {
 		return nil, fmt.Errorf("secret_file: %w", err)
+	}
+	if b.once = newMemory(); b.StoreFile != "" {
+		at, err := word(b.StoreFile)
+		if err != nil {
+			return nil, fmt.Errorf("store_file: %w", err)
+		}
+		if b.once, err = newShared(context.Background(), at, b.box); err != nil {
+			return nil, fmt.Errorf("store_file: %w", err)
+		}
 	}
 	raw, _ := base64.StdEncoding.DecodeString(text)
 	seed, err := hkdf.Key(sha256.New, raw, nil, "saml/id-token/1", ed25519.SeedSize)
@@ -358,6 +368,9 @@ func serve(ctx context.Context, file string, log *slog.Logger) error {
 	s := &http.Server{Addr: b.Listen, Handler: b.handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn)}
 	done := make(chan error, 1)
 	go func() { done <- s.ListenAndServe() }()
+	if b.StoreFile == "" && len(b.Upstreams) > 0 {
+		log.Warn("used assertions are remembered in memory only: after a restart, or with a second bridge, one can be used again while it is valid. Set store_file")
+	}
 	log.Info("listening", "address", b.Listen, "upstreams", len(b.Upstreams), "apps", len(b.Apps))
 	select {
 	case err := <-done:

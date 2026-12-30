@@ -14,6 +14,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Signing out from an application no longer asks again if it passes the ID token of the sign-in; every library can (`signOutURL(back, idToken)`).
 - Delegation takes a username or a confirmed address (`delegatee`), and the account page shows names instead of IDs.
 - The registration page says how long a password must be.
+- **Agents hear when a session ends.** The tokens of an ended session are no longer answered from the copy; they go to the server, which refuses them.
+  An agent can serve HTTPS (`WARDREEVE_AGENT_TLS_CERT`, `WARDREEVE_AGENT_TLS_KEY`).
+- **The SAML bridge can remember used assertions in PostgreSQL** (`store_file`): across restarts, and between several instances.
 
 ### Fixed
 

@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/secret"
@@ -193,7 +192,13 @@ func (b *bridge) acs(w http.ResponseWriter, r *http.Request, u *upstream) {
 	if a.Nonce != "" {
 		claims["nonce"] = a.Nonce
 	}
-	b.back(w, r, u, a, url.Values{"code": {b.once.put(answer{a, claims})}})
+	code, err := b.once.put(r.Context(), answer{a, claims})
+	if err != nil {
+		b.log.Error("the code cannot be kept", "error", err)
+		b.back(w, r, u, a, url.Values{"error": {"temporarily_unavailable"}})
+		return
+	}
+	b.back(w, r, u, a, url.Values{"code": {code}})
 }
 
 const (
@@ -301,15 +306,15 @@ func (b *bridge) token(w http.ResponseWriter, r *http.Request, u *upstream) {
 		fail(http.StatusBadRequest, "unsupported_grant_type")
 		return
 	}
-	x, ok := b.once.get(r.PostFormValue("code"))
+	x, ok := b.once.get(r.Context(), r.PostFormValue("code"))
 	h := sha256.Sum256([]byte(r.PostFormValue("code_verifier")))
-	if !ok || x.Up != u.slug || x.Redirect != r.PostFormValue("redirect_uri") || base64.RawURLEncoding.EncodeToString(h[:]) != x.Challenge {
+	if !ok || x.Asked.Up != u.slug || x.Asked.Redirect != r.PostFormValue("redirect_uri") || base64.RawURLEncoding.EncodeToString(h[:]) != x.Asked.Challenge {
 		fail(http.StatusBadRequest, "invalid_grant")
 		return
 	}
 	now := time.Now()
-	x.claims["iss"], x.claims["aud"], x.claims["iat"], x.claims["exp"] = b.URL+"/idp/"+u.slug, u.ClientID, now.Unix(), now.Add(5*time.Minute).Unix()
-	raw, err := json.Marshal(x.claims)
+	x.Claims["iss"], x.Claims["aud"], x.Claims["iat"], x.Claims["exp"] = b.URL+"/idp/"+u.slug, u.ClientID, now.Unix(), now.Add(5*time.Minute).Unix()
+	raw, err := json.Marshal(x.Claims)
 	if err != nil {
 		fail(http.StatusInternalServerError, "server_error")
 		return
@@ -327,67 +332,4 @@ func (b *bridge) token(w http.ResponseWriter, r *http.Request, u *upstream) {
 	}
 	b.log.Error("signing", "error", err)
 	fail(http.StatusInternalServerError, "server_error")
-}
-
-// ---------------------------------------------------------------- things that work once
-
-type answer struct {
-	asked
-	claims map[string]any
-}
-
-// once holds codes until they are used, and the IDs of assertions that were.
-//
-// shortcut: it lives in memory, so run one bridge (a second one on standby is fine); when one is
-// not enough, move both maps into the database.
-type once struct {
-	mu    sync.Mutex
-	codes map[string]answer
-	until map[string]time.Time // of codes and of assertion IDs
-	swept time.Time
-}
-
-func newOnce() *once { return &once{codes: map[string]answer{}, until: map[string]time.Time{}} }
-
-func (o *once) sweep() {
-	if time.Since(o.swept) < time.Minute {
-		return
-	}
-	o.swept = time.Now()
-	for k, t := range o.until {
-		if o.swept.After(t) {
-			delete(o.until, k)
-			delete(o.codes, k)
-		}
-	}
-}
-
-func (o *once) put(x answer) string {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.sweep()
-	code := secret.Token()
-	o.codes[code], o.until[code] = x, time.Now().Add(time.Minute)
-	return code
-}
-
-func (o *once) get(code string) (answer, bool) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	x, ok := o.codes[code]
-	ok = ok && time.Now().Before(o.until[code])
-	delete(o.codes, code)
-	return x, ok
-}
-
-// Consume implements saml.AssertionReplayCache.
-func (o *once) Consume(id string, until time.Time) error {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.sweep()
-	if t, ok := o.until["saml "+id]; ok && time.Now().Before(t) {
-		return saml.ErrAssertionReplayed
-	}
-	o.until["saml "+id] = until
-	return nil
 }
