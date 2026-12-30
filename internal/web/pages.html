@@ -185,8 +185,8 @@
 <label for="name">Name <span class="small">(optional)</span></label>
 <input id="name" name="name" value="{{.Name}}" autocomplete="name" maxlength="200">
 <label for="password">Password</label>
-<input id="password" name="password" type="password" autocomplete="new-password" maxlength="1024" required aria-describedby="rule">
-<p class="small" id="rule">Long is what counts. Several words are easier to remember than signs and digits.</p>
+<input id="password" name="password" type="password" autocomplete="new-password" minlength="{{.Step.MinPassword}}" maxlength="1024" required aria-describedby="rule">
+<p class="small" id="rule">At least {{.Step.MinPassword}} characters. Several words are easier to remember than signs and digits.</p>
 <button class="primary wide">Create the account</button>
 </form>
 <nav class="below"><a href="{{.Base}}/login">I have an account</a></nav>

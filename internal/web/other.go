@@ -71,12 +71,17 @@ func (p *Pages) recover(w http.ResponseWriter, r *http.Request, site oauth.Site)
 	p.show(w, r, site, http.StatusOK, "message", view{Title: "Look into your mailbox", Notice: "If the account exists and has a confirmed address, a link is on its way. It works for one hour."})
 }
 
+// signupStep tells the page how long a password must be.
+func signupStep(site oauth.Site) authn.Step {
+	return authn.Step{MinPassword: authn.MinPassword(site.Tenant.Settings, authn.Factors{})}
+}
+
 func (p *Pages) showSignup(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	if !site.Tenant.Settings.Login.SignUp {
 		p.Problem(w, r, site, http.StatusNotFound, "Registration is closed.")
 		return
 	}
-	p.show(w, r, site, http.StatusOK, "signup", view{Title: "Create an account"})
+	p.show(w, r, site, http.StatusOK, "signup", view{Title: "Create an account", Step: signupStep(site)})
 }
 
 func (p *Pages) signup(w http.ResponseWriter, r *http.Request, site oauth.Site) {
@@ -84,7 +89,7 @@ func (p *Pages) signup(w http.ResponseWriter, r *http.Request, site oauth.Site) 
 	err := p.OAuth.Authn.SignUp(r.Context(), site.Tenant.ID, site.Site, strings.TrimSpace(f.Get("username")), strings.TrimSpace(f.Get("email")), strings.TrimSpace(f.Get("name")), f.Get("password"), p.client(r, site))
 	if err != nil {
 		status, text := explain(r, err)
-		p.show(w, r, site, status, "signup", view{Title: "Create an account", Error: text, Login: f.Get("username"), Email: f.Get("email"), Name: f.Get("name")})
+		p.show(w, r, site, status, "signup", view{Title: "Create an account", Step: signupStep(site), Error: text, Login: f.Get("username"), Email: f.Get("email"), Name: f.Get("name")})
 		return
 	}
 	p.show(w, r, site, http.StatusOK, "message", view{Title: "Look into your mailbox", Notice: "A link to finish your registration is on its way."})

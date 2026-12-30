@@ -269,7 +269,7 @@ func bringUp(ctx context.Context, c server.Config) error {
 	fmt.Printf("Tables: version %d, was %d.\n", to, from)
 	// The server's own login needs the rights that the migration gave to wardreeve_runtime.
 	u, err := url.Parse(c.DatabaseURL)
-	if err != nil || u.User == nil || c.Dev {
+	if err != nil || u.User == nil {
 		return nil
 	}
 	conn, err := pgx.Connect(ctx, owner)

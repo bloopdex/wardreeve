@@ -13,6 +13,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   ([ADR-031](docs/adr/031-account-scope-and-way-back.md)).
 - Signing out from an application no longer asks again if it passes the ID token of the sign-in; every library can (`signOutURL(back, idToken)`).
 - Delegation takes a username or a confirmed address (`delegatee`), and the account page shows names instead of IDs.
+- The registration page says how long a password must be.
+
+### Fixed
+
+- `setup` and `migrate` give the server's own database login its rights in development mode too.
+- A service that has the scope `admin` besides others can use what the others give it. More scopes never mean less.
 
 ## [1.0.0-beta.2] - 2026-12-29
 

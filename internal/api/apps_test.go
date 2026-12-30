@@ -397,6 +397,21 @@ func TestClientAuthority(t *testing.T) {
 	f.no(sp, sid, "PATCH", docs+"/"+id, m{"settings": m{"client_name": "y"}}, 403, "")
 }
 
+// A service that also manages keeps what its scopes give for its own application, and gets nothing in another.
+func TestMoreScopesNeverMeanLess(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications", m{"slug": "wiki", "name": "Wiki"})
+	c := f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications/docs/clients", m{"client_name": "S", "grant_types": []string{"client_credentials"}, "scopes": []string{"admin", "authz.check", "authz.write"}})
+	svc := "auth Bearer " + f.token(sp, c.str("client_id"), c.str("client_secret"), sp.site.API())
+	ask := func(typ string) m {
+		return m{"requests": []any{m{"principal": sp.user.ID, "action": "read", "resource": m{"type": typ, "id": "1"}}}}
+	}
+	f.ok(sp, svc, "POST", "/api/v1/check", ask("docs.document"))
+	f.no(sp, svc, "POST", "/api/v1/check", ask("wiki.page"), 403, "")
+	f.no(sp, svc, "GET", "/api/v1/users", nil, 403, "")
+}
+
 // People name each other; a name that nobody has never turns into a token for whoever holds it.
 func TestDelegateByName(t *testing.T) {
 	f := setup(t)

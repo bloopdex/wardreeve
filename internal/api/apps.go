@@ -416,12 +416,13 @@ func (c *Call) draft(n int, d Draft) (authz.Version, error) {
 // permission, and a token with only this scope never reaches other applications.
 func (c *Call) appRight(scope, permission string, app authz.App) error {
 	who := c.Caller
-	if who.Client != "" && !slices.Contains(who.Scopes, oauth.ScopeAdmin) {
-		if who.App != app.Slug {
-			return problem(403, "forbidden", "This client belongs to another application.")
+	if who.Client != "" {
+		own := who.App == app.Slug
+		if own && !who.Auth.Present && slices.Contains(who.Scopes, scope) {
+			return nil // also with the scope admin beside it: more scopes never mean less
 		}
-		if !who.Auth.Present && slices.Contains(who.Scopes, scope) {
-			return nil
+		if !own && !slices.Contains(who.Scopes, oauth.ScopeAdmin) {
+			return problem(403, "forbidden", "This client belongs to another application.")
 		}
 	}
 	return c.may(permission, authz.Ref{Type: "application", ID: app.ID.String()})

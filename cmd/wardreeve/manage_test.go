@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/url"
 	"os"
 	"os/exec"
@@ -369,5 +370,37 @@ func TestBackupAndRestore(t *testing.T) {
 	conn.Close(context.Background())
 	if sessions != 0 {
 		t.Error("sessions from before the backup go on")
+	}
+}
+
+// The server's login gets its rights in development too, where it can be another one than the owner's.
+func TestMigrateGrantsInDevelopment(t *testing.T) {
+	i := &installation{T: t, ctx: t.Context(), log: slog.Default()}
+	admin, err := pgx.Connect(t.Context(), os.Getenv("WARDREEVE_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close(context.Background())
+	name := "wardreeve_dev_" + uuid.NewString()[:8]
+	for _, sql := range []string{"CREATE ROLE " + name + " LOGIN PASSWORD 'x'", "CREATE DATABASE " + name} {
+		if _, err := admin.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() {
+		admin.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
+		admin.Exec(context.Background(), "DROP ROLE "+name)
+	}()
+	u, _ := url.Parse(testkit.URL(name))
+	u.User = url.UserPassword(name, "x")
+	t.Setenv("WARDREEVE_DEV", "true")
+	t.Setenv("WARDREEVE_PUBLIC_URL", "http://localhost:8080")
+	t.Setenv("WARDREEVE_MASTER_KEYS", strings.TrimSpace(i.must("genkey")))
+	t.Setenv("WARDREEVE_OWNER_DATABASE_URL", testkit.URL(name))
+	t.Setenv("WARDREEVE_DATABASE_URL", u.String())
+	i.must("migrate")
+	var may bool
+	if err := admin.QueryRow(t.Context(), "SELECT pg_has_role($1, 'wardreeve_runtime', 'MEMBER')", name).Scan(&may); err != nil || !may {
+		t.Error("the login of the server got no rights: ", err)
 	}
 }
