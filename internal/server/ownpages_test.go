@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -124,6 +125,7 @@ type reply struct {
 	status int
 	body   m
 	raw    string
+	header http.Header
 }
 
 func (r reply) str(k string) string { v, _ := r.body[k].(string); return v }
@@ -141,7 +143,7 @@ func (s *shop) do(r *http.Request) reply {
 	r.RemoteAddr = "192.0.2.1:1234"
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
-	out := reply{status: w.Code, raw: w.Body.String()}
+	out := reply{status: w.Code, raw: w.Body.String(), header: w.Header()}
 	json.Unmarshal(w.Body.Bytes(), &out.body)
 	return out
 }
@@ -337,6 +339,26 @@ func TestOwnPagesPassword(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// An application that names another browser with every guess gets no more of them.
+func TestOwnPagesLimits(t *testing.T) {
+	s := newShop(t, nil)
+	s.person("ann")
+	for n := range 100 {
+		s.browser = m{"ip": fmt.Sprintf("198.51.%d.7", n), "user_agent": fmt.Sprint("Browser ", n), "device": fmt.Sprintf("%030d", n)}
+		out := s.api(s.token, "POST", "/login/answer", s.with(m{"flow": s.send("/login", wanted(nil)).str("flow"), "method": "password", "login": "ann", "password": "not her password"}))
+		if out.status == 429 {
+			if out.str("code") != "too_many_attempts" || out.header.Get("Retry-After") == "" {
+				t.Error("does not say how long to wait:", out.raw)
+			}
+			return
+		}
+		if out.str("code") != "wrong" {
+			t.Fatal(out.raw)
+		}
+	}
+	t.Error("a hundred guesses at one account")
 }
 
 func TestOwnPagesAreForTheOrganizationsOwn(t *testing.T) {

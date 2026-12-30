@@ -6,11 +6,11 @@ For whoever continues: where the project stands, what is proven and by what, wha
 
 | | |
 |---|---|
-| Version | 1.0.0-beta.3 |
+| Version | 1.0.0-beta.3. After it, not published: sign-in on applications' own pages and the new console, on the branch `app-owned-auth` ([report](application-owned-auth-report.md)) |
 | Class | **Beta, for evaluation.** Complete against its requirements; nobody outside the project has examined it |
 | Repository | [`bloopdex/wardreeve`](https://github.com/bloopdex/wardreeve), public. Until 1.0.0-beta.1 it was `bloopdex/aegis`, private |
 | Releases | [Record](#release-record) |
-| Size | 27,500 lines of Go and 16,300 of tests; 2,600 lines of console; 2,200 of client libraries other than Go; four migrations |
+| Size | 30,100 lines of Go and 18,000 of tests; 3,600 lines of console; five migrations |
 
 What became of the limitations of beta.2: [report](limitation-resolution-report.md). What was found before beta.2: [assessment](evolution-assessment.md). It is not 4.0.0, which the first mandate allowed "if the architecture and evolution justify it". The capabilities of all four groups are built, but a version
 number states maturity towards users, and there are none yet ([ADR-025](../adr/025-beta-until-examined.md), [roadmap](roadmap.md)).
@@ -30,7 +30,7 @@ number states maturity towards users, and there are none yet ([ADR-025](../adr/0
 | Tests | [Testing](../testing.md): what runs, against what, what is not covered |
 | Performance | [Measured](../performance.md): 1000 checks per second, 95 % within 6 ms, on one machine |
 | Reliability | [What happens when something breaks](../reliability.md), with measured times |
-| Decisions | [30 records](../adr/INDEX.md) |
+| Decisions | [39 records](../adr/INDEX.md) |
 | Promises between versions | [Extending](../extending.md), [ADR-026](../adr/026-exact-schema-version.md), [upgrading](../deployment/upgrading.md). `TestUpgrade` starts from each published version |
 | Limits and risks | [Limitations](../limitations.md), [risk register](risk-register.md), [technical debt](technical-debt.md), [security readiness](security-readiness.md) |
 | What comes next | [Plan](feature-roadmap.md) |

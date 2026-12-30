@@ -12,7 +12,7 @@ bottom of each page shows the real answers to the last request, with their reaso
 | As `ethan`, open *Members* by its address | Refused, and why |
 | As `gus`, look around | Three documents and nothing else, not even the names of the projects |
 | As `olivia`, share a document with `vera` for changing, then end it | It opens for changing, and closes with the next click |
-| As `olivia`, open "Salary bands 2027" | Wardreeve asks for a second factor first |
+| As `olivia`, open "Salary bands 2027" | Fieldnote asks for a second factor first, because Wardreeve's answer says so |
 | As `maya`, open "Who leads after Maya" | Refused although she is a manager: a prohibition beats every role |
 
 ## Ask why
@@ -20,12 +20,18 @@ bottom of each page shows the real answers to the last request, with their reaso
 *Playground* asks Wardreeve any question: who, what, which object. It shows the answer, the path that led to it, and the policies that spoke. Site operators (`olivia`) can ask about others,
 everybody else about themselves.
 
-The same from a terminal, with an API token of the console's administrator:
+The administrator has the same in the console, as sentences: *Access explorer*, with people and documents chosen by name, *Who has access?* and *What if?* ([guide](../administration/explorer.md)).
+From a terminal, with an API token of the administrator, it works by IDs:
 
 ```sh
 export WARDREEVE_ISSUER=http://localhost:8080/t/fieldnote WARDREEVE_API_TOKEN=agt_...
 wardreeve check --explain USER-ID read fieldnote.document:DOCUMENT-ID
 ```
+
+## Change a role
+
+In the console: *Roles*, *New role*. Give it a name, choose permissions from the list with their descriptions, look at the summary, make it, and assign it to somebody by name
+([guide](../authorization/roles.md)). Fieldnote's next click is decided by it.
 
 ## Change the rules
 

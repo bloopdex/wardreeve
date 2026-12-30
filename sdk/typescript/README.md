@@ -12,5 +12,7 @@ const decision = await wardreeve.check({ token, action: 'read', resource: { type
 if (!decision.allowed) { /* ... */ }
 ```
 
-For servers only: a client secret does not belong in a browser. See
+For servers only: a client secret does not belong in a browser. The one exception is `wardreeve-client/browser`, which only asks the browser for a passkey.
+
+[Sign-in and account pages of your own](https://github.com/bloopdex/wardreeve/blob/main/docs/authentication/own-pages.md) · See
 [the overview of all libraries](https://github.com/bloopdex/wardreeve/tree/main/sdk) and `example/app.ts`.

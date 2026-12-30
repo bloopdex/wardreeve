@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 Applications can have sign-in and account pages of their own, and the console speaks of people and things by their names. Nothing that worked before works differently for applications
 ([upgrade guide](docs/deployment/upgrading.md#from-100-beta3)).
 
+### Security
+
+- Whoever may change the connections of a tenant could learn a stored client secret or directory password, by pointing the connection at a server of their own (1.0.0-beta.1 to beta.3). When the address of a provider changes, its
+  secret now has to be entered again.
+
 ### Added
 
 - **Sign-in on the application's own pages** ([guide](docs/authentication/own-pages.md), [ADR-037](docs/adr/037-application-owned-sign-in.md)): registration, sign-in, recovery, second factors, passkeys, providers, sessions
@@ -32,7 +37,6 @@ Applications can have sign-in and account pages of their own, and the console sp
   switch IDs on under *Developers*, *Identifiers*. Connections, attributes and conditions are forms instead of JSON. Several rows can be changed at once, and unsaved work is not lost unasked.
 - `accountURL` of the libraries leads to `/account/`, which needs a server of this version or newer.
 - Whoever manages nothing no longer lands in the console after signing in.
-- When the address of a provider changes, its secret has to be entered again, so that nobody can send it to a server of their own.
 - Service accounts of clients carry the name of the client.
 
 ### Fixed

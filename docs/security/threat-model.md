@@ -63,6 +63,10 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T60 | A lost device keeps its passkey, because removing it fails | The ID in the list is the one that is accepted. **Failed in beta.1 and beta.2** ([advisory](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-r9vr-5f3g-hjmf)) | `TestRemovePasskey`, `TestKeyID` |
 | T61 | A forgotten browser: the session ends unused, its refresh tokens do not | Every end has the same effect | `TestIdleSession` |
 | T42 | A copied security key | A counter that goes back refuses the sign-in and is recorded | `TestPasskeys` |
+| T64 | Somebody breaks into an application with sign-in pages of its own and reads the passwords typed there | **Not prevented, only narrowed:** just an owner gives this right, only to confidential clients of the organization; passkeys stay safe, because an answer counts on registered addresses only; the client is named in the audit log. Whoever does not want this uses the hosted pages ([ADR-037](../adr/037-application-owned-sign-in.md)) | `TestOwnPagesAreForTheOrganizationsOwn`, `TestPasskeysOfOtherDomains` |
+| T65 | An attempt that one application began is finished by another client, or by another browser | Bound to the client; the application keeps it out of reach of the browser's scripts; the end is a code with PKCE and nonce that works once | `TestOwnPagesPassword`, `TestOwnPagesProvider` |
+| T66 | A page calls the endpoints of a sign-in directly, with a secret that leaked into it | Requests with an `Origin` are refused | `TestOwnPagesAreForTheOrganizationsOwn` |
+| T67 | An application lies about the browser's address and escapes the limits | Limits per account do not depend on it | `TestOwnPagesLimits` |
 
 ## OAuth, tokens, other providers
 
