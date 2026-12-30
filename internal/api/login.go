@@ -85,6 +85,10 @@ type LinkOpened struct {
 // first makes sure that the client itself calls, and that it may sign people in on its own pages.
 // From here on, what happens is recorded as done by the client for the browser that it names.
 func (c *Call) first(b Browser) (cl oauth.Client, err error) {
+	// Browsers send this and servers do not: a page that calls here holds the secret, which everybody can read there.
+	if c.r.Header.Get("Origin") != "" {
+		return cl, problem(403, "not_for_browsers", "The application's server asks here, never the browser: the token of the application must not leave the server.")
+	}
 	if err = c.OAuth.DB.InTenant(c, c.Site.Tenant.ID, func(tx *db.Tx) error {
 		if c.Caller.Client == "" {
 			return db.ErrNotFound

@@ -129,6 +129,9 @@ func TestManageFromScripts(t *testing.T) {
 	}
 	i.must("app", "create", "wiki", "--name", "Wiki")
 	i.must("app", "show", "wiki")
+	if own := i.must("client", "create", "wiki", "Portal", "--kind", "own", "--return-to", "https://wiki.example.com/back"); !strings.Contains(own, `"https://wiki.example.com"`) || !strings.Contains(own, `"account.manage"`) {
+		t.Error("a client with pages of its own:", own)
+	}
 	made := i.must("client", "create", "wiki", "Worker", "--kind", "service", "--env")
 	if !strings.Contains(made, "WARDREEVE_CLIENT_SECRET=") || !strings.Contains(made, "WARDREEVE_ISSUER="+issuer) {
 		t.Error(made)

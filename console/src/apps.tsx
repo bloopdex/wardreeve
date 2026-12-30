@@ -63,8 +63,9 @@ function OneApplication({ slug, part, id }: { slug: string; part: string; id?: s
 // ------------------------------------------------------------------ clients
 
 const device = 'urn:ietf:params:oauth:grant-type:device_code', exchange = 'urn:ietf:params:oauth:grant-type:token-exchange';
-const presets: Record<string, { label: string; auth: string; grants: string[]; scopes: string[] }> = {
+const presets: Record<string, { label: string; auth: string; grants: string[]; scopes: string[]; own?: boolean }> = {
   web: { label: 'Website with a server: signs people in and asks for decisions', auth: 'client_secret_basic', grants: ['authorization_code', 'refresh_token', 'client_credentials'], scopes: ['openid', 'profile', 'email', 'offline_access', 'authz.check', 'authz.write'] },
+  own: { label: 'Website with its own sign-in and account pages', auth: 'client_secret_basic', grants: ['authorization_code', 'refresh_token', 'client_credentials'], scopes: ['openid', 'profile', 'email', 'offline_access', 'account', 'account.manage', 'login', 'authz.check', 'authz.write'], own: true },
   spa: { label: 'Browser or mobile app without a server', auth: 'none', grants: ['authorization_code', 'refresh_token'], scopes: ['openid', 'profile', 'email', 'offline_access'] },
   device: { label: 'Television or command line', auth: 'none', grants: [device, 'refresh_token'], scopes: ['openid', 'profile', 'offline_access'] },
   service: { label: 'Program that acts for itself', auth: 'client_secret_basic', grants: ['client_credentials'], scopes: ['authz.check', 'authz.write'] },
@@ -80,11 +81,13 @@ const Enabled = ({ c }: { c: Client }) => c.enabled ? <Tag tone="good">on</Tag> 
 
 export async function newClient(app: App) {
   const c = await ask<NewClient>({
-    title: 'New client', submit: 'Create', form: [{ name: 'client_name', label: 'Name', required: true, max: 100, help: 'People see it when they are asked for consent.' }, { name: 'preset', label: 'Kind', type: 'select', options: Object.entries(presets).map(([value, x]) => ({ value, label: x.label })) },
+    title: 'New client', submit: 'Create', form: [{ name: 'client_name', label: 'Name', required: true, max: 100, help: 'People see it when they are asked for consent.' }, { name: 'preset', label: 'Kind', type: 'select', help: 'With pages of its own, people never see a page of Wardreeve. Its server then handles their passwords, so it is only for applications of this organization, and only an owner can make it.', options: Object.entries(presets).map(([value, x]) => ({ value, label: x.label })) },
       { name: 'redirect_uris', label: 'Addresses to return to after signing in', type: 'lines', help: 'Exact addresses, one per line, such as http://localhost:8081/callback while you develop.' }, { name: 'trusted', label: 'It is our own: do not ask people for consent', type: 'check' }],
     run: v => {
       const x = presets[v.preset]!;
-      return api('POST', p`applications/${app.id}/clients`, { client_name: v.client_name, redirect_uris: v.redirect_uris, token_endpoint_auth_method: x.auth, grant_types: x.grants, scopes: x.scopes, trusted: v.trusted });
+      return api('POST', p`applications/${app.id}/clients`, { client_name: v.client_name, redirect_uris: v.redirect_uris, token_endpoint_auth_method: x.auth, grant_types: x.grants, scopes: x.scopes, trusted: v.trusted || !!x.own,
+        // Its pages are where people come back to, unless its settings say otherwise.
+        ...(x.own && { login_origins: [...new Set((v.redirect_uris as string[]).map(u => { try { return new URL(u).origin; } catch { return u; } }))] }) });
     },
   });
   if (c?.client_secret) await reveal('The client secret', 'Copy it now. It is not shown again. The other settings for your code stand on the next page.', c.client_secret);

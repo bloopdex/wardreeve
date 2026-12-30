@@ -1,6 +1,6 @@
 # ADR-031: Applications send people to Wardreeve's pages and get them back
 
-- Status: **Accepted.**
+- Status: **Accepted**, amended by [ADR-037](037-application-owned-sign-in.md): an application of the organization itself may have pages for passkeys, passwords and second factors.
 - Date: 2026-12-30
 
 **Context.** While building an [application of our own](../testing/local-full-stack-environment.md) on the public interfaces, four things were missing. An application could not begin a registration. Whoever registered or recovered their account ended in Wardreeve's console, not in the application. A page "where am I signed in" needed the scope `admin`. And delegating needed the other person's ID, which an ordinary person cannot look up.

@@ -5,6 +5,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+Applications can have sign-in and account pages of their own, and the console speaks of people and things by their names. Nothing that worked before works differently for applications
+([upgrade guide](docs/deployment/upgrading.md#from-100-beta3)).
+
+### Added
+
+- **Sign-in on the application's own pages** ([guide](docs/authentication/own-pages.md), [ADR-037](docs/adr/037-application-owned-sign-in.md)): registration, sign-in, recovery, second factors, passkeys, providers, sessions
+  and linked accounts, without a page of Wardreeve in between. The application's server does the steps over `/api/v1/login…` and gets an ordinary authorization code. For confidential clients of the
+  organization itself, given by an owner: scopes `login` and `account.manage`, settings `login_origins` and `link_uri`; for the tenant `login.application` and `login.passkey_domain`.
+  There is still no password grant, and browsers cannot call these endpoints.
+- **Client libraries**: `signIn` and `account` in Go, TypeScript, Python and Java, passkeys in the browser with `wardreeve-client/browser`, and `name` to say what objects are called.
+- **A hosted account page** at `/account/`, with the look of the tenant, apart from the console ([ADR-038](docs/adr/038-two-kinds-of-pages.md)).
+- **Identity providers** in steps: fourteen to choose from with what each needs, how far it was tried, the redirect address to copy, and a check before anything is saved ([guide](docs/authentication/providers.md)).
+- **Roles** in steps, with [every permission in words](docs/authorization/permissions.md), warnings for the dangerous ones, a title of their own, and who has them ([guide](docs/authorization/roles.md)).
+- **Webhooks**: choose from the [catalog of events](docs/api/events.md) with examples, send a test, see what was sent and why it failed, send again, change the secret without a pause ([guide](docs/api/webhooks.md)).
+- **Access explorer**: whether somebody may and why, who else, everything that one person has, and *What if?* with roles, relationships, attributes and unpublished policies, answered by the engine itself
+  ([guide](docs/administration/explorer.md)).
+- API: `events`, `permissions/catalog`, `connections/catalog`, `connections/check`, `names`, `applications/{app}/objects`, `me/places`, `me/identities`, `webhooks/{id}/secret|test|deliveries`, `deliveries/{id}/retry`; more in
+  `simulate`, and the title of events in the audit log.
+- `wardreeve client create APP NAME --kind own` for a client with pages of its own.
+- An application with `account.manage` can let people delegate, as it could already show their delegations.
+
+### Changed
+
+- **The console was written anew around tasks** ([guide](docs/administration/README.md), [ADR-039](docs/adr/039-names-and-catalogs.md)). It shows names instead of internal IDs and never asks for one; things are chosen from a field that searches. Developers
+  switch IDs on under *Developers*, *Identifiers*. Connections, attributes and conditions are forms instead of JSON. Several rows can be changed at once, and unsaved work is not lost unasked.
+- `accountURL` of the libraries leads to `/account/`, which needs a server of this version or newer.
+- Whoever manages nothing no longer lands in the console after signing in.
+- When the address of a provider changes, its secret has to be entered again, so that nobody can send it to a server of their own.
+- Service accounts of clients carry the name of the client.
+
+### Fixed
+
+- Events for a webhook that is switched off were counted as delivered.
+- On narrow screens some lists of the console made the whole page wider than the screen.
+
 ## [1.0.0-beta.3] - 2026-12-30
 
 Most of the [limitations](docs/limitations.md) of beta.2 are gone ([report](docs/project/limitation-resolution-report.md)). Several of them were found by building an

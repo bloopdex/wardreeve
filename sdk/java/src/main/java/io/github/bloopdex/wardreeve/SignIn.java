@@ -15,7 +15,7 @@ import java.util.Map;
  * if (at.person() != null) ... // signed in; otherwise show at.step(), such as "second"
  * }</pre>
  *
- * A WardreeveException has the code "wrong" if the answer was, "throttled" after too many, and "login_expired" if
+ * A WardreeveException has the code "wrong" if the answer was, "too_many_attempts" after too many, and "login_expired" if
  * the person has to begin again.
  */
 public final class SignIn {

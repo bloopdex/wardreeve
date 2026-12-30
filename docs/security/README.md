@@ -120,6 +120,8 @@ In the console under *Signing in* and *Organization*, or `PATCH /api/v1/tenant`:
 | `login.mfa` | `admins` | Who must have a second factor: whoever administers something (`admins`), everybody (`all`), or nobody (`optional`) |
 | `login.no_password` | `false` | Passwords cannot be used |
 | `login.email_code`, `login.sms_code`, `login.sign_up` | `false` | Sign-in by mail; SMS as a second factor; registration by anybody |
+| `login.application` | | The application whose [own pages](../authentication/own-pages.md) people arrive at who come from nowhere, such as those who were invited |
+| `login.passkey_domain` | the server's host | A domain above it, so that passkeys work on the pages of applications too. Cannot be changed while there are passkeys |
 | `login.risk` | `""` | `step_up`: confirm by mail at 50. `block`: also refuse at 80. Empty: only record the score |
 | `password.min_length` | 15; 8 with a required second factor | |
 | `password.max_age_days` | 0 | Forced change; NIST advises against it |

@@ -236,7 +236,11 @@ func upgrade(t *testing.T, before, after string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tx.Exec(t.Context(), "LOCK TABLE tenants IN ACCESS SHARE MODE"); err != nil { // as pg_dump does
+		mode := "ACCESS SHARE" // as pg_dump does
+		if had0["schema_migrations"] >= 4 {
+			mode = "ROW EXCLUSIVE" // as every writer does: change 5 only adds tables, which waits for nobody who reads
+		}
+		if _, err := tx.Exec(t.Context(), "LOCK TABLE tenants IN "+mode+" MODE"); err != nil {
 			t.Fatal(err)
 		}
 		if out, err := command(after, "WARDREEVE_", "migrate").CombinedOutput(); err == nil || !bytes.Contains(out, []byte("Nothing was changed")) {

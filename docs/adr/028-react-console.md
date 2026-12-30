@@ -1,6 +1,6 @@
 # ADR-028: The console is written in React and TypeScript
 
-- Status: **Accepted.** Amends [ADR-021](021-console-as-static-modules.md): the console stays a static program on the public API, but is no longer written by hand without a build. [ADR-014](014-server-rendered-pages.md) still holds for the sign-in pages.
+- Status: **Accepted.** Amends [ADR-021](021-console-as-static-modules.md): the console stays a static program on the public API, but is no longer written by hand without a build. [ADR-014](014-server-rendered-pages.md) still holds for the sign-in pages. Amended by [ADR-038](038-two-kinds-of-pages.md): the account page is a program of its own.
 - Date: 2026-12-29
 
 **Context.** The console grows from forms and tables to an overview, a policy studio with suggestions, comparisons of access, a portal for developers and the state of the system. The owner of the product asked for React and TypeScript. ADR-021 rejected a framework because of the hundreds of packages it usually brings into a program that administrators use.

@@ -391,6 +391,13 @@ func TestOwnPagesAreForTheOrganizationsOwn(t *testing.T) {
 		t.Error("anybody begins sign-ins:", out.raw)
 	}
 	s.refused("/login", m{"scope": "openid"}, 400, "invalid_request") // without PKCE
+	raw, _ := json.Marshal(s.with(wanted(nil)))
+	page := httptest.NewRequest("POST", base+"/api/v1/login", bytes.NewReader(raw))
+	page.Header.Set("Authorization", "Bearer "+s.token)
+	page.Header.Set("Origin", appPages)
+	if out := s.do(page); out.str("code") != "not_for_browsers" {
+		t.Error("a page holds the token of the application:", out.raw)
+	}
 
 	// Someone who may not use the application gets no code, and no session stays behind.
 	s.in(func(tx *db.Tx) error {

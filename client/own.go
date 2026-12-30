@@ -84,7 +84,7 @@ type Answer struct {
 // SignIn signs people in, registers them and gets them back in on the application's own pages. All of
 // this happens on the application's server; the browser sees only what the application shows. The client
 // needs the scope login, in its registration and in Options.Scopes. Of the refusals (*Error), the code
-// "wrong" means that the answer was, "throttled" that there were too many, and "login_expired" that the
+// "wrong" means that the answer was, "too_many_attempts" that there were too many, and "login_expired" that the
 // person has to begin again.
 type SignIn struct {
 	c *Client

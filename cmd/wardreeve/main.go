@@ -88,7 +88,7 @@ func init() {
 		"relations":  {"add|remove APPLICATION TUPLE...", "Change relationships, written as docs.document:1#viewer@user:ID", relations},
 		"init":       {"APPLICATION [DIR] [--name NAME] [--return-to ADDRESS]", "Connect a project: make the application, a client and a first policy, and write the settings to .env", initProject},
 		"app":        {"list [--json] | show APPLICATION | create APPLICATION [--name NAME]", "Manage applications", app},
-		"client":     {"list APPLICATION [--json] | show APPLICATION CLIENT | create APPLICATION NAME [--kind web|spa|device|service|agent] [--return-to ADDRESS]... [--env] | secret APPLICATION CLIENT | env APPLICATION CLIENT", "Manage the programs that sign people in or ask for decisions. secret makes one more; env prints settings for your code", clients},
+		"client":     {"list APPLICATION [--json] | show APPLICATION CLIENT | create APPLICATION NAME [--kind web|own|spa|device|service|agent] [--return-to ADDRESS]... [--env] | secret APPLICATION CLIENT | env APPLICATION CLIENT", "Manage the programs that sign people in or ask for decisions. secret makes one more; env prints settings for your code", clients},
 		"user":       {"list [SEARCH] [--json] | show USER | create USERNAME [--name NAME] [--email ADDRESS] | invite USER | suspend USER | activate USER", "Manage people. USER is an ID, a user name or an address", users},
 		"role":       {"list [--json] | show ROLE | assign ROLE USER [--on TYPE:ID] [--for DURATION] | unassign ROLE USER [--on TYPE:ID]", "Manage roles. Without --on they apply to the whole organization", roles},
 		"permission": {"list [--json]", "List what roles can contain", permissions},

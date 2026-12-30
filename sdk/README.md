@@ -47,11 +47,15 @@ In other languages use an OpenID Connect library for sign-in, and [plain HTTP](.
 | Decide several from one state | `CheckAll` | `checkAll` | `check_all` | `checkAll` |
 | Which objects may somebody act on? | `ListObjects` | `listObjects` | `list_objects` | `listObjects` |
 | Change relationships | `Write`, `Forget` | `write`, `forget` | `write`, `forget` | `write`, `forget` |
+| Say what objects are called | `Name` | `name` | `name` | `name` |
 | Any other request | `Do` | `do` | `do` | `call` |
 | Check an access token | `Verify` | `verify` | `verify` | `verify` |
 | Sign a person in | `Begin`, `Finish` | `begin`, `finish` | `begin`, `finish` | `begin`, `finish` |
 | Sign out | `SignOutURL`, `SignedOut` | `signOutURL`, `signedOut` | `sign_out_url`, `signed_out` | `signOutUrl`, `signedOut` |
-| Let them manage passkeys and password | `AccountURL` | `accountURL` | `account_url` | `accountUrl` |
+| Sign a person in on [your own pages](../docs/authentication/own-pages.md) | `SignIn` | `signIn` | `sign_in` | `signIn` |
+| Your own account pages | `Account` | `account` | `account` | `account` |
+| Passkeys in the browser | – | `wardreeve-client/browser` | – | – |
+| The hosted account page | `AccountURL` | `accountURL` | `account_url` | `accountUrl` |
 | In a web framework | `Authenticate`, `Authorize` for `net/http` | the same for Express, Connect and `node:http` | `wardreeve_client.fastapi` | – |
 
 ## What you can rely on
@@ -100,7 +104,7 @@ API for programs. It expects an application `docs` whose model has a type `docum
 
 ## Tests
 
-[`internal/contract`](../internal/contract/contract.go) is a stand-in for the server with about 70 cases:
+[`internal/contract`](../internal/contract/contract.go) is a stand-in for the server with about 80 cases:
 forged, expired and misused tokens, sign-ins that do not fit together, busy and broken servers. Every
 library must pass all of them:
 

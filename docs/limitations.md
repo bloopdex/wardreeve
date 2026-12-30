@@ -6,7 +6,7 @@ What this version does not do, does only partly, or does in a way that may surpr
 ## Assurance
 
 - **Nobody outside the project has examined it.** No penetration test, no audit, no certification. This is why it is a beta.
-- Never tried with real accounts or devices: Entra ID, Okta, Google, GitHub, Active Directory, hardware security keys, phones as passkeys,
+- Never tried with real accounts or devices: every named identity provider in the console (Google, GitHub, Microsoft, Entra ID, Apple, GitLab, LinkedIn, Discord, Okta, Auth0), Active Directory, hardware security keys, phones as passkeys,
   SCIM clients of other vendors, managed PostgreSQL. They are built from documentation, and tested with stand-ins.
 - It has not run in production anywhere. [Measurements](performance.md) come from single machines.
 - The name was [searched, not cleared](project/renaming-decision.md) by a lawyer.
@@ -25,6 +25,12 @@ What this version does not do, does only partly, or does in a way that may surpr
 
 ## Signing in
 
+- **With pages of its own, an application's server sees the passwords typed there.** Whoever breaks into it can read them while they are in it. That is why only an owner can allow it, for applications of the
+  organization itself; passkeys are safe also then. [What it costs](authentication/own-pages.md).
+- Applications with pages of their own do not share a sign-in: the browser holds no cookie of Wardreeve. Those that use the hosted pages do.
+- Passkeys on the pages of an application on *another* domain work only in browsers that know related origins, and only if the tenant has a host name of its own. What the server answers is tested; no
+  browser was tried.
+- Requests for access, delegations and API tokens have no methods of their own in the libraries: use `do`. API tokens can be made only on the hosted account page.
 - Level 2 is the highest level. Attestation of keys is not checked.
 - SMS and mail codes are as weak as phone numbers and mailboxes. They are off by default.
 - Whoever knows an address can use up its three messages, after which codes and recovery links for it wait up to 15 minutes. Passwords and

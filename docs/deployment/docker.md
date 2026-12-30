@@ -105,7 +105,7 @@ docker compose run --rm wardreeve setup --owner olga --tenant acme --name "Acme"
 docker compose up -d --wait
 ```
 
-Open the invitation, sign in, and make an API token with the scope `admin` under *My account*, *API tokens*. Then connect the application:
+Open the invitation, sign in, and make an API token with the scope `admin` under your account page (your name at the top), *API tokens*. Then connect the application:
 
 ```sh
 WARDREEVE_API_TOKEN=agt_... ./multi-service.sh acme

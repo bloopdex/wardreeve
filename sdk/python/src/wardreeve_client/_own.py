@@ -94,7 +94,7 @@ class SignIn:
         at = wardreeve.sign_in(browser).answer(at.attempt, "password", login=login, password=password)
         if at.identity: ...  # signed in; otherwise show at.step, such as "second"
 
-    A WardreeveError has the code "wrong" if the answer was, "throttled" after too many, and "login_expired"
+    A WardreeveError has the code "wrong" if the answer was, "too_many_attempts" after too many, and "login_expired"
     if the person has to begin again."""
 
     def __init__(self, client: Client, browser: Browser, person: Callable[[dict[str, Any], str, bool, int], Identity]) -> None:

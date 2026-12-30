@@ -19,7 +19,7 @@
 
 **Evaluation criteria.** What a stolen token, a stolen client secret or a dishonest application can do; how much of the examined code stays the same.
 
-**Evidence.** `TestOwnPages*` in `internal/api`, the contract cases of the libraries, and Fieldnote's browser tests.
+**Evidence.** `TestOwnPages*` in `internal/server`, the contract cases of the libraries, and Fieldnote's browser tests.
 
 **Decision.**
 

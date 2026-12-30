@@ -30,7 +30,7 @@ wardreeve whoami
 
 The login is kept in a file that only you can read, and renews itself. You can do what your roles allow, as in the console.
 
-**In scripts**, set two variables instead. The token comes from the console, *My account*, *API tokens*; give it only the scope it needs, or
+**In scripts**, set two variables instead. The token comes from the console, under your name, *API tokens*; give it only the scope it needs, or
 better, make a service account with its own.
 
 ```sh

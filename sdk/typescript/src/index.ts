@@ -461,7 +461,7 @@ const json = (r: { body: unknown }) => r.body as never;
  *     at = await wardreeve.signIn(browser).answer(at.attempt!, { method: 'password', login, password });
  *     if (at.person) ...   // signed in; otherwise show at.step, such as "second"
  *
- * A WardreeveError has the code "wrong" if the answer was, "throttled" after too many, and
+ * A WardreeveError has the code "wrong" if the answer was, "too_many_attempts" after too many, and
  * "login_expired" if the person has to begin again.
  */
 export class SignIn {

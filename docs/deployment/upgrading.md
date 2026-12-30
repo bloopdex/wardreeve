@@ -13,6 +13,19 @@ To go back, restore the backup with the old version. There is no way back withou
 while it runs, replaces it, and checks that sessions, passkeys, tokens, decisions and the audit log are still right. It also starts the new program on the old tables and the old one on the new, which both must
 refuse; lets something else use the tables during the update; kills the update in the middle; and counts the rows of every table before and after.
 
+## From 1.0.0-beta.3
+
+Not released yet. Nothing has to be done: people stay signed in, and applications go on as they are.
+
+| What | What to do |
+|---|---|
+| Migration 5 adds a table for the names of objects and an index | `wardreeve migrate`. It takes moments and does not touch existing rows |
+| The account page is at `/account/`, no longer in the console | Old links lead there. **Update the servers before the libraries**: `accountURL` of the new ones needs a new server |
+| People without any right to manage no longer see the console | They get their account page instead |
+| Changing the address of a provider needs its secret again | Scripts that change `issuer` or `ldap.url` have to send `secret` too |
+| A webhook that is switched off no longer counts its events as delivered | Nothing. What happens meanwhile is not sent later, as before |
+| Service accounts of clients are called after the client in lists | Nothing, unless a script compares these names. The usernames are the same |
+
 ## From 1.0.0-beta.2
 
 | What | What to do |

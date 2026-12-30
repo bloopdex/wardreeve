@@ -15,7 +15,18 @@ How people and programs prove who they are, what your application gets, and how 
 | **Access token** | Goes with requests to an API. 5 minutes by default |
 | **Refresh token** | Gets new access tokens. Works once and is replaced |
 
+## Whose pages?
+
+| | People see | Where to read |
+|---|---|---|
+| **Your own pages** | Only your application. Its server does the steps with Wardreeve | [Pages of your own](own-pages.md) |
+| **Hosted pages** | Your application, then a sign-in page of Wardreeve with your name and logo, then your application | Below |
+
+The management console is for administrators. People who use your application are never sent there.
+
 ## Let people sign in to your application
+
+This is the way over the hosted pages.
 
 You need an application with a client. `wardreeve init` made one, or:
 
@@ -85,26 +96,15 @@ wardreeve api PATCH tenant '{"settings": {"login": {"mfa": "all", "no_password":
 
 ## Sign in with another provider
 
-Console, *Identity providers*, *New identity provider*:
-
-| | You need | Not tried yet |
-|---|---|---|
-| OpenID Connect | Its issuer, a client ID and secret. At the provider, register the address that the console shows | Entra ID, Okta, Google, Auth0: written from their documentation |
-| GitHub | An OAuth app | With real accounts |
-| LDAP, Active Directory | Address, a reading account, base and filter. *Look someone up* tests it without a password | Active Directory |
-| SAML 2.0 | The separate program [`wardreeve-saml`](../deployment/README.md#the-saml-bridge) | |
-
-Decide three things:
-
-- **Who gets an account?** Everybody who can sign in there, or with *existing only*, people you invited.
-- **Is its second factor enough?** `mfa`: believe what it says (`claim`), or know that it always asks (`always`).
-- **Whose addresses may it speak for?** The domains. Accounts are matched by the provider's ID of the person, never by address.
+Console, *Identity providers*, *Add a provider*: Google, GitHub, Microsoft, Entra ID, Apple, GitLab, Okta and others, any OpenID Connect provider, SAML 2.0 through a bridge, LDAP and Active Directory. The console
+asks for what each needs, tells what to do there, and tries the connection before it is saved. [Setting up a provider](providers.md) has the steps, and says honestly which of them
+were tried with the real service.
 
 To create and remove accounts automatically, connect [SCIM](../api/README.md#scim).
 
 ## Sessions
 
-People see and end their own sessions under *My account*. Administrators:
+People see and end their own sessions on their [account page](own-pages.md#hosted-pages), or on yours. Administrators:
 
 ```sh
 wardreeve session list
