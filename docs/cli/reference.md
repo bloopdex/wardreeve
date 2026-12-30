@@ -51,7 +51,7 @@ Make a master key.
 **`wardreeve rekey`**  
 Encrypt all secrets under the first master key.
 
-**`wardreeve tenant list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | export SLUG [--secrets] | import`**  
+**`wardreeve tenant list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | limits SLUG [--requests N] [--users N] [--applications N] [--relationships N] | export SLUG [--secrets] | import`**  
 Manage tenants on this server.
 
 **`wardreeve version`**  

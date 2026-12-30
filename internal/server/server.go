@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +53,7 @@ type App struct {
 	pages   *web.Pages
 	api     func(http.ResponseWriter, *http.Request, oauth.Site)
 	limit   *limiter
+	tenants allowances
 	metrics metrics
 	started time.Time
 }
@@ -169,7 +171,16 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 	own := host == a.Config.Public.Host || a.Config.MTLSURL != "" && "https://"+host == a.Config.MTLSURL
 	var t tenant.Tenant
 	var err error
-	origin, prefix := a.Config.Public.String(), ""
+	origin, prefix, name := a.Config.Public.String(), "", host
+	overdone := func() bool {
+		if a.tenants.take(name) {
+			return false
+		}
+		a.metrics.limited.Add(1)
+		w.Header().Set("Retry-After", strconv.Itoa(60-time.Now().Second()))
+		http.Error(w, "This tenant has used up its requests for this minute.", http.StatusTooManyRequests)
+		return true
+	}
 	if own {
 		// RFC 8414 puts the well-known part before the path of the issuer.
 		if name, rest, ok := strings.Cut(strings.TrimPrefix(path, "/.well-known/"), "/t/"); ok && strings.HasPrefix(path, "/.well-known/") && !strings.Contains(rest, "/") {
@@ -186,11 +197,16 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		prefix, path = "/t/"+slug, "/"+tail
+		if name = prefix; overdone() {
+			return
+		}
 		t, err = tenant.BySlug(r.Context(), a.DB, slug)
 	} else {
-		name := host
 		if h, _, e := net.SplitHostPort(host); e == nil {
 			name = h
+		}
+		if overdone() {
+			return
 		}
 		origin = a.Config.Public.Scheme + "://" + host
 		t, err = tenant.ByHost(r.Context(), a.DB, name)
@@ -203,6 +219,7 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Please try again.", http.StatusServiceUnavailable)
 		return
 	}
+	a.tenants.learn(name, t.ID, t.Limits.Requests)
 	note(r, "tenant", t.Slug)
 	site := a.at(t, origin, prefix)
 	u := *r.URL

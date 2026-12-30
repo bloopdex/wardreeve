@@ -812,6 +812,9 @@
      "issuer": {
       "type": "string"
      },
+     "limits": {
+      "$ref": "#/components/schemas/Limits"
+     },
      "link": {
       "type": "string"
      },
@@ -834,6 +837,7 @@
      "name",
      "status",
      "settings",
+     "limits",
      "created_at",
      "issuer"
     ],
@@ -1673,6 +1677,23 @@
     ],
     "type": "object"
    },
+   "Limits": {
+    "properties": {
+     "applications": {
+      "type": "integer"
+     },
+     "relationships": {
+      "type": "integer"
+     },
+     "requests_per_minute": {
+      "type": "integer"
+     },
+     "users": {
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
    "Link": {
     "properties": {
      "connection": {
@@ -2351,7 +2372,7 @@
       "type": "string"
      },
      "id": {
-      "contentEncoding": "base64",
+      "description": "base64url",
       "type": "string"
      },
      "last_used_at": {
@@ -3881,6 +3902,9 @@
       "format": "uuid",
       "type": "string"
      },
+     "limits": {
+      "$ref": "#/components/schemas/Limits"
+     },
      "name": {
       "type": "string"
      },
@@ -3900,6 +3924,7 @@
      "name",
      "status",
      "settings",
+     "limits",
      "created_at"
     ],
     "type": "object"
@@ -3952,7 +3977,7 @@
        "color": {
         "type": "string"
        },
-       "logo_url": {
+       "logo": {
         "type": "string"
        },
        "support": {
@@ -5303,6 +5328,14 @@
       "required": false,
       "schema": {
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sessions",
+      "required": false,
+      "schema": {
+       "type": "boolean"
       }
      }
     ],
@@ -12051,6 +12084,90 @@
     "x-permission": "tenant:settings.write"
    }
   },
+  "/api/v1/tenant/logo": {
+   "delete": {
+    "operationId": "delete_tenant_logo",
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Remove the logo",
+    "tags": [
+     "tenant"
+    ],
+    "x-permission": "tenant:settings.write"
+   },
+   "put": {
+    "operationId": "put_tenant_logo",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "image": {
+          "contentEncoding": "base64",
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Upload the logo of the sign-in pages: a PNG or JPEG picture in base64",
+    "tags": [
+     "tenant"
+    ],
+    "x-permission": "tenant:settings.write"
+   }
+  },
   "/api/v1/tenants": {
    "get": {
     "operationId": "get_tenants",
@@ -12159,6 +12276,76 @@
      }
     ],
     "summary": "Create a tenant and invite its owner",
+    "tags": [
+     "tenants"
+    ],
+    "x-permission": "tenant:settings.write"
+   }
+  },
+  "/api/v1/tenants/{id}/limits": {
+   "put": {
+    "operationId": "put_tenants_id_limits",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "applications": {
+          "type": "integer"
+         },
+         "relationships": {
+          "type": "integer"
+         },
+         "requests_per_minute": {
+          "type": "integer"
+         },
+         "users": {
+          "type": "integer"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Limit what a tenant may use; 0 or absent means no limit",
     "tags": [
      "tenants"
     ],

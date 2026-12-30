@@ -18,7 +18,8 @@ var Management = map[string]map[string]string{
 	"tenant": {
 		"read": "See the tenant, its applications and its roles", "settings.write": "Change settings, domains and branding",
 		"users.read": "See users", "users.write": "Create, change, suspend and delete users and reset their credentials",
-		"groups.read": "See groups", "groups.write": "Create, change and delete groups",
+		"users.attributes": "Change the attributes of users, which policies can read: this can give access",
+		"groups.read":      "See groups", "groups.write": "Create, change and delete groups",
 		"access.read": "See who has which access, and analyse it", "access.write": "Assign and remove roles", "roles.write": "Define roles and separation-of-duties rules",
 		"applications.write": "Register and delete applications",
 		"connections.read":   "See identity providers", "connections.write": "Configure identity providers",
@@ -64,7 +65,7 @@ type RoleSettings struct {
 var BuiltinRoles = []Role{
 	{Name: OwnerRole, Description: "Everything in the tenant", Permissions: []string{"*:*"}},
 	{Name: "admin", Description: "Everything except access to application data", Permissions: []string{"tenant:*", "application:*", "group:*"}},
-	{Name: "user_admin", Description: "Users, groups and their roles", Permissions: []string{"tenant:read", "tenant:users.read", "tenant:users.write", "tenant:groups.read", "tenant:groups.write", "tenant:access.read", "tenant:access.write", "group:*"}},
+	{Name: "user_admin", Description: "Users, groups and their roles", Permissions: []string{"tenant:read", "tenant:users.read", "tenant:users.write", "tenant:users.attributes", "tenant:groups.read", "tenant:groups.write", "tenant:access.read", "tenant:access.write", "group:*"}},
 	{Name: "auditor", Description: "Read everything, change nothing", Permissions: []string{"tenant:read", "tenant:users.read", "tenant:groups.read", "tenant:access.read", "tenant:connections.read", "tenant:keys.read", "tenant:audit.read", "application:read", "application:relations.read", "application:decisions.explain", "group:read"}},
 	{Name: "app_admin", Description: "Run applications, including their policies", Permissions: []string{"application:*"}},
 	{Name: "app_user", Description: "Sign in to an application that requires an assignment", Permissions: []string{"application:use"}},

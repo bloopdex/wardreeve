@@ -43,6 +43,8 @@ start, so a misspelled one cannot pass in silence.
 | `WARDREEVE_AGENT_CLIENT_SECRET` |  | Its secret; or WARDREEVE_AGENT_CLIENT_SECRET_FILE. Required. |
 | `WARDREEVE_AGENT_LISTEN` | `127.0.0.1:8181` | Address and port for the application. |
 | `WARDREEVE_AGENT_TOKEN` |  | What the application sends as a bearer token. Needed unless the address is local to the machine. |
+| `WARDREEVE_AGENT_TLS_CERT` |  | Certificate chain in a PEM file, to answer the application over HTTPS. A changed file is picked up by itself. |
+| `WARDREEVE_AGENT_TLS_KEY` |  | Its key file. |
 | `WARDREEVE_AGENT_MAX_AGE` | `60` | Seconds after which the copy no longer counts if the server cannot be reached. 30 to 86400. Access that was taken away can last this long during an outage. |
 
 The command line for people (`wardreeve login` and the commands after it) reads `WARDREEVE_ISSUER` and

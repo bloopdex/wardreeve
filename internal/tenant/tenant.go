@@ -2,10 +2,16 @@
 package tenant
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"net/url"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"regexp"
 	"strings"
 	"time"
@@ -28,6 +34,7 @@ type Tenant struct {
 	Name      string    `json:"name"`
 	Status    string    `json:"status"`
 	Settings  Settings  `json:"settings"`
+	Limits    Limits    `json:"limits"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -35,8 +42,8 @@ type Tenant struct {
 type Settings struct {
 	Timezone string `json:"timezone,omitempty"`
 	Branding struct {
-		Color   string `json:"color,omitempty"` // #rrggbb
-		LogoURL string `json:"logo_url,omitempty"`
+		Color   string `json:"color,omitempty"`   // #rrggbb
+		Logo    string `json:"logo,omitempty"`    // hash of the uploaded picture; SetLogo writes it
 		Support string `json:"support,omitempty"` // shown on sign-in problems
 	} `json:"branding,omitzero"`
 	Session struct {
@@ -69,6 +76,7 @@ type Settings struct {
 
 var (
 	slugRE  = regexp.MustCompile(`^[a-z][a-z0-9-]{1,38}$`)
+	logoRE  = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	colorRE = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 	hostRE  = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 )
@@ -81,10 +89,8 @@ func (s Settings) Validate() error {
 	if c := s.Branding.Color; c != "" && !colorRE.MatchString(c) {
 		return authz.Invalid{Msg: "branding.color is not of the form #rrggbb"}
 	}
-	if l := s.Branding.LogoURL; l != "" {
-		if u, err := url.Parse(l); err != nil || u.Scheme != "https" || u.Host == "" {
-			return authz.Invalid{Msg: "branding.logo_url must be an https address"}
-		}
+	if l := s.Branding.Logo; l != "" && !logoRE.MatchString(l) {
+		return authz.Invalid{Msg: "branding.logo is set by uploading a picture"}
 	}
 	for name, r := range map[string][3]int{
 		"session.idle_minutes": {s.Session.IdleMinutes, 5, 60 * 24 * 30}, "session.max_hours": {s.Session.MaxHours, 1, 24 * 90}, "session.max_concurrent": {s.Session.MaxConcurrent, 1, 1000},
@@ -122,7 +128,7 @@ func or(v, def int) int {
 	return v
 }
 
-const columns = `id, slug, name, status, settings, created_at`
+const columns = `id, slug, name, status, settings, limits, created_at`
 
 // Create adds a tenant with its keys and built-in roles.
 func Create(ctx context.Context, d *db.DB, k *keys.Service, slug, name string) (Tenant, error) {
@@ -183,7 +189,7 @@ func BySlug(ctx context.Context, d *db.DB, slug string) (t Tenant, err error) {
 
 func ByHost(ctx context.Context, d *db.DB, host string) (t Tenant, err error) {
 	err = d.InPlatform(ctx, func(tx pgx.Tx) (err error) {
-		t, err = db.One[Tenant](ctx, tx, `SELECT t.id, t.slug, t.name, t.status, t.settings, t.created_at FROM tenant_domains d JOIN tenants t ON t.id = d.tenant_id
+		t, err = db.One[Tenant](ctx, tx, `SELECT t.id, t.slug, t.name, t.status, t.settings, t.limits, t.created_at FROM tenant_domains d JOIN tenants t ON t.id = d.tenant_id
 			WHERE d.host = $1 AND d.verified_at IS NOT NULL`, strings.ToLower(host))
 		return err
 	})
@@ -245,6 +251,68 @@ func SetStatus(ctx context.Context, d *db.DB, id uuid.UUID, status string) error
 		}
 		return audit.Record(ctx, tx, audit.Event{Type: "tenant." + status, Target: "tenant:" + id.String()})
 	})
+}
+
+// Limits are set by the platform's operator, so that one tenant cannot take everything from the others.
+// 0 means no limit.
+type Limits struct {
+	Requests      int `json:"requests_per_minute,omitempty"` // to one server
+	Users         int `json:"users,omitempty"`
+	Applications  int `json:"applications,omitempty"`
+	Relationships int `json:"relationships,omitempty"`
+}
+
+// SetLimits replaces the limits of a tenant. What it has already stays; only more is refused.
+func SetLimits(ctx context.Context, d *db.DB, id uuid.UUID, l Limits) error {
+	if min(l.Requests, l.Users, l.Applications, l.Relationships) < 0 || max(l.Requests, l.Users, l.Applications, l.Relationships) > 1e9 {
+		return authz.Invalid{Msg: "a limit is between 0, which means none, and a billion"}
+	}
+	return d.InTenant(ctx, id, func(tx *db.Tx) error {
+		t, err := Get(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if t.Slug == System && l != (Limits{}) {
+			return authz.Invalid{Msg: "the system tenant has no limits: its administrators must get in when it matters"}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE tenants SET limits = $2 WHERE id = $1`, id, l); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Type: "tenant.limits", Target: "tenant:" + id.String(), Data: map[string]any{"before": t.Limits, "after": l}})
+	})
+}
+
+// SetLogo stores the picture that the sign-in pages show, or removes it when data is empty. Only pictures
+// whose decoder is small and well known are taken, and no SVG, which can contain programs.
+func SetLogo(ctx context.Context, tx *db.Tx, data []byte) error {
+	t, err := Get(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if t.Settings.Branding.Logo = ""; len(data) > 0 {
+		c, kind, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil || len(data) > 256<<10 || c.Width > 2000 || c.Height > 2000 {
+			return authz.Invalid{Msg: "the logo is a PNG or JPEG picture of at most 256 KiB and 2000 pixels on each side"}
+		}
+		h := sha256.Sum256(data)
+		t.Settings.Branding.Logo = hex.EncodeToString(h[:16])
+		if _, err := tx.Exec(ctx, `INSERT INTO logos (tenant_id, hash, type, data) VALUES ($1,$2,$3,$4)
+			ON CONFLICT (tenant_id) DO UPDATE SET hash = excluded.hash, type = excluded.type, data = excluded.data`, tx.Tenant, t.Settings.Branding.Logo, "image/"+kind, data); err != nil {
+			return err
+		}
+	} else if _, err := tx.Exec(ctx, `DELETE FROM logos WHERE tenant_id = $1`, tx.Tenant); err != nil {
+		return err
+	}
+	return Update(ctx, tx, t.Name, t.Settings)
+}
+
+// Logo returns the picture with that hash.
+func Logo(ctx context.Context, tx *db.Tx, hash string) (kind string, data []byte, err error) {
+	err = tx.QueryRow(ctx, `SELECT type, data FROM logos WHERE tenant_id = $1 AND hash = $2`, tx.Tenant, hash).Scan(&kind, &data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = db.ErrNotFound
+	}
+	return kind, data, err
 }
 
 // Domain is a host name of a tenant. It is used only after its owner has proved control in DNS.

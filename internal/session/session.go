@@ -32,7 +32,10 @@ const Columns = `s.id, s.user_id, s.amr, s.aal, s.risk, s.auth_time, s.created_a
 // Valid is the condition under which a session counts. Every reader uses it.
 const Valid = current + ` AND u.status = 'active'`
 
-const current = `s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(secs => s.idle_seconds)`
+const current = `s.revoked_at IS NULL AND ` + Running
+
+// Running is the part of Valid that time decides.
+const Running = `s.expires_at > now() AND s.last_seen_at > now() - make_interval(secs => s.idle_seconds)`
 
 // Count is the number of current sessions, as SQL. It asks for no users: suspending somebody ends theirs.
 const Count = `(SELECT count(*) FROM sessions s WHERE s.tenant_id = $1 AND ` + current + `)`
@@ -76,9 +79,24 @@ func Get(ctx context.Context, tx *db.Tx, token string) (Session, error) {
 	s, err := db.One[Session](ctx, tx, `SELECT `+Columns+` FROM sessions s JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
 		WHERE s.tenant_id = $1 AND s.hash = $2 AND `+Valid, tx.Tenant, secret.Hash(token))
 	if err == nil && time.Since(s.LastSeenAt) > time.Minute {
-		_, err = tx.Exec(ctx, `UPDATE sessions SET last_seen_at = now() WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL`, tx.Tenant, s.ID)
+		err = Seen(ctx, tx, s.ID)
 	}
 	return s, err
+}
+
+// Seen moves the idle limit. Applications count too: each refresh of their tokens is a sign that the person is there.
+func Seen(ctx context.Context, tx *db.Tx, id uuid.UUID) error {
+	_, err := tx.Exec(ctx, `UPDATE sessions SET last_seen_at = now() WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL AND last_seen_at < now() - interval '1 minute'`, tx.Tenant, id)
+	return err
+}
+
+// EndOver ends up to 200 sessions whose time is over, so that applications hear of it, and returns how many it was.
+func EndOver(ctx context.Context, tx *db.Tx) (int, error) {
+	ids, err := db.Column[uuid.UUID](ctx, tx, `SELECT s.id FROM sessions s WHERE s.tenant_id = $1 AND s.revoked_at IS NULL AND NOT (`+Running+`) LIMIT 200`, tx.Tenant)
+	if err != nil {
+		return 0, err
+	}
+	return len(ids), End(ctx, tx, "time", ids...)
 }
 
 // List returns a user's current sessions.

@@ -170,6 +170,7 @@ func problemOf(err error) Problem {
 	var inv authz.Invalid
 	var rej authz.Rejected
 	var sod authz.ErrConflict
+	var full db.Full
 	var wait authn.ErrThrottled
 	var oe *oauth.Error
 	switch {
@@ -183,6 +184,8 @@ func problemOf(err error) Problem {
 		p = problem(422, "policy_rejected", err.Error())
 		p.Findings = rej
 		return p
+	case errors.As(err, &full):
+		return problem(409, "limit_reached", full.Error()+".")
 	case errors.As(err, &sod):
 		return problem(409, "separation_of_duties", err.Error())
 	case errors.As(err, &inv):

@@ -9,7 +9,7 @@ const userForm = (u: User | null, service: boolean): (Field | false)[] => [
   { name: 'name', label: service ? 'What is it for?' : 'Name', value: u?.name, max: 200 },
   !service && { name: 'email', label: 'Email', type: 'email', value: u?.email },
   !service && { name: 'phone', label: 'Phone', value: u?.phone, placeholder: '+4930123456' },
-  { name: 'attributes', label: 'Attributes', type: 'json', rows: 4, value: u?.attributes ?? {}, empty: {}, help: 'Facts that policies can use, such as {"department": "sales", "clearance": 2}.' },
+  can('tenant:users.attributes') && { name: 'attributes', label: 'Attributes', type: 'json', rows: 4, value: u?.attributes ?? {}, empty: {}, help: 'Facts that policies can use, such as {"department": "sales", "clearance": 2}. A change can give or take access.' },
 ];
 const clean = (v: Record<string, any>) => { for (const k of ['email', 'phone']) if (v[k] === '') v[k] = null; return v; };
 

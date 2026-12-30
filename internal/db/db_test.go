@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -56,6 +57,33 @@ func TestTooMuchWork(t *testing.T) {
 	if err := d.InTenant(ctx, a, nothing); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 7*time.Second {
 		t.Fatalf("%v after %s", err, time.Since(start))
 	}
+}
+
+// A tenant that keeps everything busy cannot keep the others out.
+func TestOneTenantLeavesRoom(t *testing.T) {
+	d := testkit.Open(t)
+	busy, quiet := testkit.Tenant(t, d, "aa"), testkit.Tenant(t, d, "bb")
+	hold, inside := make(chan struct{}), make(chan struct{}, 100)
+	var wg sync.WaitGroup
+	refused := make(chan error, 100)
+	for range 3 * d.Pool.Config().MaxConns {
+		wg.Go(func() {
+			if err := d.InTenant(ctx, busy, func(*db.Tx) error { inside <- struct{}{}; <-hold; return nil }); err != nil {
+				refused <- err
+			}
+		})
+	}
+	<-inside
+	time.Sleep(200 * time.Millisecond) // the others take what they can get
+	start := time.Now()
+	if err := d.InTenant(ctx, quiet, func(*db.Tx) error { return nil }); err != nil || time.Since(start) > time.Second {
+		t.Errorf("the quiet tenant: %v after %s", err, time.Since(start))
+	}
+	if err := <-refused; !errors.Is(err, context.DeadlineExceeded) { // not kept waiting forever either
+		t.Error(err)
+	}
+	close(hold)
+	wg.Wait()
 }
 
 // TN-03: without a tenant nothing is visible; with one, only its own rows; writes to another tenant fail.

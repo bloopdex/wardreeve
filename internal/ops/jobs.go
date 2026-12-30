@@ -28,6 +28,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/safehttp"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -121,7 +122,15 @@ func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
 	for _, t := range ts {
 		steps := map[string]func() error{
 			"expire": func() error { return d.InTenant(ctx, t.ID, func(tx *db.Tx) error { return w.Gov.Expire(ctx, tx) }) },
-			"mark":   func() error { return Mark(ctx, d, t.ID, "jobs", map[string]any{}) },
+			"sessions": func() error {
+				for {
+					n := 0
+					if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) (err error) { n, err = session.EndOver(ctx, tx); return err }); err != nil || n == 0 {
+						return err
+					}
+				}
+			},
+			"mark": func() error { return Mark(ctx, d, t.ID, "jobs", map[string]any{}) },
 			"seal": func() error {
 				for {
 					n := 0

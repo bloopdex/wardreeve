@@ -31,6 +31,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 )
 
@@ -104,6 +105,7 @@ func New(s *oauth.Server, fed *federation.Service) *Pages {
 	get("/console/{$}", p.console)
 	get("/assets/{build}/{file}", asset)
 	get("/brand.css", brand)
+	get("/logo/{hash}", p.logo)
 
 	get("/login", p.login)
 	post("/login/password", p.password)
@@ -245,7 +247,7 @@ type view struct {
 
 // policy for the pages. form-action is missing on purpose: browsers apply it to the redirects that
 // follow a form, and signing in ends with one to the application.
-const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 func headers(w http.ResponseWriter, csp string) {
 	h := w.Header()
@@ -258,7 +260,10 @@ func headers(w http.ResponseWriter, csp string) {
 
 func (p *Pages) show(w http.ResponseWriter, r *http.Request, site oauth.Site, status int, name string, v view) {
 	set := site.Tenant.Settings
-	v.Base, v.Tenant, v.Assets, v.Logo, v.Support = site.Base, site.Name, site.Base+"/assets/"+build, set.Branding.LogoURL, set.Branding.Support
+	v.Base, v.Tenant, v.Assets, v.Support = site.Base, site.Name, site.Base+"/assets/"+build, set.Branding.Support
+	if set.Branding.Logo != "" {
+		v.Logo = site.Base + "/logo/" + set.Branding.Logo
+	}
 	var b bytes.Buffer
 	if err := pages.ExecuteTemplate(&b, name, v); err != nil {
 		slog.ErrorContext(r.Context(), "page failed", "page", name, "error", err)
@@ -283,6 +288,7 @@ func (p *Pages) Problem(w http.ResponseWriter, r *http.Request, site oauth.Site,
 func explain(r *http.Request, err error) (int, string) {
 	var bad authz.Invalid
 	var slow authn.ErrThrottled
+	var full db.Full
 	var o *oauth.Error
 	switch {
 	case errors.Is(err, authn.ErrWrong):
@@ -295,6 +301,8 @@ func explain(r *http.Request, err error) (int, string) {
 		return http.StatusBadRequest, bad.Error()
 	case errors.As(err, &o):
 		return http.StatusBadRequest, o.Desc
+	case errors.As(err, &full):
+		return http.StatusConflict, "This organization cannot take more people at the moment. Please tell its administrator."
 	case db.BadText(err):
 		return http.StatusBadRequest, "The text contains characters that are not allowed."
 	case errors.Is(err, db.ErrNotFound):
@@ -359,6 +367,22 @@ func brand(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	fmt.Fprintf(w, ":root{--brand:#%06x;--on-brand:%s}\n", n, on)
 }
 
+func (p *Pages) logo(w http.ResponseWriter, r *http.Request, site oauth.Site) {
+	var kind string
+	var data []byte
+	if err := p.in(r, site, func(tx *db.Tx) (err error) {
+		kind, data, err = tenant.Logo(r.Context(), tx, r.PathValue("hash"))
+		return err
+	}); err != nil {
+		p.fail(w, r, site, err)
+		return
+	}
+	headers(w, "default-src 'none'; sandbox")
+	w.Header().Set("Content-Type", kind)
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Write(data)
+}
+
 // luminance as WCAG defines it.
 func luminance(rgb uint64) float64 {
 	lin := func(v uint64) float64 {
@@ -372,7 +396,7 @@ func luminance(rgb uint64) float64 {
 }
 
 func (p *Pages) console(w http.ResponseWriter, r *http.Request, site oauth.Site) {
-	headers(w, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
+	headers(w, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
 	pages.ExecuteTemplate(w, "console", view{Title: site.Name, Base: site.Base, Assets: site.Base + "/assets/" + build})
 }
 

@@ -43,7 +43,7 @@ var moved = []struct {
 	name   string
 	secret []string
 }{
-	{"tenants", nil}, {"tenant_domains", []string{"token"}}, {"users", nil}, {"groups", nil},
+	{"tenants", nil}, {"logos", nil}, {"tenant_domains", []string{"token"}}, {"users", nil}, {"groups", nil},
 	{"passwords", []string{"hash"}}, {"passkeys", nil}, {"totps", []string{"secret"}}, {"recovery_codes", []string{"*"}}, {"api_tokens", []string{"hash"}}, {"devices", []string{"hash"}},
 	{"roles", nil}, {"sod_rules", nil}, {"applications", nil}, {"policy_versions", nil}, {"clients", []string{"secrets"}}, {"consents", nil},
 	{"signing_keys", []string{"private"}}, {"connections", []string{"secret"}}, {"external_identities", nil},

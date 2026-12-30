@@ -13,6 +13,9 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"image"
+	"image/png"
 	"io"
 	"log/slog"
 	"math/big"
@@ -23,6 +26,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -211,6 +215,70 @@ func TestHeadersOfEveryAnswer(t *testing.T) {
 	a.Config.Public.Scheme = "https"
 	if get(a, "/healthz").Header().Get("Strict-Transport-Security") == "" {
 		t.Error("no HSTS with https")
+	}
+}
+
+func TestNoisyTenant(t *testing.T) {
+	a := setup(t)
+	other := testkit.Tenant(t, a.DB, "other")
+	_ = other
+	noisy, err := tenant.BySlug(t.Context(), a.DB, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tenant.SetLimits(t.Context(), a.DB, noisy.ID, tenant.Limits{Requests: 3}); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(slug string) int { return get(a, "http://localhost:8080/t/"+slug+"/oauth/jwks").Code }
+	limited := 0
+	for range 20 {
+		if ask("acme") == 429 {
+			limited++
+		}
+		if c := ask("other"); c != 200 {
+			t.Fatal("the quiet tenant is refused:", c)
+		}
+	}
+	if limited < 14 { // 17, unless a minute began in between
+		t.Error("refused:", limited)
+	}
+	if c := ask("nowhere"); c != 404 {
+		t.Error(c)
+	}
+	// Without the limit it goes on in the next minute.
+	if err := tenant.SetLimits(t.Context(), a.DB, noisy.ID, tenant.Limits{}); err != nil {
+		t.Fatal(err)
+	}
+	a.tenants.minute--
+	for range 5 {
+		if c := ask("acme"); c != 200 {
+			t.Error("still limited:", c)
+		}
+	}
+}
+
+func TestLogo(t *testing.T) {
+	a := setup(t)
+	acme, err := tenant.BySlug(t.Context(), a.DB, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	png.Encode(&b, image.NewGray(image.Rect(0, 0, 4, 4)))
+	if err := a.DB.InTenant(t.Context(), acme.ID, func(tx *db.Tx) error { return tenant.SetLogo(t.Context(), tx, b.Bytes()) }); err != nil {
+		t.Fatal(err)
+	}
+	page := get(a, "http://localhost:8080/t/acme/recover")
+	address := regexp.MustCompile(`<img src="(http://localhost:8080/t/acme/logo/[0-9a-f]+)"`).FindStringSubmatch(page.Body.String())
+	if csp := page.Header().Get("Content-Security-Policy"); address == nil || !strings.Contains(csp, "img-src 'self' data:;") {
+		t.Fatal(csp, page.Body)
+	}
+	if w := get(a, address[1]); w.Code != 200 || w.Header().Get("Content-Type") != "image/png" || !bytes.Equal(w.Body.Bytes(), b.Bytes()) || !strings.Contains(w.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Error(w.Code, w.Header())
+	}
+	testkit.Tenant(t, a.DB, "other")
+	if w := get(a, strings.Replace(address[1], "/acme/", "/other/", 1)); w.Code != 404 {
+		t.Error("another tenant shows it:", w.Code)
 	}
 }
 

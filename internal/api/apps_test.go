@@ -272,6 +272,15 @@ func TestPolicyLifecycle(t *testing.T) {
 		t.Error(a.raw)
 	}
 	f.ok(sp, sid, "POST", vs+"/1/activate", nil) // back
+	// Nobody who wrote part of a version approves it, whoever saved it last.
+	f.ok(sp, o, "POST", vs, m{"model": mod, "policies": "", "note": "olga's"})
+	f.ok(sp, sid, "PUT", vs+"/3", m{"model": mod, "policies": "", "note": "anna's"})
+	f.ok(sp, o, "POST", vs+"/3/submit", nil)
+	f.no(sp, o, "POST", vs+"/3/approve", nil, 400, "invalid")
+	f.no(sp, sid, "POST", vs+"/3/approve", nil, 400, "invalid")
+	third := f.person(sp, "tara")
+	f.assign(sp, third, "owner", sp.tenant())
+	f.ok(sp, f.login(sp, third, 2), "POST", vs+"/3/approve", nil)
 	// Four eyes can only be switched off by who could have set the application up.
 	dev := f.person(sp, "dev")
 	f.assign(sp, dev, "app_admin", authz.Ref{Type: "application", ID: sp.app.ID.String()})

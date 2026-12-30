@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -812,4 +813,57 @@ func TestClientRules(t *testing.T) {
 		}
 		return err
 	})
+}
+
+// Using an application keeps the session; not using anything ends it, everywhere.
+func TestIdleSession(t *testing.T) {
+	f := setup(t)
+	idle := func(d string) {
+		f.do(func(tx *db.Tx) error {
+			_, err := tx.Exec(f.ctx, `UPDATE sessions SET last_seen_at = now() - $2::interval WHERE tenant_id = $1`, tx.Tenant, d)
+			return err
+		})
+	}
+	over := func() (n int) {
+		f.do(func(tx *db.Tx) (err error) { n, err = session.EndOver(f.ctx, tx); return err })
+		return n
+	}
+	first := f.redeem(f.code(f.client))
+	limit := 0
+	f.do(func(tx *db.Tx) error {
+		return tx.QueryRow(f.ctx, `SELECT idle_seconds FROM sessions WHERE tenant_id = $1`, tx.Tenant).Scan(&limit)
+	})
+	idle(fmt.Sprintf("%d seconds", limit-60))
+	next := f.refresh(str(first.J, "refresh_token"))
+	if next.Code != 200 {
+		t.Fatal(next.Code, next.J)
+	}
+	f.do(func(tx *db.Tx) error {
+		var ago float64
+		err := tx.QueryRow(f.ctx, `SELECT extract(epoch FROM now() - last_seen_at)::float8 FROM sessions WHERE tenant_id = $1`, tx.Tenant).Scan(&ago)
+		if ago > 5 {
+			t.Error("a refresh does not count as use:", ago)
+		}
+		return err
+	})
+	if n := over(); n != 0 {
+		t.Error("ended although in use:", n)
+	}
+	idle(fmt.Sprintf("%d seconds", limit+60))
+	if r := f.refresh(str(next.J, "refresh_token")); r.Code != 400 || str(r.J, "error") != "invalid_grant" {
+		t.Error("the refresh token outlives the session:", r.Code, r.J)
+	}
+	if n := over(); n != 1 {
+		t.Fatal("ended:", n)
+	}
+	f.do(func(tx *db.Tx) error {
+		n, err := db.Column[int](f.ctx, tx, `SELECT count(*)::int FROM outbox WHERE tenant_id = $1 AND kind = 'logout'`, tx.Tenant)
+		if len(n) != 1 || n[0] != 1 {
+			t.Error("the application was not told:", n)
+		}
+		return err
+	})
+	if n := over(); n != 0 {
+		t.Error("ended twice")
+	}
 }

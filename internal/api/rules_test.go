@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -263,6 +266,7 @@ func TestTenantsAreManagedInOnePlace(t *testing.T) {
 			{"GET", "/api/v1/tenants", nil},
 			{"POST", "/api/v1/tenants", m{"slug": "third", "name": "Third", "owner": m{"username": "tina"}}},
 			{"PUT", "/api/v1/tenants/" + id + "/status", m{"status": "suspended"}},
+			{"PUT", "/api/v1/tenants/" + id + "/limits", m{"users": 1}},
 		} {
 			out = append(out, f.call(sp, sp.ownerSID, c[0].(string), c[1].(string), c[2]).status)
 		}
@@ -279,12 +283,85 @@ func TestTenantsAreManagedInOnePlace(t *testing.T) {
 		return s
 	}
 	before := status()
-	if got := calls(&f.acme); !slices.Equal(got, []int{404, 404, 404}) || status() != before {
+	if got := calls(&f.acme); !slices.Equal(got, []int{404, 404, 404, 404}) || status() != before {
 		t.Errorf("the owner of an ordinary tenant: %v, tenants now: %s", got, status())
 	}
 	platform := f.space(tenant.System)
-	if got := calls(&platform); !slices.Equal(got, []int{200, 201, 204}) || !strings.Contains(status(), "other suspended") || !strings.Contains(status(), "third active") {
+	if got := calls(&platform); !slices.Equal(got, []int{200, 201, 204, 204}) || !strings.Contains(status(), "other suspended") || !strings.Contains(status(), "third active") {
 		t.Errorf("the owner of the platform's tenant: %v, tenants now: %s", got, status())
+	}
+}
+
+// What the operator allows a tenant is all it gets, and it does not notice until then.
+func TestTenantLimits(t *testing.T) {
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	if err := tenant.SetLimits(f.ctx, f.OAuth.DB, sp.site.Tenant.ID, tenant.Limits{Users: 3, Applications: 3, Relationships: 4}); err != nil {
+		t.Fatal(err)
+	}
+	f.ok(sp, o, "POST", "/api/v1/users", m{"username": "third"})
+	f.no(sp, o, "POST", "/api/v1/users", m{"username": "fourth"}, 409, "limit_reached")
+	f.ok(sp, o, "POST", "/api/v1/applications", m{"slug": "one", "name": "One"}) // after cli and docs
+	f.no(sp, o, "POST", "/api/v1/applications", m{"slug": "two", "name": "Two"}, 409, "limit_reached")
+	refused := false
+	for i := range 6 {
+		a := f.call(sp, o, "POST", "/api/v1/applications/docs/relations", m{"add": []any{tuple(fmt.Sprint("docs.document:", i), "viewer", "user:"+sp.user.ID.String())}})
+		refused = refused || a.str("code") == "limit_reached"
+	}
+	if !refused {
+		t.Error("relationships have no limit")
+	}
+	if a := f.ok(sp, o, "GET", "/api/v1/tenant", nil); a.body["limits"].(m)["users"] != 3.0 {
+		t.Error("the tenant does not see its limits:", a.raw)
+	}
+	f.ok(&f.other, f.other.ownerSID, "POST", "/api/v1/users", m{"username": "third"})
+	f.ok(&f.other, f.other.ownerSID, "POST", "/api/v1/users", m{"username": "fourth"})
+	platform := f.space(tenant.System)
+	if err := tenant.SetLimits(f.ctx, f.OAuth.DB, platform.site.Tenant.ID, tenant.Limits{Requests: 1}); err == nil {
+		t.Error("the platform's administrators can lock themselves out")
+	}
+}
+
+func TestLogoUpload(t *testing.T) {
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	var good, wide bytes.Buffer
+	png.Encode(&good, image.NewGray(image.Rect(0, 0, 9, 9)))
+	png.Encode(&wide, image.NewGray(image.Rect(0, 0, 2001, 1)))
+	f.ok(sp, o, "PUT", "/api/v1/tenant/logo", m{"image": good.Bytes()})
+	hash := func() any {
+		return f.ok(sp, o, "GET", "/api/v1/tenant", nil).body["settings"].(m)["branding"].(m)["logo"]
+	}
+	if h, _ := hash().(string); len(h) != 32 {
+		t.Error(h)
+	}
+	for _, b := range [][]byte{nil, []byte("<svg onload='x()'/>"), wide.Bytes(), append(good.Bytes(), make([]byte, 256<<10)...)} {
+		f.no(sp, o, "PUT", "/api/v1/tenant/logo", m{"image": b}, 400, "invalid")
+	}
+	f.no(sp, o, "PATCH", "/api/v1/tenant", m{"settings": m{"branding": m{"logo": "https://elsewhere.test/x.png"}}}, 400, "invalid")
+	f.no(sp, o, "PATCH", "/api/v1/tenant", m{"settings": m{"branding": m{"logo_url": "https://elsewhere.test/x.png"}}}, 400, "invalid")
+	f.no(sp, f.acme.userSID, "PUT", "/api/v1/tenant/logo", m{"image": good.Bytes()}, 403, "")
+	f.ok(sp, o, "PATCH", "/api/v1/tenant", m{"settings": m{"branding": m{"support": "Ask Olga"}}})
+	f.ok(sp, o, "DELETE", "/api/v1/tenant/logo", nil)
+	if b := f.ok(sp, o, "GET", "/api/v1/tenant", nil).body["settings"].(m)["branding"].(m); b["logo"] != nil || b["support"] != "Ask Olga" {
+		t.Error(b)
+	}
+}
+
+// Policies decide by attributes, so whoever may only look after accounts must not be able to change them.
+func TestAttributesNeedTheirOwnPermission(t *testing.T) {
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	f.ok(sp, o, "PUT", "/api/v1/roles/helpdesk", m{"description": "", "permissions": []string{"tenant:users.read", "tenant:users.write"}})
+	help := f.person(sp, "hedda")
+	f.assign(sp, help, "helpdesk", sp.tenant())
+	h, ulf := f.login(sp, help, 2), "/api/v1/users/"+sp.user.ID.String()
+	f.ok(sp, h, "PATCH", ulf, m{"name": "Ulf"})
+	f.no(sp, h, "PATCH", ulf, m{"attributes": m{"clearance": 9}}, 403, "forbidden")
+	f.no(sp, h, "POST", "/api/v1/users", m{"username": "new", "attributes": m{"clearance": 9}}, 403, "forbidden")
+	f.ok(sp, h, "POST", "/api/v1/users", m{"username": "new"})
+	if a := f.ok(sp, o, "PATCH", ulf, m{"attributes": m{"clearance": 1}}); a.body["attributes"].(m)["clearance"] != 1.0 {
+		t.Error(a.raw)
 	}
 }
 

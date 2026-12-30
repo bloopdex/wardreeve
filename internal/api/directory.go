@@ -79,6 +79,11 @@ func (s *Server) directory() []Route {
 			if in.ID != uuid.Nil {
 				return out, errOwnID
 			}
+			if len(in.Attributes) > 0 {
+				if err := c.may("tenant:users.attributes", c.tenant()); err != nil {
+					return out, err
+				}
+			}
 			if out.User, err = d.CreateUser(c, c.Tx, in); err != nil {
 				return out, err
 			}
@@ -100,6 +105,11 @@ func (s *Server) directory() []Route {
 				return u, err
 			}
 			u.ID = in.User
+			if in.has("attributes") {
+				if err := c.may("tenant:users.attributes", c.tenant()); err != nil {
+					return u, err
+				}
+			}
 			// A new address is not confirmed because the old one was.
 			if !in.has("email_verified") && value(u.Email) != value(old.Email) {
 				u.EmailVerified = false

@@ -10,6 +10,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 )
 
@@ -186,6 +187,11 @@ func (s *Server) fromRefresh(ctx context.Context, tx *db.Tx, site Site, c Client
 	}
 	if g.Audience[0] != c.Audience {
 		if _, err := audienceFor(site, c, g.Audience, nil); err != nil {
+			return nil, err
+		}
+	}
+	if !g.Offline && g.SessionID != nil {
+		if err := session.Seen(ctx, tx, *g.SessionID); err != nil {
 			return nil, err
 		}
 	}
