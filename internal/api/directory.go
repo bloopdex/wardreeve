@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/base64"
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/authn"
@@ -12,8 +11,6 @@ import (
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 )
-
-func unbase64(s string) ([]byte, error) { return base64.RawURLEncoding.DecodeString(s) }
 
 // IDs are made here (ID-01), so that nobody can take over what an earlier object left behind.
 var errOwnID = bad("the id cannot be chosen; use external_id for an ID of your own")

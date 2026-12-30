@@ -36,7 +36,7 @@ var ErrNotFound = errors.New("not found")
 type DB struct {
 	Pool *pgxpool.Pool
 
-	share int      // connections that one tenant may hold at a time, so that the others always find one
+	share int      // connections that one tenant may hold at a time: all but one in eight, so that the others always find one
 	held  sync.Map // tenant to chan struct{} of that size
 }
 
@@ -85,7 +85,7 @@ func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &DB{Pool: pool, share: max(min(2, int(cfg.MaxConns)), int(cfg.MaxConns)*3/4)}
+	d := &DB{Pool: pool, share: max(1, int(cfg.MaxConns)-max(1, int(cfg.MaxConns)/8))}
 	if err := d.check(ctx); err != nil {
 		pool.Close()
 		return nil, err

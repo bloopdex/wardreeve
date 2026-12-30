@@ -6,7 +6,22 @@ license = "Apache-2.0"
 requires-python = ">=3.10"
 readme = "README.md"
 dependencies = ["httpx>=0.28,<1", "pyjwt[crypto]>=2.10,<3"]
-classifiers = ["Private :: Do Not Upload"]  # until the project has an account at PyPI
+authors = [{ name = "BloopLab" }]
+keywords = ["authorization", "authentication", "openid-connect", "permissions", "wardreeve"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Framework :: FastAPI",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Security",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/bloopdex/wardreeve"
+Documentation = "https://github.com/bloopdex/wardreeve/tree/main/sdk"
+Changelog = "https://github.com/bloopdex/wardreeve/blob/main/CHANGELOG.md"
+Issues = "https://github.com/bloopdex/wardreeve/issues"
 
 [project.optional-dependencies]
 fastapi = ["fastapi>=0.115"]
