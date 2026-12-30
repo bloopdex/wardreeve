@@ -30,6 +30,7 @@ type Bundle struct {
 	Groups  []BundleGroup  `json:"groups,omitempty"`
 	Roles   []BundleRole   `json:"roles,omitempty"`
 	Tuples  []Tuple        `json:"tuples,omitempty"`
+	Ended   []BundleEnd    `json:"ended,omitempty"` // sessions; only for agents that ask for them
 	Changes []BundleChange `json:"changes,omitempty"`
 }
 
@@ -51,6 +52,15 @@ type BundleGroup struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
+
+// BundleEnd names sessions that ended before the access tokens that came from them.
+type BundleEnd struct {
+	IDs []string  `json:"ids"`
+	At  time.Time `json:"at"`
+}
+
+// tokenLife is the longest that an access token can last, and some time for clocks that differ.
+const tokenLife = 25 * time.Hour
 
 type BundleRole struct {
 	Name      string   `json:"name"`
@@ -74,8 +84,8 @@ func Revisions(ctx context.Context, tx *db.Tx) (string, error) {
 }
 
 // MakeBundle reads a Bundle from a transaction that must be a single snapshot. after is the
-// revision that the agent has, or empty.
-func MakeBundle(ctx context.Context, tx *db.Tx, app App, after string) (Bundle, error) {
+// revision that the agent has, or empty. sessions says whether the agent wants to know which ended: older ones cannot read that.
+func MakeBundle(ctx context.Context, tx *db.Tx, app App, after string, sessions bool) (Bundle, error) {
 	t, err := db.One[tenantRow](ctx, tx, `SELECT epoch, revision, status, settings FROM tenants WHERE id = $1`, tx.Tenant)
 	if err != nil {
 		return Bundle{}, err
@@ -111,6 +121,10 @@ func MakeBundle(ctx context.Context, tx *db.Tx, app App, after string) (Bundle, 
 				for _, c := range rows {
 					switch c.Kind {
 					case "tenant": // already in the bundle itself
+					case "sessions-":
+						if sessions {
+							b.Changes = append(b.Changes, c)
+						}
 					case "policy":
 						if x := (struct{ App string }{}); json.Unmarshal(c.Data, &x) == nil && x.App == app.Slug && b.Policy == nil {
 							if err := policy(); err != nil {
@@ -150,6 +164,12 @@ func MakeBundle(ctx context.Context, tx *db.Tx, app App, after string) (Bundle, 
 	}
 	if b.Roles, err = db.All[BundleRole](ctx, tx, `SELECT name, effective FROM roles WHERE tenant_id = $1`, tx.Tenant); err != nil {
 		return b, err
+	}
+	if sessions {
+		if b.Ended, err = db.All[BundleEnd](ctx, tx, `SELECT array_agg(id::text) AS ids, date_trunc('hour', revoked_at) + interval '1 hour' AS at FROM sessions s
+			WHERE tenant_id = $1 AND revoked_at > now() - make_interval(secs => $2) AND EXISTS (SELECT 1 FROM grants g WHERE g.tenant_id = $1 AND g.session_id = s.id) GROUP BY 2`, tx.Tenant, tokenLife.Seconds()); err != nil {
+			return b, err
+		}
 	}
 	rows, err := db.All[struct {
 		Ot, Oi, Rel, St, Si, Sr, Src string
@@ -242,6 +262,9 @@ func (r *Replica) Apply(raw []byte) (err error) {
 		for _, t := range b.Tuples {
 			state.Put(t)
 		}
+		for _, e := range b.Ended {
+			state.end(e)
+		}
 	} else if r.state == nil || r.Revision != b.After || r.App.ID != b.App.ID {
 		return ErrGap
 	}
@@ -249,6 +272,11 @@ func (r *Replica) Apply(raw []byte) (err error) {
 		if err := state.change(c); err != nil {
 			*r = Replica{}
 			return fmt.Errorf("change %s: %w", c.Kind, err)
+		}
+	}
+	for id, at := range state.ended {
+		if time.Since(at) > tokenLife {
+			delete(state.ended, id)
 		}
 	}
 	*r = Replica{b.App, b.Tenant, b.Revision, b.Status, zone(b.Timezone), set, text, state}
@@ -301,10 +329,31 @@ func (s *State) change(c BundleChange) error {
 		} else {
 			s.Roles[x.Name] = x.Effective
 		}
+	case "sessions-":
+		var e BundleEnd
+		if err := exact(c.Data, &e); err != nil {
+			return err
+		}
+		s.end(e)
 	default:
 		return errors.New("the kind is unknown; this agent is older than the server")
 	}
 	return nil
+}
+
+func (s *State) end(e BundleEnd) {
+	for _, id := range e.IDs {
+		s.ended[id] = e.At
+	}
+}
+
+// Ended says whether a session is over although tokens from it may not be.
+func (r *Replica) Ended(session string) bool {
+	if r.state == nil {
+		return false
+	}
+	_, over := r.state.ended[session]
+	return over
 }
 
 // Knows says whether the replica can answer: it does not hold delegations, approvals of single

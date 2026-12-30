@@ -323,11 +323,12 @@ type State struct {
 	Roles  map[string][]string
 	bySubj map[Node]map[Node]Tuple // subject -> (object, relation)
 	byObj  map[Ref]map[string]map[Node]Tuple
+	ended  map[string]time.Time // sessions, only in a Replica
 }
 
 func NewState() *State {
 	return &State{Users: map[string]*Principal{}, Groups: map[string]string{}, Roles: map[string][]string{},
-		bySubj: map[Node]map[Node]Tuple{}, byObj: map[Ref]map[string]map[Node]Tuple{}}
+		bySubj: map[Node]map[Node]Tuple{}, byObj: map[Ref]map[string]map[Node]Tuple{}, ended: map[string]time.Time{}}
 }
 
 // Put adds or replaces a tuple.

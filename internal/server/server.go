@@ -434,15 +434,15 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	ls := []listener{{"public", c.Listen, a.Handler(), nil}}
 	if len(c.TLSCert) > 0 {
-		certs := &certificates{cert: c.TLSCert, key: c.TLSKey}
-		if _, err := certs.get(nil); err != nil {
+		t, err := TLS(c.TLSCert, c.TLSKey)
+		if err != nil {
 			return err
 		}
-		ls[0].tls = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.get, NextProtos: []string{"h2", "http/1.1"}}
+		ls[0].tls = t
 		if c.MTLSListen != "" {
 			// The certificate is only asked for here: browsers would bother people with it. Who signed
 			// it is checked where it is used, because self-signed ones have their place too.
-			t := ls[0].tls.Clone()
+			t = t.Clone()
 			t.ClientAuth = tls.RequestClientCert
 			ls = append(ls, listener{"mtls", c.MTLSListen, a.Handler(), t})
 		}
@@ -497,6 +497,13 @@ func (a *App) Run(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// TLS serves with certificates from files.
+func TLS(cert, key []string) (*tls.Config, error) {
+	certs := &certificates{cert: cert, key: key}
+	_, err := certs.get(nil)
+	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.get, NextProtos: []string{"h2", "http/1.1"}}, err
 }
 
 // certificates reads certificate files again when they change, so that renewal needs no restart.

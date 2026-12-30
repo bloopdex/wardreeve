@@ -65,6 +65,7 @@ func (s *Server) agents() []Route {
 			Wait     int    `query:"wait"`     // seconds, up to 25
 			Instance string `query:"instance"` // tells several agents of one client apart, for the status
 			Version  string `query:"version"`
+			Sessions bool   `query:"sessions"` // the agent wants to know which sessions ended
 		}) (out SignedBundle, err error) {
 			if err := c.agent(); err != nil {
 				return out, err
@@ -105,7 +106,7 @@ func (s *Server) agents() []Route {
 				if err != nil {
 					return err
 				}
-				b, err := authz.MakeBundle(c, tx, app, in.After)
+				b, err := authz.MakeBundle(c, tx, app, in.After, in.Sessions)
 				if err != nil {
 					return err
 				}

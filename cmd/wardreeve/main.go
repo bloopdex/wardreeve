@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -242,6 +243,13 @@ func runAgent(ctx context.Context, args []string) error {
 	ln, err := net.Listen("tcp", c.Listen)
 	if err != nil {
 		return err
+	}
+	if c.TLSCert != "" {
+		t, err := server.TLS([]string{c.TLSCert}, []string{c.TLSKey})
+		if err != nil {
+			return err
+		}
+		ln = tls.NewListener(ln, t)
 	}
 	slog.Info("starting the agent", "version", versionText(), "address", ln.Addr().String(), "application", c.Application)
 	return a.Run(ctx, ln)

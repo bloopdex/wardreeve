@@ -93,9 +93,21 @@ func End(ctx context.Context, tx *db.Tx, why string, ids ...uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil
 	}
+	if err := tx.BumpRevision(ctx); err != nil { // first, like everybody who takes the tenant's row
+		return err
+	}
 	ended, err := db.All[struct{ ID, UserID uuid.UUID }](ctx, tx, `UPDATE sessions SET revoked_at = now() WHERE tenant_id = $1 AND id = ANY($2) AND revoked_at IS NULL RETURNING id, user_id`, tx.Tenant, ids)
 	if err != nil {
 		return err
+	}
+	gone := make([]uuid.UUID, len(ended))
+	for i, s := range ended {
+		gone[i] = s.ID
+	}
+	if len(gone) > 0 { // agents stop believing the access tokens of these
+		if err := tx.Change(ctx, "sessions-", map[string]any{"ids": gone, "at": time.Now()}); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO outbox (tenant_id, kind, target, payload)
 		SELECT DISTINCT g.tenant_id, 'logout', g.client_id, jsonb_build_object('sub', g.user_id, 'sid', g.session_id, 'iss', g.data->>'iss')
