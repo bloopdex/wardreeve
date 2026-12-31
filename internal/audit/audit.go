@@ -173,7 +173,7 @@ type Row struct {
 	ID         uuid.UUID       `json:"id" db:"id"`
 	At         time.Time       `json:"at" db:"at"`
 	Type       string          `json:"type" db:"type"`
-	Title      string          `json:"title" db:"-"` // the type in words, for people
+	Title      string          `json:"title" db:"-" say:"yes"` // the type in words, for people
 	Actor      string          `json:"actor" db:"actor"`
 	Target     string          `json:"target" db:"target"`
 	Outcome    string          `json:"outcome" db:"outcome"`

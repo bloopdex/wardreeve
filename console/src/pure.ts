@@ -93,6 +93,11 @@ export const words = (s: string) => s.replaceAll('_', ' ');
 
 /** An identifier as words: "read_all" becomes "Read all". */
 export const plain = (s: string) => { const w = s.split(/[_.-]+/).filter(Boolean).join(' '); return w ? w[0]!.toUpperCase() + w.slice(1) : s; };
+const own: Record<string, string> = { owner: tr`Owner`, admin: tr`Admin`, user_admin: tr`User admin`, auditor: tr`Auditor`, app_admin: tr`App admin`, app_user: tr`App user`, approver: tr`Approver`, group_admin: tr`Group admin`, group: tr`Group`, organization: tr`Organization`, department: tr`Department`, team: tr`Team`, member: tr`Member`, manager: tr`Manager`, permit: tr`Permit`, forbid: tr`Forbid` };
+/** The same for what Wardreeve itself names, such as its roles and kinds of groups. */
+export const word = (s: string) => own[s] ?? plain(s);
+/** Applications name relations too, as they like. Only those of groups are ours. */
+export const relationWord = (s: string) => s === 'member' || s === 'manager' ? word(s) : plain(s);
 const kindWords: Record<string, string> = { user: tr`person`, group: tr`group`, role: tr`role`, client: tr`client`, application: tr`application`, webhook: tr`webhook`, session: tr`session`, tenant: tr`organization`, delegation: tr`delegation`, api_token: tr`API token`, connection: tr`identity provider`, sod_rule: tr`separation rule`, key: tr`signing key`, review: tr`access review`, request: tr`access request`, grant: tr`sign-in` };
 /** A text of ours inside a sentence. Only in English is it surely small: German has large ones. */
 export const lower = (s: string) => lang === 'en' ? s.toLowerCase() : s;

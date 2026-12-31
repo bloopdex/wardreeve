@@ -1,6 +1,6 @@
 // The explorer: may somebody do this and why, who can, what else, what somebody has, what would be if, and a drawing.
 import { useState, type ReactNode } from 'react';
-import { capital, api, at, called, can, canAll, chain, get, go, kinds, kindWord, me, nameless, node, obligation, p, plain, readTuple, tuple, useData, useName, words, wrong, type Paged } from './lib';
+import { lower, relationWord, word, capital, api, at, called, can, canAll, chain, get, go, kinds, kindWord, me, nameless, node, obligation, p, plain, readTuple, tuple, useData, useName, words, wrong, type Paged } from './lib';
 import type { App, AuthzDecision, Delegation, Edge, Finding, Graph, Model, Obligation, ObjectList, Path, Permission, Ref, RoleRow, Simulation, SubjectList, Tuple, Version } from './types';
 import { Delegations, Source } from './account';
 import { Icon, type IconName } from './icons';
@@ -26,7 +26,7 @@ const verdicts: Record<string, string> = { allow: tr`Allowed`, deny: tr`Denied`,
 /** From a person to an object, each step by the relation that leads there. */
 export function Chain({ of }: { of: Path }) {
   return <ol className="chain">{chain(of).map((s, i) => {
-    const r = refOf(s.node) ?? { type: '', id: s.node }, relation = s.by?.startsWith('role ') ? <>{tr`role ${<RoleName of={s.by.slice(5)} />}`}</> : s.by === 'parent' ? tr`contains` : plain(s.by ?? '').toLowerCase();
+    const r = refOf(s.node) ?? { type: '', id: s.node }, relation = s.by?.startsWith('role ') ? <>{tr`role ${<RoleName of={s.by.slice(5)} />}`}</> : s.by === 'parent' ? tr`contains` : lower(relationWord(s.by ?? ''));
     return <li key={i}>{s.by && <span className="by">{relation}</span>}<span className="stop"><small>{kindWord(r.type)}</small>{r.type === 'tenant' ? <b>{tr`Everything`}</b> : <Named of={r} />}</span></li>;
   })}</ol>;
 }
@@ -245,7 +245,7 @@ function Picture({ edges, start, names, upward }: { edges: Edge[]; start: string
   }
   const W = 260, H = 60, w = 176;
   const height = Math.max(...Array.from(rows, x => x ?? 0)) * H + 10, width = rows.length * W - (W - w) + 10;
-  const xy = (k: string) => { const [c, r] = pos.get(k)!; return [c * W + 5, r * H + 5] as const; }, label = (r: string) => r === 'parent' ? tr`contains` : plain(r.replace(/^role\./, '')).toLowerCase();
+  const xy = (k: string) => { const [c, r] = pos.get(k)!; return [c * W + 5, r * H + 5] as const; }, label = (r: string) => r === 'parent' ? tr`contains` : lower(r.startsWith('role.') ? word(r.slice(5)) : relationWord(r));
   return <div className="graph-box" tabIndex={0} role="region" aria-label={tr`Graph`}><svg className="graph" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={tr`Relationships; the same as a list below`} width={width} height={height}>
     <defs><marker id={'arrow' + upward} viewBox="0 0 8 8" refX="8" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" className="tip" /></marker></defs>
     {shown.map((x, i) => {

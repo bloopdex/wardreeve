@@ -1,6 +1,6 @@
 // Roles: what they permit in words, who holds them, and making one step by step.
 import { useState, type ReactNode } from 'react';
-import { capital, at, api, base, can, canAll, get, go, grants, isID, kindWord, lower, p, plain, refresh, slug, technical, useData, wrong, type Paged } from './lib';
+import { word, capital, at, api, base, can, canAll, get, go, grants, isID, kindWord, lower, p, plain, refresh, slug, technical, useData, wrong, type Paged } from './lib';
 import type { AssignmentRow, Permission, RoleRow, SoDRule } from './types';
 import { Source } from './account';
 import { Events } from './events';
@@ -10,7 +10,7 @@ import { Value, roles as roleSource, type Common } from './select';
 import { Button, Copyable, Empty, Facts, Go, Head, Lead, Link, Load, Menu, More, Pages, Panel, Table, Tag, Technical, Wait, When, Wizard, askThen, sure, sureThen, toast, type Field } from './ui';
 import { comma, either, tr, trn } from './i18n.ts';
 
-export const titleOf = (r: RoleRow) => r.settings.title || plain(r.name);
+export const titleOf = (r: RoleRow) => r.settings.title || word(r.name);
 /** Areas in the order of the wizard: where permissions belong, and in what words. */
 const areaOf = (type: string) => type.includes('.') ? type.split('.')[0]! : type;
 const placeWord = (t: string) => t === 'tenant' ? tr`the whole organization` : tr`one ${kindWord(t)}`;
@@ -94,9 +94,9 @@ function List() {
 const time = (min: number) => min >= 60 ? trn(Math.round(min / 6) / 10, '# hour', '# hours') : trn(min, '# minute', '# minutes');
 function OneRole({ name }: { name: string }) {
   const q = useData(loadRoles, name), dev = technical.use();
-  if (!q.data) return <><Head title={plain(name)} up={[tr`Roles`, 'roles']} /><Wait on={q} /></>;
+  if (!q.data) return <><Head title={word(name)} up={[tr`Roles`, 'roles']} /><Wait on={q} /></>;
   const [{ items: roles }, catalog, { items: rules }] = q.data, r = roles.find(x => x.name === name), write = canAll('tenant:roles.write');
-  if (!r) return <><Head title={plain(name)} up={[tr`Roles`, 'roles']} /><Empty icon="roles" title={tr`This role does not exist`} action={<Go to={['roles']}>{tr`All roles`}</Go>} /></>;
+  if (!r) return <><Head title={word(name)} up={[tr`Roles`, 'roles']} /><Empty icon="roles" title={tr`This role does not exist`} action={<Go to={['roles']}>{tr`All roles`}</Go>} /></>;
   const s = r.settings, title = titleOf(r), parts = roles.filter(x => x.includes.includes(name)), mine = rules.filter(x => x.roles.includes(name)), allowed = catalog.filter(x => r.effective.some(h => grants(h, x.id)));
   const spots = [...new Set(allowed.flatMap(x => x.scopes))], names = (l: string[]) => l.map((x, i) => <span key={x}>{i > 0 && comma}<RoleName of={x} link /></span>);
   return <>

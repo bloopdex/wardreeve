@@ -1,6 +1,6 @@
 // The policy studio: versions of an application's model and policies, from a draft to the active one.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { api, get, go, lines, p, plain, refresh, suggest, useData, wrong, type Paged } from './lib';
+import { word, api, get, go, lines, p, plain, refresh, suggest, useData, wrong, type Paged } from './lib';
 import type { App, Diff, Findings, Impact, Model, PolicyInfo, Version as Raw } from './types';
 import { Conditions, Decision, TryVersion, reasonOf } from './explorer';
 import { Party, Thing, refOf } from './names';
@@ -216,7 +216,7 @@ function Result({ found: { f, broken } }: { found: { f?: Findings; broken?: stri
     {f.policies.length > 0 && <><h3>{tr`What the policies say`}</h3>{f.policies.map(x => <PolicyCard key={x.id} of={x} />)}</>}
   </>;
 }
-const PolicyCard = ({ of: x }: { of: PolicyInfo }) => <More label={<><Tag tone={x.effect === 'permit' ? 'good' : 'bad'}>{plain(x.effect)}</Tag> {x.id}{x.everybody && <> <Tag tone="warn">{tr`For everybody`}</Tag></>}</>}>
+const PolicyCard = ({ of: x }: { of: PolicyInfo }) => <More label={<><Tag tone={x.effect === 'permit' ? 'good' : 'bad'}>{word(x.effect)}</Tag> {x.id}{x.everybody && <> <Tag tone="warn">{tr`For everybody`}</Tag></>}</>}>
   {x.everybody && <p>{tr`${<strong>{tr`This lets in everybody who meets its conditions, related to the object or not.`}</strong>} For people who have access anyway, write ${<code>context.sys.granted</code>} first in the condition. To ask more of them, for example a second factor, use a ${<code>forbid</code>}.`}</p>}
   <p>{x.description || tr`No description. Add @description("…") above the policy.`}</p>{x.message && <p className="small">{tr`The person is told: ${x.message}`}</p>}
   {x.reads && x.reads.length > 0 && <p>{tr`Reads`}{' '}<Tags of={x.reads} /></p>}{x.obligations && x.obligations.length > 0 && <><p>{tr`Conditions:`}</p><Conditions of={x.obligations} /></>}</More>;

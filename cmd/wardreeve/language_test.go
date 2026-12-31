@@ -324,6 +324,10 @@ func TestConsoleLanguages(t *testing.T) {
 		if err := json.Unmarshal(raw, &texts); err != nil {
 			t.Fatal(err)
 		}
+		server, _ := i18n.Files().ReadFile("texts/" + l.Code + ".json")
+		if err := json.Unmarshal(server, &texts); err != nil { // the names of events and the like come from there
+			t.Fatal(err)
+		}
 		// Sentences that are the same in both languages, or that somebody could have written, prove nothing.
 		english := []string{}
 		for k, v := range texts {
@@ -337,14 +341,18 @@ func TestConsoleLanguages(t *testing.T) {
 			for _, width := range []int64{1280, 390} {
 				size(width, 900)
 				found, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`(() => {
+					const names = new Set(['Acme', 'Wardreeve', 'Ctrl K', 'Webhook', 'olga', 'Ulf', 'ulf', 'Docs', 'docs', 'acme', 'test', 'Command line', 'cli', 'Passkey', 'TypeScript', 'Python', 'Java', 'Go', 'OpenAPI', 'AuthZEN', 'Standard Webhooks', 'RFC 9457', 'Cedar', 'UTC', 'EdDSA',
+						'Google', 'GitHub', 'Microsoft', 'Microsoft Entra ID', 'Apple', 'GitLab', 'LinkedIn', 'Discord', 'Okta', 'Auth0', 'SAML 2.0', 'Active Directory', 'Facebook']);
 					const known = new Set(`+string(known)+`), out = [], html = document.documentElement;
 					if (html.lang !== '`+l.Code+`' || html.dir !== '`+l.Dir+`') out.push('the page is ' + html.lang + ' ' + html.dir);
 					if (html.scrollWidth > innerWidth) out.push('it is ' + html.scrollWidth + ' wide: ' + [...document.querySelectorAll('main *')].filter(e => e.checkVisibility() && (e.getBoundingClientRect().right > innerWidth + 1 || e.getBoundingClientRect().left < -1)).slice(0, 3).map(e => e.outerHTML.slice(0, 160)).join(' | '));
 					for (const e of document.querySelectorAll('body *:not(script):not(style):not(pre *):not(code)')) {
-						if (!e.checkVisibility()) continue;
+						if (!e.checkVisibility() || e.closest('[lang]') !== html) continue; // what says that it is in another language may be
 						const own = [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data.trim());
 						for (const s of [...own, e.title, e.getAttribute('aria-label'), e.getAttribute('placeholder')]) if (typeof s === 'string' && known.has(s)) out.push('in English: ' + s);
 						if (own.some(s => /\{\d\}|\{n,|undefined|NaN|\[object/.test(s))) out.push('unfinished: ' + own.join(' '));
+						// Japanese is not written in Latin letters, so what is all Latin there has not been translated, unless it is a name.
+						if (html.lang === 'ja' && !e.closest('pre, code, .editor')) for (const s of own) if (/[A-Za-z]{3}/.test(s) && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(s) && !names.has(s) && !/^(https?:|Mozilla\/)|^[a-z]+([._-][a-z]+)+$/.test(s)) out.push('not translated: ' + s);
 					}
 					return [...new Set(out)].join('\n'); })()`))
 				if err != nil {

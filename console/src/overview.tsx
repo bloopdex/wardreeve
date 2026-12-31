@@ -8,7 +8,7 @@ import { Feed } from './events';
 import { ID, Named } from './names';
 import { Days } from './charts';
 import { Icon } from './icons';
-import { Ago, Button, Copyable, Empty, Facts, Figure, Go, Head, Lead, Out, Panel, Segments, State, Table, Tag, Wait, When, bytes, docs, number, sureThen } from './ui';
+import { Ago, Button, Copyable, Empty, Facts, Figure, Go, Head, Lead, Out, Panel, Segments, State, Table, Tag, Wait, When, bytes, docs, number, percent, sureThen, tenths } from './ui';
 import { comma, tr, trn } from './i18n.ts';
 
 /** What needs a person: how grave it is, in words, what to do about it, and where. */
@@ -62,7 +62,7 @@ export function Overview({ days = '14' }: { days?: string }) {
       {u && <Figure label={tr`Active users`} value={number.format(u.active)} note={[u.invited && trn(u.invited, '# invited', '# invited'), u.suspended && trn(u.suspended, '# suspended', '# suspended')].filter(Boolean).join(comma) || undefined} to={['users']} />}
       {o.sign_ins && <Figure label={tr`Sign-ins`} value={number.format(into)} note={failed ? trn(failed, '# failed', '# failed') : tr`None failed`} to={events ? ['audit', 'login.'] : undefined} />}
       {o.decisions && <Figure label={o.logs_permits ? tr`Access decisions` : tr`Denied requests`} value={number.format(o.logs_permits ? all : denied)} note={[o.logs_permits && trn(denied, '# denied', '# denied'), broken > 0 && trn(broken, '# without a decision', '# without a decision')].filter(Boolean).join(comma) || tr`Allowed ones are not logged`} />}
-      {u && <Figure label={tr`Strong sign-in`} value={(u.active ? Math.round(u.strong / u.active * 100) : 0) + ' %'} note={tr`Passkey or authenticator`} to={['authentication']} />}
+      {u && <Figure label={tr`Strong sign-in`} value={percent.format(u.active ? u.strong / u.active : 0)} note={tr`Passkey or authenticator`} to={['authentication']} />}
       {u && <Figure label={tr`Active sessions`} value={number.format(u.sessions)} note={tr`Now`} to={['sessions']} />}
       <Figure label={tr`Applications`} value={number.format(a.applications)} note={!a.applications ? tr`None yet` : a.with_policy === a.applications ? trn(a.clients, '# client', '# clients') : trn(a.with_policy, '# with policies', '# with policies')} to={['apps']} />
     </div>
@@ -89,7 +89,7 @@ export function Status() {
   const s = q.data, f = s.platform, silent = s.agents.filter(a => a.state === 'silent').length, r = s.restored;
   const checks: [string, Mark, ReactNode][] = [
     [tr`Server`, 'good', f ? <>{tr`Running, started ${<Ago at={f.started_at} />}`}</> : tr`Running`],
-    [tr`Database`, f && f.database_ms > 100 ? 'warn' : 'good', f ? tr`Answers in ${f.database_ms.toFixed(1)} ms` : tr`Answers`],
+    [tr`Database`, f && f.database_ms > 100 ? 'warn' : 'good', f ? tr`Answers in ${tenths.format(f.database_ms)} ms` : tr`Answers`],
     [tr`Background work`, !s.jobs_at ? 'warn' : old(s.jobs_at, 10) ? 'bad' : 'good', s.jobs_at ? <>{tr`Last done ${<Ago at={s.jobs_at} />}`}</> : tr`Has not run yet`],
     [tr`Outgoing messages`, s.queue.given_up || s.queue.failing ? 'warn' : 'good', s.queue.waiting + s.queue.failing + s.queue.given_up ? tr`${s.queue.waiting} pending, ${s.queue.failing} failing, ${s.queue.given_up} given up` : tr`All delivered`],
     [tr`Audit log`, s.audit.late ? 'bad' : 'good', tr`${trn(s.audit.seals, '# seal', '# seals')}, ${trn(s.audit.unsealed, '# event', '# events')} not sealed yet` + (s.audit.late > 0 ? ' ' + tr`${s.audit.late} of them have waited for over 15 minutes.` : '')],
@@ -106,7 +106,7 @@ export function Status() {
       {canAll('tenant:settings.write') && <p className="below-it"><Button onClick={() => sureThen(tr`Is everything in order?`, tr`The notice disappears. The audit log keeps who confirmed it.`, tr`Mark as done`, () => api('DELETE', 'status/restored'))}>{tr`Mark as done`}</Button></p>}</Panel>}
     {f && <>
       <Panel title={tr`Requests`} note={tr`Since this server started, from its own measurements.`}>
-        <Table name={tr`Requests by area`} rows={f.requests} none={tr`None yet.`} cols={[[tr`Area`, r => <span className="name">{r.area}</span>, r => r.area], [tr`Requests`, r => number.format(r.count), r => r.count], [tr`Failed`, r => r.failed ? <Tag tone="bad">{number.format(r.failed)}</Tag> : '0', r => r.failed], [tr`Average`, r => tr`${r.mean_ms.toFixed(1)} ms`, r => r.mean_ms], [tr`95 % within`, r => tr`${number.format(r.p95_ms)} ms`, r => r.p95_ms]]} /></Panel>
+        <Table name={tr`Requests by area`} rows={f.requests} none={tr`None yet.`} cols={[[tr`Area`, r => <span className="name">{r.area}</span>, r => r.area], [tr`Requests`, r => number.format(r.count), r => r.count], [tr`Failed`, r => r.failed ? <Tag tone="bad">{number.format(r.failed)}</Tag> : '0', r => r.failed], [tr`Average`, r => tr`${tenths.format(r.mean_ms)} ms`, r => r.mean_ms], [tr`95 % within`, r => tr`${number.format(r.p95_ms)} ms`, r => r.p95_ms]]} /></Panel>
       <div className="split">
         <Panel title={tr`Installation`}><Facts list={[['PostgreSQL', f.postgresql], [tr`Schema version`, String(f.schema)], [tr`Database size`, bytes(f.database_bytes)], [tr`Connections`, tr`${f.connections.busy} busy, ${f.connections.open} open, ${f.connections.max} at most`], [tr`Tenants`, String(f.tenants)], [tr`Built with`, f.go], [tr`Decisions not logged under load`, String(f.decisions_dropped)], [tr`Address`, issuer]]} /></Panel>
         <Panel title={tr`Configuration`} note={tr`Shows only whether something is configured.`}><Facts list={f.configured.map(c => [c.name, c.on ? <Tag tone="good">{tr`Configured`}</Tag> : <span className="none">{tr`Not configured`}</span>])} /></Panel>

@@ -5,7 +5,8 @@ import (
 	"sync"
 )
 
-// Values says what is marked with the tag say:"yes" in a language, inside of anything that will be written as JSON.
+// Values says what is marked with the tag say in a language, inside of anything that will be written as JSON:
+// always with "yes", else only where the field of that name is true, as somebody wrote the others themselves.
 // It returns a copy: catalogs are shared.
 func Values(lang string, v any) any {
 	if v == nil || all[lang] == nil || len(all[lang].said) == 0 || !speaks(reflect.TypeOf(v)) {
@@ -85,9 +86,15 @@ func say(lang string, v reflect.Value) reflect.Value {
 				continue
 			}
 			x := out.Field(i)
-			if f.Tag.Get("say") == "" {
+			switch when := f.Tag.Get("say"); when {
+			case "":
 				x.Set(say(lang, x))
 				continue
+			case "yes":
+			default:
+				if !v.FieldByName(when).Bool() {
+					continue
+				}
 			}
 			switch f.Type.Kind() {
 			case reflect.String:

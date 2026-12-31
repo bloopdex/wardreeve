@@ -1,6 +1,6 @@
 // Choosing something by its name: people, groups, roles, applications and what is in them. Nobody types an ID.
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { capital, called, get, kindWord, me, nameless, p, plain, some, useData, useName, type Paged } from './lib';
+import { word, capital, called, get, kindWord, me, nameless, p, plain, some, useData, useName, type Paged } from './lib';
 import { Icon, type IconName } from './icons';
 import type { Client, ConnectionInfo, Group, Kind, Object as Thing, Ref, RoleRow, User, Webhook } from './schema';
 import type { App, Model, Version } from './types';
@@ -15,13 +15,13 @@ type Given = string | Item | undefined | null;
 
 const page = 20;
 const person = (u: User): Item => ({ id: u.id, name: called(u), note: [u.name !== called(u) && u.name, u.email].filter(Boolean).join(comma) || (u.kind === 'service' ? tr`Service account` : ''), icon: u.kind === 'service' ? 'services' : 'users' });
-const group = (g: Group): Item => ({ id: g.id, name: g.name, note: plain(g.kind) + (g.description ? ' – ' + g.description : ''), icon: 'groups' });
+const group = (g: Group): Item => ({ id: g.id, name: g.name, note: word(g.kind) + (g.description ? ' – ' + g.description : ''), icon: 'groups' });
 /** Lists that come whole are searched here. */
 const whole = <T,>(one: string, type: string, load: () => Promise<T[]>, item: (x: T) => Item): Source => ({ one, type, find: async q => ({ items: (await load()).map(item).filter(x => (x.name + ' ' + x.id + ' ' + (x.note ?? '')).toLowerCase().includes(q.toLowerCase())).slice(0, 200) }) });
 
 export const people = (kind?: 'human' | 'service'): Source => ({ one: kind === 'service' ? tr`service account` : tr`person`, type: 'user', find: async (search, after) => { const r = await get<Paged<User>>('users', { search, kind, limit: page, after }); return { items: r.items.map(person), next: r.next }; } });
 export const groups: Source = { one: tr`group`, type: 'group', find: async (search, after) => { const r = await get<Paged<Group>>('groups', { search, limit: page, after }); return { items: r.items.map(group), next: r.next }; } };
-export const roles = (fit: (r: RoleRow) => boolean = () => true): Source => whole('role', 'role', async () => (await get<Paged<RoleRow>>('roles')).items.filter(fit), r => ({ id: r.name, name: r.settings.title || plain(r.name), note: r.description, icon: 'roles' }));
+export const roles = (fit: (r: RoleRow) => boolean = () => true): Source => whole('role', 'role', async () => (await get<Paged<RoleRow>>('roles')).items.filter(fit), r => ({ id: r.name, name: r.settings.title || word(r.name), note: r.description, icon: 'roles' }));
 export const applications: Source = whole('application', 'application', async () => (await get<Paged<App>>('applications')).items, a => ({ id: a.id, name: a.name, note: a.slug, icon: 'apps' }));
 /** Clients of every application. */
 export const clients = (fit: (c: Client) => boolean = () => true): Source => whole('client', 'client', async () => (await Promise.all((await get<Paged<App>>('applications')).items.map(a => get<Paged<Client>>(p`applications/${a.id}/clients`)))).flatMap(x => x.items).filter(fit), c => ({ id: c.client_id, name: c.settings.client_name, note: c.app_name, icon: 'apps' }));

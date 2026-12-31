@@ -1,7 +1,7 @@
 // What people do with their own account.
 import { useEffect, useState, type ReactNode } from 'react';
 import { ask as passkey, known, reason } from '../../internal/web/static/passkey.js';
-import { capital, api, base, can, download, get, kindWord, me, p, plain, refresh, speak, useData, words, wrong, type Paged } from './lib';
+import { word, capital, api, base, can, download, get, kindWord, me, p, plain, refresh, speak, useData, words, wrong, type Paged } from './lib';
 import { Brand } from './brands';
 import { Events, device } from './events';
 import { Icon, type IconName } from './icons';
@@ -158,8 +158,8 @@ function Access({ ask: [verb, wantedRole, type, id] = [] }: { ask?: string[] }) 
   const demand = (emergency: boolean) => askThen({
     title: emergency ? tr`Use emergency access` : tr`Request access`, danger: emergency, submit: emergency ? tr`Get access now` : tr`Send request`,
     text: emergency ? tr`You get the role at once. The administrators are told, and someone will look at what you did.` : tr`You hold the role for a limited time once it is approved.`,
-    form: [{ name: 'role', label: tr`Role`, type: 'select', value: wantedRole, options: roles.items.filter(r => emergency ? r.settings.emergency : r.settings.requestable).map(r => ({ value: r.name, label: (r.settings.title || plain(r.name)) + (r.description ? ' – ' + r.description : '') })) },
-      { name: 'place', label: tr`Where`, type: 'select', value: type && id ? type + ':' + id : undefined, options: [...(type && id && !places.roles.some(x => x.type === type && x.id === id) ? [{ value: type + ':' + id, label: tr`What the link you followed names (${kindWord(type)})` }] : []), ...places.roles.map(x => ({ value: x.type + ':' + x.id, label: x.type === 'tenant' ? tr`The whole organization` : plain(x.type) + ': ' + x.name }))],
+    form: [{ name: 'role', label: tr`Role`, type: 'select', value: wantedRole, options: roles.items.filter(r => emergency ? r.settings.emergency : r.settings.requestable).map(r => ({ value: r.name, label: (r.settings.title || word(r.name)) + (r.description ? ' – ' + r.description : '') })) },
+      { name: 'place', label: tr`Where`, type: 'select', value: type && id ? type + ':' + id : undefined, options: [...(type && id && !places.roles.some(x => x.type === type && x.id === id) ? [{ value: type + ':' + id, label: tr`What the link you followed names (${kindWord(type)})` }] : []), ...places.roles.map(x => ({ value: x.type + ':' + x.id, label: x.type === 'tenant' ? tr`The whole organization` : capital(kindWord(x.type)) + ': ' + x.name }))],
         help: tr`For anything that is not in this list, ask an administrator for a link.` },
       { name: 'minutes', label: tr`For how long`, type: 'select', value: 60, options: [15, 60, 240, 480, 1440, 10080].filter(m => m <= Math.max(60, ...roles.items.map(r => r.settings.max_minutes ?? 0))).map(m => ({ value: m, label: duration(m) })) }, { name: 'reason', label: tr`Why do you need it?`, type: 'textarea', rows: 3, required: true }],
     run: v => api('POST', 'me/requests', { kind: emergency ? 'emergency' : 'role', role: v.role, object: refOf(v.place), minutes: Number(v.minutes), reason: v.reason }), done: emergency ? tr`You hold the role now.` : tr`Your request was sent.`,
@@ -174,7 +174,7 @@ function Access({ ask: [verb, wantedRole, type, id] = [] }: { ask?: string[] }) 
     if (v) refresh();
   };
   return <>
-    {verb === 'ask' && roles.items.some(r => r.name === wantedRole && r.settings.requestable) && <p className="notice">{tr`You were invited to request the role “${roles.items.find(r => r.name === wantedRole)!.settings.title || plain(wantedRole!)}”.`}{' '}<Button tone="primary" onClick={() => demand(false)}>{tr`Request it`}</Button></p>}
+    {verb === 'ask' && roles.items.some(r => r.name === wantedRole && r.settings.requestable) && <p className="notice">{tr`You were invited to request the role “${roles.items.find(r => r.name === wantedRole)!.settings.title || word(wantedRole!)}”.`}{' '}<Button tone="primary" onClick={() => demand(false)}>{tr`Request it`}</Button></p>}
     <Panel title={tr`Your roles`}><Table name={tr`Your roles`} rows={me().roles} none={tr`You hold no administrative role.`} cols={[[tr`Role`, r => <span className="name"><RoleName of={r.role} /></span>], [tr`Applies to`, r => r.scope.type === 'tenant' ? tr`The whole organization` : <Mine of={r.scope} places={places} />]]} /></Panel>
     <Panel title={tr`Your requests`} note={tr`Roles you asked for. You hold them for a limited time.`} actions={<>{roles.items.some(r => r.settings.emergency) && can('tenant:emergency.use') && <Button tone="danger" onClick={() => demand(true)}>{tr`Emergency access`}</Button>}{roles.items.some(r => r.settings.requestable) && <Button icon="plus" onClick={() => demand(false)}>{tr`Request access`}</Button>}</>}>
       <Requests list={requests.items} none={tr`You have not requested anything.`} actions={r => ['pending', 'approved'].includes(r.state) && <Button onClick={() => act(() => api('POST', p`requests/${r.id}/end`))}>{r.state === 'pending' ? tr`Withdraw` : tr`Give back`}</Button>} />
@@ -185,7 +185,7 @@ function Access({ ask: [verb, wantedRole, type, id] = [] }: { ask?: string[] }) 
   </>;
 }
 /** A place by the name that the person's own list has. */
-const Mine = ({ of: r, places }: { of: { type: string; id: string }; places: Places }) => { const x = places.roles.find(x => x.type === r.type && x.id === r.id); return x ? <>{plain(x.type)} {x.name}</> : <Thing of={r} />; };
+const Mine = ({ of: r, places }: { of: { type: string; id: string }; places: Places }) => { const x = places.roles.find(x => x.type === r.type && x.id === r.id); return x ? <>{capital(kindWord(x.type))} {x.name}</> : <Thing of={r} />; };
 
 /** Where a program says who it is, if nobody here has registered it. */
 const hostOf = (id: string) => /^https?:/.test(id) ? new URL(id).host : '';

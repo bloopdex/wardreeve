@@ -6,7 +6,7 @@ import { Icon } from './icons';
 import { ID, Party, Thing, Values, refOf } from './names';
 import type { AuditRow } from './types';
 import { Ago, Button, Empty, Facts, Pages, State, Technical, When, inspect, tone } from './ui';
-import { locale, tr } from './i18n.ts';
+import { locale, tr, trn } from './i18n.ts';
 
 /** Browser and system out of a user agent; the whole as a hint. */
 export function device(ua: string): ReactNode {
@@ -38,7 +38,7 @@ function pack(l: AuditRow[]): AuditRow[][] {
 }
 function Several({ of, show }: { of: AuditRow[]; show: (r: AuditRow, more?: ReactNode) => ReactNode }) {
   const [open, set] = useState(false), n = of.length - 1;
-  return <>{show(of[0]!, n > 0 && <button type="button" className="link" aria-expanded={open} onClick={() => set(!open)}>{tr`${open ? tr`Hide` : 'and'} ${n} more`}</button>)}{open && of.slice(1).map(r => show(r))}</>;
+  return <>{show(of[0]!, n > 0 && <button type="button" className="link" aria-expanded={open} onClick={() => set(!open)}>{open ? tr`Hide` : trn(n, 'and # more', 'and # more')}</button>)}{open && of.slice(1).map(r => show(r))}</>;
 }
 
 /** Events below the day they happened on; a few of them without, and with how long ago it was. */

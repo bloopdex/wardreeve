@@ -1,6 +1,6 @@
 // Users, service accounts, groups and sessions.
 import { useState } from 'react';
-import { api, at, called, can, canAll, get, go, newcomers, p, plain, refresh, useData, type Newcomer, type Paged } from './lib';
+import { relationWord, word, api, at, called, can, canAll, get, go, newcomers, p, plain, refresh, useData, type Newcomer, type Paged } from './lib';
 import type { AssignmentRow, Delegation, Factors, Group, ImportedItem, Member, Session, SessionRow, User, UserAccess, UserImported } from './types';
 import { Confirmed, Delegations, Device, Methods, Sessions, Source, Tokens, languageField } from './account';
 import { Events } from './events';
@@ -147,8 +147,8 @@ function Person({ id, tab = '' }: { id: string; tab?: string }) {
     access: () => access && <>
       <Panel title={tr`Roles`} note={tr`Held directly or through a group.`} actions={<><Go to={['explorer', 'person', id]} icon="explorer">{tr`Everything they can access`}</Go>{assign}</>}>
         <Table name={tr`Roles`} rows={access.roles} none={<Empty icon="roles" title={tr`No roles`} action={assign}>{tr`${called(u)} holds no role, directly or through a group.`}</Empty>} cols={[[tr`Role`, r => <span className="name"><RoleName of={r.role} link /></span>], [tr`Applies to`, r => <Thing of={r.scope} />], [tr`Allows`, r => r.permissions.includes('*:*') ? <Tag tone="warn">{tr`Everything`}</Tag> : trn(r.permissions.length, '# permission', '# permissions')]]} /></Panel>
-      <Panel title={tr`Groups`}><Table name={tr`Groups`} rows={inGroups} none={tr`Not a member of any group.`} cols={[[tr`Group`, t => <span className="name"><Named of={t.object} /></span>], [tr`Membership`, t => plain(t.relation)], [tr`Expires`, t => <When at={t.expires_at} />], [tr`Source`, t => <Source of={t.source} />]]} /></Panel>
-      {direct.length > 0 && <Panel title={tr`Relationships`} note={tr`What applications say about this account.`}><Table name={tr`Relationships`} rows={direct} cols={[[tr`Object`, t => <span className="name"><Thing of={t.object} /></span>], [tr`Relation`, t => plain(t.relation)], [tr`Expires`, t => <When at={t.expires_at} />], [tr`Source`, t => <Source of={t.source} />]]} /></Panel>}
+      <Panel title={tr`Groups`}><Table name={tr`Groups`} rows={inGroups} none={tr`Not a member of any group.`} cols={[[tr`Group`, t => <span className="name"><Named of={t.object} /></span>], [tr`Membership`, t => relationWord(t.relation)], [tr`Expires`, t => <When at={t.expires_at} />], [tr`Source`, t => <Source of={t.source} />]]} /></Panel>
+      {direct.length > 0 && <Panel title={tr`Relationships`} note={tr`What applications say about this account.`}><Table name={tr`Relationships`} rows={direct} cols={[[tr`Object`, t => <span className="name"><Thing of={t.object} /></span>], [tr`Relation`, t => relationWord(t.relation)], [tr`Expires`, t => <When at={t.expires_at} />], [tr`Source`, t => <Source of={t.source} />]]} /></Panel>}
       {delegations && delegations.items.length > 0 && <Panel title={tr`Delegations`}><Delegations list={delegations.items} end={d => api('DELETE', p`delegations/${d.id}`)} mine={() => can('tenant:access.write')} /></Panel>}</>,
     tokens: () => <Tokens path={path + '/tokens'} />,
     sessions: () => <Panel title={tr`Active sessions`} actions={write && sessions.items.length > 0 && <Button tone="danger" onClick={() => sureThen(tr`End all sessions?`, tr`${called(u)} is signed out everywhere, in applications too.`, tr`End all`, () => api('DELETE', path + '/sessions'), tr`All sessions have ended.`)}>{tr`End all`}</Button>}>
@@ -188,7 +188,7 @@ function GroupList({ begun = '' }: { begun?: string }) {
     <div className="toolbar"><Search label={tr`Search groups`} value={search} to={q => at('groups', ...(q ? ['search', q] : []))} change={look} /></div>
     <Pages<Group> path="groups" query={{ search }} name={tr`Groups`} called={g => g.name} menu={g => [{ name: tr`Open`, icon: 'arrow', to: at('groups', g.id) }, ...groupDoings(g)]}
       none={search ? <Empty icon="search" title={tr`No matches`}>{tr`No group matches “${search}”.`}</Empty> : <Empty icon="groups" title={tr`No groups yet`} action={add}>{tr`Give roles to a group instead of to each person: whoever joins has them, whoever leaves loses them.`}</Empty>}
-      cols={[[tr`Group`, g => <Lead mark={<Avatar name={g.name} kind="group" />} note={g.description}><Link to={['groups', g.id]}>{g.name}</Link></Lead>], [tr`Kind`, g => plain(g.kind)], [tr`Source`, g => g.managed_by === 'scim' ? tr`Directory` : plain(g.managed_by || 'wardreeve')], [tr`Changed`, g => <Ago at={g.updated_at} />]]} />
+      cols={[[tr`Group`, g => <Lead mark={<Avatar name={g.name} kind="group" />} note={g.description}><Link to={['groups', g.id]}>{g.name}</Link></Lead>], [tr`Kind`, g => word(g.kind)], [tr`Source`, g => g.managed_by === 'scim' ? tr`Directory` : plain(g.managed_by || 'wardreeve')], [tr`Changed`, g => <Ago at={g.updated_at} />]]} />
   </>;
 }
 
@@ -203,12 +203,12 @@ function OneGroup({ id }: { id: string }) {
   });
   const adding = members && <Button tone="primary" icon="plus" onClick={() => add('user')}>{tr`Add members`}</Button>, [edit, ...more] = groupDoings(g);
   return <>
-    <Head name={g.name} mark={<Avatar name={g.name} kind="group" big />} title={g.name} state={<Tag>{plain(g.kind)}</Tag>} lead={g.description} up={[tr`Groups`, 'groups']}>
+    <Head name={g.name} mark={<Avatar name={g.name} kind="group" big />} title={g.name} state={<Tag>{word(g.kind)}</Tag>} lead={g.description} up={[tr`Groups`, 'groups']}>
       {edit && <Button onClick={edit.run!}>{tr`Edit`}</Button>}<Menu label={tr`More actions for the group`} items={[{ name: tr`Show as a graph`, icon: 'explorer', to: at('explorer', 'graph', 'group', id) }, ...more]} /></Head>
     {g.managed_by === 'scim' && <p className="notice">{tr`Your directory (SCIM) keeps this group up to date.`}</p>}
     <Panel title={tr`Members`} actions={members && <><Button onClick={() => add('group')}>{tr`Add groups`}</Button>{adding}</>}>
       <Pages<Member> path={path + '/members'} query={{ limit: 100 }} name={tr`Members`} none={<Empty icon="users" title={tr`No members yet`} action={adding}>{tr`Members get everything that is given to the group.`}</Empty>} text={x => x.name} bulk={[members && { name: tr`Remove`, danger: true, run: l => sureThen(tr`Remove ${l.length} from ${g.name}?`, tr`They lose what they had through this group.`, tr`Remove`, async () => { for (const x of l) await off(x); }) }]}
-        menu={x => [members && { name: tr`Remove from the group`, icon: 'trash', danger: true, run: () => act(() => off(x), tr`${x.name} was removed.`) }]} cols={[[tr`Member`, x => <Lead mark={<Avatar name={x.name} kind={x.type === 'group' ? 'group' : 'user'} />}><Named of={{ type: x.type, id: x.id }} /></Lead>, x => x.name], [tr`Kind`, x => x.type === 'user' ? tr`Person` : tr`Group`, x => x.type], [tr`Membership`, x => plain(x.relation), x => x.relation],
+        menu={x => [members && { name: tr`Remove from the group`, icon: 'trash', danger: true, run: () => act(() => off(x), tr`${x.name} was removed.`) }]} cols={[[tr`Member`, x => <Lead mark={<Avatar name={x.name} kind={x.type === 'group' ? 'group' : 'user'} />}><Named of={{ type: x.type, id: x.id }} /></Lead>, x => x.name], [tr`Kind`, x => x.type === 'user' ? tr`Person` : tr`Group`, x => x.type], [tr`Membership`, x => relationWord(x.relation), x => x.relation],
           [tr`Expires`, x => <When at={x.expires_at} />, x => x.expires_at ?? '9'], [tr`Source`, x => <Source of={x.source} />]]} />
     </Panel>
     {held && <Panel title={tr`Roles of this group`} note={tr`Every member has them.`} actions={can('tenant:access.write') && <Go to={['assignments', 'group', id]} icon="plus">{tr`Assign role`}</Go>}>

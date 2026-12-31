@@ -245,7 +245,13 @@ func server(t *testing.T) found {
 			f.add(s, "authz/catalog.go")
 		}
 	}
+	for _, r := range authz.BuiltinRoles {
+		f.add(r.Description, "authz/roles.go")
+	}
 	for _, o := range federation.Offers {
+		if o.Key == "oidc" || o.Key == "ldap" { // the others are names of companies
+			f.add(o.Name, "federation/catalog.go")
+		}
 		f.add(o.Description, "federation/catalog.go")
 		f.add(o.Note, "federation/catalog.go")
 		for _, s := range o.Steps {

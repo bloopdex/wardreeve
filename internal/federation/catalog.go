@@ -17,7 +17,7 @@ const (
 // Offer describes a provider that can be connected, for a form that asks only for what it needs.
 type Offer struct {
 	Key         string   `json:"key"`
-	Name        string   `json:"name"`
+	Name        string   `json:"name" say:"yes"`
 	Description string   `json:"description" say:"yes"`
 	Kind        string   `json:"kind"` // of the connection; empty: cannot be connected
 	Status      string   `json:"status"`

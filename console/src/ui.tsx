@@ -386,7 +386,7 @@ export function Ago({ at: s }: { at?: string | null }) {
 }
 /** For what is only known by the day, in UTC: an hour would be made up. */
 export const Day = ({ at: s }: { at?: string | null }) => s ? <time dateTime={s.slice(0, 10)}>{((d: string) => d[0]!.toUpperCase() + d.slice(1))(relative.format(Math.floor(Date.parse(s.slice(0, 10)) / 864e5) - Math.floor(Date.now() / 864e5), 'day'))}</time> : <span className="none">{tr`Never`}</span>;
-export const number = new Intl.NumberFormat(locale);
+export const number = new Intl.NumberFormat(locale), percent = new Intl.NumberFormat(locale, { style: 'percent' }), tenths = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 export const bytes = (n: number) => { for (const u of ['bytes', 'kB', 'MB', 'GB']) { if (n < 1000 || u === 'GB') return new Intl.NumberFormat(locale, { maximumFractionDigits: n < 10 && u !== 'bytes' ? 1 : 0 }).format(n) + ' ' + u; n /= 1000; } };
 
 type Tone = 'good' | 'bad' | 'warn' | undefined;

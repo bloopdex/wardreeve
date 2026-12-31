@@ -8,7 +8,7 @@ import { Audit } from './audit';
 import { Developers } from './developers';
 import { Explorer } from './explorer';
 import { Icon, Mark, type IconName } from './icons';
-import { at, base, called, can, canAll, get, plain, technical, tenant, whoami, type Paged } from './lib';
+import { word, at, base, called, can, canAll, get, technical, tenant, whoami, type Paged } from './lib';
 import { Overview, Status } from './overview';
 import { AllSessions, Groups, Services, Users, newGroup, newService, newUser } from './people';
 import { may, nav } from './places';
@@ -75,7 +75,7 @@ function Finder({ close }: { close: () => void }) {
       const found = await Promise.all([look<User>('tenant:users.read', 'users', { search, limit: 6 }, u => ({ key: u.id, name: called(u), note: u.name || (u.kind === 'service' ? tr`Service account` : tr`User`), icon: u.kind === 'service' ? 'services' : 'users', to: ['users', u.id] })),
         look<Group>('tenant:groups.read', 'groups', { search, limit: 6 }, g => ({ key: g.id, name: g.name, note: tr`Group`, icon: 'groups', to: ['groups', g.id] })),
         look<App>('application:read', 'applications', {}, a => fits(a.name + ' ' + a.slug) && { key: a.id, name: a.name, note: tr`Application`, icon: 'apps', to: ['apps', a.slug] }),
-        look<RoleRow>('tenant:read', 'roles', {}, r => { const name = r.settings.title || plain(r.name); return fits(name + ' ' + r.name) && { key: tr`role ${r.name}`, name, note: tr`Role`, icon: 'roles', to: ['roles', r.name] }; })]);
+        look<RoleRow>('tenant:read', 'roles', {}, r => { const name = r.settings.title || word(r.name); return fits(name + ' ' + r.name) && { key: tr`role ${r.name}`, name, note: tr`Role`, icon: 'roles', to: ['roles', r.name] }; })]);
       if (wanted) meet(found.flat());
     }, 150);
     return () => { wanted = false; clearTimeout(timer); };
