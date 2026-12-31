@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Two changes of the same object at the same moment could lose one that had been answered with 200, also one that took something away (1.0.0-beta.1 to beta.4). They wait for each other now.
 - **Whoever hung up at the right moment kept the keys of an outside client or provider from being read** (1.0.0-beta.1 to beta.4), for everybody and 30 seconds each time. The Go library had the same for the server's keys.
 - The Go and Python libraries accepted the server's known keys for longer than an hour while it was away. After an hour they refuse now, as they always said.
+- After signing out nobody is sent to an application that was switched off (1.0.0-beta.1 to beta.4). Its address may belong to somebody else by now.
 - Marking somebody's phone number as confirmed needs control over that person, as it does for their address.
 
 ### Added

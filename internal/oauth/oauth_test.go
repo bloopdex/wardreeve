@@ -749,6 +749,13 @@ func TestLogout(t *testing.T) {
 	if r := out("post_logout_redirect_uri", "https://shop.test/bye", "client_id", f.client.ID); r.Code != 303 { // nobody is signed in any more
 		t.Error(r.Code, r.Body)
 	}
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE clients SET enabled = false WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.client.ID)
+		return err
+	})
+	if r := out("post_logout_redirect_uri", "https://shop.test/bye", "client_id", f.client.ID); r.Code != 200 || strings.Contains(r.Body.String(), "shop.test") {
+		t.Error("an application that was switched off still gets people", r.Code, r.Body)
+	}
 }
 
 func TestPushedRequests(t *testing.T) {
