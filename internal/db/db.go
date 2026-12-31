@@ -272,15 +272,19 @@ func (d *DB) InPlatform(ctx context.Context, fn func(pgx.Tx) error) error {
 }
 
 // transaction runs fn after begin, which goes in one message. Until fn runs nothing has happened, so if a connection does
-// not even start a transaction, because the database has moved to another machine, the next one is tried.
+// not even start a transaction, because the database has moved to another machine, the next one is tried. A database that
+// restarted has closed all that were waiting in the pool. That shows at once, so they are passed over however many they are;
+// only those that fall silent cost time, and end it after four.
 func (d *DB) transaction(ctx context.Context, begin string, fn func(pgx.Tx) error) error {
-	for attempt := 0; ; attempt++ {
+	silent := 0
+	for closed := int32(0); ; closed++ {
 		soon, cancel := context.WithTimeout(ctx, turn)
 		c, err := d.Pool.Acquire(soon)
 		cancel()
 		if err != nil {
 			return fmt.Errorf("no connection to the database was free: %w", err)
 		}
+		start := time.Now()
 		soon, cancel = context.WithTimeout(ctx, patience)
 		tx, err := c.BeginTx(soon, pgx.TxOptions{BeginQuery: begin})
 		cancel()
@@ -290,7 +294,10 @@ func (d *DB) transaction(ctx context.Context, begin string, fn func(pgx.Tx) erro
 				return err
 			}
 			c.Hijack() // Release would keep its place in the pool until the end is confirmed, for up to 15 seconds
-			if attempt < 3 && ctx.Err() == nil {
+			if time.Since(start) > patience/2 {
+				silent++
+			}
+			if silent < 4 && closed < d.Pool.Config().MaxConns+3 && ctx.Err() == nil {
 				continue
 			}
 			return err

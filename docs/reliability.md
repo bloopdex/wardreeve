@@ -11,7 +11,7 @@ What happens when something breaks, how that was tested, how long it takes to be
 |---|---|---|---|---|
 | One of several servers dies | The others answer | The same; nobody is signed out, since servers keep nothing | Start it again | `scripts/multi-service-test.sh` |
 | A server is told to stop | It finishes what it has begun, 20 seconds at most, then ends | The same | | `TestRun` |
-| PostgreSQL restarts, or a standby takes over | 503 meanwhile | 503; what was confirmed is kept | By itself, [in seconds](#measured) | `TestFailover` |
+| PostgreSQL restarts, or a standby takes over | 503 meanwhile | 503; what was confirmed is kept | By itself, [in seconds](#measured) | `TestFailover`, `TestAllConnectionsAreGone` |
 | There is more work than can be done | What gets no connection to PostgreSQL within 3 seconds gets 503; the rest is answered | The same. The client libraries try again | By itself | `TestTooMuchWork`, `TestLoad` |
 | One tenant asks without end | The others are answered: a tenant holds seven of eight connections at most, and [can be limited](administration/operations.md#limits-of-a-tenant) | The same | By itself | `TestOneTenantLeavesRoom`, `TestNoisyTenant` |
 | The address leads to a standby | 503: a standby can be behind and is never asked. `/readyz` says 503 | 503 | By itself, when the address leads to the primary | `TestFailover` |
