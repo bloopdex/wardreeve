@@ -201,6 +201,9 @@ func TestHeadersOfEveryAnswer(t *testing.T) {
 			t.Errorf("%s: %q", k, got)
 		}
 	}
+	if h := get(a, "http://localhost:8080/t/acme/console/").Header(); h.Get("Cross-Origin-Opener-Policy") != "same-origin" {
+		t.Error("another page can keep a hold of the console's window")
+	}
 	if id := get(a, "http://localhost:8080/t/acme/access/v1/evaluation", func(r *http.Request) { r.Header.Set("X-Request-Id", "theirs") }).Header().Get("X-Request-Id"); id != "theirs" {
 		t.Errorf("AuthZEN: the caller's request ID came back as %q", id)
 	}
