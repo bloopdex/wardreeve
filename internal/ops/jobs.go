@@ -47,13 +47,38 @@ type Worker struct {
 
 	Delivered, Failed, GaveUp atomic.Int64
 	LastJobs                  atomic.Int64 // unix time of the last complete round
+
+	lanes sync.Mutex
+	busy  map[lane]bool // where this instance is sending
+	free  chan struct{} // one of them has ended
 }
 
 // Run works until ctx ends.
 func (w *Worker) Run(ctx context.Context) {
+	w.free = make(chan struct{}, 1)
 	var wg sync.WaitGroup
 	wg.Go(func() { w.OAuth.Authz.RunLog(ctx) })
-	wg.Go(func() { every(ctx, time.Second, func() { w.report(ctx, "delivery", w.Deliver(ctx)) }) })
+	wg.Go(func() {
+		var sending sync.WaitGroup
+		for ctx.Err() == nil {
+			waits, err := w.dispatch(ctx, &sending)
+			w.report(ctx, "delivery", err)
+			next := w.free
+			if !waits {
+				next = nil
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Second):
+			case <-next: // there is room for what waits
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		sending.Wait()
+	})
+	wg.Go(func() {
+		every(ctx, time.Hour, func() { w.report(ctx, "directories", guard(func() error { return w.Directories(ctx) })) })
+	})
 	wg.Go(func() {
 		last := time.Time{}
 		every(ctx, time.Minute, func() {
@@ -154,7 +179,6 @@ func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
 			}
 			if t.Status == "active" {
 				steps["unused"] = func() error { return w.Unused(ctx, t) }
-				steps["directories"] = func() error { return w.Fed.Sweep(ctx, t.ID) }
 			}
 		}
 		for name, run := range steps {
@@ -165,6 +189,49 @@ func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
 	}
 	w.LastJobs.Store(time.Now().Unix())
 	return true, errors.Join(errs...)
+}
+
+const (
+	directoryLock = 748120933
+	directoryTime = 30 * time.Minute // for the directories of one tenant
+)
+
+// Directories compares accounts with the LDAP directories they come from, unless another instance is doing so. It is not
+// among the Jobs because it waits for servers of others: a slow one must not keep every tenant's sessions and keys waiting.
+func (w *Worker) Directories(ctx context.Context) error {
+	d := w.OAuth.DB
+	conn, err := d.Pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	var ran bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, directoryLock).Scan(&ran); err != nil || !ran {
+		return err
+	}
+	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, directoryLock)
+	ts, err := tenant.List(ctx, d)
+	if err != nil {
+		return err
+	}
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for _, t := range ts {
+		if t.Status != "active" {
+			continue
+		}
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			own, cancel := context.WithTimeout(authz.AsSystem(ctx), directoryTime)
+			defer cancel()
+			if err := guard(func() error { return w.Fed.Sweep(own, t.ID) }); err != nil {
+				w.report(ctx, "directories", fmt.Errorf("tenant %s: %w", t.Slug, err))
+			}
+		})
+	}
+	wg.Wait()
+	return nil
 }
 
 // Mark notes that something was done now, for the status.
@@ -254,46 +321,112 @@ var errGone = errors.New("gone")
 // errFinal marks a refusal that a repetition will not change.
 var errFinal = errors.New("refused")
 
-// Deliver sends what is due. A message is claimed before it is sent and marked afterwards, so a
+// lane is what is sent one after the other. Receivers that take long delay their own messages and nobody else's: a webhook
+// that never answers must not keep the codes waiting that people sign in with, of its tenant or of any other.
+type lane struct {
+	Tenant uuid.UUID
+	Kind   string
+	Target string // the webhook or client; empty for mails and text messages, which all go to one server
+}
+
+const (
+	lanes       = 64               // at the same time; 8 of them for mails and text messages each
+	lanesTenant = 4                // of them for the webhooks of one tenant
+	laneTurn    = 30 * time.Second // then others that wait get the place
+)
+
+func (l lane) letters() bool { return l.Kind == "email" || l.Kind == "sms" }
+
+// Deliver sends what is due and waits until it is sent. A message is claimed before it is sent and marked afterwards, so a
 // crash in between sends it again: receivers get everything at least once, with an ID to compare.
 func (w *Worker) Deliver(ctx context.Context) error {
-	var due []uuid.UUID
-	err := w.OAuth.DB.InPlatform(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT tenant_id FROM outbox WHERE done_at IS NULL AND next_at <= now()`)
-		if err != nil {
+	var sending sync.WaitGroup
+	for {
+		waits, err := w.dispatch(ctx, &sending)
+		sending.Wait()
+		if err != nil || !waits {
 			return err
 		}
-		due, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	}
+}
+
+// dispatch starts to send what is due where nothing is being sent yet. waits: there is more, for which there was no room.
+func (w *Worker) dispatch(ctx context.Context, sending *sync.WaitGroup) (waits bool, err error) {
+	var due []lane
+	err = w.OAuth.DB.InPlatform(ctx, func(tx pgx.Tx) (err error) {
+		due, err = db.All[lane](ctx, tx, `SELECT tenant_id AS tenant, kind, CASE WHEN kind IN ('email', 'sms') THEN '' ELSE target END AS target
+			FROM outbox WHERE done_at IS NULL AND next_at <= now() GROUP BY 1, 2, 3 ORDER BY min(next_at)`)
 		return err
 	})
-	if err != nil || len(due) == 0 {
-		return err
+	if err != nil {
+		return false, err
 	}
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, 8)
-	for _, t := range due { // each tenant gets a turn, so that a slow receiver only delays its own
-		slots <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-slots }()
-			for range 20 {
-				if more, err := w.one(ctx, t); err != nil || !more {
+	for _, l := range due {
+		if !w.enter(l) {
+			waits = true
+			continue
+		}
+		sending.Go(func() {
+			defer w.leave(l)
+			for start, n := time.Now(), 0; n < 20 && time.Since(start) < laneTurn; n++ {
+				if more, err := w.one(ctx, l); err != nil || !more {
 					w.report(ctx, "delivery", err)
 					return
 				}
 			}
 		})
 	}
-	wg.Wait()
-	return nil
+	return waits, nil
 }
 
-func (w *Worker) one(ctx context.Context, t uuid.UUID) (more bool, err error) {
+func (w *Worker) enter(l lane) bool {
+	w.lanes.Lock()
+	defer w.lanes.Unlock()
+	same, others := 0, 0
+	for x := range w.busy {
+		if x == l {
+			return false
+		}
+		if !x.letters() {
+			others++
+			if x.Tenant == l.Tenant {
+				same++
+			}
+		} else if x.Kind == l.Kind {
+			same++
+		}
+	}
+	if l.letters() && same >= 8 || !l.letters() && (same >= lanesTenant || others >= lanes-16) {
+		return false
+	}
+	if w.busy == nil {
+		w.busy = map[lane]bool{}
+	}
+	w.busy[l] = true
+	return true
+}
+
+func (w *Worker) leave(l lane) {
+	w.lanes.Lock()
+	defer w.lanes.Unlock()
+	delete(w.busy, l)
+	select {
+	case w.free <- struct{}{}:
+	default:
+	}
+}
+
+func (w *Worker) one(ctx context.Context, l lane) (more bool, err error) {
 	var q []queued
-	d := w.OAuth.DB
+	d, t := w.OAuth.DB, l.Tenant
+	order := "next_at"
+	if l.letters() { // the newest first: somebody waits for a code to sign in while ten thousand invitations go out
+		order = "created_at DESC"
+	}
 	if err := d.InTenant(ctx, t, func(tx *db.Tx) (err error) {
 		q, err = db.All[queued](ctx, tx, `UPDATE outbox SET attempts = attempts + 1, next_at = now() + make_interval(secs => least(20 * power(3, attempts), 21600))
-			WHERE tenant_id = $1 AND id = (SELECT id FROM outbox WHERE tenant_id = $1 AND done_at IS NULL AND next_at <= now() ORDER BY next_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-			RETURNING id, kind, target, payload, attempts, created_at`, tx.Tenant)
+			WHERE tenant_id = $1 AND id = (SELECT id FROM outbox WHERE tenant_id = $1 AND kind = $2 AND ($3 = '' OR target = $3) AND done_at IS NULL AND next_at <= now() ORDER BY `+order+` LIMIT 1 FOR UPDATE SKIP LOCKED)
+			RETURNING id, kind, target, payload, attempts, created_at`, tx.Tenant, l.Kind, l.Target)
 		return err
 	}); err != nil || len(q) == 0 {
 		return false, err

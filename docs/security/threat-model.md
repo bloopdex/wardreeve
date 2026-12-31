@@ -168,6 +168,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T96 | Sessions or tokens were stolen, and nobody knows whose | One request signs out everybody but the one who asks, with a fresh sign-in and the right to change settings; at once, for any number | `TestSignOutEverybody`, `TestManageFromScripts` |
 | T97 | A stolen API token is used, and the log blames only its owner | Each event names the token or client it was done with, and can be found by it | `TestAuditSaysWithWhat` |
 | T98 | A session was ended at the identity provider and goes on here; or a stranger signs people out with a false message | The provider's signed message ends what came from its session. Signature, issuer, client, time, kind and ID are checked; an ID token does not pass | `TestEndedAtTheProvider` |
+| T99 | One organization keeps the codes, webhooks or the regular work of all others waiting, with a receiver or directory that never answers. **Possible until 1.0.0-beta.4** | Each receiver is a queue of its own, with at most 4 at once for the webhooks of one organization; mails never wait for webhooks; directories are compared apart from the regular work, 30 minutes at most | `TestSlowReceivers`, `TestSlowDirectory` |
 
 ## What remains
 

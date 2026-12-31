@@ -37,7 +37,7 @@ func TestEveryQueryNamesTheTenant(t *testing.T) {
 		// Which tenant a host name belongs to, inside InPlatform.
 		"SELECT t.id, t.slug, t.name, t.status, t.settings, t.limits, t.created_at, t.delete_at FROM tenant_domains d JOIN tenants t ON t.id = d.tenant_id\n\t\t\tWHERE d.host = $1 AND d.verified_at IS NOT NULL",
 		// Which tenants have something to deliver, inside InPlatform.
-		"SELECT DISTINCT tenant_id FROM outbox WHERE done_at IS NULL AND next_at <= now()",
+		"SELECT tenant_id AS tenant, kind, CASE WHEN kind IN ('email', 'sms') THEN '' ELSE target END AS target\n\t\t\tFROM outbox WHERE done_at IS NULL AND next_at <= now() GROUP BY 1, 2, 3 ORDER BY min(next_at)",
 		// How much waits in all tenants together, for the metrics, inside InPlatform.
 		"SELECT count(*), coalesce(extract(epoch FROM now() - min(created_at)), 0)::float8 FROM outbox WHERE done_at IS NULL",
 	}

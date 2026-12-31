@@ -6,8 +6,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -310,6 +312,147 @@ func TestDeliverEmail(t *testing.T) {
 	})
 }
 
+// A receiver that takes its time delays only what is for itself: no other webhook, no letter, no other tenant.
+func TestSlowReceivers(t *testing.T) {
+	f := setup(t)
+	acme, other := f.tenant("acme", "olga@acme.test"), f.tenant("other", "otto@other.test")
+	hang, arrived := make(chan struct{}), make(chan string, 1000)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- r.URL.Path
+		if strings.HasPrefix(r.URL.Path, "/slow") {
+			<-hang
+		}
+	}))
+	defer srv.Close()
+	f.in(acme.ID, func(tx *db.Tx) error {
+		for _, path := range []string{"/slow1", "/slow2", "/slow3", "/slow4", "/slow5", "/slow6", "/quick"} {
+			id := uuid.New()
+			v, err := f.Box.Seal(f.ctx, "webhook", tx.Tenant, id.String(), []byte("hook-key"))
+			if err != nil {
+				return err
+			}
+			if _, err = tx.Exec(f.ctx, `INSERT INTO webhooks (tenant_id, id, url, events, secret, enabled) VALUES ($1,$2,$3,'{user.}',$4,true)`, tx.Tenant, id, srv.URL+path, v); err != nil {
+				return err
+			}
+		}
+		_, err := f.OAuth.Authn.Dir.CreateUser(f.ctx, tx, directory.User{Username: "kim"})
+		return err
+	})
+	var round sync.WaitGroup
+	_, err := f.dispatch(f.ctx, &round)
+	f.ok(err)
+	seen := map[string]int{}
+	for range 4 { // no more at once for one tenant
+		seen[<-arrived]++
+	}
+	letters := func() int { f.mail.Lock(); defer f.mail.Unlock(); return len(f.mail.sent) }
+	for range 500 {
+		if letters() == 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if letters() != 2 { // both invitations
+		t.Fatal("letters wait for a webhook")
+	}
+	// The next round finds the other tenant's new message, although the first has not ended.
+	f.in(other.ID, func(tx *db.Tx) error {
+		return mail.Queue(f.ctx, tx, f.Box, "email", "otto@other.test", "code", map[string]string{"Tenant": "Other", "Code": "123456"})
+	})
+	_, err = f.dispatch(f.ctx, &round)
+	f.ok(err)
+	for range 300 {
+		if letters() == 3 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if letters() != 3 {
+		t.Error("a new letter waits for the webhook of another tenant")
+	}
+	close(hang)
+	round.Wait()
+	for range 5 {
+		f.ok(f.Deliver(f.ctx))
+	}
+	if f.pending(acme.ID) != 0 {
+		t.Error("left:", f.pending(acme.ID))
+	}
+	for len(arrived) > 0 {
+		seen[<-arrived]++
+	}
+	if len(seen) != 7 || seen["/quick"] != 1 {
+		t.Error(seen)
+	}
+	// Of many letters the newest goes first.
+	for i := range 5 {
+		f.in(acme.ID, func(tx *db.Tx) error {
+			return mail.Queue(f.ctx, tx, f.Box, "email", fmt.Sprintf("p%d@acme.test", i), "code", map[string]string{"Tenant": "Acme", "Code": "1"})
+		})
+	}
+	f.ok(f.Deliver(f.ctx))
+	if to := f.mail.sent[3].To; to != "p4@acme.test" {
+		t.Error("first:", to)
+	}
+	// More tenants than are served at once: the others follow when there is room.
+	for i := range 12 {
+		f.tenant(fmt.Sprintf("t%d", i), fmt.Sprintf("o%d@acme.test", i))
+	}
+	f.ok(f.Deliver(f.ctx))
+	if letters() != 3+5+12 {
+		t.Error("sent:", letters())
+	}
+}
+
+// The directory of one tenant does not answer. The minute's work of all tenants goes on meanwhile.
+func TestSlowDirectory(t *testing.T) {
+	f := setup(t)
+	ten := f.tenant("acme", "olga@acme.test")
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	f.ok(err)
+	defer l.Close()
+	asked := make(chan net.Conn, 9)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			asked <- c
+		}
+	}()
+	f.in(ten.ID, func(tx *db.Tx) error {
+		pw := "x"
+		c, err := f.Fed.Save(f.ctx, tx, federation.Connection{Slug: "corp", Kind: "ldap", Name: "Corp", Enabled: true, Settings: federation.Settings{LDAP: &federation.LDAP{URL: "ldap://" + l.Addr().String(), BindDN: "cn=reader", BaseDN: "dc=corp"}}}, &pw)
+		if err != nil {
+			return err
+		}
+		u, err := f.OAuth.Authn.Dir.CreateUser(f.ctx, tx, directory.User{Username: "kim"})
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(f.ctx, `INSERT INTO external_identities (tenant_id, connection_id, subject, user_id) VALUES ($1,$2,'kim',$3)`, tx.Tenant, c.ID, u.ID)
+		return err
+	})
+	ended := make(chan error, 1)
+	go func() { ended <- f.Directories(f.ctx) }()
+	conn := <-asked
+	defer conn.Close()
+	if ran, err := f.Jobs(f.ctx, true); err != nil || !ran {
+		t.Error(ran, err)
+	}
+	if err := f.Directories(f.ctx); err != nil || len(asked) != 0 { // another instance leaves it alone
+		t.Error(err, len(asked))
+	}
+	select {
+	case <-ended:
+		t.Error("nothing waited for the directory: the test shows nothing")
+	default:
+	}
+	conn.Close()
+	f.ok(<-ended)
+}
+
 func TestDeliverWebhook(t *testing.T) {
 	f := setup(t)
 	ten := f.tenant("acme", "olga@acme.test")
@@ -366,6 +509,7 @@ func TestDeliverWebhook(t *testing.T) {
 	status = 410
 	event()
 	f.ok(f.Deliver(f.ctx))
+	f.ok(f.Deliver(f.ctx)) // the letter about it
 	if f.pending(ten.ID) != 0 || f.GaveUp.Load() != 1 {
 		t.Error("410 is tried again")
 	}
@@ -406,6 +550,7 @@ func TestDeliverWebhook(t *testing.T) {
 	event()
 	event()
 	end()
+	f.ok(f.Deliver(f.ctx))
 	if f.pending(ten.ID) != 0 || f.GaveUp.Load() != 3 {
 		t.Error("no end of attempts", f.pending(ten.ID), f.GaveUp.Load())
 	}

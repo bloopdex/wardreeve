@@ -53,6 +53,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- An LDAP directory that answers slowly held up the regular work of all organizations while its accounts were compared: the end of sessions and accounts, seals, new keys (1.0.0-beta.1 to beta.4).
+- **One webhook that never answered delayed the mails of everybody** (1.0.0-beta.1 to beta.4), of other organizations too: codes and links went out when twenty of its messages had been tried, up to three minutes later. Each receiver now waits
+  only for itself, and of the mails that wait, the newest goes first, so that a code does not queue behind a thousand invitations.
 - **The overview was slow in large tenants, and with 90 days failed**: with 3 million audit events and a million decisions it took up to 7 seconds, and 90 days more than the 30 seconds that a request may take. Now 1.8 and
   4 seconds. What one person did, or what happened to them, is found in the audit log in some milliseconds, however long it is. The upgrade builds two indexes for that, about 5 seconds for each million events.
 - **Old decisions, tokens and messages were deleted all at once**, which PostgreSQL stopped after 30 seconds when there were some millions: then nothing was deleted, and there were more an hour later. They are deleted in pieces now, and trouble with one table does not keep the others. A tenant with a table that takes longer than 30 seconds to read can be exported.

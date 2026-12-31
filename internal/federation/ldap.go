@@ -354,6 +354,9 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 	var gone []uuid.UUID
 	here := map[uuid.UUID]Identity{}
 	for _, p := range people {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		e, err := entry(conn, c, "("+c.Settings.LDAP.ID+"="+filterValue(c.Settings.LDAP, p.Subject)+")")
 		if err != nil {
 			return err

@@ -120,6 +120,8 @@ What people who manage one open, with 100,000 people, 500,000 sessions, 3 millio
 WARDREEVE_TEST_LOAD=1 go test -count=1 ./cmd/wardreeve -run TestLargeTenant -v -timeout 30m
 ```
 
+**Many tenants:** with 1,000 of them the work of each minute takes 0.6 to 1.5 s, and that of each hour 4 to 5 s.
+
 An audit event costs more to write for it: about 0.1 ms instead of 0.02 ms with so many in the table. A sign-in with a password takes 50 ms.
 
 ## What costs what
