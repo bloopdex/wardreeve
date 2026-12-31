@@ -86,6 +86,7 @@ var catalog = []struct {
 		{"access.ended", "Requested access ended early", "It was withdrawn or ended before its time.", false, "request", nil},
 		{"access.reviewed", "Emergency access was reviewed", "Somebody closed the look back at it.", false, "request", m{"comment": "As agreed"}},
 		{"review.started", "An access review began", "It lists existing access for somebody to confirm.", false, "review", m{"name": "First quarter", "items": 42}},
+		{"review.decided", "An entry of an access review was decided", "Somebody said whether this access stays. What does not is removed when the review closes.", false, "review", m{"access": "tenant:0198c0de-0000-7000-8000-000000000001#role.auditor@user:0198c0de-0000-7000-8000-000000000002", "keep": true}},
 		{"review.closed", "An access review ended", "What was withdrawn in it is removed.", false, "review", m{"removed": 3, "undecided": 0}},
 	}},
 	{"Applications and policies", []entry{

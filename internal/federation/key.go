@@ -62,12 +62,12 @@ func (s *Service) PublicKeys(ctx context.Context, tx *db.Tx, slug string) (set j
 	return set, nil
 }
 
-func assertion(key, client, audience string) (string, error) {
+func assertion(key, client, audience, typ string) (string, error) {
 	var j jose.JSONWebKey
 	if err := json.Unmarshal([]byte(key), &j); err != nil {
 		return "", err
 	}
-	s, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: j}, (&jose.SignerOptions{}).WithType("JWT"))
+	s, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: j}, (&jose.SignerOptions{}).WithType(jose.ContentType(typ)))
 	if err != nil {
 		return "", err
 	}
@@ -80,13 +80,17 @@ func assertion(key, client, audience string) (string, error) {
 	return o.CompactSerialize()
 }
 
-// ask sends something to the token endpoint. OpenID Connect names that address as the audience of an assertion, newer
-// rules want the issuer, and providers insist on one or the other: whoever refuses the first is asked with the second.
-// That gives away nothing, since the key is for this provider alone, and a client that is refused has used up no code.
+// ask sends something to the token endpoint. The audience of an assertion is the issuer (RFC 10070). Providers from
+// before that may insist on the address of the token endpoint: whoever refuses the first is asked with the second. That
+// gives away nothing, since the key is for this provider alone, and a client that is refused has used up no code.
 func (s *Service) ask(ctx context.Context, c Connection, m metadata, password string, v url.Values) (status int, code string, body []byte, err error) {
-	for _, audience := range []string{m.Token, m.Issuer} {
+	for _, audience := range []string{m.Issuer, m.Token} {
 		if c.Settings.Auth == byKey {
-			a, err := assertion(password, c.Settings.ClientID, audience)
+			typ := "client-authentication+jwt"
+			if audience != m.Issuer {
+				typ = "JWT"
+			}
+			a, err := assertion(password, c.Settings.ClientID, audience, typ)
 			if err != nil {
 				return 0, "", nil, err
 			}

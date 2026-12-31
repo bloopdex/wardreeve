@@ -257,9 +257,13 @@ type signup struct{ Username, Email, Name, Hash, Client, Language string }
 type origin struct{ Client string }
 
 // Home is where people go on after a link: where the application begins a sign-in, or its home page.
-// Without an application it is the tenant's main one. Both addresses were registered by an administrator.
+// Without an application it is the tenant's main one, and so it is after one that describes itself (its ID
+// is an address): nobody here chose where that leads. Other addresses were registered by an administrator.
 // The link can be opened in another browser, so the interrupted request itself is of no use there.
 func Home(ctx context.Context, tx *db.Tx, client string) (string, error) {
+	if strings.Contains(client, "://") {
+		client = ""
+	}
 	to, err := db.Column[string](ctx, tx, `SELECT coalesce(nullif(c.settings->>'initiate_login_uri', ''), c.settings->>'client_uri', '') FROM clients c JOIN tenants t ON t.id = c.tenant_id
 		WHERE c.tenant_id = $1 AND c.enabled AND c.id = coalesce(nullif($2, ''), t.settings->'login'->>'application')`, tx.Tenant, client)
 	if err != nil || len(to) == 0 {

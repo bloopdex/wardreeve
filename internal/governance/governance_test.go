@@ -387,6 +387,13 @@ func TestReviewAndAnalysis(t *testing.T) {
 			f.ok(root, func(tx *db.Tx) error { return f.DecideItem(root, tx, v.ID, i.N, true) })
 		}
 	}
+	f.ok(root, func(tx *db.Tx) error {
+		n, err := db.Column[int](root, tx, `SELECT count(*)::int FROM audit_events WHERE tenant_id = $1 AND type = 'review.decided' AND (data->>'keep')::boolean`, tx.Tenant)
+		if len(n) != 1 || n[0] != 1 {
+			t.Error("the log does not say who confirmed", n)
+		}
+		return err
+	})
 	f.ok(root, func(tx *db.Tx) error { _, err := f.CloseReview(root, tx, v.ID); return err })
 	if !f.may("ann", "audit.read") {
 		t.Error("confirmed access is gone")

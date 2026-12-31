@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
@@ -322,9 +323,13 @@ func TestOwnPagesPassword(t *testing.T) {
 	}
 	name := "flow_" + s.site.Tenant.ID.String()[24:]
 	for _, v := range []string{flow, s.client + ":" + flow} {
-		if w := get(s.App, base+"/login", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: name, Value: v}) }); w.Code != 400 && v == flow {
-			t.Error("the hosted pages go on:", w.Code)
+		if w := get(s.App, base+"/login", func(r *http.Request) { r.Header.Set("Cookie", name+"="+v) }); w.Code != 400 {
+			t.Errorf("the hosted pages go on with %q: %d", v, w.Code)
 		}
+	}
+	// The key itself is no cookie: it counts as none at all.
+	if r := (&http.Request{Header: http.Header{"Cookie": {name + "=" + authn.OwnKey(s.client, flow)}}}); len(r.Cookies()) != 0 {
+		t.Error("a cookie can carry the key", r.Cookies())
 	}
 
 	// The record names the application, the browser, and where the request really came from.
@@ -699,6 +704,17 @@ func TestOwnPagesProvider(t *testing.T) {
 	// In a browser with another sign-in, the answer counts for nothing.
 	s.refused("/login/answer", m{"flow": s.send("/login", wanted(nil)).str("flow"), "method": "provider", "query": q}, 400, "login_expired")
 	s.redeem(s.send("/login/answer", m{"flow": flow, "method": "provider", "query": q}))
+
+	// A provider that sends the browser on to another one does not get what that one answers (mix-up): the code came to
+	// the address of other, and would be redeemed at corp.
+	s.in(func(tx *db.Tx) error {
+		_, err := s.Fed.Save(s.owner, tx, federation.Connection{Slug: "other", Kind: "oidc", Name: "Other", Enabled: true, Settings: federation.Settings{Issuer: idp(t, &nonce, &subject), ClientID: "wardreeve"}}, nil)
+		return err
+	})
+	begun, _ := url.Parse(s.send("/login/prepare", m{"flow": s.send("/login", wanted(nil)).str("flow"), "method": "provider", "provider": "corp", "return_to": appPages + "/provider"}).str("location"))
+	if w := get(s.App, base+"/login/callback/other?code=stolen&state="+url.QueryEscape(begun.Query().Get("state"))); w.Code != 400 || w.Header().Get("Location") != "" {
+		t.Error("the answer of one provider was passed on for another:", w.Code, w.Header().Get("Location"))
+	}
 
 	// Connecting an account elsewhere to one's own.
 	access, mine := s.redeem(s.password("ann", nil))

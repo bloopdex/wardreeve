@@ -78,7 +78,7 @@ export function Reviews([id]: string[]) {
 function Verdict({ review, x, open }: { review: string; x: ReviewItem; open: boolean }) {
   const [keep, set] = useState(x.keep ?? null);
   const say = (keep: boolean) => attempt(async () => { await api('PUT', p`reviews/${review}/items/${x.n}`, { keep }); set(keep); });
-  return <Row>{keep === null ? !open && <Tag tone="warn">{tr`Undecided`}</Tag> : keep ? <Tag tone="good">{tr`Kept`}</Tag> : <Tag tone="bad">{tr`Revoked`}</Tag>}
+  return <Row>{keep === null ? !open && <Tag tone="warn">{tr`Undecided`}</Tag> : keep ? <Tag tone="good">{tr`Kept`}</Tag> : <Tag tone="bad">{tr`Revoked`}</Tag>}{x.decided_by && x.decided_at && keep === x.keep && <span className="small"><Party of={x.decided_by} />, <When at={x.decided_at} /></span>}
     {open && <><Button disabled={keep === true} onClick={() => say(true)}>{tr`Keep`}</Button><Button tone="danger" disabled={keep === false} onClick={() => say(false)}>{tr`Revoke`}</Button></>}</Row>;
 }
 

@@ -76,7 +76,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T10 | A stolen code; PKCE left out | PKCE for everybody, refused before a code exists | `TestAuthorizeRefusals`, `TestCodeMisuse` |
 | T11 | One code or refresh token used twice at once | One conditional statement; a second use ends all that came from it | `TestParallelRedemption`, `TestRefresh` |
 | T12 | A token of one kind, audience or tenant taken for another | `typ`, audience, issuer and keys differ; one algorithm per key | `TestContract`, `TestTenantsDoNotMix` |
-| T13 | Mix-up of two servers | `iss` in every answer | `TestCodeFlow` |
+| T13 | Mix-up of two servers | As a server: `iss` in every answer. As a client: each connection has an address of its own, and what arrives there counts only for a sign-in that began with it, also on pages of applications | `TestCodeFlow`, `TestOwnPagesProvider` |
 | T14 | A client's proof replayed or meant for another server | Audience is the issuer only; ID used once | `TestClientAuthentication`, `TestDPoP` |
 | T15 | An account taken over through an address at another provider | Found by issuer and subject; linking only from inside a signed-in session | `TestLinking`, `TestFederation` |
 | T16 | Wardreeve made to call into the inside network | One guarded client for all chosen addresses | `TestAddresses`, `TestResolvedAddressIsChecked`, `TestNoRedirectsAndSizeLimit` |

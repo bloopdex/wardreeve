@@ -466,23 +466,24 @@ func (s *Server) Want(ctx context.Context, tx *db.Tx, site Site, c Client, q url
 // OwnState begins the state of a provider's answer that belongs to a sign-in on a client's own pages.
 const OwnState = "app."
 
-// Away remembers where a provider's answer goes, and returns the state for it.
-func Away(ctx context.Context, tx *db.Tx, c Client, to string) (string, error) {
+// Away remembers where the answer of a provider goes, by its short name, and returns the state for it.
+func Away(ctx context.Context, tx *db.Tx, c Client, provider, to string) (string, error) {
 	if !redirectAllowed(c.Settings.RedirectURIs, to) {
 		return "", fail("invalid_request", "return_to is not a redirect address of the client.")
 	}
-	token, err := authn.Issue(ctx, tx, "provider", uuid.Nil, map[string]string{"to": to}, 15*time.Minute)
+	token, err := authn.Issue(ctx, tx, "provider", uuid.Nil, map[string]string{"to": to, "provider": provider}, 15*time.Minute)
 	return OwnState + token, err
 }
 
-// ReturnTo gives the address back, once.
-func ReturnTo(ctx context.Context, tx *db.Tx, state string) (string, error) {
+// ReturnTo gives the address back, once. An answer that came to the address of another provider is not passed on: the
+// first one could have sent the browser there, to be given a code that is not for it (RFC 9700 §4.4).
+func ReturnTo(ctx context.Context, tx *db.Tx, state, provider string) (string, error) {
 	t, err := authn.Redeem(ctx, tx, state)
 	if err != nil {
 		return "", err
 	}
-	var d struct{ To string }
-	if t.Purpose != "provider" || json.Unmarshal(t.Data, &d) != nil {
+	var d struct{ To, Provider string }
+	if t.Purpose != "provider" || json.Unmarshal(t.Data, &d) != nil || d.Provider != provider {
 		return "", fail("invalid_request", "This sign-in has expired.")
 	}
 	return d.To, nil

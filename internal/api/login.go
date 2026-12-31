@@ -440,7 +440,7 @@ func (c *Call) toProvider(cl oauth.Client, key, slug, login, to string) (string,
 			}
 			slug = p.Slug
 		}
-		state, err = oauth.Away(c, tx, cl, to)
+		state, err = oauth.Away(c, tx, cl, slug, to)
 		return err
 	}); err != nil || slug == "" {
 		return "", err

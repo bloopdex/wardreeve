@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   `check` were not affected: they never looked at the token's age. The same holds for the second factor that an application asks for. Both are now asked for every new token.
 - **A registration could be prepared for somebody else** (1.0.0-beta.1 to beta.4), only where a tenant lets anybody register: with another person's address and a password of one's own. If that person clicked the link in the mail, the account existed, with a password that the stranger knew. Now the password has to be typed where the
   link was opened ([ADR-045](docs/adr/045-how-accounts-arrive.md)).
+- **One identity provider could get the answer of another** (1.0.0-beta.4), only for applications with sign-in pages of their own, in an organization with several providers of which one is dishonest or taken over: it sent the browser on to another provider, and was handed the code that came back. With that it could sign in as the person. An answer is now passed on only if it came to the address of the provider that the sign-in began with.
+- The secret name of a sign-in on an application's own pages also worked on the hosted pages, if somebody got hold of it (1.0.0-beta.4). Now it works only for the application, as documented. A sign-in that has begun when the server is updated starts again.
 - **An imported password hash could demand any amount of memory and time** (1.0.0-beta.1 to beta.4). Only administrators can import. There are limits now.
 - **A code by SMS could stand in for a passkey or an authenticator app** (1.0.0-beta.1 to beta.4), only where a tenant allows SMS codes: whoever had the password and the phone number could ask for one. SMS is now only for accounts with nothing better, as the documentation said.
 - Codes by mail could be asked for by hand where the tenant does not offer them (1.0.0-beta.1 to beta.4).
@@ -66,6 +68,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Each decision in an access review is in the audit log (`review.decided`), and the console shows who decided and when. Until now only the last one was kept, outside the log.
 - The event of a changed client names the programs that it trusts (`workloads`).
 - Programs, styles and translations are sent compressed: the console is 182 KB instead of 577.
 - The answer 410 of a webhook's receiver switches the webhook off.

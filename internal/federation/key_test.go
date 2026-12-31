@@ -19,7 +19,7 @@ func TestKeyInsteadOfSecret(t *testing.T) {
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	wants, sent := srv.URL+"/token", []string{} // the audience that the provider insists on
+	wants, sent := srv.URL, []string{} // the audience that the provider insists on
 	var form string
 	public := func() (k jose.JSONWebKey) {
 		f.do(func(tx *db.Tx) error {
@@ -77,7 +77,7 @@ func TestKeyInsteadOfSecret(t *testing.T) {
 	if last(c) != "ok" || len(sent) != 1 || strings.Contains(form, "client_secret") || strings.Contains(form, "Basic") {
 		t.Errorf("%q %s", sent, form)
 	}
-	if wants, sent = srv.URL, nil; last(c) != "ok" || len(sent) != 2 || sent[1] != srv.URL { // the issuer, as newer rules want it
+	if wants, sent = srv.URL+"/token", nil; last(c) != "ok" || len(sent) != 2 || sent[1] != wants { // as providers from before RFC 10070 may want it
 		t.Errorf("%q", sent)
 	}
 	if wants = "nobody"; last(c) != "failed" {

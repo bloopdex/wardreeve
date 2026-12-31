@@ -74,8 +74,8 @@ const flowLife = 15 * time.Minute
 var ErrFlow = errors.New("This sign-in has expired or continued in another window. Please start again.")
 
 // OwnKey is under which a sign-in on a client's own pages is kept. With the client in it, the token
-// works neither for another client nor on the hosted pages.
-func OwnKey(client, token string) string { return client + ":" + token }
+// works neither for another client nor on the hosted pages: their cookie cannot carry the zero byte.
+func OwnKey(client, token string) string { return client + "\x00" + token }
 
 // Begin stores a new flow.
 func (s *Service) Begin(ctx context.Context, tx *db.Tx, f Flow) (string, error) {

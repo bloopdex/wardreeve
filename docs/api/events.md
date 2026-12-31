@@ -76,6 +76,7 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `access.ended` | Requested access ended early | It was withdrawn or ended before its time. |
 | `access.reviewed` | Emergency access was reviewed | Somebody closed the look back at it. |
 | `review.started` | An access review began | It lists existing access for somebody to confirm. |
+| `review.decided` | An entry of an access review was decided | Somebody said whether this access stays. What does not is removed when the review closes. |
 | `review.closed` | An access review ended | What was withdrawn in it is removed. |
 
 ## Applications and policies

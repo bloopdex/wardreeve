@@ -160,8 +160,8 @@ func (s *Service) trouble(ctx context.Context, t uuid.UUID, c Connection, step s
 }
 
 // Callback handles the provider's answer. For a flow of kind link it connects the identity to the
-// signed-in person and reports linked. slug names the connection that the answer came to; an application that hands
-// the answer over does not know it, and leaves it empty.
+// signed-in person and reports linked. slug names the connection that the answer came to. It is empty if an application
+// hands the answer over: then oauth.ReturnTo compared it before the application got anything.
 func (s *Service) Callback(ctx context.Context, t uuid.UUID, flow, slug string, q url.Values, site authn.Site) (linked bool, err error) {
 	var c Connection
 	var u upstream

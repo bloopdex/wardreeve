@@ -332,7 +332,10 @@ func (p *Pages) callback(w http.ResponseWriter, r *http.Request, site oauth.Site
 // nothing there without the rest of that sign-in, which the application keeps for the browser.
 func (p *Pages) forward(w http.ResponseWriter, r *http.Request, site oauth.Site, state string) {
 	var to string
-	if err := p.in(r, site, func(tx *db.Tx) (err error) { to, err = oauth.ReturnTo(r.Context(), tx, state); return err }); err != nil {
+	if err := p.in(r, site, func(tx *db.Tx) (err error) {
+		to, err = oauth.ReturnTo(r.Context(), tx, state, r.PathValue("slug"))
+		return err
+	}); err != nil {
 		p.fail(w, r, site, err)
 		return
 	}

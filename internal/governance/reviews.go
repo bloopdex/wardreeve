@@ -147,8 +147,11 @@ func (s *Service) DecideItem(ctx context.Context, tx *db.Tx, review uuid.UUID, n
 			return invalid("nobody reviews their own access, which this group gives you")
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE review_items SET keep = $4, decided_by = $5, decided_at = now() WHERE tenant_id = $1 AND review_id = $2 AND n = $3`, tx.Tenant, review, n, keep, actor)
-	return err
+	if _, err = tx.Exec(ctx, `UPDATE review_items SET keep = $4, decided_by = $5, decided_at = now() WHERE tenant_id = $1 AND review_id = $2 AND n = $3`, tx.Tenant, review, n, keep, actor); err != nil {
+		return err
+	}
+	// The row names only the last one who decided. The log keeps all of them, where nobody can change it unnoticed.
+	return audit.Record(ctx, tx, audit.Event{Type: "review.decided", Target: "review:" + review.String(), Data: map[string]any{"access": t.String(), "keep": keep}})
 }
 
 // CloseReview ends a review and removes what was withdrawn. An entry that has changed since the

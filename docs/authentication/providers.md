@@ -55,7 +55,7 @@ change providers gets a mail each week, the overview says it, and webhooks get `
 Many OpenID providers, Keycloak and Okta among them, also take a signature (`private_key_jwt`). Then there is no secret that could be copied or run out. Choose *How Wardreeve proves itself*, *With a key of its own* under *Advanced* (`client_auth: "key"`). Wardreeve makes a key for this connection
 alone, never shows the private half, and gives the public one at the address `jwks_uri` on the page of the connection. Register that address at the provider, or what it shows. *New key*, or `PATCH` with an empty `secret`, replaces it.
 
-The signature is RS256, lasts a minute and names the provider's token endpoint; if the provider refuses that, its issuer. Tried with Keycloak and with Wardreeve as the provider. Microsoft Entra ID wants a certificate or a federated credential instead, which this is not.
+The signature is RS256, lasts a minute and names the provider's issuer ([RFC 10070](https://www.rfc-editor.org/rfc/rfc10070)); if an older provider refuses that, its token endpoint. Tried with Keycloak and with Wardreeve as the provider. Microsoft Entra ID wants a certificate or a federated credential instead, which this is not.
 
 ## With a script
 

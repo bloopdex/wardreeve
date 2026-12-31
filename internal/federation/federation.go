@@ -113,7 +113,7 @@ func (s *Service) check(c *Connection) error {
 		return invalid("a key does not expire: secret_expires_on is for secrets")
 	}
 	if set.SecretEnds != "" {
-		if _, err := time.Parse(time.DateOnly, set.SecretEnds); err != nil {
+		if d, err := time.Parse(time.DateOnly, set.SecretEnds); err != nil || d.Year() < 2000 { // PostgreSQL has no year 0
 			return invalid("secret_expires_on is a day such as 2027-06-30")
 		}
 	}

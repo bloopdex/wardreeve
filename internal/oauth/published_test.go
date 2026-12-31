@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 )
@@ -103,6 +104,17 @@ func TestPublishedClient(t *testing.T) {
 	if !strings.HasPrefix(r.Body.String(), "CONSENT") || !strings.HasSuffix(strings.TrimSpace(r.Body.String()), "openid,tools.use") {
 		t.Fatal(r.Code, r.Body, r.Q)
 	}
+	// Its home page may be shown, but Wardreeve leads nobody there by itself, such as after a new password.
+	f.do(func(tx *db.Tx) error {
+		if _, err := tx.Exec(f.ctx, `UPDATE clients SET settings = settings || '{"client_uri": "https://assistant.example/"}' WHERE id = $1`, p.id()); err != nil {
+			return err
+		}
+		to, err := authn.Home(f.ctx, tx, p.id())
+		if to != "" {
+			t.Error("people are sent to", to)
+		}
+		return err
+	})
 	redeem := func(code string, kv ...string) reply {
 		return f.post("/oauth/token", vals(append([]string{"client_id", p.id(), "grant_type", grantCode, "code", code, "redirect_uri", anyPort, "code_verifier", verifier}, kv...)...))
 	}

@@ -36,6 +36,6 @@
 
 **Compatibility.** Only additions. Clients without the scopes behave as before.
 
-**Security.** Throttles, risk rules and password rules are the same functions. The application tells the browser's address; an application that lies about it can only weaken limits per network, not those per account. Passkeys cannot be used by a copy of the application on another address.
+**Security.** Throttles, risk rules and password rules are the same functions. The application tells the browser's address; an application that lies about it can only weaken limits per network, not those per account. Those per network are what slows somebody who tries one password with many accounts, so the address matters. Without one, everybody counts as one network, that of the application's server: strict, but one attacker can then make all wait. Passkeys cannot be used by a copy of the application on another address.
 
 **Reconsider when** the draft becomes a standard, or when applications need one session across domains.
