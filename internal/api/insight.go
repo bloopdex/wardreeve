@@ -293,7 +293,7 @@ func (c *Call) status() (out Status, err error) {
 		Name string
 		At   time.Time
 		Data json.RawMessage
-	}](c, c.Tx, `SELECT name, at, data FROM marks WHERE tenant_id = $1`, t)
+	}](c, c.Tx, `SELECT name, at, data FROM marks WHERE tenant_id = $1 AND name NOT LIKE 'expiring:%'`, t)
 	if err != nil {
 		return out, err
 	}

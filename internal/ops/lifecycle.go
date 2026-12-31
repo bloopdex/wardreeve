@@ -55,9 +55,10 @@ func (w *Worker) Remind(ctx context.Context, tx *db.Tx) error {
 			return err
 		}
 	}
+	// NOT IN, since it reads the marks once: with many tokens NOT EXISTS can read them for each, for minutes.
 	tokens, err := db.All[thing](ctx, tx, `SELECT id, name, user_id, to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS until FROM api_tokens a WHERE tenant_id = $1 AND revoked_at IS NULL
 		AND expires_at BETWEEN now() AND now() + interval '14 days' AND expires_at - created_at > interval '28 days'
-		AND NOT EXISTS (SELECT 1 FROM marks m WHERE m.tenant_id = $1 AND m.name = 'expiring:' || a.id::text) ORDER BY id LIMIT $2`, tx.Tenant, someAccounts)
+		AND id::text NOT IN (SELECT substr(name, 10) FROM marks WHERE tenant_id = $1 AND name LIKE 'expiring:%') ORDER BY id LIMIT $2`, tx.Tenant, someAccounts)
 	if err != nil {
 		return err
 	}

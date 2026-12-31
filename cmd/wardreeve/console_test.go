@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/input"
@@ -871,6 +872,23 @@ func TestConsoleWizards(t *testing.T) {
 	b.sees("Copy it now", "ags_")
 	b.click("Close")
 	b.sees("New secret")
+
+	// A dialog with many parts, from right to left and in the language with the longest words.
+	speak := func(l string) {
+		b.js("speak "+l, `const l = '`+l+`'; if (document.documentElement.lang === l) return document.readyState === 'complete' && !window.asked;
+			if (!window.asked) { window.asked = 1; fetch('/t/acme/language', { method: 'POST', body: new URLSearchParams({ language: l, back: '/account/' }) }).then(() => location.reload()); }
+			return false;`)
+	}
+	for _, l := range []string{"ar", "de"} {
+		speak(l)
+		var texts map[string]string
+		if data, err := i18n.Console(l); err != nil || json.Unmarshal(data, &texts) != nil {
+			t.Fatal(l, err)
+		}
+		b.click(texts["Sign in without a secret"])
+		b.clean("client without a secret in " + l)
+	}
+	speak("en")
 
 	// People find the applications of the organization on their own page.
 	b.js("an application", `if (window.made) return window.made.ok; const post = (path, v) => fetch('/t/acme/api/v1/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(v) });

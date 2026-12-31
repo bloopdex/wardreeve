@@ -239,7 +239,8 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
           sudo apt-get install -y -q postgresql-client-18 >/dev/null
           lscpu | grep -E '^(Model name|CPU\(s\))'; free -h | head -2
-          PATH=/usr/lib/postgresql/18/bin:$PATH go test -count=1 ./cmd/wardreeve -run 'TestLoad$' -v -timeout 40m
+          PATH=/usr/lib/postgresql/18/bin:$PATH go test -count=1 ./cmd/wardreeve -run 'TestLoad$' -v -timeout 35m
+          go test -count=1 ./internal/ops -run TestLargeHousekeeping -v
 
   fuzzing:
     if: github.event_name != 'push' && github.event_name != 'pull_request' || startsWith(github.ref, 'refs/tags/')

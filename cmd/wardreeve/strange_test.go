@@ -19,6 +19,7 @@ type strange struct {
 	*rand.Rand
 	schemas map[string]any
 	known   []string // names and IDs that exist
+	flow    string   // a sign-in on an application's own pages
 }
 
 func (s *strange) pick(all ...any) any { return all[s.IntN(len(all))] }
@@ -42,6 +43,9 @@ func (s *strange) likely(field string) any {
 		"permissions": []any{s.pick("tenant:users.read", "docs:document.read", "*:*")}, "object_type": "docs.document", "type": s.pick("docs.document", "user", "group", "tenant"), "action": s.pick("read", "write"), "subject_type": "user",
 		"principal": s.known[len(s.known)-4], "subject_id": s.known[len(s.known)-4], "user": s.known[len(s.known)-4], "app": "docs", "reason": "because", "days": 1, "max": 1, "roles": []any{"admin", "user_admin"}, "host": "id" + n + ".test",
 		"expires_at": "2099-01-01T00:00:00Z", "until": "2099-01-01T00:00:00Z", "ends_at": "2099-01-01T00:00:00Z", "issuer": "https://idp.test", "client_id": s.known[len(s.known)-2], "policies": docsPolicies, "model": json.RawMessage(docsModel),
+		"client_auth": s.pick("key", "secret_post", "secret_basic"), "secret_expires_on": s.pick("2030-01-31", "0000-01-01", "9999-12-31", "2030-02-30"), "language": s.pick("ar", "ja", "tlh"), "keep_days": s.pick(0, 364, 365, 36500), "offered": []any{"en", s.pick("ar", "xx")},
+		"flow": s.flow, "method": s.pick("password", "passkey", "totp", "recovery", "email", "sms", "new_password", "enroll_passkey", "enroll_totp", "provider"), "login": s.pick("olga", "ulf"), "password": "not what it is", "redirect_uri": "https://a.test/cb", "return_to": "https://a.test/cb",
+		"code_challenge": strings.Repeat("x", 43), "code_challenge_method": "S256", "scope": "openid", "ip": s.pick("192.0.2.9", "2001:db8::1", "::ffff:10.0.0.1", "fe80::1%eth0"), "device": strings.Repeat("d", 30),
 	}[field]
 }
 
@@ -144,7 +148,26 @@ func TestStrangeInput(t *testing.T) {
 		made("/api/v1/users", m{"username": "ulf", "email": "ulf@example.com"}, "id"), made("/api/v1/groups", m{"name": "Staff"}, "id"),
 		made("/api/v1/applications/docs/clients", m{"client_name": "Load", "grant_types": []string{"client_credentials"}, "scopes": []string{"authz.check"}}, "client_id"),
 		made("/api/v1/webhooks", m{"url": "https://hooks.test/x", "events": []string{"user."}}, "id")}
-	s := &strange{rand.New(rand.NewPCG(seed, 0)), doc.Components.Schemas, known}
+	s := &strange{rand.New(rand.NewPCG(seed, 0)), doc.Components.Schemas, known, ""}
+
+	// An application with sign-in pages of its own asks for itself, and so does its server here.
+	var own struct{ ClientID, ClientSecret string }
+	{
+		var c map[string]any
+		olga.do("acme", "POST", "/api/v1/applications/docs/clients", m{"client_name": "Own pages", "token_endpoint_auth_method": "client_secret_post", "trusted": true, "grant_types": []string{"authorization_code", "client_credentials"}, "redirect_uris": []string{"https://a.test/cb"}, "login_origins": []string{"https://a.test"}, "scopes": []string{"openid", "login"}}, &c)
+		own.ClientID, own.ClientSecret = c["client_id"].(string), c["client_secret"].(string)
+	}
+	got, err := http.PostForm(i.origin+"/t/acme/oauth/token", url.Values{"grant_type": {"client_credentials"}, "scope": {"login"}, "client_id": {own.ClientID}, "client_secret": {own.ClientSecret}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var token struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(got.Body).Decode(&token); err != nil || token.AccessToken == "" {
+		t.Fatal(got.StatusCode, err)
+	}
+	got.Body.Close()
 
 	// These would end the session that the test works with, or the tenant.
 	skip := []string{"DELETE /api/v1/me", "DELETE /api/v1/me/sessions", "PUT /api/v1/tenants/{id}/deletion", "PATCH /api/v1/tenants/{id}", "PATCH /api/v1/users/{user}", "DELETE /api/v1/users/{user}", "DELETE /api/v1/users/{user}/sessions",
@@ -201,17 +224,26 @@ func TestStrangeInput(t *testing.T) {
 				}
 				r.Header.Set("X-Requested-With", "fetch")
 				r.Header.Set("Content-Type", "application/json")
-				a, err := olga.http.Do(r)
+				as, its := olga.http, strings.HasPrefix(path, "/api/v1/login")
+				if its {
+					as = http.DefaultClient
+					r.Header.Set("Authorization", "Bearer "+token.AccessToken)
+				}
+				a, err := as.Do(r)
 				if err != nil {
 					t.Fatal(name, err)
 				}
 				said, _ := io.ReadAll(a.Body)
 				a.Body.Close()
 				var out struct {
-					ID string `json:"id"`
+					ID   string `json:"id"`
+					Flow string `json:"flow"`
 				}
 				if json.Unmarshal(said, &out) == nil && out.ID != "" && a.StatusCode == 201 {
 					found["id"] = append(found["id"], out.ID)
+				}
+				if its && out.Flow != "" {
+					s.flow = out.Flow
 				}
 				if answers[a.StatusCode]++; a.StatusCode >= 500 {
 					t.Errorf("%s: %d %s\nfor %.300s\nwith %.600s", name, a.StatusCode, said, to, body)
