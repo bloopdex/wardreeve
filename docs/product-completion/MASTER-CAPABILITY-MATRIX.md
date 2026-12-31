@@ -136,7 +136,7 @@ Every capability that this work looked at, with its outcome. It was gone through
 
 | Capability | Was → is | Outcome |
 |---|---|---|
-| Each threat with its test | 1 | [Threat model](../security/threat-model.md), T83 to T99 are new |
+| Each threat with its test | 1 | [Threat model](../security/threat-model.md), T83 to T100 are new |
 | What went wrong in comparable products | 2 → 1 | [Security gap register](SECURITY-GAP-REGISTER.md) |
 | Rotation of signing and master keys, overlap, withdrawal | 1 | `TestLifecycle` |
 | KMS, HSM | 9 | Needs an account or a device to build against; the master key comes from the platform until then |

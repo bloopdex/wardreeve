@@ -135,6 +135,9 @@ What people who manage one open, with 100,000 people, 500,000 sessions, 3 millio
 | Overview of 90 days | failed after 30 s | 3.5 to 4 s |
 | Audit log of one person | 0.7 to 0.8 s, growing with the log | 4 to 9 ms |
 | Audit log by the ID of a request, or by a type that never occurs | 0.4 to 0.8 s | the same: it reads through the log, so say since when |
+| Deleting somebody | 0.2 s for a million decisions, growing with the log, while other changes waited | 0.04 s |
+| Signing out everybody, 500,000 sessions | not possible | 18 s. The limit of 45 s would be reached at about 1.2 million |
+| Other changes: people, groups, policies, settings, deleting an application | | under 0.05 s |
 | Analysis | 0.2 s | the same |
 | Everything else: people, sessions, groups, access, decisions | under 0.2 s | the same |
 

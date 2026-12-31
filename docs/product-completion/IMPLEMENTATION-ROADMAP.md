@@ -15,7 +15,8 @@ Order of work: what lets somebody in, or keeps somebody in, who should not be; t
 | 5 Setup | `wardreeve state pull`, `plan`, `apply`; mails in one's own words | `8f43cde`, `6a6b3da` | 8 |
 | 6 Correctness | Standbys, arrivals together, begun sign-ins, cleanup and export of millions, directory sweep | `c29a847`, `94f8078`, `d7d1fbd`, `f8962f1` | |
 | 7 Incidents | Sign out everybody, the token in the audit log, sign-out at the provider, end of the certificate as a metric | `d4fc2a5`, `a2d17d1`, `8431174` | 9 |
-| 8 Size | Large tenants, and nobody waits for the receivers of others | `86a3bbd`, `91641ef`, `f964664` | 10, 11 |
+| 8 Size | Large tenants, and nobody waits for the receivers of others | `86a3bbd`, `91641ef`, `f964664` | 11, 12 |
+| 9 Outages | Connections that a restart closed, keys that are read for everybody, directories after an outage, connections of the Go library, deleting in large tenants | `45525e9`, `368d62a`, `dc3ee19`, `34701de` | 10 |
 
 ## Next, in this order
 

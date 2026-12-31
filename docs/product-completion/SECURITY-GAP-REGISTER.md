@@ -19,9 +19,13 @@ All were possible in published versions, 1.0.0-beta.1 to beta.4, unless it says 
 | Nothing ended all sessions at once | The operator, at an incident | Medium | `d4fc2a5` | `TestSignOutEverybody` |
 | The audit log named a stolen token's owner, not the token | The operator, at an incident | Medium | `a2d17d1` | `TestAuditSaysWithWhat` |
 | Sessions went on after a sign-out at the provider | Whoever sits at the browser | Medium | `a2d17d1` | `TestEndedAtTheProvider` |
+| Deleting a person fails or keeps all changes waiting, once the decision log is very large | Chance; a right of the person who wants to be forgotten | Medium | `34701de` | `TestLargeTenant` |
 | Imported password hashes of any cost | An administrator of any tenant | Medium | `9221a16` | `TestImportUsers` |
+| Whoever hung up kept the keys of an outside client or provider from everybody | A stranger who knows the ID of a client with keys at an address | Medium | `368d62a` | `TestKeysOfSomebodyWhoLeft`, `TestKeysOfTheServer` |
 | Codes by mail where they are off; old recovery links; codes to an old address; an address with a wide @ | Narrow | Low | `63f56d9`, `d7d1fbd` | `TestNoCodesByMail`, `TestRecoveryEndsOtherLinks`, `TestChangeEmail` |
 | Compiled policies filled the memory | An administrator who publishes for months | Low | `f964664` | `TestFewVersionsAreKept` |
+| Known keys of the server were accepted for longer than an hour while it was away, in the Go and Python libraries | Who has a withdrawn signing key, and the server is away | Low | `368d62a` | `TestKeysOfTheServer` |
+| Somebody who may only edit accounts could mark a stronger person's phone number as confirmed | An administrator of accounts, where SMS is on | Low | `368d62a` | `TestConfirmedByOthers` |
 | A claim named `ACR` was read like `acr` (never published) | An administrator of the tenant | Low | `e750daf` | `TestClaims` |
 
 The published versions have these gaps until a release with the corrections is out. **Whether to publish advisories, and the release itself, is for the owner to decide.**

@@ -24,7 +24,18 @@ Each pass went through the [matrix](MASTER-CAPABILITY-MATRIX.md) again. "Materia
 | 17 | An outsider's reading of everything changed since beta.4: about 4,000 lines of the server, by the questions of the threat model; every address of the API in the documents against the description | **None** | None | |
 | 18 | A bad night: the runbooks against each failure in the [reliability](../reliability.md) table; known vulnerabilities in what is used; news of this month | **None** | Invisible characters in two tests | `16865d1` |
 
-Passes 16, 17 and 18 are the three in a row without a material finding. They were done by the same author as everything else, which is their limit: see [assessment](COMPLETION-ASSESSMENT.md).
+| 19 | The whole test suite on what was thought to be final | **After a restart of PostgreSQL, a server with more than four idle connections answered 503 although the database was back** | | `45525e9` |
+| 20 | The same kind of mistake elsewhere: every limit, every second try, everything that is kept for all | **Whoever hung up kept the keys of an outside client or provider from everybody** | Directories waited an hour after an outage; libraries kept old keys too long | `368d62a` |
+| 21 | What is new since beta.4, each thing together with each other: ends of accounts, deletion, import, networks, sign-out, files, tokens, delegation | **None** | A phone number could be marked as confirmed without control over the person | `368d62a` |
+| 22 | A caller who hangs up at any moment: guesses, codes, refresh tokens, what is kept in memory, transactions | **None** | None | |
+| 23 | The tests that only run when asked, on the final build | **The Go library opened a connection for nearly every question when more than two came at once, until the machine had no ports left** | | `dc3ee19` |
+| 24 | What we rely on without having chosen it: defaults of the standard libraries, for time, size and number | **None** | An answer over 64 MiB was cut off instead of refused | `34701de` and before |
+| 25 | Ten minutes of everything at once: 1.4 million checks, strangers, administration. Does anything grow? Memory, goroutines and connections do not | **Deleting somebody read the whole decision log**, a little slower with every check, and all changes waited | | `34701de` |
+| 26 | Changes, not only questions, in a tenant of 100,000 people; the update of a large beta.4 | **None** | Sign-ins waited for all new indexes during the update, not only for their own; signing out everybody ends at about 1.2 million sessions | `34701de` |
+| 27 | Everything that can be deleted, and whether the database finds what goes with it | **None** | 14 references without an index, all of small tables | |
+
+16, 17 and 18 were three in a row without a material finding, and the search was about to end with them. Pass 19 then found a fault that had been there since the first version and that a test had shown since `91641ef`; it had not been seen because only
+the tests near each change were run. So the count began again: 26, 27 and 28 are three in a row. All were done by the author of the code, which is their limit: see [assessment](COMPLETION-ASSESSMENT.md).
 
 ## News of this month, looked at in pass 18
 
