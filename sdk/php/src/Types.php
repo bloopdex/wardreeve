@@ -253,6 +253,40 @@ final class TokenException extends WardreeveException
     public function __construct(?\Throwable $cause = null) { parent::__construct('the token is not valid', cause: $cause); }
 }
 
+/** A message that is not from Wardreeve, or not of these minutes. Answer it with 400. */
+final class WebhookException extends WardreeveException
+{
+    public function __construct() { parent::__construct('the message of the webhook is not genuine'); }
+}
+
+/** Reads the messages of a webhook. */
+final class Webhook
+{
+    /**
+     * Returns the event: id, type (such as user.created), at, actor, target, outcome and data. Delivery is at least once: ignore an ID that you have seen.
+     *
+     * @param string $secret as it was shown when the webhook was made (whsec_...)
+     * @param \Closure(string): ?string $header gives a header of the request by its name, such as $request->headers->get(...)
+     * @param string $body of the request, as it came: file_get_contents('php://input')
+     * @return array<array-key, mixed>
+     * @throws WebhookException
+     */
+    public static function read(#[\SensitiveParameter] string $secret, \Closure $header, string $body): array
+    {
+        $key = base64_decode(str_starts_with($secret, 'whsec_') ? substr($secret, 6) : $secret, true);
+        if ($key === false || $key === '') throw new \InvalidArgumentException('wardreeve: this is no secret of a webhook');
+        $at = $header('webhook-timestamp') ?? '';
+        if (preg_match('/^\d{1,12}$/D', $at) !== 1 || abs(time() - (int) $at) > 300) throw new WebhookException();
+        $want = 'v1,' . base64_encode(hash_hmac('sha256', ($header('webhook-id') ?? '') . ".$at.$body", $key, true));
+        foreach (explode(' ', $header('webhook-signature') ?? '') as $s) { // two while a secret changes
+            if (!hash_equals($want, $s)) continue;
+            $event = Json::parse($body);
+            if ($event !== null && Json::text($event, 'type') !== '') return $event;
+        }
+        throw new WebhookException();
+    }
+}
+
 /** A refusal by the token or authorization endpoint. Only invalid_grant means that a session is over. */
 final class OAuthException extends WardreeveException
 {

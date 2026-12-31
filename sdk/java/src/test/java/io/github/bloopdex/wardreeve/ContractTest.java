@@ -97,6 +97,21 @@ class ContractTest {
 		});
 	}
 
+	@TestFactory Stream<DynamicTest> webhooks() {
+		return each("webhooks", x -> {
+			@SuppressWarnings("unchecked") var headers = (Map<String, String>) x.get("headers");
+			var secret = (String) x.get("secret");
+			var body = ((String) x.get("body")).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+			if (ok(x)) {
+				var e = Webhook.read(secret, headers::get, body);
+				assertEquals(List.of("e1", "user.created", Map.of("name", "Ulf Ü 日本")), List.of(e.get("id"), e.get("type"), e.get("data")));
+			} else {
+				Class<? extends RuntimeException> kind = secret.equals("whsec_") ? IllegalArgumentException.class : WardreeveException.Webhook.class;
+				assertThrows(kind, () -> Webhook.read(secret, headers::get, body));
+			}
+		});
+	}
+
 	@Test void confirm() {
 		assertEquals(Account.Confirm.NOTHING, Account.confirm(new IllegalStateException()));
 		for (var x : Map.of("require_aal", Account.Confirm.TWO_FACTORS, "reauthenticate", Account.Confirm.SIGN_IN).entrySet())

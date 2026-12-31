@@ -12,6 +12,7 @@ asyncio.to_thread.
 from __future__ import annotations
 
 import base64
+import binascii
 import hmac
 import json
 import random
@@ -64,6 +65,40 @@ class OAuthError(Exception):
     def __init__(self, code: str, detail: str = "") -> None:
         self.code = code
         super().__init__(f"wardreeve: {detail} ({code})")
+
+
+class WebhookError(Exception):
+    """A message that is not from Wardreeve, or not of these minutes. Answer it with 400."""
+
+    def __init__(self) -> None:
+        super().__init__("wardreeve: the message of the webhook is not genuine")
+
+
+def webhook(secret: str, headers: Mapping[str, str], body: bytes) -> dict[str, Any]:
+    """Reads a message of a webhook: id, type (such as user.created), at, actor, target, outcome and data. secret is the
+    one that was shown when the webhook was made (whsec_...); headers those of the request, whose mapping must not care
+    about capitals, as in every framework; body the bytes as they came. Delivery is at least once: ignore an ID that you
+    have seen."""
+    try:
+        key = base64.b64decode(secret.removeprefix("whsec_"), validate=True)
+    except binascii.Error:
+        key = b""
+    if not key:
+        raise ValueError("wardreeve: this is no secret of a webhook")
+    at = headers.get("webhook-timestamp") or ""
+    if not (at.isascii() and at.isdigit() and len(at) <= 12) or abs(time.time() - int(at)) > 300:
+        raise WebhookError
+    mark = hmac.digest(key, f"{headers.get('webhook-id') or ''}.{at}.".encode() + body, "sha256")
+    want = b"v1," + base64.b64encode(mark)
+    if not any(hmac.compare_digest(s.encode(), want) for s in (headers.get("webhook-signature") or "").split()):  # two while a secret changes
+        raise WebhookError
+    try:
+        event = json.loads(body)
+    except ValueError:
+        event = None
+    if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+        raise WebhookError
+    return event
 
 
 class TokenError(Exception):

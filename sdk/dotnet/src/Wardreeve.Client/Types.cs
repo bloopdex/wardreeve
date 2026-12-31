@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -245,6 +248,47 @@ public class WardreeveException : Exception
 public sealed class TokenException : WardreeveException
 {
     internal TokenException(Exception? cause = null) : base("the token is not valid", cause) { }
+}
+
+/// <summary>A message that is not from Wardreeve, or not of these minutes. Answer it with 400.</summary>
+public sealed class WebhookException : WardreeveException
+{
+    internal WebhookException() : base("the message of the webhook is not genuine") { }
+}
+
+/// <summary>What a webhook tells. Delivery is at least once: ignore an ID that you have seen.</summary>
+/// <param name="Id">The same if the message is repeated.</param>
+/// <param name="Type">Such as user.created.</param>
+/// <param name="At">When it happened.</param>
+/// <param name="Actor">Who did it.</param>
+/// <param name="Target">What it was done to.</param>
+/// <param name="Outcome">Such as ok.</param>
+/// <param name="Data">What belongs to this type.</param>
+public sealed record WebhookEvent(string Id, string Type, DateTimeOffset At, string? Actor, string? Target, string? Outcome, JsonElement Data)
+{
+    /// <summary>Reads a message of a webhook.</summary>
+    /// <param name="secret">As it was shown when the webhook was made (whsec_...).</param>
+    /// <param name="header">Gives a header of the request by its name, such as name => request.Headers[name].</param>
+    /// <param name="body">Of the request, as it came.</param>
+    /// <exception cref="WebhookException">It is not from Wardreeve, or not of these minutes.</exception>
+    public static WebhookEvent Read(string secret, Func<string, string?> header, ReadOnlySpan<byte> body)
+    {
+        ArgumentNullException.ThrowIfNull(secret);
+        ArgumentNullException.ThrowIfNull(header);
+        var coded = secret.StartsWith("whsec_", StringComparison.Ordinal) ? secret[6..] : secret;
+        var key = new byte[coded.Length];
+        if (!Convert.TryFromBase64String(coded, key, out var n) || n == 0) throw new ArgumentException("wardreeve: this is no secret of a webhook", nameof(secret));
+        var at = header("webhook-timestamp") ?? "";
+        if (!long.TryParse(at, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) || Math.Abs((decimal)DateTimeOffset.UtcNow.ToUnixTimeSeconds() - seconds) > 300) throw new WebhookException();
+        var want = Encoding.UTF8.GetBytes("v1," + Convert.ToBase64String(HMACSHA256.HashData(key.AsSpan(0, n), [.. Encoding.UTF8.GetBytes($"{header("webhook-id")}.{at}."), .. body])));
+        foreach (var s in (header("webhook-signature") ?? "").Split(' ')) // two while a secret changes
+        {
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(s), want)) continue;
+            try { if (JsonSerializer.Deserialize<WebhookEvent>(body, Json.Options) is { Type.Length: > 0 } e) return e; }
+            catch (JsonException) { }
+        }
+        throw new WebhookException();
+    }
 }
 
 /// <summary>A refusal by the token or authorization endpoint. Only invalid_grant means that a session is over.</summary>

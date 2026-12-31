@@ -16,6 +16,8 @@ use Wardreeve\Question;
 use Wardreeve\Resource;
 use Wardreeve\TokenException;
 use Wardreeve\WardreeveException;
+use Wardreeve\Webhook;
+use Wardreeve\WebhookException;
 
 /** The cases of internal/contract. */
 final class Cases
@@ -68,6 +70,18 @@ final class ContractTest extends TestCase
 
     /** @return array<string, array{array<string, mixed>}> */
     public static function calls(): array { return Cases::of('calls'); }
+
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function webhooks(): array { return Cases::of('webhooks'); }
+
+    /** @param array<string, mixed> $x */
+    #[DataProvider('webhooks')]
+    public function testWebhooks(array $x): void
+    {
+        if (!$x['ok']) $this->expectException($x['secret'] === 'whsec_' ? \InvalidArgumentException::class : WebhookException::class);
+        $e = Webhook::read(Json::text($x, 'secret'), static fn (string $name) => Json::text($x['headers'], $name), Json::text($x, 'body'));
+        self::assertSame(['e1', 'user.created', 'Ulf Ü 日本'], [$e['id'], $e['type'], Json::text($e['data'], 'name')]);
+    }
 
     /** @param \Closure(): mixed $f */
     private static function failure(\Closure $f): WardreeveException

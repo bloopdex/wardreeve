@@ -47,6 +47,13 @@ public class WardreeveException extends RuntimeException {
 		Token() { super("the token is not valid"); }
 	}
 
+	/** A message to a webhook is not from Wardreeve, or not of these minutes. Answer it with 400. */
+	public static final class Webhook extends WardreeveException {
+		private static final long serialVersionUID = 1;
+
+		Webhook() { super("the message of the webhook is not genuine"); }
+	}
+
 	/** A refusal by the token or authorization endpoint. */
 	public static final class OAuth extends WardreeveException {
 		private static final long serialVersionUID = 1;

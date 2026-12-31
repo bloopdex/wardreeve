@@ -21,6 +21,7 @@ public class Contract
     public static TheoryData<string> Finish => Names("finish");
     public static TheoryData<string> Own => Names("own");
     public static TheoryData<string> Calls => Names("calls");
+    public static TheoryData<string> Webhooks => Names("webhooks");
     static TheoryData<string> Names(string kind) => [.. Cases.GetProperty(kind).EnumerateArray().Select(x => S(x, "name"))];
 
     static WardreeveClient Connect(JsonElement x, Action<Exchange>? observe = null) => new(new()
@@ -69,6 +70,16 @@ public class Contract
         }
         var e = await Assert.ThrowsAnyAsync<WardreeveException>(() => w.FinishAsync(login, S(x, "query"), Stop));
         Assert.Equal(S(x, "code"), (e as OAuthException)?.Error ?? "");
+    }
+
+    [Theory, MemberData(nameof(Webhooks))]
+    public void Webhook(string name)
+    {
+        var x = Case("webhooks", name);
+        WebhookEvent Read() => WebhookEvent.Read(S(x, "secret"), h => x.GetProperty("headers").TryGetProperty(h, out var v) ? v.GetString() : null, System.Text.Encoding.UTF8.GetBytes(S(x, "body")));
+        if (Ok(x)) Assert.Equal(("e1", "user.created", "Ulf Ü 日本"), Read() is var e ? (e.Id, e.Type, S(e.Data, "name")) : default);
+        else if (S(x, "secret") == "whsec_") Assert.Throws<ArgumentException>(Read);
+        else Assert.Throws<WebhookException>(Read);
     }
 
     [Theory, MemberData(nameof(Own))]

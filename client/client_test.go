@@ -91,6 +91,15 @@ func TestContract(t *testing.T) {
 	if _, ok := client.Confirm(errors.New("x")); ok {
 		t.Error("any error asks for a sign-in")
 	}
+	for _, x := range cs.Webhooks {
+		h := http.Header{}
+		for k, v := range x.Headers {
+			h.Set(k, v)
+		}
+		if e, err := client.Webhook(x.Secret, h, []byte(x.Body)); (err == nil) != x.OK || x.OK && (e.ID != "e1" || e.Type != "user.created" || e.Target != "user:2" || !strings.Contains(string(e.Data), "Ü")) || errors.Is(err, client.ErrWebhook) != (!x.OK && x.Secret != "whsec_") {
+			t.Errorf("webhook: %s: %+v %v", x.Name, e, err)
+		}
+	}
 	for _, x := range cs.Calls {
 		var heard []client.Exchange
 		c := connect(x.Issuer, x.Agent, func(_ context.Context, e client.Exchange) { heard = append(heard, e) })

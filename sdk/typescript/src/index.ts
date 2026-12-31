@@ -187,6 +187,40 @@ export class TokenError extends Error {
   constructor() { super('wardreeve: the token is not valid'); this.name = 'TokenError'; }
 }
 
+/** What a webhook tells. Delivery is at least once: ignore an ID that you have seen. */
+export interface WebhookEvent { id: string; /** such as user.created */ type: string; at: string; /** who did it */ actor: string; /** what it was done to */ target: string; outcome: string; data: Record<string, unknown> }
+/** A message that is not from Wardreeve, or not of these minutes. Answer it with 400. */
+export class WebhookError extends Error {
+  constructor() { super('wardreeve: the message of the webhook is not genuine'); this.name = 'WebhookError'; }
+}
+/**
+ * Reads a message of a webhook.
+ *
+ * @param secret as it was shown when the webhook was made (whsec_...)
+ * @param body of the request as it came, not parsed: `await request.text()`, or `express.raw({ type: 'application/json' })`
+ */
+export async function webhook(secret: string, headers: Headers | Record<string, string | string[] | undefined>, body: string | Uint8Array): Promise<WebhookEvent> {
+  let key: Uint8Array<ArrayBuffer>;
+  try { key = Uint8Array.from(atob(secret.replace(/^whsec_/, '')), c => c.charCodeAt(0)); } catch { key = new Uint8Array(); }
+  if (!key.length) throw new Error('wardreeve: this is no secret of a webhook');
+  const of = (name: string) => { const v = headers instanceof Headers ? headers.get(name) : headers[name]; return typeof v === 'string' ? v : ''; };
+  const at = of('webhook-timestamp');
+  if (!/^\d{1,12}$/.test(at) || Math.abs(now() - Number(at)) > 300) throw new WebhookError();
+  const raw = typeof body === 'string' ? new TextEncoder().encode(body) : body, head = new TextEncoder().encode(`${of('webhook-id')}.${at}.`), all = new Uint8Array(head.length + raw.length);
+  all.set(head);
+  all.set(raw, head.length);
+  const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  for (const s of of('webhook-signature').split(' ')) if (s.startsWith('v1,')) { // two while a secret changes
+    let mark: Uint8Array<ArrayBuffer>;
+    try { mark = Uint8Array.from(atob(s.slice(3)), c => c.charCodeAt(0)); } catch { continue; }
+    if (!await crypto.subtle.verify('HMAC', k, mark, all)) continue;
+    let event;
+    try { event = JSON.parse(new TextDecoder().decode(raw)); } catch { /* below */ }
+    if (typeof event?.type === 'string') return event;
+  }
+  throw new WebhookError();
+}
+
 /** Who makes a request, and the permit if admit asked for one. */
 export interface Access { token: string; claims: Claims; decision?: Decision }
 /** What a request wants to do. `supports` names the obligations that the application carries out, from the decision. */

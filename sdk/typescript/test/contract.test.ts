@@ -1,7 +1,7 @@
 // The cases that every client library must pass. Run: go run ./sdk/contract sdk/typescript npm test
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Account, WardreeveError, Client, OAuthError, TokenError, type Exchange } from '../src/index.ts';
+import { webhook, WebhookError, Account, WardreeveError, Client, OAuthError, TokenError, type Exchange } from '../src/index.ts';
 
 const base = process.env['WARDREEVE_CONTRACT'];
 if (!base) throw new Error('WARDREEVE_CONTRACT is not set; see the first line of this file');
@@ -57,6 +57,13 @@ test('a caller who hangs up', async () => {
   await assert.rejects(connect(x.issuer, '', e => heard.push(e)).check({ principal: 'p', action: 'read', resource: { type: 'docs.document', id: '1' } }, AbortSignal.timeout(60)));
   assert.ok(heard.length < 3);
   await assert.rejects(connect(x.issuer).check({ principal: 'p', action: 'read', resource: { type: 'docs.document', id: '1' } }, AbortSignal.abort()));
+});
+
+for (const x of cases.webhooks) test('webhook: ' + x.name, async () => {
+  for (const [headers, body] of [[x.headers, x.body], [new Headers(x.headers), new TextEncoder().encode(x.body)]]) {
+    if (x.ok) { const e = await webhook(x.secret, headers, body); assert.deepEqual([e.id, e.type, e.data['name']], ['e1', 'user.created', 'Ulf Ü 日本']); }
+    else await assert.rejects(webhook(x.secret, headers, body), (e: Error) => e instanceof WebhookError === (x.secret !== 'whsec_'));
+  }
 });
 
 test('what must be confirmed', () => {
