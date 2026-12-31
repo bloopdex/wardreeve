@@ -38,7 +38,7 @@ type Cases struct {
 	Calls     []Call  `json:"calls"`
 }
 
-// Own is a sign-in on the application's own pages, with the browser at 198.51.100.7, "Test Browser":
+// Own is a sign-in on the application's own pages, with the browser at 198.51.100.7, "Test Browser", whose person reads Japanese ("ja"):
 // begin (strong or not), answer the step identify with the username ulf and the password, and read the
 // person's account with their token.
 type Own struct {
@@ -421,7 +421,7 @@ func New(base string) *Server {
 			}
 			json.NewDecoder(r.Body).Decode(&in)
 			path, _ := strings.CutPrefix(r.URL.Path, "/own/"+n+"/api/v1/")
-			forBrowser := in.Browser.IP == "198.51.100.7" && in.Browser.User_Agent == "Test Browser"
+			forBrowser := in.Browser.IP == "198.51.100.7" && in.Browser.User_Agent == "Test Browser" && r.Header.Get("Accept-Language") == "ja"
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			switch {
@@ -435,7 +435,7 @@ func New(base string) *Server {
 					return
 				}
 				answer(w, 200, m{"step": "done", "methods": []string{}, "user": m{"username": "ulf"}, "code": "own-code"})
-			case path == "me" && r.Method == "GET" && r.Header.Get("X-Browser-IP") == "198.51.100.7" && r.Header.Get("X-Browser-Agent") == "Test Browser":
+			case path == "me" && r.Method == "GET" && r.Header.Get("X-Browser-IP") == "198.51.100.7" && r.Header.Get("X-Browser-Agent") == "Test Browser" && r.Header.Get("Accept-Language") == "ja":
 				answer(w, 200, m{"user": m{"id": sub, "username": "ulf", "name": "Ulf Ü", "email_verified": true}, "factors": m{"password": true, "passkeys": nil, "totps": nil, "recovery_codes_left": 0}, "min_password": 8})
 			default:
 				problem(400, "unexpected")

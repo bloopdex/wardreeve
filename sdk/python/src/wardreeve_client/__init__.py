@@ -301,7 +301,7 @@ class Client:
     def account(self, token: str, browser: Browser | None = None) -> Account:
         """The account of the person whose access token this is, for the application's own account pages."""
         browser = browser or Browser()
-        extra = {k: v for k, v in (("X-Browser-IP", browser.ip), ("X-Browser-Agent", browser.user_agent)) if v}
+        extra = {k: v for k, v in (("X-Browser-IP", browser.ip), ("X-Browser-Agent", browser.user_agent), ("Accept-Language", browser.languages)) if v}
         return Account(browser, lambda method, path, body: self._send(method not in ("POST", "PATCH"), method, path, body, by=token, extra=extra)[0])
 
     # ---------------------------------------------------------------- transport
@@ -423,12 +423,13 @@ class Client:
 
     # ---------------------------------------------------------------- sign-in
 
-    def begin(self, redirect: str, *, scope: str = "openid profile email", strong: bool = False, fresh: bool = False, max_age: int = 0, silent: bool = False, hint: str = "", create: bool = False) -> tuple[str, Login]:
+    def begin(self, redirect: str, *, scope: str = "openid profile email", strong: bool = False, fresh: bool = False, max_age: int = 0, silent: bool = False, hint: str = "", create: bool = False, language: str = "") -> tuple[str, Login]:
         """Returns the address to send the browser to, and what to keep until it comes back. redirect is
         the application's address for the answer, as registered. strong asks for two factors, fresh for a
         new sign-in, max_age for one within so many seconds; silent fails with login_required instead of
         showing a page; hint fills in a username or email address; create shows the registration
-        first, if the tenant allows it."""
+        first, if the tenant allows it; language is that of the pages, such as "fr", unless the person
+        chose one themselves."""
         after = int(time.time()) if fresh else int(time.time()) - max_age if max_age else 0
         login = Login(secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(32), redirect, strong, after)
         q = {"response_type": "code", "client_id": self._id, "redirect_uri": redirect, "scope": scope, "state": login.state, "nonce": login.nonce, "code_challenge": challenge(login.verifier), "code_challenge_method": "S256"}
@@ -436,6 +437,7 @@ class Client:
         q |= {"prompt": "none"} if silent else {"prompt": "create"} if create else {"prompt": "login"} if fresh else {}
         q |= {"max_age": str(max_age)} if max_age and not fresh else {}
         q |= {"login_hint": hint} if hint else {}
+        q |= {"ui_locales": language} if language else {}
         return f"{self.issuer}/oauth/authorize?{urlencode(q)}", login
 
     def finish(self, login: Login, query: str | Mapping[str, str]) -> tuple[Identity, dict[str, Any]]:

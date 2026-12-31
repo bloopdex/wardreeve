@@ -49,7 +49,7 @@ class Contract(unittest.TestCase):
                 self.assertEqual(getattr(e.exception, "code", ""), x["code"])
 
     def test_own_pages(self):
-        browser = Browser("198.51.100.7", "Test Browser")
+        browser = Browser("198.51.100.7", "Test Browser", languages="ja")
         for x in CASES["own"]:
             with self.subTest(x["name"]):
                 c = connect(x["issuer"])
@@ -108,6 +108,7 @@ class Contract(unittest.TestCase):
         self.assertNotEqual(u.params["code_challenge"], login.verifier)
         c = connect("https://id.example.com/t/a")
         self.assertIn("prompt=create", c.begin("https://app.test/callback", create=True)[0])
+        self.assertIn("ui_locales=fr", c.begin("https://app.test/", language="fr")[0])
         self.assertIn("id_token_hint=x.y", c.sign_out_url("https://app.test/", "x.y"))
         self.assertRegex(c.account_url(), "^https://id.example.com/t/a/account/[?]from=.+$")
 

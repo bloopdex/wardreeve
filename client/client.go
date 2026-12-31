@@ -10,6 +10,7 @@ package client
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -315,6 +316,9 @@ func (c *Client) send(ctx context.Context, again bool, method, path string, in, 
 		}
 		if c.browser.UserAgent != "" {
 			r.Header.Set("X-Browser-Agent", c.browser.UserAgent)
+		}
+		if l, _ := ctx.Value(languages{}).(string); cmp.Or(l, c.browser.Languages) != "" {
+			r.Header.Set("Accept-Language", cmp.Or(l, c.browser.Languages))
 		}
 		start := time.Now()
 		status, head, raw, err := c.roundTrip(r)

@@ -81,7 +81,7 @@ class ContractTest {
 	@TestFactory Stream<DynamicTest> own() {
 		return each("own", x -> {
 			var c = connect(x);
-			var browser = new Browser("198.51.100.7", "Test Browser", null);
+			var browser = new Browser("198.51.100.7", "Test Browser", null, "ja");
 			var at = c.signIn(browser).begin(new SignIn.Wanted("openid", (Boolean) x.get("strong"), null, null, null));
 			assertEquals(List.of("identify", List.of("password", "provider"), "okta"), List.of(at.step(), at.methods(), at.providers().get(0).provider()));
 			assertNull(at.person());
@@ -138,6 +138,7 @@ class ContractTest {
 		assertFalse(s.url().contains(s.login().verifier()));
 		var c = connect(Map.of("issuer", "https://id.example.com/t/a"));
 		assertTrue(c.begin(new Login.Options("https://app.test/callback", null, false, false, 0, false, null, true)).url().contains("prompt=create"));
+		assertTrue(c.begin(new Login.Options("https://app.test/callback").withLanguage("fr")).url().contains("ui_locales=fr"));
 		assertTrue(c.signOutUrl("https://app.test/", "x.y").endsWith("&id_token_hint=x.y"));
 		assertTrue(c.accountUrl().matches("https://id\\.example\\.com/t/a/account/\\?from=.+"));
 	}

@@ -1,0 +1,24 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Object is what the API calls it; interfaces and shared arrays would not make a request to a server faster. -->
+    <NoWarn>$(NoWarn);CA1720;CA1859;CA1861</NoWarn>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <Deterministic>true</Deterministic>
+    <DebugType>embedded</DebugType>
+    <Version>1.0.0-beta.4</Version>
+    <Authors>BloopLab</Authors>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/bloopdex/wardreeve/tree/main/sdk/dotnet</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/bloopdex/wardreeve</RepositoryUrl>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>authorization;authentication;openid-connect;oauth;wardreeve</PackageTags>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

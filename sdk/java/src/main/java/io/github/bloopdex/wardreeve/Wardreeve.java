@@ -191,7 +191,7 @@ public final class Wardreeve {
 
 	// ---------------------------------------------------------------- transport
 
-	/** Whom to ask, and with what, instead of the server with the client's own token. */
+	/** Whom to ask, with what token if not the client's own, and for which browser. */
 	private record By(String base, String token, Browser browser) {}
 
 	private static String encode(String s) { return URLEncoder.encode(s, StandardCharsets.UTF_8); }
@@ -225,7 +225,7 @@ public final class Wardreeve {
 	private Answer send(boolean again, String method, String path, Map<String, Object> body, By by) {
 		boolean renewed = false;
 		for (int n = 1;; n++) {
-			var token = by == null ? access() : by.token;
+			var token = by == null || by.token == null ? access() : by.token;
 			WardreeveException failure;
 			var wait = "";
 			long start = System.nanoTime();
@@ -233,8 +233,9 @@ public final class Wardreeve {
 				var r = HttpRequest.newBuilder(URI.create((by == null ? issuer : by.base) + path)).header("Authorization", "Bearer " + token);
 				if (body != null) r.header("Content-Type", "application/json");
 				if (by != null && by.browser != null) {
-					if (by.browser.ip() != null) r.header("X-Browser-IP", by.browser.ip());
-					if (by.browser.userAgent() != null) r.header("X-Browser-Agent", by.browser.userAgent());
+					if (by.token != null && by.browser.ip() != null) r.header("X-Browser-IP", by.browser.ip());
+					if (by.token != null && by.browser.userAgent() != null) r.header("X-Browser-Agent", by.browser.userAgent());
+					if (by.browser.languages() != null) r.header("Accept-Language", by.browser.languages());
 				}
 				var caller = o.requestId == null ? null : o.requestId.get();
 				if (caller != null && !caller.isEmpty()) r.header("X-Request-Id", caller);
@@ -249,7 +250,7 @@ public final class Wardreeve {
 				}
 				failure = new WardreeveException(status, json == null ? Map.of() : json, answered);
 				wait = a.headers().firstValue("Retry-After").orElse("");
-				if (status == 401 && !renewed && by == null && o.apiToken == null) { // revoked or expired early: one more try
+				if (status == 401 && !renewed && (by == null || by.token == null) && o.apiToken == null) { // revoked or expired early: one more try
 					renewed = true;
 					synchronized (this) {
 						if (this.token.equals(token)) this.token = "";
@@ -370,6 +371,7 @@ public final class Wardreeve {
 		if (p.silent()) q.put("prompt", "none");
 		else if (p.create()) q.put("prompt", "create");
 		if (p.hint() != null) q.put("login_hint", p.hint());
+		if (p.language() != null) q.put("ui_locales", p.language());
 		return new Login.Start(issuer + "/oauth/authorize?" + form(q), l);
 	}
 

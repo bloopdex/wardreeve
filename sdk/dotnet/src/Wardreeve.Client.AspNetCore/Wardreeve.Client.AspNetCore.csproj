@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Wardreeve.Client.AspNetCore</PackageId>
+    <RootNamespace>Wardreeve.AspNetCore</RootNamespace>
+    <Description>Wardreeve for ASP.NET Core: access tokens as an authentication scheme, decisions as authorization of endpoints and controllers.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Wardreeve.Client/Wardreeve.Client.csproj" />
+    <None Include="../../README.md" Pack="true" PackagePath="" />
+    <None Include="../../../../LICENSE" Pack="true" PackagePath="" />
+    <None Include="../../../../NOTICE" Pack="true" PackagePath="" />
+  </ItemGroup>
+</Project>

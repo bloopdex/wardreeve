@@ -107,6 +107,8 @@ export interface LoginOptions {
   hint?: string;
   /** show the registration first, if the tenant allows it */
   create?: boolean;
+  /** of the pages, such as "fr". What the person chose themselves comes first */
+  language?: string;
 }
 /**
  * A sign-in on its way. Keep it for this one browser, on the server or in an encrypted cookie, and
@@ -119,6 +121,8 @@ export interface Browser {
   ip?: string; user_agent?: string;
   /** a random value of at least 20 characters that the application keeps in a cookie of this browser */
   device?: string;
+  /** its header Accept-Language, or the language of the application's pages: reasons and mails come in it */
+  languages?: string;
 }
 /** A sign-in on the application's own pages. Keep it on the server, or in an encrypted cookie, for this one browser. */
 export interface Attempt { flow: string; nonce: string; verifier: string; strong?: boolean }
@@ -258,13 +262,15 @@ export class Client {
 
   /** The sign-in on the application's own pages, for one browser. The client needs the scope login, here in options.scopes and in its registration. */
   signIn(browser: Browser): SignIn {
-    return new SignIn(this, browser, tokens => this.#person(tokens));
+    const { languages, ...known } = browser;
+    return new SignIn(this, (path, body) => this.#send(false, 'POST', '/api/v1/login' + path, { ...body, browser: known }, undefined, { headers: { ...(languages && { 'accept-language': languages }) } }), tokens => this.#person(tokens));
   }
 
   /** The account of the person whose access token this is, for the application's own account pages. */
   account(token: string, browser: Browser = {}): Account {
-    const headers = { ...(browser.ip && { 'x-browser-ip': browser.ip }), ...(browser.user_agent && { 'x-browser-agent': browser.user_agent }) };
-    return new Account(browser, async (method, path, body) => (await this.#send(method !== 'POST' && method !== 'PATCH', method, path, body, undefined, { token, headers })).body);
+    const { languages, ...known } = browser;
+    const headers = { ...(browser.ip && { 'x-browser-ip': browser.ip }), ...(browser.user_agent && { 'x-browser-agent': browser.user_agent }), ...(languages && { 'accept-language': languages }) };
+    return new Account(known, async (method, path, body) => (await this.#send(method !== 'POST' && method !== 'PATCH', method, path, body, undefined, { token, headers })).body);
   }
 
   // ---------------------------------------------------------------- transport
@@ -275,10 +281,10 @@ export class Client {
     return { status: r.status, headers: r.headers, text: await r.text() };
   }
 
-  async #send(again: boolean, method: string, path: string, body?: unknown, signal?: AbortSignal, by?: { base?: string; token: string; headers?: Record<string, string> }) {
+  async #send(again: boolean, method: string, path: string, body?: unknown, signal?: AbortSignal, by?: { base?: string; token?: string; headers?: Record<string, string> }) {
     let renewed = false;
     for (let n = 1; ; n++) {
-      const token = by ? by.token : await this.#access();
+      const own = by?.token === undefined, token = by?.token ?? await this.#access();
       let failure: unknown, wait: string | null = null;
       const caller = this.#o.requestID?.(), start = performance.now();
       const observe = (status: number, requestID: string, error?: unknown) => this.#o.observe?.({ method, path, attempt: n, status, requestID, milliseconds: performance.now() - start, error });
@@ -291,7 +297,7 @@ export class Client {
         if (r.status < 300) return { body: r.text ? JSON.parse(r.text) as unknown : undefined, revision: r.headers.get('x-authz-revision') ?? '' };
         failure = new WardreeveError(r.status, object(r.text) ?? {}, answered);
         wait = r.headers.get('retry-after');
-        if (r.status === 401 && !renewed && !by && !this.#o.apiToken) { // revoked or expired early: one more try
+        if (r.status === 401 && !renewed && own && !this.#o.apiToken) { // revoked or expired early: one more try
           renewed = true;
           if (this.#token?.value === token) this.#token = undefined;
           continue;
@@ -378,6 +384,7 @@ export class Client {
     if (o.silent) q.set('prompt', 'none');
     else if (o.create) q.set('prompt', 'create');
     if (o.hint) q.set('login_hint', o.hint);
+    if (o.language) q.set('ui_locales', o.language);
     return { url: `${this.issuer}/oauth/authorize?${q}`, login };
   }
 
@@ -466,6 +473,7 @@ export class Client {
 }
 
 const json = (r: { body: unknown }) => r.body as never;
+type Post = (path: string, body: object) => Promise<{ body: unknown }>;
 
 /**
  * Signs people in, registers them and gets them back in on the application's own pages. Everything here
@@ -480,11 +488,11 @@ const json = (r: { body: unknown }) => r.body as never;
  * "login_expired" if the person has to begin again.
  */
 export class SignIn {
-  #c: Client; #browser: Browser; #person: (l: { tokens: Tokens; nonce: string; strong?: boolean }) => Promise<Identity>;
+  #c: Client; #send: Post; #person: (l: { tokens: Tokens; nonce: string; strong?: boolean }) => Promise<Identity>;
   /** @internal */
-  constructor(c: Client, browser: Browser, person: (l: { tokens: Tokens; nonce: string; strong?: boolean }) => Promise<Identity>) { this.#c = c; this.#browser = browser; this.#person = person; }
+  constructor(c: Client, send: Post, person: (l: { tokens: Tokens; nonce: string; strong?: boolean }) => Promise<Identity>) { this.#c = c; this.#send = send; this.#person = person; }
 
-  async #post(path: string, body: object): Promise<never> { return json(await this.#c.do('POST', '/api/v1/login' + path, { ...body, browser: this.#browser })); }
+  async #post(path: string, body: object): Promise<never> { return json(await this.#send(path, body)); }
 
   async #wanted(w: Wanted): Promise<{ body: object; attempt: Attempt }> {
     const attempt = { flow: '', nonce: random(), verifier: random(), ...(w.strong && { strong: true }) };

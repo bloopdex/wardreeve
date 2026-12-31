@@ -61,6 +61,7 @@ func TestExamples(t *testing.T) {
 		{"typescript", "WARDREEVE_TEST_NODE", "sdk/typescript", []string{"example/app.ts"}},
 		{"python", "WARDREEVE_TEST_PYTHON", "sdk/python", []string{"example/app.py"}},
 		{"java", "WARDREEVE_TEST_JAVA", "sdk/java", []string{"-cp", "target/classes" + string(os.PathListSeparator) + "target/lib/*", "example/App.java"}},
+		{"dotnet", "WARDREEVE_TEST_DOTNET", "sdk/dotnet", []string{"example/bin/app/app.dll"}},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			if x.env != "" {
@@ -168,7 +169,7 @@ func TestExamples(t *testing.T) {
 			if last := &quick[len(quick)-1]; x.name == "go" {
 				*last = goQuick
 			} else {
-				*last = strings.NewReplacer("app.", "quickstart.", "App.", "Quickstart.").Replace(*last)
+				*last = strings.NewReplacer("app/", "quickstart/", "app.", "quickstart.", "App.", "Quickstart.").Replace(*last)
 			}
 			run := exec.CommandContext(t.Context(), quick[0], quick[1:]...)
 			run.Dir, run.Env = cmd.Dir, append(slices.Clone(cmd.Env), "WARDREEVE_PERSON="+ulf.ID)

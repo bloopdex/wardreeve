@@ -31,7 +31,7 @@ for (const x of cases.finish) test('finish: ' + x.name, async () => {
 });
 
 for (const x of cases.own) test('own pages: ' + x.name, async () => {
-  const c = connect(x.issuer), browser = { ip: '198.51.100.7', user_agent: 'Test Browser' };
+  const c = connect(x.issuer), browser = { ip: '198.51.100.7', user_agent: 'Test Browser', languages: 'ja' };
   const at = await c.signIn(browser).begin({ strong: x.strong });
   assert.deepEqual([at.step, at.methods, at.providers?.[0]?.provider, at.person], ['identify', ['password', 'provider'], 'okta', undefined]);
   const p = c.signIn(browser).answer(at.attempt!, { method: 'password', login: 'ulf', password: x.password });
@@ -79,6 +79,7 @@ test('begin', async () => {
   assert.ok(login.verifier.length >= 43 && q.get('code_challenge') !== login.verifier);
   const c = connect('https://id.example.com/t/a');
   assert.match((await c.begin({ redirect: 'https://app.test/callback', create: true })).url, /prompt=create/);
+  assert.match((await c.begin({ redirect: 'https://app.test/', language: 'fr' })).url, /&ui_locales=fr$/);
   assert.match(c.signOutURL('https://app.test/', 'x.y'), /&id_token_hint=x\.y$/);
   assert.ok(!c.signOutURL('https://app.test/').includes('hint'));
   assert.match(c.accountURL(), /^https:\/\/id\.example\.com\/t\/a\/account\/\?from=.+$/);

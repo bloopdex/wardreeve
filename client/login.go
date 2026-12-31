@@ -28,6 +28,7 @@ type LoginOptions struct {
 	Silent   bool          // fail with login_required instead of showing a page
 	Hint     string        // a username or email address to fill in
 	Create   bool          // show the registration first, if the tenant allows it
+	Language string        // of the pages, such as "fr". What the person chose themselves comes first
 }
 
 // Login is a sign-in on its way. Keep it for this one browser, for example as an encrypted cookie,
@@ -95,6 +96,9 @@ func (c *Client) Begin(o LoginOptions) (string, Login) {
 	}
 	if o.Hint != "" {
 		q.Set("login_hint", o.Hint)
+	}
+	if o.Language != "" {
+		q.Set("ui_locales", o.Language)
 	}
 	return c.issuer + "/oauth/authorize?" + q.Encode(), l
 }

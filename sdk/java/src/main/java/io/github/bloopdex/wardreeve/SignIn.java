@@ -47,7 +47,7 @@ public final class SignIn {
 	private Map<String, Object> post(String path, Map<String, Object> body) {
 		var b = new LinkedHashMap<>(body);
 		b.put("browser", browser.json());
-		return w.call("POST", "/api/v1/login" + path, b).body();
+		return w.as(null, browser, "POST", "/api/v1/login" + path, b);
 	}
 
 	private static Map<String, Object> body(Wanted p, Attempt at) {
