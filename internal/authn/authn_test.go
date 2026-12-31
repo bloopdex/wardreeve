@@ -493,6 +493,14 @@ func TestPasskeys(t *testing.T) {
 	if _, err := in(counting, Flow{}); err != ErrWrong {
 		t.Error("a cloned key was accepted", err)
 	}
+	// Removed while its challenge is out: the answer comes too late.
+	tok = f.begin(Flow{})
+	opt, _ = f.PasskeyOptions(f.ctx, f.t, tok, f.site)
+	ans = dev.Sign(opt)
+	f.ok(f.DB.InTenant(f.ctx, f.t, func(tx *db.Tx) error { return f.ResetFactors(f.ctx, tx, bob) }))
+	if err := f.Passkey(f.ctx, f.t, tok, f.site, ans); err == nil {
+		t.Error("a removed passkey was accepted")
+	}
 }
 
 func TestPolicyRequiresSecondFactor(t *testing.T) {
