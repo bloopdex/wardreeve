@@ -385,6 +385,13 @@ func (s *Service) openSignUp(ctx context.Context, tx *db.Tx, token string, f Flo
 	if err != nil {
 		return "", "", err
 	}
+	// Said here, to whoever reads the mail. At the sign-in the name would mean the account that has it, and the password would only be wrong.
+	key, _ := directory.Key(d.Username)
+	if n, err := db.Column[int](ctx, tx, `SELECT 1 FROM users WHERE tenant_id = $1 AND username_key = $2`, tx.Tenant, key); err != nil {
+		return "", "", err
+	} else if len(n) > 0 {
+		return "", "", directory.ErrTaken
+	}
 	t, err := tenant.Get(ctx, tx)
 	if err != nil {
 		return "", "", err

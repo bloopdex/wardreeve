@@ -760,6 +760,11 @@ func TestInviteAndSignUp(t *testing.T) {
 	if _, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{}); err == nil {
 		t.Error("the link of a finished registration works")
 	}
+	// A name that was taken from the start is said to whoever opens the link, and to nobody before.
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "Zed", "other@example.com", "", goodPassword, ""))
+	if _, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{}); !errors.Is(err, directory.ErrTaken) {
+		t.Error("a taken name:", err)
+	}
 	// A name that somebody else took meanwhile is an answer, and the person can register again.
 	f.ok(f.SignUp(f.ctx, f.t, f.site, "yan", "yan@example.com", "", goodPassword, ""))
 	tok, _, err = f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
