@@ -394,7 +394,7 @@ func check(lang, key, text string) error {
 	if !slices.Equal(a, b) {
 		return fmt.Errorf("has other values: %v instead of %v", b, a)
 	}
-	for _, r := range "‪‫‭‮" {
+	for _, r := range "\u202a\u202b\u202d\u202e" {
 		if strings.ContainsRune(text, r) {
 			return fmt.Errorf("overrides the direction of letters")
 		}

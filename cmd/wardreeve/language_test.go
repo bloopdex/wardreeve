@@ -225,7 +225,7 @@ func TestLanguages(t *testing.T) {
 	}
 
 	// What is asked for is untidy: it never fails, and never comes back in the page.
-	for _, h := range []string{"", "*", "xx", "de-CH-1996,fr;q=0.1", strings.Repeat("a", 5000), "de;q=nonsense", "‮ar", `"><script>`} {
+	for _, h := range []string{"", "*", "xx", "de-CH-1996,fr;q=0.1", strings.Repeat("a", 5000), "de;q=nonsense", "\u202ear", `"><script>`} {
 		x := i.person().reads(h)
 		if x.open("/t/acme/login"); x.code != 200 || strings.Contains(x.page, "<script>") {
 			t.Errorf("Accept-Language %.20q: %d", h, x.code)

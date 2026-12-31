@@ -210,7 +210,7 @@ func With(ctx context.Context, lang string) context.Context {
 // From is the language in the context, or "" if nobody said.
 func From(ctx context.Context) string { s, _ := ctx.Value(key{}).(string); return s }
 
-const from, until = "⁨", "⁩" // a value between them keeps its own direction
+const from, until = "\u2068", "\u2069" // a value between them keeps its own direction
 
 func find(lang, english string) (string, bool) {
 	if t := all[lang]; t != nil {
