@@ -124,6 +124,8 @@ func New(s *oauth.Server, fed *federation.Service) *Pages {
 			http.Redirect(w, r, federation.CallbackURL(siteOf(r).Site, url.PathEscape(r.PathValue("slug")))+"?"+r.PostForm.Encode(), http.StatusSeeOther)
 		}
 	})
+	// The provider's server says that somebody signed out there. No browser is involved: the signature counts.
+	p.mux.HandleFunc("POST /login/callback/{slug}/ended", p.endedElsewhere)
 	post("/login/link/{slug}", p.link)
 	post("/login/new-password", p.newPassword)
 	post("/login/enroll/options", p.enrollOptions)

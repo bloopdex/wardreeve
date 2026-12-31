@@ -204,7 +204,7 @@ func (s *Server) directory() []Route {
 			if u.Kind != "service" {
 				return APIToken{}, bad("people make their own tokens")
 			}
-			if c.Caller.Token {
+			if c.Caller.Token != uuid.Nil {
 				return APIToken{}, problem(403, "forbidden", "An API token cannot make further API tokens.")
 			}
 			return makeToken(c, u.ID, in.NewToken)

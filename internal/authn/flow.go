@@ -47,6 +47,8 @@ type Flow struct {
 	Code       *sentCode       `json:"code,omitempty"`
 	Upstream   json.RawMessage `json:"upstream,omitempty"` // state of a sign-in elsewhere
 
+	UpstreamSession string `json:"upstream_session,omitempty"` // what the provider calls the session there
+
 	Risk      int      `json:"risk,omitempty"`
 	Signals   []string `json:"signals,omitempty"`
 	Confirmed bool     `json:"confirmed,omitempty"` // email confirmed because of risk
@@ -863,6 +865,11 @@ func (s *Service) FinishThen(ctx context.Context, t uuid.UUID, token string, the
 		if f.Session != uuid.Nil {
 			// The same person signing in again keeps the session, under a new token.
 			if sess, cookie, err = session.Renew(ctx, tx, f.Session, f.User, f.AMR, f.AAL, f.Risk); err == nil {
+				if f.Connection != nil {
+					if err := session.From(ctx, tx, sess.ID, *f.Connection, f.UpstreamSession); err != nil {
+						return err
+					}
+				}
 				return audit.Record(ctx, tx, audit.Event{Type: "login.renewed", Actor: "user:" + f.User.String(), Target: "session:" + sess.ID.String(), Data: map[string]any{"amr": f.AMR, "aal": f.AAL}})
 			} else if err != db.ErrNotFound {
 				return err
@@ -872,7 +879,7 @@ func (s *Service) FinishThen(ctx context.Context, t uuid.UUID, token string, the
 			}
 		}
 		set := st.Tenant.Settings
-		sess, cookie, err = session.Create(ctx, tx, session.New{UserID: f.User, AMR: f.AMR, AAL: f.AAL, Risk: f.Risk, Idle: set.Idle(), Max: set.Max(), Concurrent: set.Session.MaxConcurrent, Connection: f.Connection})
+		sess, cookie, err = session.Create(ctx, tx, session.New{UserID: f.User, AMR: f.AMR, AAL: f.AAL, Risk: f.Risk, Idle: set.Idle(), Max: set.Max(), Concurrent: set.Session.MaxConcurrent, Connection: f.Connection, Upstream: f.UpstreamSession})
 		if err != nil {
 			return err
 		}

@@ -293,6 +293,26 @@ func TestAuditByRequest(t *testing.T) {
 	}
 }
 
+// What was done with a token can be followed, however it is called: the actor alone is only its owner.
+func TestAuditSaysWithWhat(t *testing.T) {
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	made := f.ok(sp, o, "POST", "/api/v1/me/tokens", m{"name": "robot", "scopes": []string{"admin"}, "days": 1})
+	f.ok(sp, "auth Bearer "+made.str("token"), "POST", "/api/v1/groups", m{"name": "By token"})
+	f.ok(sp, o, "POST", "/api/v1/groups", m{"name": "By hand"})
+	with := "api_token:" + made.str("id")
+	a := f.ok(sp, o, "GET", "/api/v1/audit?type=group.created&actor="+with, nil)
+	if len(a.items()) != 1 || a.items()[0].(m)["data"].(m)["with"] != with || a.items()[0].(m)["actor"] != "user:"+sp.owner.ID.String() {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, o, "GET", "/api/v1/audit?type=group.created", nil); len(a.items()) != 3 || strings.Count(a.raw, `"with"`) != 1 {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, o, "POST", "/api/v1/names", m{"refs": []m{{"type": "api_token", "id": made.str("id")}}}); !strings.Contains(a.raw, "robot") {
+		t.Error(a.raw)
+	}
+}
+
 // When something was stolen and nobody knows how much, everybody is signed out with one request (ASVS 7.4.5).
 func TestSignOutEverybody(t *testing.T) {
 	f := setup(t)

@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -35,10 +36,16 @@ type origin struct{ actor, ip, agent string }
 type originKey struct{}
 type requestKey struct{}
 type viaKey struct{}
+type withKey struct{}
 
 // Via keeps the address in the context as that of the application, before WithOrigin names the browser
 // that the application says it serves.
 func Via(ctx context.Context) context.Context { return context.WithValue(ctx, viaKey{}, IP(ctx)) }
+
+// With records what the actor used to act, such as api_token:ID or client:ID. A stolen token is followed by it.
+func With(ctx context.Context, credential string) context.Context {
+	return context.WithValue(ctx, withKey{}, credential)
+}
 
 // WithRequest records the ID under which the request that causes the events is in the server's log.
 func WithRequest(ctx context.Context, id string) context.Context {
@@ -86,6 +93,10 @@ func Record(ctx context.Context, tx *db.Tx, e Event) error {
 	}
 	if e.Data == nil {
 		e.Data = map[string]any{}
+	}
+	if with, ok := ctx.Value(withKey{}).(string); ok && with != e.Actor {
+		e.Data = maps.Clone(e.Data)
+		e.Data["with"] = with
 	}
 	if ip := IP(ctx); ip != "" {
 		p := map[string]any{"ip": ip, "user_agent": Agent(ctx)}
@@ -349,7 +360,7 @@ func Erase(ctx context.Context, tx *db.Tx, user uuid.UUID) error {
 
 // Filter selects events for List. Zero fields match everything.
 type Filter struct {
-	Type, Actor, Target string
+	Type, Actor, Target string // Actor is also what somebody acted with: api_token:ID or client:ID
 	Since, Until        time.Time
 	Request             string    // ID of the request that caused them
 	Before              uuid.UUID // page cursor: older than this event
@@ -361,7 +372,7 @@ type Filter struct {
 func List(ctx context.Context, tx *db.Tx, f Filter) ([]Row, error) {
 	rows, err := db.All[Row](ctx, tx, `SELECT e.id, e.at, e.type, e.actor, e.target, e.outcome, e.data, e.commitment, CASE WHEN $9 THEN p.data END AS personal
 		FROM audit_events e LEFT JOIN audit_personal p ON p.tenant_id = e.tenant_id AND p.event_id = e.id
-		WHERE e.tenant_id = $1 AND ($2 = '' OR starts_with(e.type, $2)) AND ($3 = '' OR e.actor = $3) AND ($4 = '' OR e.target = $4)
+		WHERE e.tenant_id = $1 AND ($2 = '' OR starts_with(e.type, $2)) AND ($3 = '' OR e.actor = $3 OR e.data->>'with' = $3) AND ($4 = '' OR e.target = $4)
 		  AND ($5::timestamptz IS NULL OR e.at >= $5) AND ($6::timestamptz IS NULL OR e.at < $6) AND ($7::uuid IS NULL OR e.id < $7)
 		  AND ($10 = '' OR p.data->>'request_id' = $10)
 		ORDER BY e.id DESC LIMIT $8`, tx.Tenant, f.Type, f.Actor, f.Target, nz(f.Since), nz(f.Until), nz(f.Before), f.Limit, f.Personal, f.Request)

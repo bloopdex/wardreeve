@@ -94,7 +94,7 @@ type Caller struct {
 	Auth   authz.Session
 	Sess   *session.Session // of a browser
 	From   uuid.UUID        // the session that an access token came from, if any
-	Token  bool             // an API token
+	Token  uuid.UUID        // the API token, if it was one
 	Own    bool             // the client is one that may handle what people sign in with
 }
 
@@ -285,7 +285,7 @@ func (s *Server) caller(ctx context.Context, tx *db.Tx, r *http.Request, site oa
 				return Caller{}, err
 			}
 		}
-		return Caller{User: t[0].UserID, Scopes: t[0].Scopes, Token: true}, nil
+		return Caller{User: t[0].UserID, Scopes: t[0].Scopes, Token: t[0].ID}, nil
 	}
 	c, err := s.OAuth.Bearer(ctx, tx, r, site, site.Base+r.URL.Path)
 	if err != nil {
@@ -548,6 +548,11 @@ func (s *Server) do(begin func(context.Context, uuid.UUID, func(*db.Tx) error) e
 			ctx, ip, agent = audit.Via(ctx), a.Unmap().WithZone("").String(), r.Header.Get("X-Browser-Agent")
 		}
 		ctx = audit.WithOrigin(ctx, "user:"+who.User.String(), ip, agent)
+		if who.Token != uuid.Nil {
+			ctx = audit.With(ctx, "api_token:"+who.Token.String())
+		} else if who.Client != "" {
+			ctx = audit.With(ctx, "client:"+who.Client)
+		}
 		c = &Call{Context: ctx, Server: s, Tx: tx, Site: site, Caller: who, r: r}
 		return in(c)
 	})

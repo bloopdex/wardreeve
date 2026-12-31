@@ -18,9 +18,10 @@ const On = ({ of }: { of: string }) => { const r = refOf(of); return r && r.type
 const title = (r: AuditRow) => r.title || plain(r.type);
 
 function Details({ of: r }: { of: AuditRow }) {
-  const { user_agent, request_id, ip, ...d }: Record<string, any> = { ...r.data, ...r.personal };
-  return <><Facts list={[['Result', <State of={r.outcome} />], ['Time', <When at={r.at} />], ['Performed by', <Party of={r.actor} />], !!r.target && ['Affected', <On of={r.target} />], !!user_agent && ['Device', device(user_agent)], !!ip && ['IP address', ip]]} />
+  const { user_agent, request_id, ip, with: used, ...d }: Record<string, any> = { ...r.data, ...r.personal };
+  return <><Facts list={[['Result', <State of={r.outcome} />], ['Time', <When at={r.at} />], ['Performed by', <Party of={r.actor} />], !!used && ['With', <On of={used} />], !!r.target && ['Affected', <On of={r.target} />], !!user_agent && ['Device', device(user_agent)], !!ip && ['IP address', ip]]} />
     {Object.keys(d).length > 0 && <><h3>Details</h3><Values of={d} /></>}
+    {used && !hosted && <p className="also"><a href={at('audit', '', used)}>Show everything done with it</a></p>}
     {request_id && !hosted && <p className="also"><a href={at('audit', '', '', '', '', '', request_id)}>Show everything this request did</a></p>}
     <Technical of={{ Type: r.type, Actor: r.actor, Target: r.target, Request: request_id, Data: r.data }} /></>;
 }

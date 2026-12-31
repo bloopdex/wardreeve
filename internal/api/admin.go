@@ -46,6 +46,7 @@ type connectionPatch struct {
 type ConnectionInfo struct {
 	federation.Connection
 	Callback string `json:"callback_url,omitempty"` // to register at the provider
+	Logout   string `json:"logout_url,omitempty"`   // to register for messages that somebody signed out there (back-channel logout)
 	Provider string `json:"provider"`               // its entry in the catalog
 }
 
@@ -59,6 +60,9 @@ func (c *Call) connection(x federation.Connection) ConnectionInfo {
 	out := ConnectionInfo{Connection: x, Provider: x.Provider()}
 	if x.Kind != "ldap" {
 		out.Callback = federation.CallbackURL(c.Site.Site, x.Slug)
+	}
+	if x.Kind == "oidc" {
+		out.Logout = federation.LogoutURL(c.Site.Site, x.Slug)
 	}
 	return out
 }
@@ -259,8 +263,8 @@ func (s *Server) administration() []Route {
 		}, fresh),
 
 		route("GET", "/api/v1/audit", "tenant:audit.read", "Audit events, newest first", func(c *Call, in struct {
-			Type    string    `query:"type"` // prefix
-			Actor   string    `query:"actor"`
+			Type    string    `query:"type"`  // prefix
+			Actor   string    `query:"actor"` // also api_token:ID or client:ID: what was done with it
 			Target  string    `query:"target"`
 			Since   time.Time `query:"since"`
 			Until   time.Time `query:"until"`

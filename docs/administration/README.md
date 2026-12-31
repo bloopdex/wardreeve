@@ -122,6 +122,7 @@ unless you chose otherwise at the start.
 
 [Every event](../api/events.md) that matters for security, with who, what, when and from where. Filter by kind and time, and under *More filters* by event, who did it, what it affected, and the ID of a request:
 the answer to each request carries it in `X-Request-Id`, and so do error messages of the client libraries.
+What somebody did with an API token or through an application is recorded as theirs, and names it (`with`). If a token was stolen, *Show everything done with it* in the details of an event, or `actor=api_token:ID`, lists what it was used for.
 
 *Verify integrity* proves that nothing was changed since the last seal. To prove it against somebody with full access to the database, keep
 [checkpoints](../security/README.md#audit) in another place. Send events to your own systems with [webhooks](../api/webhooks.md).

@@ -293,6 +293,7 @@ type Identity struct {
 	Groups        []string       `json:"groups"`
 	Attributes    map[string]any `json:"attributes"`
 	MFA           bool           `json:"mfa"`
+	Session       string         `json:"-"` // what the provider calls the session there
 }
 
 // Link is an outside identity of a user.

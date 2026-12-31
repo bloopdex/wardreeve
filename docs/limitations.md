@@ -42,7 +42,8 @@ What this version does not do, does only partly, or does in a way that may surpr
 - Where a tenant uses LDAP, wrong passwords are answered on full seconds. If the directory needs longer than a second, how many seconds it took can still tell a known name from an
   unknown one.
 - A provider that gives an address away again gives the account to the next person only if you use the address as the SAML name: use a lasting ID.
-- Signing out of Wardreeve does not sign out of the provider that somebody came from.
+- Signing out of Wardreeve does not sign out of the provider that somebody came from. The other way round works where an OpenID provider sends back-channel logout messages, not through the SAML bridge.
+  Without them a session here goes on until it ends by itself, also of somebody who was locked out there: use SCIM or short sessions for that.
 - The pages are in English only. What mails say can be [written anew](authentication/README.md#mails) by each organization, but one text serves everybody, and short descriptions of events in notices stay English.
 - Whoever delegates must know the other person's exact username or address. There is no search, on purpose; whoever is signed in
   can still try one name after the other.

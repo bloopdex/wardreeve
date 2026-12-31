@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/authn"
+	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/federation"
 	"github.com/bloopdex/wardreeve/internal/oauth"
@@ -244,6 +245,23 @@ func (p *Pages) leave(w http.ResponseWriter, r *http.Request, site oauth.Site, t
 		return
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+func (p *Pages) endedElsewhere(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	err := r.ParseForm()
+	if err == nil {
+		err = p.Fed.Ended(r.Context(), siteOf(r).Tenant.ID, r.PathValue("slug"), r.PostForm.Get("logout_token"))
+	}
+	if err == nil {
+		w.Header().Set("Cache-Control", "no-store")
+		return
+	}
+	status, code, said := http.StatusServiceUnavailable, "temporarily_unavailable", "Try again."
+	if bad := new(authz.Invalid); errors.As(err, bad) {
+		status, code, said = http.StatusBadRequest, "invalid_request", err.Error()
+	}
+	answerJSON(w, status, map[string]string{"error": code, "error_description": said})
 }
 
 func (p *Pages) callback(w http.ResponseWriter, r *http.Request, site oauth.Site) {

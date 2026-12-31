@@ -49,15 +49,16 @@ type New struct {
 	Idle, Max  time.Duration
 	Concurrent int // 0: no limit
 	Connection *uuid.UUID
+	Upstream   string // the provider's name for its session
 }
 
 // Create starts a session and returns its token. Every sign-in and step-up makes a new token, so
 // one planted before is worthless (SE-01).
 func Create(ctx context.Context, tx *db.Tx, n New) (Session, string, error) {
 	token := secret.Token()
-	s, err := db.One[Session](ctx, tx, `INSERT INTO sessions AS s (tenant_id, hash, user_id, amr, aal, risk, idle_seconds, expires_at, ip, user_agent, connection_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+Columns, tx.Tenant, secret.Hash(token), n.UserID, n.AMR, n.AAL, n.Risk, int(n.Idle/time.Second),
-		time.Now().Add(n.Max), audit.IP(ctx), audit.Agent(ctx), n.Connection)
+	s, err := db.One[Session](ctx, tx, `INSERT INTO sessions AS s (tenant_id, hash, user_id, amr, aal, risk, idle_seconds, expires_at, ip, user_agent, connection_id, upstream)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,nullif($12, '')) RETURNING `+Columns, tx.Tenant, secret.Hash(token), n.UserID, n.AMR, n.AAL, n.Risk, int(n.Idle/time.Second),
+		time.Now().Add(n.Max), audit.IP(ctx), audit.Agent(ctx), n.Connection, n.Upstream)
 	if err != nil {
 		return s, "", err
 	}
@@ -72,6 +73,12 @@ func Create(ctx context.Context, tx *db.Tx, n New) (Session, string, error) {
 		}
 	}
 	return s, token, nil
+}
+
+// From notes the provider through which the person signed in again.
+func From(ctx context.Context, tx *db.Tx, id, connection uuid.UUID, upstream string) error {
+	_, err := tx.Exec(ctx, `UPDATE sessions SET connection_id = $3, upstream = nullif($4, '') WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id, connection, upstream)
+	return err
 }
 
 // Get returns the session of a token, or db.ErrNotFound. It moves the idle limit, at most once a minute.
