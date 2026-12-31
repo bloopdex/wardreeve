@@ -1,6 +1,6 @@
 // The organization's settings, how people sign in, keys, and tenants.
 import { api, canAll, download, get, me, p, refresh, useData, type Paged } from './lib';
-import type { Domain, Info, Tenant, Limits, TenantSettings } from './types';
+import type { Domain, Info, MailText, Tenant, Limits, TenantSettings } from './types';
 import { ID } from './names';
 import { together } from './places';
 import { clients } from './select';
@@ -64,6 +64,7 @@ export function Organization() {
     <SettingsForm key={JSON.stringify(t)} was={t} of={sections.organization(s, t.name)} />
     <div className="after-sheet">
       <Logo hash={s.branding?.logo} />
+      {write && <Mails />}
       <Setting title="Domains" note="Your own host names for the sign-in pages. A passkey belongs to the host name where it was made.">
         {domains.items.length > 0 && <ul className="rows">{domains.items.map(d => <li key={d.host}><div className="grow"><p><code>{d.host}</code> {d.verified_at ? <Tag tone="good">Verified</Tag> : <Tag tone="warn">Not verified</Tag>}</p>
           {!d.verified_at && <><p className="small">Publish this TXT record in your DNS, then verify it.</p><p><Copyable line label="Name of the record" text={'_wardreeve-challenge.' + d.host} /></p><p><Copyable line label="Value of the record" text={d.token} /></p></>}</div>
@@ -73,6 +74,20 @@ export function Organization() {
       {canAll('tenant:export') && <Setting title="Data export" note="Everything about the organization except secrets, as one JSON object per line."><Button icon="download" onClick={() => attempt(() => download('export', me().tenant.slug + '.jsonl'), 'The export was saved.')}>Export data</Button></Setting>}
     </div>
   </>;
+}
+
+/** What mails say, in the words of the organization. */
+function Mails() {
+  const edit = (t: MailText) => askThen({
+    title: t.title, submit: 'Save', done: 'The text was saved.', run: v => api('PUT', p`mail-texts/${t.name}`, v),
+    text: <>These stand for values: {t.values.map((v, i) => <span key={v}>{i > 0 && ', '}<code>{'{' + v + '}'}</code></span>)}. {t.needs.length > 0 && <>The text needs {t.needs.map(v => '{' + v + '}').join(' and ')}. </>}A line whose value is empty is left out.</>,
+    form: [...(t.subject || t.name !== 'sms_code' ? [{ name: 'subject', label: 'Subject', required: true, max: 200, value: t.subject } as Field] : []),
+      { name: 'body', label: 'Text', type: 'textarea', rows: t.name === 'sms_code' ? 2 : 12, required: true, max: t.name === 'sms_code' ? 140 : 4000, value: t.body, help: 'Addresses of web pages are not allowed in it. {link} is the only one.' }],
+  });
+  return <Setting title="Mails" note="What the mails and text messages of this organization say, in your language and your words. Short descriptions of events, such as in security notices, stay English.">
+    <Load of={() => get<Paged<MailText>>('mail-texts')}>{q => <ul className="rows">{q.items.map(t => <li key={t.name}><div className="grow"><p>{t.title} {t.own && <Tag>Your text</Tag>}</p><p className="small">{t.subject || t.body}</p></div>
+      <Button label={'Edit ' + t.title} onClick={() => edit(t)}>Edit</Button>
+      {t.own && <Button label={'Usual text for ' + t.title} onClick={() => sureThen('Go back to the usual text?', 'Yours is deleted.', 'Use the usual text', () => api('DELETE', p`mail-texts/${t.name}`), 'The usual text is back.')}>Reset</Button>}</li>)}</ul>}</Load></Setting>;
 }
 
 function Logo({ hash }: { hash?: string }) {

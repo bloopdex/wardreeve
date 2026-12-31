@@ -138,6 +138,8 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `tenant.imported` | The organization was imported **!** | From such a file. |
 | `tenant.restored` | A backup was restored **!** | Changes since the backup are undone. |
 | `tenant.restore_checked` | A restored backup was processed | Somebody confirmed that access is in order again. |
+| `mail_text.changed` | The text of a mail was changed **!** |  |
+| `mail_text.removed` | The usual text of a mail is back |  |
 | `domain.added` | A host name was added |  |
 | `domain.verified` | A host name was verified |  |
 | `domain.removed` | A host name was removed **!** | Passkeys that were made there stopped working. |

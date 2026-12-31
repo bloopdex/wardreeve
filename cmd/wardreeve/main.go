@@ -95,6 +95,7 @@ func init() {
 		"session":    {"list [USER] [--json] | end USER SESSION|all", "See who is signed in, and end it. all also ends the person's tokens", sessions},
 		"token":      {"inspect", "Explain a token from standard input", tokens},
 		"audit":      {"query [--type TYPE] [--actor USER] [--target USER|TYPE:ID] [--since TIME|DURATION] [--until TIME] [--request ID] [--limit N] [--json] | verify TENANT [--checkpoint FILE]", "Search the audit log, or prove on the server that nobody changed it", auditLog},
+		"state":      {"pull FILE | plan FILE | apply FILE [--delete]", "Keep the setup of an organization in files: settings, applications with clients and policies, roles, groups, providers, webhooks and who has which role, but no people. plan says what is different and ends with 3 if something is. --delete also removes what the file does not name", state},
 		"policy":     {"test|validate APPLICATION DIR | push APPLICATION DIR [--submit] [--activate] [--note TEXT] | pull APPLICATION DIR [VERSION] | simulate APPLICATION VERSION USER ACTION TYPE:ID", "Work with a model and policies in files. simulate asks a version that is not active", policy},
 	}
 }

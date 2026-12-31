@@ -130,11 +130,12 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Limits per tenant: requests, people, applications, relationships | Supported | `TestTenantLimits`, `TestNoisyTenant`. Requests are counted by each server for itself |
 | A database per tenant | Not supported | Run separate installations |
 | REST, OpenAPI, webhooks, command line | Supported | T |
-| gRPC, GraphQL, message brokers, Terraform | Not supported | |
+| Setup in files, with a plan and a search for changes made by hand | Supported | `wardreeve state` ([how](cli/README.md#common-tasks)), T |
+| gRPC, GraphQL, message brokers, a Terraform provider | Not supported | |
 | Audit log with proof of integrity | Supported | T |
 | Prometheus metrics, JSON logs | Supported | T |
 | Traces | Limited | `TestTrace`: the caller's W3C trace is in the logs and passed on. No spans |
 | Encrypted backup, restore, export and import of a tenant | Supported | Every run |
 | Recovery to a moment | Supported | Weekly, `TestPointInTime`, with tools of PostgreSQL |
 | Keys in a KMS or HSM | Planned | |
-| Languages of the pages | English only | |
+| Languages | English only | Texts of mails can be replaced by each organization: `TestMailTexts` |

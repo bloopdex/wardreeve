@@ -28,6 +28,7 @@ Nothing has to be done for people and applications.
 | `PUT /api/v1/me/email` (`setEmail`) no longer changes the address at once. It counts when the link sent there is opened | Applications with an account page of their own: take the address from the token or from `get` after that, and show `pending_email` until then ([why](../adr/047-an-address-counts-when-proven.md)) |
 | Codes by SMS are offered only to people without a passkey or an authenticator app | People who lost those use a recovery code, or ask an administrator, as where SMS is off |
 | Lists of members, requests, reviews and versions give `next` when there is more. Members come in the order of their letters' codes: capitals first | Programs that read only the first answer read the rest too |
+| Migration 8 adds a table for the texts of mails | `wardreeve migrate`. It takes moments |
 | Imported password hashes that cost too much are refused, also when a tenant is imported | Nothing for hashes that Wardreeve made. Others: [limits](../security/README.md#signing-in) |
 
 ## From 1.0.0-beta.3

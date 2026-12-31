@@ -13,6 +13,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/federation"
 	"github.com/bloopdex/wardreeve/internal/keys"
+	"github.com/bloopdex/wardreeve/internal/mail"
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/ops"
 	"github.com/bloopdex/wardreeve/internal/secret"
@@ -155,6 +156,24 @@ func (s *Server) administration() []Route {
 		}, fresh),
 		route("DELETE", "/api/v1/tenant/logo", "tenant:settings.write", "Remove the logo", func(c *Call, _ none) (none, error) {
 			return none{}, tenant.SetLogo(c, c.Tx, nil)
+		}, fresh),
+		route("GET", "/api/v1/mail-texts", "tenant:settings.write", "What the mails of the organization say, and what can stand in them", func(c *Call, _ none) (Page[mail.MailText], error) {
+			return all(mail.Texts(c, c.Tx))
+		}),
+		route("PUT", "/api/v1/mail-texts/{name}", "tenant:settings.write", "Write a mail in your own words", func(c *Call, in struct {
+			Name    string `path:"name"`
+			Subject string `json:"subject"`
+			Body    string `json:"body"`
+		}) (none, error) {
+			if in.Body == "" {
+				return none{}, bad("body is missing; DELETE brings the usual text back")
+			}
+			return none{}, mail.SetText(c, c.Tx, in.Name, in.Subject, in.Body)
+		}, fresh),
+		route("DELETE", "/api/v1/mail-texts/{name}", "tenant:settings.write", "Go back to the usual text of a mail", func(c *Call, in struct {
+			Name string `path:"name"`
+		}) (none, error) {
+			return none{}, mail.SetText(c, c.Tx, in.Name, "", "")
 		}, fresh),
 		route("GET", "/api/v1/domains", "tenant:read", "Host names of the tenant", func(c *Call, _ none) (Page[tenant.Domain], error) {
 			return all(tenant.Domains(c, c.Tx))

@@ -43,7 +43,7 @@ What this version does not do, does only partly, or does in a way that may surpr
   unknown one.
 - A provider that gives an address away again gives the account to the next person only if you use the address as the SAML name: use a lasting ID.
 - Signing out of Wardreeve does not sign out of the provider that somebody came from.
-- There is one language, English, for pages and mail.
+- The pages are in English only. What mails say can be [written anew](authentication/README.md#mails) by each organization, but one text serves everybody, and short descriptions of events in notices stay English.
 - Whoever delegates must know the other person's exact username or address. There is no search, on purpose; whoever is signed in
   can still try one name after the other.
 

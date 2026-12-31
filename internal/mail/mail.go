@@ -16,13 +16,19 @@ import (
 	"net"
 	"net/smtp"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
-	"text/template"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
+	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Message is one text for one recipient. Kind is "email" or "sms".
@@ -33,60 +39,196 @@ type Message struct {
 	Body    string `json:"body"`
 }
 
-// Texts by name: first line subject, rest body. {{.Tenant}} is always available.
-var texts = map[string]string{
-	"code":          "Your code: {{.Code}}\nYour sign-in code for {{.Tenant}} is\n\n    {{.Code}}\n\nIt works once, for 10 minutes. Nobody from {{.Tenant}} will ask you for it.\nIf you did not try to sign in, you can ignore this message.",
-	"invite":        "Your account at {{.Tenant}}\nAn account was created for you at {{.Tenant}}. Your username is {{.Username}}.\n\nOpen this link to choose how you sign in:\n\n    {{.Link}}\n\nIt works once, for {{.Valid}}.",
-	"recover":       "Regain access to {{.Tenant}}\nSomeone, hopefully you, asked to regain access to the account {{.Username}} at {{.Tenant}}.\n\n    {{.Link}}\n\nThe link works once, for {{.Valid}}. If this was not you, ignore this message: nothing has changed.",
-	"verify":        "Confirm your email address\nOpen this link to confirm this address for your account at {{.Tenant}}:\n\n    {{.Link}}\n\nIt works once, for {{.Valid}}. If you did not ask for this, ignore this message.",
-	"signup":        "Finish your registration at {{.Tenant}}\nOpen this link to create your account at {{.Tenant}}:\n\n    {{.Link}}\n\nIt works once, for {{.Valid}}. If this was not you, ignore this message: no account exists yet.",
-	"signup_exists": "You already have an account at {{.Tenant}}\nSomeone, hopefully you, tried to register with this address at {{.Tenant}}. You already have an account; your username is {{.Username}}.\n\nIf you forgot your password, choose \"Forgot password\" on the sign-in page. If this was not you, ignore this message.",
-	"notice":        "Security notice from {{.Tenant}}\n{{.Text}}\n\nAccount: {{.Username}}\nTime: {{.Time}}\n{{if .IP}}Address: {{.IP}}\n{{end}}\nIf this was not you, end all sessions and change your password on your account page now, or contact your administrator.",
-	"unused":        "Your account at {{.Tenant}} will be suspended\nYour account {{.Username}} at {{.Tenant}} has not been used for a long time. It will be suspended after {{.Until}}.\n\nTo keep it, sign in once before then. If you do not need it any more, you need not do anything.",
-	"deleted":       "Your account at {{.Tenant}} was deleted\nYour account {{.Username}} at {{.Tenant}} was deleted, as asked for on its account page at {{.Time}}.\n\nIf this was not you, contact the administrators of {{.Tenant}}.",
-	"webhook":       "A webhook of {{.Tenant}} does not work\nThe webhook {{.URL}} of {{.Tenant}} needs attention.\n\n{{.Text}}\n\nLook at its deliveries in the console, under Webhooks. What it missed can be sent again from there for 30 days.",
-	"approval":      "Access request at {{.Tenant}}\n{{.Text}}\n\nReview it on the console:\n\n    {{.Link}}",
+// MailText is what a message says. {link} and the like stand for values. An organization can write its own.
+type MailText struct {
+	Name    string   `json:"name"`
+	Title   string   `json:"title"`   // when it is sent, in a few words
+	Subject string   `json:"subject"` // empty for a text message
+	Body    string   `json:"body"`
+	Own     bool     `json:"own"`     // written by the organization
+	Values  []string `json:"values"`  // that can stand in it
+	Needs   []string `json:"needs"`   // that have to
+	Example string   `json:"example"` // the body with values filled in
 }
 
-var templates = func() map[string]*template.Template {
-	m := map[string]*template.Template{}
-	for name, t := range texts {
-		m[name] = template.Must(template.New(name).Option("missingkey=error").Parse(t))
-	}
-	return m
-}()
+var texts = []MailText{
+	{Name: "code", Title: "Sign-in code", Values: []string{"organization", "code"}, Needs: []string{"code"},
+		Subject: "Your code: {code}",
+		Body:    "Your sign-in code for {organization} is\n\n    {code}\n\nIt works once, for 10 minutes. Nobody from {organization} will ask you for it.\nIf you did not try to sign in, you can ignore this message."},
+	{Name: "sms_code", Title: "Sign-in code by text message", Values: []string{"organization", "code"}, Needs: []string{"code"}, Body: "Your code: {code}"},
+	{Name: "invite", Title: "Invitation", Values: []string{"organization", "username", "link", "valid"}, Needs: []string{"link"},
+		Subject: "Your account at {organization}",
+		Body:    "An account was created for you at {organization}. Your username is {username}.\n\nOpen this link to choose how you sign in:\n\n    {link}\n\nIt works once, for {valid}."},
+	{Name: "recover", Title: "Forgotten password", Values: []string{"organization", "username", "link", "valid"}, Needs: []string{"link"},
+		Subject: "Regain access to {organization}",
+		Body:    "Someone, hopefully you, asked to regain access to the account {username} at {organization}.\n\n    {link}\n\nThe link works once, for {valid}. If this was not you, ignore this message: nothing has changed."},
+	{Name: "verify", Title: "Confirming an address", Values: []string{"organization", "link", "valid"}, Needs: []string{"link"},
+		Subject: "Confirm your email address",
+		Body:    "Open this link to confirm this address for your account at {organization}:\n\n    {link}\n\nIt works once, for {valid}. If you did not ask for this, ignore this message."},
+	{Name: "signup", Title: "Registration", Values: []string{"organization", "link", "valid"}, Needs: []string{"link"},
+		Subject: "Finish your registration at {organization}",
+		Body:    "Open this link to create your account at {organization}:\n\n    {link}\n\nIt works once, for {valid}. If this was not you, ignore this message: no account exists yet."},
+	{Name: "signup_exists", Title: "Registration with a known address", Values: []string{"organization", "username"}, Needs: []string{},
+		Subject: "You already have an account at {organization}",
+		Body:    "Someone, hopefully you, tried to register with this address at {organization}. You already have an account; your username is {username}.\n\nIf you forgot your password, choose \"Forgot password\" on the sign-in page. If this was not you, ignore this message."},
+	{Name: "notice", Title: "Security notice", Values: []string{"organization", "text", "username", "time", "address"}, Needs: []string{"text"},
+		Subject: "Security notice from {organization}",
+		Body:    "{text}\n\nAccount: {username}\nTime: {time}\nAddress: {address}\n\nIf this was not you, end all sessions and change your password on your account page now, or contact your administrator."},
+	{Name: "unused", Title: "Account not used", Values: []string{"organization", "username", "until"}, Needs: []string{"until"},
+		Subject: "Your account at {organization} will be suspended",
+		Body:    "Your account {username} at {organization} has not been used for a long time. It will be suspended after {until}.\n\nTo keep it, sign in once before then. If you do not need it any more, you need not do anything."},
+	{Name: "deleted", Title: "Account deleted", Values: []string{"organization", "username", "time"}, Needs: []string{},
+		Subject: "Your account at {organization} was deleted",
+		Body:    "Your account {username} at {organization} was deleted, as asked for on its account page at {time}.\n\nIf this was not you, contact the administrators of {organization}."},
+	{Name: "webhook", Title: "Webhook that does not work", Values: []string{"organization", "webhook", "text"}, Needs: []string{"webhook", "text"},
+		Subject: "A webhook of {organization} does not work",
+		Body:    "The webhook {webhook} of {organization} needs attention.\n\n{text}\n\nLook at its deliveries in the console, under Webhooks. What it missed can be sent again from there for 30 days."},
+	{Name: "approval", Title: "Access request", Values: []string{"organization", "text", "link"}, Needs: []string{"text"},
+		Subject: "Access request at {organization}",
+		Body:    "{text}\n\nReview it on the console:\n\n    {link}"},
+}
 
-// Render fills a text. Values cannot start a new header or line in the subject.
-func Render(kind, to, name string, vars map[string]string) (Message, error) {
-	clean := map[string]string{"IP": ""}
-	for k, v := range vars {
-		clean[k] = strings.Map(func(r rune) rune {
-			if r < ' ' || r == 0x7f {
-				return ' '
+// values are the names of what callers of Queue give, and an example of each.
+var values = map[string]struct{ key, example string }{
+	"organization": {"Tenant", "Acme"}, "username": {"Username", "ada"}, "link": {"Link", "https://id.example.com/t/acme/..."}, "valid": {"Valid", "24 hours"},
+	"code": {"Code", "123456"}, "text": {"Text", "A passkey was added to your account."}, "time": {"Time", "31 December 2026 15:04 UTC"}, "address": {"IP", "203.0.113.7"},
+	"until": {"Until", "31 December 2026"}, "webhook": {"URL", "https://example.com/hook"},
+}
+
+var placeholder = regexp.MustCompile(`\{[^{}\s]*\}`)
+
+func known(name string) (MailText, bool) {
+	i := slices.IndexFunc(texts, func(t MailText) bool { return t.Name == name })
+	if i < 0 {
+		return MailText{}, false
+	}
+	return texts[i], true
+}
+
+// fill puts the values in. A line whose value is empty is left out, such as an address that nobody knows. Values
+// are put in once, so one that looks like {link} stays what it is, and none can begin a line or a header.
+func fill(s string, vars map[string]string) (out string, err error) {
+	var lines []string
+	for line := range strings.SplitSeq(s, "\n") {
+		drop := false
+		line = placeholder.ReplaceAllStringFunc(line, func(p string) string {
+			v, ok := vars[values[p[1:len(p)-1]].key]
+			if !ok && p != "{address}" {
+				err = fmt.Errorf("no value for %s", p)
 			}
-			return r
-		}, v)
+			drop = drop || v == ""
+			return strings.Map(func(r rune) rune {
+				if unicode.IsControl(r) {
+					return ' '
+				}
+				return r
+			}, v)
+		})
+		if !drop {
+			lines = append(lines, line)
+		}
 	}
-	var b bytes.Buffer
-	t, ok := templates[name]
-	if !ok {
-		return Message{}, fmt.Errorf("no text %q", name)
-	}
-	if err := t.Execute(&b, clean); err != nil {
+	return strings.Join(lines, "\n"), err
+}
+
+// Render fills a text.
+func Render(kind, to string, t MailText, vars map[string]string) (Message, error) {
+	subject, err := fill(t.Subject, vars)
+	if err != nil {
 		return Message{}, err
 	}
-	subject, body, _ := strings.Cut(b.String(), "\n")
-	return Message{kind, to, subject, body}, nil
+	body, err := fill(t.Body, vars)
+	return Message{kind, to, subject, body}, err
+}
+
+// Texts lists what the organization's messages say.
+func Texts(ctx context.Context, tx *db.Tx) ([]MailText, error) {
+	own, err := db.All[struct{ Name, Subject, Body string }](ctx, tx, `SELECT name, subject, body FROM mail_texts WHERE tenant_id = $1`, tx.Tenant)
+	if err != nil {
+		return nil, err
+	}
+	examples := map[string]string{}
+	for _, v := range values {
+		examples[v.key] = v.example
+	}
+	out := slices.Clone(texts)
+	for i := range out {
+		t := &out[i]
+		for _, o := range own {
+			if o.Name == t.Name {
+				t.Subject, t.Body, t.Own = o.Subject, o.Body, true
+			}
+		}
+		if t.Example, err = fill(t.Body, examples); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// SetText stores what an organization writes. Without subject and body the text that comes with Wardreeve is back.
+func SetText(ctx context.Context, tx *db.Tx, name, subject, body string) error {
+	t, ok := known(name)
+	if !ok {
+		return db.ErrNotFound
+	}
+	bad := func(format string, args ...any) error { return authz.Invalid{Msg: fmt.Sprintf(format, args...)} }
+	subject, body = strings.TrimSpace(subject), strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+	target, data := "tenant:"+tx.Tenant.String(), map[string]any{"name": name}
+	if subject == "" && body == "" {
+		if _, err := tx.Exec(ctx, `DELETE FROM mail_texts WHERE tenant_id = $1 AND name = $2`, tx.Tenant, name); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Type: "mail_text.removed", Target: target, Data: data})
+	}
+	sms, both := t.Subject == "", subject+"\n"+body
+	switch {
+	case body == "" || sms != (subject == ""):
+		return bad("a mail has a subject and a body, and a text message only a body")
+	case utf8.RuneCountInString(subject) > 200 || utf8.RuneCountInString(body) > 4000 || sms && utf8.RuneCountInString(body) > 140:
+		return bad("the text is too long: 200 characters for the subject, 4000 for the body, 140 for a text message")
+	case strings.ContainsFunc(subject, unicode.IsControl) || strings.ContainsFunc(body, func(r rune) bool { return r != '\n' && unicode.IsControl(r) }):
+		return bad("the text has characters that do not belong into a mail")
+	case strings.Contains(both, "://") || strings.Contains(strings.ToLower(both), "www."):
+		return bad("addresses of web pages cannot be written into the text: only {link} leads somewhere, so that nobody else can be written to in your name with a link of their own")
+	}
+	used := placeholder.FindAllString(both, -1)
+	for _, p := range used {
+		if !slices.Contains(t.Values, p[1:len(p)-1]) {
+			return bad("%s means nothing in this text; there are {%s}", p, strings.Join(t.Values, "}, {"))
+		}
+	}
+	for _, n := range t.Needs {
+		if !strings.Contains(body, "{"+n+"}") {
+			return bad("the body must contain {%s}", n)
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO mail_texts (tenant_id, name, subject, body) VALUES ($1,$2,$3,$4)
+		ON CONFLICT (tenant_id, name) DO UPDATE SET subject = $3, body = $4, updated_at = now()`, tx.Tenant, name, subject, body); err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, audit.Event{Type: "mail_text.changed", Target: target, Data: data})
 }
 
 // Queue stores a message in the caller's transaction. A background job delivers it.
 func Queue(ctx context.Context, tx *db.Tx, box *secret.Box, kind, to, name string, vars map[string]string) error {
-	m, err := Render(kind, to, name, vars)
-	if err != nil {
+	if kind == "sms" {
+		name = "sms_" + name
+	}
+	t, ok := known(name)
+	if !ok {
+		return fmt.Errorf("no text %q", name)
+	}
+	usual := t
+	if err := tx.QueryRow(ctx, `SELECT subject, body FROM mail_texts WHERE tenant_id = $1 AND name = $2`, tx.Tenant, name).Scan(&t.Subject, &t.Body); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	if kind == "sms" {
-		m.Body = m.Subject // short: only the first line
+	m, err := Render(kind, to, t, vars)
+	if err != nil && t.Body != usual.Body { // written for another version: a sign-in must not fail for it
+		m, err = Render(kind, to, usual, vars)
+	}
+	if err != nil {
+		return err
 	}
 	raw, _ := json.Marshal(m)
 	id := uuid.New()

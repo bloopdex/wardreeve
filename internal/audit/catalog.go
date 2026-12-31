@@ -136,6 +136,8 @@ var catalog = []struct {
 		{"tenant.imported", "The organization was imported", "From such a file.", true, "tenant", m{"rows": 1200}},
 		{"tenant.restored", "A backup was restored", "Changes since the backup are undone.", true, "tenant", nil},
 		{"tenant.restore_checked", "A restored backup was processed", "Somebody confirmed that access is in order again.", false, "tenant", nil},
+		{"mail_text.changed", "The text of a mail was changed", "", true, "tenant", m{"name": "invite"}},
+		{"mail_text.removed", "The usual text of a mail is back", "", false, "tenant", m{"name": "invite"}},
 		{"domain.added", "A host name was added", "", false, "tenant", m{"host": "login.example.com"}},
 		{"domain.verified", "A host name was verified", "", false, "tenant", m{"host": "login.example.com"}},
 		{"domain.removed", "A host name was removed", "Passkeys that were made there stopped working.", true, "tenant", m{"host": "login.example.com"}},

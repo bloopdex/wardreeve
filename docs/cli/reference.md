@@ -108,6 +108,9 @@ Change relationships, written as docs.document:1#viewer@user:ID.
 **`wardreeve policy test|validate APPLICATION DIR | push APPLICATION DIR [--submit] [--activate] [--note TEXT] | pull APPLICATION DIR [VERSION] | simulate APPLICATION VERSION USER ACTION TYPE:ID`**  
 Work with a model and policies in files. simulate asks a version that is not active.
 
+**`wardreeve state pull FILE | plan FILE | apply FILE [--delete]`**  
+Keep the setup of an organization in files: settings, applications with clients and policies, roles, groups, providers, webhooks and who has which role, but no people. plan says what is different and ends with 3 if something is. --delete also removes what the file does not name.
+
 **`wardreeve api METHOD PATH [JSON | @FILE | -]`**  
 Send any request of the API.
 

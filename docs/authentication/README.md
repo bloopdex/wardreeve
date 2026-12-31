@@ -105,6 +105,11 @@ wardreeve api PATCH tenant '{"settings": {"login": {"mfa": "all", "no_password":
 
 **Without a mail server** ([`WARDREEVE_SMTP_URL`](../deployment/configuration.md)) nobody can recover an account alone; administrators get links to pass on. Nor can people change their own address, because it counts only when a link sent there was opened; administrators can.
 
+## Mails
+
+Under *Settings*, *Mails*, or with `PUT /api/v1/mail-texts/{name}`, an organization writes invitations, codes, notices and the rest in its own words and language. `{organization}`, `{username}`, `{link}` and
+others stand for values; the console says which each text can have and needs. Mails are plain text. Addresses of web pages are refused, so that nobody can use the server to lead people to a page of their own.
+
 ## Sign in with another provider
 
 Console, *Identity providers*, *Connect provider*: Google, GitHub, Microsoft, Entra ID, Apple, GitLab, Okta and others, any OpenID Connect provider, SAML 2.0 through a bridge, LDAP and Active Directory. The console

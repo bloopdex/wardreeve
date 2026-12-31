@@ -761,6 +761,17 @@ func TestConsoleTogether(t *testing.T) {
 	b.fill("Networks", "127.0.0.0/8")
 	b.click("Save")
 	b.sees("Settings saved")
+
+	// Mails in other words.
+	b.js("edit the invitation", `const e = document.querySelector('button[aria-label="Edit Invitation"]'); e?.click(); return !!e;`)
+	b.sees("The text needs {link}")
+	b.accessible("mail text")
+	b.fill("Subject", "Willkommen bei {organization}")
+	b.click("Save")
+	b.sees("The text was saved", "Your text", "Willkommen bei")
+	b.js("back to the usual text", `const e = document.querySelector('button[aria-label="Usual text for Invitation"]'); e?.click(); return !!e;`)
+	b.click("Use the usual text")
+	b.sees("The usual text is back")
 	b.forget()
 }
 

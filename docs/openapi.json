@@ -2310,6 +2310,68 @@
     ],
     "type": "object"
    },
+   "MailText": {
+    "properties": {
+     "body": {
+      "type": "string"
+     },
+     "example": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "needs": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "own": {
+      "type": "boolean"
+     },
+     "subject": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "title",
+     "subject",
+     "body",
+     "own",
+     "values",
+     "needs",
+     "example"
+    ],
+    "type": "object"
+   },
+   "MailTextPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MailText"
+      },
+      "type": "array"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   },
    "Me": {
     "properties": {
      "factors": {
@@ -11324,6 +11386,154 @@
     "tags": [
      "login"
     ]
+   }
+  },
+  "/api/v1/mail-texts": {
+   "get": {
+    "operationId": "get_mail_texts",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MailTextPage"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "What the mails of the organization say, and what can stand in them",
+    "tags": [
+     "mail-texts"
+    ],
+    "x-permission": "tenant:settings.write"
+   }
+  },
+  "/api/v1/mail-texts/{name}": {
+   "delete": {
+    "operationId": "delete_mail_texts_name",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Go back to the usual text of a mail",
+    "tags": [
+     "mail-texts"
+    ],
+    "x-permission": "tenant:settings.write"
+   },
+   "put": {
+    "operationId": "put_mail_texts_name",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "body": {
+          "type": "string"
+         },
+         "subject": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Write a mail in your own words",
+    "tags": [
+     "mail-texts"
+    ],
+    "x-permission": "tenant:settings.write"
    }
   },
   "/api/v1/me": {
