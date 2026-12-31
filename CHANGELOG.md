@@ -40,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Tenants can be deleted**: suspended at once, erased after a time, with a way back until then (`wardreeve tenant delete` and `keep`, `PUT` and `DELETE /api/v1/tenants/{id}/deletion`, *Settings*, *Tenants*).
 - **People can download what is stored about them** (`GET /api/v1/me/export`) and, if the tenant allows it, delete their account (`DELETE /api/v1/me`, `lifecycle.self_delete`).
 - Names, addresses and IPs in audit records can be erased after a time (`audit.personal_days`).
+- The metric `wardreeve_tls_certificate_expires_timestamp_seconds`, to notice a renewal that stopped.
 - Browsers that were remembered and not used for 400 days are forgotten.
 
 ### Changed

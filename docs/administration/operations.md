@@ -24,6 +24,7 @@ separate address.
 | `wardreeve_http_requests_total` by status | more than 1 % are 5xx for 5 minutes. 499 means that the caller hung up |
 | `wardreeve_http_request_seconds` | the 95th percentile of `check` exceeds what your applications can bear |
 | `wardreeve_db_connections_busy` ÷ `wardreeve_db_connections_max`, `wardreeve_db_wait_seconds_total` | above 0.8, or the wait grows |
+| `wardreeve_tls_certificate_expires_timestamp_seconds - time()` | below 14 days: whoever renews it has stopped. Only where Wardreeve serves TLS itself; watch your proxy's otherwise |
 | `wardreeve_outbox_oldest_seconds` | above 600: mail or webhooks are stuck |
 | `wardreeve_deliveries_given_up_total` | grows: see *Webhooks*, *Undelivered messages* in the console |
 | `time() - wardreeve_jobs_last_success_timestamp_seconds` | above 300: expired data stays, new audit events are not sealed |

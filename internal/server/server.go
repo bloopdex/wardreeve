@@ -57,6 +57,8 @@ type App struct {
 	tenants allowances
 	metrics metrics
 	started time.Time
+
+	certificates *certificates // if it serves TLS itself
 }
 
 // Open connects and assembles everything. The version is what the build was tagged with.
@@ -478,7 +480,8 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	ls := []listener{{"public", c.Listen, a.Handler(), nil}}
 	if len(c.TLSCert) > 0 {
-		t, err := TLS(c.TLSCert, c.TLSKey)
+		a.certificates = &certificates{cert: c.TLSCert, key: c.TLSKey}
+		t, err := a.certificates.config()
 		if err != nil {
 			return err
 		}
@@ -545,9 +548,7 @@ func (a *App) Run(ctx context.Context) error {
 
 // TLS serves with certificates from files.
 func TLS(cert, key []string) (*tls.Config, error) {
-	certs := &certificates{cert: cert, key: key}
-	_, err := certs.get(nil)
-	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.get, NextProtos: []string{"h2", "http/1.1"}}, err
+	return (&certificates{cert: cert, key: key}).config()
 }
 
 // certificates reads certificate files again when they change, so that renewal needs no restart.
@@ -558,6 +559,24 @@ type certificates struct {
 	checked time.Time
 	changed []time.Time
 	loaded  []tls.Certificate
+}
+
+func (c *certificates) config() (*tls.Config, error) {
+	_, err := c.get(nil)
+	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: c.get, NextProtos: []string{"h2", "http/1.1"}}, err
+}
+
+// ends is when the first of those in use ends.
+func (c *certificates) ends() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	first := c.loaded[0].Leaf.NotAfter
+	for _, x := range c.loaded {
+		if x.Leaf.NotAfter.Before(first) {
+			first = x.Leaf.NotAfter
+		}
+	}
+	return first
 }
 
 func (c *certificates) get(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {

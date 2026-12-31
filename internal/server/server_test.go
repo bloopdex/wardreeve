@@ -425,6 +425,10 @@ func TestRun(t *testing.T) {
 	if r := fetch("http://" + metrics + "/metrics"); r.StatusCode != 200 {
 		t.Error("metrics:", r.Status)
 	}
+	w := httptest.NewRecorder()
+	if a.serveMetrics(w, httptest.NewRequest("GET", "/metrics", nil)); !strings.Contains(w.Body.String(), "\nwardreeve_tls_certificate_expires_timestamp_seconds ") {
+		t.Error("nobody learns when the certificate ends")
+	}
 	stop()
 	select {
 	case err := <-done:
