@@ -22,7 +22,7 @@ Nothing has to be done for people and applications: they stay signed in and go o
 | Migration 5 adds a table for the names of objects and an index | `wardreeve migrate`. It takes moments and does not touch existing rows |
 | The account page is at `/account/`, no longer in the console | Old links lead there. **Update the servers before the libraries**: `accountURL` of the new ones needs a new server |
 | People without any right to manage no longer see the console | They get their account page instead |
-| Changing the address of a provider needs its secret again | Scripts that change `issuer` or `ldap.url` have to send `secret` too |
+| Changing the address of a provider needs its secret again ([advisory](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-mm6h-pgjx-qqxp)) | Scripts that change `issuer` or `ldap.url` have to send `secret` too |
 | A webhook that is switched off no longer counts its events as delivered | Nothing. What happens meanwhile is not sent later, as before |
 | The console is ordered anew: *Analysis* is *Governance*, *Insights*; *Organization* is *Settings*; *Assignments* stands with *Roles* ([all](../design/information-architecture.md)) | Nothing: addresses and rights are the same. Guides of your own may name buttons that are called differently now |
 | The color of buttons that a tenant chose is no longer used in the console, only on the sign-in and account pages | Nothing |

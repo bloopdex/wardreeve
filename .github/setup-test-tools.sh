@@ -10,7 +10,7 @@ echo "29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c  $dir/axe
 # The published versions, for the test that upgrades from them. 1.0.0-beta.1 had another name.
 mkdir -p "$dir/releases"
 gh release download v1.0.0-beta.1 --pattern '*linux-amd64.tar.gz' --output - | tar xzO --wildcards '*/aegis' > "$dir/releases/1.0.0-beta.1"
-for v in 1.0.0-beta.2 1.0.0-beta.3; do
+for v in 1.0.0-beta.2 1.0.0-beta.3 1.0.0-beta.4; do
   gh release download "v$v" --pattern '*linux-amd64.tar.gz' --output - | tar xzO --wildcards '*/wardreeve' > "$dir/releases/$v"
 done
 chmod +x "$dir/releases/"*
