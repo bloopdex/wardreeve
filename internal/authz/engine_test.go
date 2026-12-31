@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 	"time"
 )
 
@@ -455,4 +457,24 @@ func TestEngineAgreesWithReference(t *testing.T) {
 		t.Fatalf("the sample is one-sided: %d of %d allowed", allowed, total)
 	}
 	t.Logf("%d decisions, %d allowed", total, allowed)
+}
+
+// Whoever publishes a version every hour does not fill the memory of a server that all tenants share.
+func TestFewVersionsAreKept(t *testing.T) {
+	e, one, other := &Engine{}, setKey{uuid.New(), uuid.New(), 0}, setKey{uuid.New(), uuid.New(), 1}
+	e.keep(other, &Set{})
+	for i := range 100 {
+		one.version = i
+		e.keep(one, &Set{})
+	}
+	one.version = 1 // an old one is made the active one again
+	e.keep(one, &Set{})
+	n := 0
+	e.sets.Range(func(any, any) bool { n++; return true })
+	if _, ok := e.sets.Load(one); !ok || n != kept+1 {
+		t.Error(n, "kept, the newest among them:", ok)
+	}
+	if _, ok := e.sets.Load(other); !ok {
+		t.Error("that of another application is gone")
+	}
 }
