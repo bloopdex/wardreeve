@@ -401,6 +401,11 @@ func (s *Service) resolve(ctx context.Context, tx *db.Tx, c Connection, id Ident
 			Personal: map[string]any{"subject": id.Subject}}); err != nil {
 			return none, err
 		}
+		if how != "at first sign-in" { // a new account has nobody to warn
+			if err := s.Authn.Notify(ctx, tx, user, "Your account was connected to "+c.Name+". Whoever signs in there can sign in here."); err != nil {
+				return none, err
+			}
+		}
 	}
 	if user, err = s.attributes(ctx, tx, c, id, user); err != nil {
 		return none, err

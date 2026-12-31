@@ -34,6 +34,7 @@ Nothing has to be done for people and applications.
 | Migration 13 adds a column for the language of a person and one for that of a mail's text | `wardreeve migrate`. It takes moments |
 | Migration 14 lets the server delete events of the audit log, but only those that are older than the tenant says, and never of a tenant that says nothing | `wardreeve migrate`. It takes moments. Nothing is deleted until somebody sets a time ([why](../adr/051-keeping-the-audit-log.md)) |
 | Migration 15 adds two small indexes, for API tokens and for what people agreed to | `wardreeve migrate`. It takes moments |
+| People get a mail when their account is connected to a provider, an API token is made for it, or an administrator changes their address or phone number | Tell whoever answers their questions. Programs that change many addresses through `PATCH /api/v1/users/{user}` cause as many mails |
 | Sign-ins that are under way on an application's own pages do not survive the change of servers | Nothing. Whoever is typing a password at that moment starts again (`login_expired`) |
 | Pages and mails follow the reader's language, and so does `detail` in answers of the API | To keep English for all, offer only English under *Settings*, *Languages*. Programs compare `code`, not `detail`. Texts of mails that you wrote yourself still go to everybody, until you write one for a single language |
 | Mails that wait are sent newest first, and each webhook has a queue of its own | Nothing. Within one webhook the order is as before |

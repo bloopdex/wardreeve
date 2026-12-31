@@ -344,7 +344,10 @@ func (s *Server) me() []Route {
 			if _, err := c.strong(); err != nil {
 				return none{}, err
 			}
-			return none{}, federation.Unlink(c, c.Tx, c.Caller.User, in.ID)
+			if err := federation.Unlink(c, c.Tx, c.Caller.User, in.ID); err != nil {
+				return none{}, err
+			}
+			return none{}, c.Notify("An account at another provider was disconnected from your account.")
 		}, manage),
 		route("GET", "/api/v1/me/activity", "", "What happened to your account", func(c *Call, in struct {
 			After uuid.UUID `query:"after"`
@@ -370,7 +373,11 @@ func (s *Server) me() []Route {
 			if _, err := c.strong(); err != nil {
 				return APIToken{}, err
 			}
-			return makeToken(c, c.Caller.User, in)
+			t, err := makeToken(c, c.Caller.User, in)
+			if err != nil {
+				return t, err
+			}
+			return t, c.Notify("The API token “" + t.Name + "” was made for your account.")
 		}, browser, created),
 		route("DELETE", "/api/v1/me/tokens/{id}", "", "Revoke an API token", func(c *Call, in byID) (none, error) {
 			return none{}, revokeToken(c, c.Caller.User, in.ID)
@@ -718,6 +725,15 @@ var tokenScopes = []string{oauth.ScopeAdmin, oauth.ScopeCheck, oauth.ScopeWrite,
 
 func apiTokens(c *Call, user uuid.UUID) ([]APIToken, error) {
 	return db.All[APIToken](c, c.Tx, `SELECT `+tokenColumns+` FROM api_tokens WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at`, c.Tx.Tenant, user)
+}
+
+// Notify sends a mail about the caller's own account to them.
+func (c *Call) Notify(text string) error {
+	u, err := directory.GetUser(c, c.Tx, c.Caller.User)
+	if err != nil {
+		return err
+	}
+	return c.OAuth.Authn.Notify(c, c.Tx, u, text)
 }
 
 func makeToken(c *Call, user uuid.UUID, in NewToken) (APIToken, error) {

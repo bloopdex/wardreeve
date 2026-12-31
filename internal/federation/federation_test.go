@@ -268,6 +268,17 @@ func TestLinking(t *testing.T) {
 	if u, err := come("b", "BOB@corp.test", true); err != nil || u != bob.ID {
 		t.Error("not linked:", u, err)
 	}
+	// A new way into an account is told to its person, and nobody is told about an account that is new.
+	if _, err := come("n", "nina@corp.test", true); err != nil {
+		t.Error(err)
+	}
+	f.do(func(tx *db.Tx) error {
+		n, err := db.Column[int](f.ctx, tx, `SELECT count(*)::int FROM outbox WHERE tenant_id = $1 AND kind = 'email'`, tx.Tenant)
+		if err == nil && n[0] != 1 {
+			t.Errorf("%d mails about one connected account", n[0])
+		}
+		return err
+	})
 	f.user("claimed", false) // someone registered with an address that they never proved
 	if _, err := come("c", "claimed@corp.test", true); err != errExists {
 		t.Error("linked to an unproven account:", err)

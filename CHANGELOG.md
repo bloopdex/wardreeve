@@ -68,6 +68,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **People get a mail when somebody connects their account to a provider or disconnects it, makes an API token for it, or an administrator changes their address or phone number.** The old address hears of a new one. Until now that was only in the audit log. Changes by SCIM or a directory send nothing: they come in large numbers from where the accounts are kept.
 - Each decision in an access review is in the audit log (`review.decided`), and the console shows who decided and when. Until now only the last one was kept, outside the log.
 - The event of a changed client names the programs that it trusts (`workloads`).
 - Programs, styles and translations are sent compressed: the console is 182 KB instead of 577.
