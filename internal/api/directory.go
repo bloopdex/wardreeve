@@ -89,6 +89,9 @@ func (s *Server) directory() []Route {
 			}
 			return out, err
 		}, created),
+		route("POST", "/api/v1/users/import", "tenant:users.write", "Bring up to 200 accounts from another system, with the hashes of their passwords. What is wrong with one does not stop the others", func(c *Call, in UserImport) (UserImported, error) {
+			return c.importUsers(in)
+		}, fresh),
 		route("GET", "/api/v1/users/{user}", "tenant:users.read", "Read a user", func(c *Call, in userID) (directory.User, error) {
 			return directory.GetUser(c, c.Tx, in.User)
 		}),
@@ -101,7 +104,7 @@ func (s *Server) directory() []Route {
 			if err != nil {
 				return u, err
 			}
-			u.ID = in.User
+			u.ID, u.UpdatedAt = in.User, old.UpdatedAt
 			if in.has("attributes") {
 				if err := c.may("tenant:users.attributes", c.tenant()); err != nil {
 					return u, err
@@ -131,18 +134,23 @@ func (s *Server) directory() []Route {
 			User     uuid.UUID `path:"user"`
 			Password string    `json:"password"`
 		}) (none, error) {
-			u, err := c.control(in.User)
-			if err != nil {
+			if err := c.OAuth.Authn.CheckBreached(c, in.Password); err != nil {
 				return none{}, err
 			}
-			if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, true); err != nil {
-				return none{}, err
-			}
-			if err := session.EndUser(c, c.Tx, u.ID, "password_reset", uuid.Nil, true); err != nil {
-				return none{}, err
-			}
-			return none{}, c.OAuth.Authn.Notify(c, c.Tx, u, "An administrator set a temporary password for your account.")
-		}, fresh),
+			return none{}, c.begin(func() error {
+				u, err := c.control(in.User)
+				if err != nil {
+					return err
+				}
+				if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, true); err != nil {
+					return err
+				}
+				if err := session.EndUser(c, c.Tx, u.ID, "password_reset", uuid.Nil, true); err != nil {
+					return err
+				}
+				return c.OAuth.Authn.Notify(c, c.Tx, u, "An administrator set a temporary password for your account.")
+			})
+		}, noTx, fresh),
 		route("GET", "/api/v1/users/{user}/factors", "tenant:users.read", "What a user can sign in with", func(c *Call, in userID) (authn.Factors, error) {
 			if _, err := directory.GetUser(c, c.Tx, in.User); err != nil {
 				return authn.Factors{}, err

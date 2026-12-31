@@ -236,6 +236,8 @@ type view struct {
 	Key     string // of an authenticator app
 	QR      template.URL
 	Codes   []string
+	Lost    string // a passkey that the account no longer has, for the browser to forget
+	Domain  string // which passkeys belong to
 	Token   string // of a link
 	Link    string // and what it is for
 	User    directory.User

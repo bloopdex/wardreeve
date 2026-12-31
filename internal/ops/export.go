@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
@@ -155,6 +156,15 @@ func Import(ctx context.Context, d *db.DB, box *secret.Box, r io.Reader) (uuid.U
 			key, ok := known[l.Table]
 			if !ok {
 				return fmt.Errorf("unknown table %q", l.Table)
+			}
+			if l.Table == "passwords" { // a crafted hash would make every sign-in expensive
+				var p struct{ Hash string }
+				if err := json.Unmarshal(l.Row, &p); err != nil {
+					return fmt.Errorf("passwords: %w", err)
+				}
+				if err := authn.CheckHash(p.Hash); err != nil {
+					return fmt.Errorf("passwords: %w", err)
+				}
 			}
 			name := pgx.Identifier{l.Table}.Sanitize()
 			c, err := tx.Exec(ctx, `INSERT INTO `+name+` SELECT * FROM jsonb_populate_record(null::`+name+`, $1::jsonb) x WHERE x.`+key+` = $2`, l.Row, t.ID)

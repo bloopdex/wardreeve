@@ -118,8 +118,8 @@ const Holders = ({ name }: { name: string }) => <Pages<AssignmentRow> path="assi
 // ------------------------------------------------------------------ making and changing one
 
 function Making({ name, from }: { name?: string; from?: string }) {
-  return <Load of={() => Promise.all([get<Paged<RoleRow>>('roles').then(x => x.items), catalogOf()])} on={[name, from]}>{([roles, catalog]) => {
-    const r = roles.find(x => x.name === (name ?? from));
+  return <Load of={() => Promise.all([get<Paged<RoleRow>>('roles').then(x => x.items), catalogOf(), name ? get<RoleRow>(p`roles/${name}`).catch(() => undefined) : undefined])} on={[name, from]}>{([roles, catalog, now]) => {
+    const r = now ?? roles.find(x => x.name === from);
     if (name && (!r || r.builtin)) return <><Head title="Role" up={['Roles', 'roles']} /><Empty icon="roles" title={r ? 'Built-in roles cannot be changed' : 'This role does not exist'} action={<Go to={['roles']}>All roles</Go>} /></>;
     return <Form key={name ?? 'new' + from} old={name ? r : undefined} like={name ? undefined : r} roles={roles} catalog={catalog} />;
   }}</Load>;
@@ -137,7 +137,7 @@ function Form({ old, like, roles, catalog }: { old?: RoleRow; like?: RoleRow; ro
     <Wizard start={start} begun={!!old} submit={old ? 'Save changes' : 'Create role'} text="Your work on this role is not saved." run={async d => {
       const requestable = d.how.includes('requestable'), emergency = d.how.includes('emergency');
       await api('PUT', p`roles/${d.name}`, { description: d.description, permissions: d.permissions, includes: d.includes,
-        settings: { ...(d.title !== plain(d.name) && { title: d.title }), ...((requestable || emergency) && { requestable, approvals: requestable ? d.approvals : 0, max_minutes: d.max_minutes, emergency }) } });
+        settings: { ...(d.title !== plain(d.name) && { title: d.title }), ...((requestable || emergency) && { requestable, approvals: requestable ? d.approvals : 0, max_minutes: d.max_minutes, emergency }) } }, undefined, old);
       toast(old ? 'The role was changed, for everybody who holds it.' : 'The role was created. Now assign it to somebody.');
       go('roles', d.name);
       refresh();

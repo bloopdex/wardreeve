@@ -22,6 +22,10 @@ Nothing has to be done for people and applications.
 | Migration 6 adds columns for the end of accounts and tenants, and lets the server's database login delete tenants that are due | `wardreeve migrate`. It takes moments |
 | For applications that only assigned people may use, and for those that ask for a second factor, both are checked again whenever a token is renewed or exchanged, and also for the application that a token is *for* | Check that people who use one application through another are assigned to both. Whoever is not gets `invalid_grant` and has to sign in again |
 | Agents of beta.4 do not know the end of an account | Update them when convenient. Until then they hear of it within a minute, when the server suspends the account |
+| Migration 7 adds columns for the networks of API tokens and for notices about webhooks | `wardreeve migrate`. It takes moments |
+| Where anybody may register, the account is made when the password is typed after opening the link, no longer by the link | Nothing for the hosted pages. An application with pages of its own has to go on with the `stage` that `open` returns, [as the guide shows](../authentication/own-pages.md#registration-recovery-and-links). Links sent before the update work |
+| The answer 410 of a webhook's receiver switches the webhook off. Until now it ended one message | Receivers that mean "not this one" answer 400 or 2xx |
+| Imported password hashes that cost too much are refused, also when a tenant is imported | Nothing for hashes that Wardreeve made. Others: [limits](../security/README.md#signing-in) |
 
 ## From 1.0.0-beta.3
 

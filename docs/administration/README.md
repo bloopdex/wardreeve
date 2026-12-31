@@ -53,6 +53,17 @@ Two people should be owners, each with passkeys on two devices.
 *Users*, *Add user*: a user name, and an address if you have one. *Send an invitation* is switched on: a link with which they choose a passkey or password. Without a mail server you get
 the link and pass it on; it works once, for three days.
 
+**Many at once:** *Import* takes a file from another system or a spreadsheet, or in a script:
+
+```sh
+wardreeve user import people.csv --dry-run    # says what is wrong with whom, and makes nobody
+wardreeve user import people.csv
+```
+
+The first line of the CSV names the columns: `username`, and if you like `name`, `email`, `email_verified`, `phone`, `status`, `external_id`, `must_change`, `password_hash` and `attributes.department` for any attribute. JSON with the same names works too. Who exists already is refused, so a corrected file can be sent
+again. **People keep their passwords** if the old system gives their hashes: Argon2id, bcrypt, scrypt (`$scrypt$ln=15,r=8,p=1$salt$key`) or PBKDF2 (`$pbkdf2-sha256$i=600000$salt$key`), within [limits](../security/README.md#signing-in). Older formats such as MD5 or SHA-1 are refused: send those people an invitation. Mark an address
+as verified only if the old system proved it. Nobody gets a mail.
+
 The page of a person has tabs for their profile and sign-in methods, access and where it comes from, sessions, and activity. *Everything they can access* leads to the explorer.
 
 | Somebody | Do |
@@ -66,6 +77,11 @@ The page of a person has tabs for their profile and sign-in methods, access and 
 
 *Settings*, *Accounts and records* has rules for everybody: suspend accounts that were not used for some time (their owners get a mail a week before; the last owner and accounts managed by a directory are left alone), let people delete
 their own account, and erase names and addresses from old audit records.
+
+*Networks for administration* on the same page says from where the organization can be managed, such as `203.0.113.0/24`. Signing in to applications and one's own account are not affected. The network that you are in has to be among them. If nobody can get in any more, `wardreeve tenant anywhere acme` on the
+server lifts it. [API tokens](../cli/README.md) can be bound in the same way, when they are made. [What this protects against, and what not](../adr/046-networks-for-administration.md).
+
+If somebody else changed the same thing while your form was open, saving says so: load the page again, and make your change to what is there now.
 
 Put people into **groups** and give roles to groups. If SCIM manages a group, the other system decides who is in it, and so who has its roles.
 

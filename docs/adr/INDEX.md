@@ -50,6 +50,9 @@ rewritten when things change: a later one supersedes or amends them, and the ear
 | [041](041-navigation-by-task.md) | The console is ordered by tasks, and addresses stay | Accepted |
 | [042](042-ends-of-accounts-and-tenants.md) | Accounts and tenants can end by themselves | Accepted |
 | [043](043-clients-that-nobody-registers.md) | Clients that describe themselves, let in by an application | Accepted |
+| [044](044-changes-at-the-same-time.md) | Two people cannot undo each other's change unnoticed | Accepted |
+| [045](045-how-accounts-arrive.md) | How accounts arrive: import and registration | Accepted |
+| [046](046-networks-for-administration.md) | Networks bind administration and tokens, not sign-in | Accepted |
 
 The records of Phase 0 (001 to 015) use other headings: *Problem* and *Context* hold the context and requirements,
 *Options* the alternatives, *Why* and *Assessment* the criteria and evidence, *Proposed direction* the decision,

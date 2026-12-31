@@ -278,7 +278,9 @@ func TestSignInPages(t *testing.T) {
 	const secret = "correct horse battery"
 	p.submit("username", "password", secret).sees("Look into your mailbox")
 	link := links.FindString(i.letter("/link?token=3D"))
-	p.open(link).sees("Finish your registration").submit("token")
+	p.open(link).sees("Finish your registration", "If it was not you").submit("token").sees("Your address is confirmed")
+	p.submit(`name="password"`, "login", "erin", "password", secret)
+	p = i.person()
 	p.open("/t/acme/login?to=x")
 	p.sees("<b>Ask</b> Uli")
 	if strings.Contains(p.page, "<b>Ask") {

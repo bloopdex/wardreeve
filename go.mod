@@ -15,6 +15,7 @@ require (
 	github.com/jackc/pgx/v5 v5.14.1
 	github.com/russellhaering/goxmldsig v1.6.2
 	golang.org/x/crypto v0.62.0
+	golang.org/x/sync v0.25.0
 	golang.org/x/text v0.45.0
 	rsc.io/qr v0.2.0
 )
@@ -37,6 +38,5 @@ require (
 	github.com/tinylib/msgp v1.6.4 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	golang.org/x/exp v0.0.0-20220921023135-46d9e7742f1e // indirect
-	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 )

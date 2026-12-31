@@ -208,7 +208,23 @@ func TestHashes(t *testing.T) {
 	if ok, _, _ := h.Verify(ctx, string(old), "Imported"); ok {
 		t.Error("bcrypt: a wrong password matches")
 	}
-	for _, bad := range []string{"", "x", "$argon2id$v=19$m=9999999,t=1,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "$argon2i$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFh", "$2a$04$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy",
+	// Made with Python's hashlib. PBKDF2 also as passlib writes it: without "i=", and with dots.
+	for _, x := range []string{"$scrypt$ln=15,r=8,p=1$MDEyMzQ1Njc4OWFiY2RlZg$T2euJX5vg1zx2laQu3JFcA/dMnc3Qw8uBkuHZ06Q1lY", "$pbkdf2-sha256$i=27500$MDEyMzQ1Njc4OWFiY2RlZg$/AhKrlqolLAOKZzfEojSN3klwp0QyWEsZoW92ehFoV0",
+		"$pbkdf2-sha512$27500$MDEyMzQ1Njc4OWFiY2RlZg==$6hWxEazjJze9gZspEzbTQGx.WglceD28K.bmcPIdRBS9yoaAbq3ENmLh/zi1dFEtD1k1OwEyIHVm94g244nYhQ=="} {
+		if ok, up, err := h.Verify(ctx, x, "imported"); !ok || !up || err != nil {
+			t.Errorf("%s: %v %v %v", x[:16], ok, up, err)
+		}
+		if ok, _, _ := h.Verify(ctx, x, "Imported"); ok {
+			t.Errorf("%s: a wrong password matches", x[:16])
+		}
+	}
+	// One that needs more memory than there is room for takes all of it, and does not wait for ever.
+	if ok, _, err := NewHasher(1).Verify(ctx, "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "password"); !ok || err != nil {
+		t.Errorf("a big hash with little room: %v %v", ok, err)
+	}
+	for _, bad := range []string{"", "x", "$argon2id$v=19$m=1048576,t=1,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "$argon2id$v=19$m=131072,t=9,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc",
+		"$scrypt$ln=20,r=8,p=1$MDEyMzQ1Njc4OWFiY2RlZg$T2euJX5vg1zx2laQu3JFcA/dMnc3Qw8uBkuHZ06Q1lY", "$scrypt$ln=16,r=8,p=16$MDEyMzQ1Njc4OWFiY2RlZg$T2euJX5vg1zx2laQu3JFcA/dMnc3Qw8uBkuHZ06Q1lY", "$pbkdf2-sha256$i=999$MDEyMzQ1Njc4OWFiY2RlZg$/AhKrlqolLAOKZzfEojSN3klwp0QyWEsZoW92ehFoV0",
+		"$pbkdf2-sha256$i=99999999$MDEyMzQ1Njc4OWFiY2RlZg$/AhKrlqolLAOKZzfEojSN3klwp0QyWEsZoW92ehFoV0", "$pbkdf2-sha1$i=27500$MDEyMzQ1Njc4OWFiY2RlZg$/AhKrlqolLAOKZzfEojSN3klwp0QyWEsZoW92ehFoV0", "$2b$16$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy", string(bytes.Repeat([]byte("$2b$10$"), 100)), "$argon2id$v=19$m=9999999,t=1,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "$argon2i$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFh", "$2a$04$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy",
 		"$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXP", "$argon2id$v=19$m=65536,t=2,p=1$c29t$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc"} {
 		if CheckHash(bad) == nil {
 			t.Errorf("%q accepted", bad)
@@ -296,7 +312,7 @@ func TestPasswordSignIn(t *testing.T) {
 	// Suspension ends everything at once, and coming back does not revive it (ID-02).
 	for _, status := range []string{"suspended", "active"} {
 		u.Status = status
-		f.do(func(tx *db.Tx) error { _, err := f.Dir.UpdateUser(f.ctx, tx, u); return err })
+		f.do(func(tx *db.Tx) (err error) { u, err = f.Dir.UpdateUser(f.ctx, tx, u); return err })
 		if get(cookie) != db.ErrNotFound {
 			t.Fatal("the session survived while the user is", status)
 		}
@@ -621,12 +637,69 @@ func TestInviteAndSignUp(t *testing.T) {
 	if err != nil || done == "" {
 		t.Fatal(err)
 	}
-	f.ok(f.Password(f.ctx, f.t, tok, "zed", goodPassword)) // the link has begun a sign-in, and still asks for the password
+	// Whoever has the mailbox may not be who registered: without the password there is no account.
+	exists := func(login string) (ok bool) {
+		f.do(func(tx *db.Tx) error { _, err := directory.FindLogin(f.ctx, tx, login); ok = err == nil; return nil })
+		return ok
+	}
+	if err := f.Password(f.ctx, f.t, tok, "zed", "not what was chosen"); err != ErrWrong || exists("zed") {
+		t.Error("an account without the password of its registration:", err)
+	}
+	elsewhere := f.begin(Flow{})
+	if err := f.Password(f.ctx, f.t, elsewhere, "zed", goodPassword); err != ErrWrong || exists("zed") {
+		t.Error("an account without its link:", err)
+	}
+	if err := f.Password(f.ctx, f.t, tok, "new", goodPassword); err != nil {
+		t.Error("another account in the same window:", err)
+	}
+	// The link keeps working until then, also in another browser, and makes one account.
+	tok, _, err = f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
+	f.ok(err)
+	second, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
+	f.ok(err)
+	var wg sync.WaitGroup
+	results := make([]error, 2)
+	for i, tok := range []string{tok, second} {
+		wg.Go(func() { results[i] = f.Password(f.ctx, f.t, tok, []string{"zed", "Zed@example.com"}[i], goodPassword) })
+	}
+	wg.Wait()
+	if (results[0] == nil) == (results[1] == nil) || !exists("zed") {
+		t.Error("two at the same time:", results)
+	}
+	if _, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{}); err == nil {
+		t.Error("the link of a finished registration works")
+	}
+	// A name that somebody else took meanwhile is an answer, and the person can register again.
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "yan", "yan@example.com", "", goodPassword, ""))
+	tok, _, err = f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
+	f.ok(err)
+	f.user("yan2", "")
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE users SET username_key = 'yan' WHERE tenant_id = $1 AND username = 'yan2'`, f.t)
+		return err
+	})
+	if err := f.Password(f.ctx, f.t, tok, "yan@example.com", goodPassword); !errors.Is(err, directory.ErrTaken) {
+		t.Error("a name that is taken:", err)
+	}
 	// A known address gives the same answer and tells only its owner.
 	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed2", "new@example.com", "", goodPassword, ""))
 	all := f.inbox()
 	if !strings.Contains(all[len(all)-1].Subject, "already have an account") {
 		t.Error(all[len(all)-1])
+	}
+}
+
+// Where nobody uses passwords, a registration asks for none, and goes on with a passkey.
+func TestSignUpWithoutPasswords(t *testing.T) {
+	f := setup(t, func(s *tenant.Settings) { s.Login.SignUp, s.Login.NoPassword = true, true })
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed", "zed@example.com", "Zed", "", ""))
+	tok, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
+	f.ok(err)
+	if st := f.want(tok, "enroll"); st.User.Username != "zed" || st.Factors.Password {
+		t.Errorf("%+v", st)
+	}
+	if _, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{}); err == nil {
+		t.Error("the link works twice")
 	}
 }
 

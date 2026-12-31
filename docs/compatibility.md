@@ -18,7 +18,7 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 
 | Item | Status | Standard | Evidence | Limits |
 |---|---|---|---|---|
-| Passwords | Supported | NIST SP 800-63B-4 rules; Argon2id | T, reference vector | Imports Argon2id and bcrypt hashes |
+| Passwords | Supported | NIST SP 800-63B-4 rules; Argon2id | T, reference vector | Imports Argon2id, bcrypt, scrypt and PBKDF2 (SHA-256, SHA-512) hashes |
 | Passkeys, security keys | Supported | WebAuthn Level 3 | B with a virtual authenticator | No hardware key and no phone was tried. No attestation, so no level 3 |
 | Authenticator apps | Supported | RFC 6238 | T, vectors of the RFC | 6 digits, 30 seconds, SHA-1, as all apps do |
 | Recovery codes | Supported | | T | Ten |

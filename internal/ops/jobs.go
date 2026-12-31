@@ -22,6 +22,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/federation"
 	"github.com/bloopdex/wardreeve/internal/governance"
 	"github.com/bloopdex/wardreeve/internal/mail"
@@ -228,6 +229,9 @@ type queued struct {
 
 const maxAttempts = 12 // about two days
 
+// errGone is what a receiver answers that is there no more.
+var errGone = errors.New("gone")
+
 // errFinal marks a refusal that a repetition will not change.
 var errFinal = errors.New("refused")
 
@@ -301,9 +305,76 @@ func (w *Worker) one(ctx context.Context, t uuid.UUID) (more bool, err error) {
 		note = note[:500]
 	}
 	return true, d.InTenant(ctx, t, func(tx *db.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE outbox SET `+set+`, error = $3 WHERE tenant_id = $1 AND id = $2`, tx.Tenant, m.ID, strings.ToValidUTF8(note, "?"))
-		return err
+		if _, err := tx.Exec(ctx, `UPDATE outbox SET `+set+`, error = $3 WHERE tenant_id = $1 AND id = $2`, tx.Tenant, m.ID, strings.ToValidUTF8(note, "?")); err != nil || sendErr == nil || m.Kind != "webhook" {
+			return err
+		}
+		if errors.Is(sendErr, errGone) {
+			return w.retire(authz.AsSystem(ctx), tx, m)
+		}
+		if m.Attempts >= maxAttempts {
+			return w.unheard(authz.AsSystem(ctx), tx, m, strings.ToValidUTF8(note, "?"))
+		}
+		return nil
 	})
+}
+
+// retire switches a webhook off whose receiver says that it is gone.
+func (w *Worker) retire(ctx context.Context, tx *db.Tx, m queued) error {
+	n, err := tx.Exec(ctx, `UPDATE webhooks SET enabled = false WHERE tenant_id = $1 AND id = $2::uuid AND enabled`, tx.Tenant, m.Target)
+	if err != nil || n.RowsAffected() == 0 {
+		return err
+	}
+	if err := audit.Record(ctx, tx, audit.Event{Type: "webhook.disabled", Target: "webhook:" + m.Target}); err != nil {
+		return err
+	}
+	return w.tell(ctx, tx, m, "It was switched off, because its receiver answered that it is gone (410).")
+}
+
+// unheard tells the administrators that a webhook takes nothing: a message was given up after about two days,
+// and none has arrived since it was made. The webhook stays on, and what it missed can be sent again for 30 days.
+func (w *Worker) unheard(ctx context.Context, tx *db.Tx, m queued, why string) error {
+	n, err := tx.Exec(ctx, `UPDATE webhooks w SET told_at = now() WHERE tenant_id = $1 AND id = $2::uuid AND enabled AND (told_at IS NULL OR told_at < now() - interval '7 days')
+		AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.tenant_id = $1 AND o.kind = 'webhook' AND o.target = $2::text AND o.done_at > $3 AND o.error = '')`, tx.Tenant, m.Target, m.CreatedAt)
+	if err != nil || n.RowsAffected() == 0 {
+		return err
+	}
+	if err := audit.Record(ctx, tx, audit.Event{Type: "webhook.failing", Target: "webhook:" + m.Target, Data: map[string]any{"error": why}}); err != nil {
+		return err
+	}
+	return w.tell(ctx, tx, m, "Nothing has reached it for about two days. The last answer: "+why)
+}
+
+// tell writes to at most 20 people who look after webhooks.
+func (w *Worker) tell(ctx context.Context, tx *db.Tx, m queued, text string) error {
+	l, err := w.OAuth.Authz.ListSubjects(ctx, tx, authz.Request{Action: "webhooks.write", Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}, 20)
+	if err != nil {
+		return err
+	}
+	address, err := db.Column[string](ctx, tx, `SELECT url FROM webhooks WHERE tenant_id = $1 AND id = $2::uuid`, tx.Tenant, m.Target)
+	if err != nil || len(address) == 0 {
+		return err
+	}
+	for _, x := range l.Users {
+		id, err := uuid.Parse(x.ID)
+		if err != nil {
+			continue
+		}
+		u, err := directory.GetUser(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if u.Kind != "human" || u.Status != "active" || u.Email == nil || !u.EmailVerified {
+			continue
+		}
+		t, err := tenant.Get(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := mail.Queue(ctx, tx, w.Box, "email", *u.Email, "webhook", map[string]string{"Tenant": t.Name, "URL": address[0], "Text": text}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (w *Worker) send(ctx context.Context, t uuid.UUID, m queued) error {
@@ -384,7 +455,10 @@ func (w *Worker) post(ctx context.Context, address, typ string, body []byte, hea
 	if err != nil {
 		return err
 	}
-	if status == http.StatusBadRequest || status == http.StatusGone {
+	if status == http.StatusGone {
+		return fmt.Errorf("%w: %w: %s answered with status %d", errFinal, errGone, address, status)
+	}
+	if status == http.StatusBadRequest {
 		return fmt.Errorf("%w: %s answered with status %d", errFinal, address, status)
 	}
 	if status < 200 || status > 299 {

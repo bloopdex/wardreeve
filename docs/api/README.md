@@ -25,7 +25,7 @@ table that serves the requests, so the two cannot differ (`TestOpenAPIDocument`)
 |---|---|
 | An application | `Authorization: Bearer` with an access token from `client_credentials`, for the audience of its application, with the scope `authz.check` or `authz.write`; with `login` to sign people in on its own pages |
 | An application, as a person | That person's access token with the scope `account` (their sessions, activity, delegations) or `account.manage` (also how they sign in, within an hour of a sign-in) |
-| A script or another system | An API token `agt_...`, made in the console, with scopes `admin`, `authz.check`, `authz.write`, `scim`, `clients.register` and an end |
+| A script or another system | An API token `agt_...`, made in the console, with scopes `admin`, `authz.check`, `authz.write`, `scim`, `clients.register` and an end; `networks` says from where it works |
 | The command line | `wardreeve login` |
 | The console | The session cookie and a header that other sites cannot send |
 
@@ -35,15 +35,17 @@ permission it needs in `x-permission`.
 ## Rules
 
 - **Errors** are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problems. Decide by `code`; `detail` is for people. 400
-  `invalid`, 401, 403 `forbidden` or `step_up_required` (with `required`), 404 also for what you may not see, 409, 429 with
+  `invalid`, 401, 403 `forbidden`, `wrong_network` or `step_up_required` (with `required`), 404 also for what you may not see, 409, 412 `changed`, 429 with
   `Retry-After`, 503 when no decision or change was made.
 - **Unknown fields are refused**, so that a misspelled one cannot pass in silence.
 - `PATCH` is a merge patch (RFC 7396): what is absent stays, `null` removes. `PUT` replaces.
 - **Lists** return `items`, and `next` if there is more: send it as `after`. `limit` is 50 by default and 500 at most.
+- **Two people at once:** changes of the same object wait for each other. A `GET` of one object has an `ETag`; send it as `If-Match` with `PUT`, `PATCH` or `DELETE` to the same address, and the answer is 412 `changed` if
+  somebody was faster. Without `If-Match` the change is made to what is there ([ADR-044](../adr/044-changes-at-the-same-time.md)).
 - **`X-Authz-Revision`** in the answer to a change can be used as `min_revision` in a check.
 - `POST` is not repeated by the libraries. Adding a relationship twice is harmless; creating a user twice fails on the name.
 - **`X-Request-Id`** is in every answer: with it, the logs and the audit log are found. If you send one, the log keeps it as `callers_id`.
-- **Limits:** 4 MiB per body, 200 questions per check, 1000 relationships per change, 1 to 366 days for an API token.
+- **Limits:** 4 MiB per body, 200 questions per check, 1000 relationships per change, 200 accounts per import, 1 to 366 days for an API token.
 
 ## Asking for a decision
 

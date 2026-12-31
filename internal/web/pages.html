@@ -27,7 +27,7 @@
 
 {{define "restart"}}<form method="post" action="{{.Base}}/login/restart">{{template "fid" .}}<button class="link">Use another account</button></form>{{end}}
 
-{{define "passkey"}}<form method="post" data-passkey="get" data-options="{{.Base}}/login/passkey/options" action="{{.Base}}/login/passkey" hidden>
+{{define "passkey"}}<form method="post" data-passkey="get" data-options="{{.Base}}/login/passkey/options" action="{{.Base}}/login/passkey"{{if .Lost}} data-lost="{{.Lost}}" data-domain="{{.Domain}}"{{end}} hidden>
 {{template "fid" .}}<input type="hidden" name="response">
 <button class="wide">Use a passkey</button>
 <p class="error" role="alert" hidden></p>
@@ -161,7 +161,8 @@
 {{define "link"}}{{template "head" .}}
 <p>{{if eq .Link "invite"}}An account is waiting for you. Choose how you want to sign in to it.
 {{else if eq .Link "recover"}}You will choose a new way to sign in. All sessions of the account end.
-{{else if eq .Link "signup"}}Your account is created when you go on.
+{{else if eq .Link "signup"}}{{if .Step.Tenant.Settings.Login.NoPassword}}Your account is created when you go on.{{else}}Go on, and sign in with the password you chose. That creates your account.{{end}}
+If it was not you who registered, close this page.
 {{else}}Confirm that this mailbox is yours.{{end}}</p>
 <form method="post" action="{{.Base}}/link"><input type="hidden" name="token" value="{{.Token}}"><button class="primary wide">Continue</button></form>
 {{template "foot" .}}{{end}}
@@ -184,10 +185,10 @@
 <input id="username" name="username" value="{{.Login}}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="128" required>
 <label for="name">Name <span class="small">(optional)</span></label>
 <input id="name" name="name" value="{{.Name}}" autocomplete="name" maxlength="200">
-<label for="password">Password</label>
+{{if not .Step.Tenant.Settings.Login.NoPassword}}<label for="password">Password</label>
 <input id="password" name="password" type="password" autocomplete="new-password" minlength="{{.Step.MinPassword}}" maxlength="1024" required aria-describedby="rule">
 <p class="small" id="rule">At least {{.Step.MinPassword}} characters. Several words are easier to remember than signs and digits.</p>
-<button class="primary wide">Create the account</button>
+{{end}}<button class="primary wide">Create the account</button>
 </form>
 <nav class="below"><a href="{{.Base}}/login">I have an account</a></nav>
 {{template "foot" .}}{{end}}

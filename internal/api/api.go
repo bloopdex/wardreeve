@@ -48,6 +48,7 @@ type Server struct {
 	Platform  func(context.Context) (Platform, error) // the state of this instance
 
 	routes []Route
+	reads  map[string]*Route // single objects, by path
 	mux    *http.ServeMux
 }
 
@@ -267,13 +268,17 @@ func (s *Server) caller(ctx context.Context, tx *db.Tx, r *http.Request, site oa
 			ID, UserID uuid.UUID
 			Scopes     []string
 			Stale      bool
-		}](ctx, tx, `SELECT t.id, t.user_id, t.scopes, coalesce(t.last_used_at < now() - interval '1 hour', true) AS stale FROM api_tokens t JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.user_id
-			WHERE t.tenant_id = $1 AND t.hash = $2 AND t.revoked_at IS NULL AND t.expires_at > now() AND `+db.Live, tx.Tenant, secret.Hash(token))
+			Elsewhere  bool
+		}](ctx, tx, `SELECT t.id, t.user_id, t.scopes, NOT coalesce($3::text::inet <<= ANY (t.networks), t.networks IS NULL) AS elsewhere, coalesce(t.last_used_at < now() - interval '1 hour', true) AS stale FROM api_tokens t JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.user_id
+			WHERE t.tenant_id = $1 AND t.hash = $2 AND t.revoked_at IS NULL AND t.expires_at > now() AND `+db.Live, tx.Tenant, secret.Hash(token), address(ctx))
 		if err != nil {
 			return Caller{}, err
 		}
 		if len(t) == 0 {
 			return Caller{}, unknown
+		}
+		if t[0].Elsewhere {
+			return Caller{}, elsewhere{t[0].ID, t[0].UserID}
 		}
 		if t[0].Stale {
 			if _, err := tx.Exec(ctx, `UPDATE api_tokens SET last_used_at = now() WHERE tenant_id = $1 AND id = $2`, tx.Tenant, t[0].ID); err != nil {
@@ -302,6 +307,32 @@ func (s *Server) caller(ctx context.Context, tx *db.Tx, r *http.Request, site oa
 	return out, nil
 }
 
+// address is that of whoever sent the request, or nil where none is known.
+func address(ctx context.Context) *string {
+	a, err := netip.ParseAddr(audit.Peer(ctx))
+	if err != nil {
+		return nil
+	}
+	s := a.Unmap().WithZone("").String()
+	return &s
+}
+
+// elsewhere is an API token that is right, but came from outside of its networks.
+type elsewhere struct{ token, user uuid.UUID }
+
+func (elsewhere) Error() string { return "an API token was used outside of its networks" }
+
+// record keeps the attempt, once an hour: whoever holds the token there has probably stolen it.
+func (e elsewhere) record(ctx context.Context, d *db.DB, t uuid.UUID) error {
+	return d.InTenant(ctx, t, func(tx *db.Tx) error {
+		n, err := tx.Exec(ctx, `UPDATE api_tokens SET refused_at = now() WHERE tenant_id = $1 AND id = $2 AND (refused_at IS NULL OR refused_at < now() - interval '1 hour')`, tx.Tenant, e.token)
+		if err != nil || n.RowsAffected() == 0 {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Type: "token.used_elsewhere", Target: "user:" + e.user.String(), Outcome: "refused", Data: map[string]any{"token": e.token}})
+	})
+}
+
 // ---------------------------------------------------------------- permission
 
 // may checks a management permission of the caller.
@@ -318,6 +349,9 @@ func (c *Call) can(permission string, on authz.Ref) (bool, error) {
 		p := problem(403, "step_up_required", "Administration needs a sign-in with a second factor.")
 		p.Required = []authz.Obligation{{Kind: "require_aal", Args: []string{"2"}}}
 		return false, p
+	}
+	if c.Caller.Auth.Present && !tenant.Inside(c.Site.Tenant.Settings.Administration.Networks, audit.Peer(c)) {
+		return false, problem(403, "wrong_network", "Administration is not allowed from your network.")
 	}
 	_, action, _ := strings.Cut(permission, ":")
 	req := []authz.Request{{Principal: c.Caller.User.String(), Action: action, Resource: authz.Resource{Ref: on}, Session: c.Caller.Auth}}
@@ -375,9 +409,13 @@ func (c *Call) allowed(rt *Route) error {
 func (s *Server) Handler() func(http.ResponseWriter, *http.Request, oauth.Site) {
 	s.routes = slices.Concat(s.login(), s.me(), s.directory(), s.access(), s.applications(), s.decisions(), s.authzen(), s.agents(), s.administration(), s.insight(), s.naming())
 	s.mux = http.NewServeMux()
+	s.reads = map[string]*Route{}
 	doc := s.openapi()
 	for i := range s.routes {
 		rt := &s.routes[i]
+		if rt.Method == "GET" && !rt.NoTx && (rt.single() || rt.Path == "/api/v1/tenant") {
+			s.reads[rt.Path] = rt
+		}
 		s.mux.HandleFunc(rt.Method+" "+rt.Path, func(w http.ResponseWriter, r *http.Request) { s.serve(rt, w, r) })
 	}
 	s.scim()
@@ -402,10 +440,10 @@ func (s *Server) Handler() func(http.ResponseWriter, *http.Request, oauth.Site) 
 	return func(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 		// Callers with a token may live on any origin. The session cookie does not come along then.
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Expose-Headers", "WWW-Authenticate, X-Authz-Revision, X-Request-Id, Retry-After")
+		w.Header().Set("Access-Control-Expose-Headers", "WWW-Authenticate, ETag, X-Authz-Revision, X-Request-Id, Retry-After")
 		if r.Method == http.MethodOptions {
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, DPoP")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, DPoP, If-Match")
 			w.Header().Set("Access-Control-Max-Age", "3600")
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -421,8 +459,13 @@ func (s *Server) Routes() []Route { return s.routes }
 
 const maxBody = 4 << 20
 
+func newInput(rt *Route) any { return reflect.New(rt.in).Interface() }
+
+// single reports whether a path names one object and not a list.
+func (rt *Route) single() bool { return strings.HasSuffix(rt.Path, "}") }
+
 func (s *Server) serve(rt *Route, w http.ResponseWriter, r *http.Request) {
-	in := reflect.New(rt.in).Interface()
+	in := newInput(rt)
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	unread := decode(r, in, rt.AuthZEN) // before the transaction, which must not wait for a slow sender
 	var out any
@@ -442,7 +485,13 @@ func (s *Server) serve(rt *Route, w http.ResponseWriter, r *http.Request) {
 			return unread
 		}
 		if rt.NoTx {
+			if r.Header.Get("If-Match") != "" {
+				return bad(noMatch)
+			}
 			return nil
+		}
+		if err := c.unchanged(rt); err != nil {
+			return err
 		}
 		if out, err = rt.run(c, in); err != nil {
 			return err
@@ -462,6 +511,11 @@ func (s *Server) serve(rt *Route, w http.ResponseWriter, r *http.Request) {
 	}
 	if revision != "" {
 		w.Header().Set("X-Authz-Revision", revision)
+	}
+	if read := s.reads[rt.Path]; read != nil && read.out == rt.out {
+		if tag, err := etag(out); err == nil {
+			w.Header().Set("ETag", tag)
+		}
 	}
 	status := http.StatusOK
 	if rt.Created {
@@ -497,10 +551,22 @@ func (s *Server) do(begin func(context.Context, uuid.UUID, func(*db.Tx) error) e
 		c = &Call{Context: ctx, Server: s, Tx: tx, Site: site, Caller: who, r: r}
 		return in(c)
 	})
+	if e := new(elsewhere); errors.As(err, e) {
+		if err := e.record(r.Context(), s.OAuth.DB, site.Tenant.ID); err != nil {
+			return err
+		}
+		return problem(403, "wrong_network", "This API token does not work from your network.")
+	}
 	if err != nil || after == nil {
 		return err
 	}
 	return after(c)
+}
+
+// begin runs fn in a transaction of its own, for an endpoint that had to do something else before.
+func (c *Call) begin(fn func() error) error {
+	defer func() { c.Tx = nil }()
+	return c.OAuth.DB.InTenant(c, c.Site.Tenant.ID, func(tx *db.Tx) error { c.Tx = tx; return fn() })
 }
 
 // revision is the consistency token of a change, for a later check that must see it (DA-02).

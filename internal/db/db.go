@@ -33,6 +33,9 @@ const minServerVersion = 180000
 // ErrNotFound is returned by One when no row matches.
 var ErrNotFound = errors.New("not found")
 
+// ErrStale says that a transaction worked with something that has changed since it read it. It is run again.
+var ErrStale = errors.New("changed in the meantime")
+
 type DB struct {
 	Pool *pgxpool.Pool
 
@@ -408,7 +411,7 @@ func BadText(err error) bool {
 
 func retryable(err error) bool {
 	var pg *pgconn.PgError
-	return errors.As(err, &pg) && (pg.Code == "40001" || pg.Code == "40P01")
+	return errors.Is(err, ErrStale) || errors.As(err, &pg) && (pg.Code == "40001" || pg.Code == "40P01")
 }
 
 // Severity is the level at which to log that a request failed. A caller who went away is no failure of ours.

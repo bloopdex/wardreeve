@@ -64,7 +64,13 @@ func (s *Server) scim() {
 			var status int
 			var out any
 			err := s.do(s.OAuth.DB.InTenant, r, func(c *Call) (err error) {
-				if err = c.allowed(rt); err == nil {
+				if err = c.allowed(rt); err != nil {
+					return err
+				}
+				if r.Method != "GET" && r.Method != "POST" { // the console and the API change the same objects
+					err = c.lock("/api/v1/" + strings.TrimPrefix(r.URL.Path, "/scim/v2/"))
+				}
+				if err == nil {
 					status, out, err = fn(c, r, body)
 				}
 				return err

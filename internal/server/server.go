@@ -86,6 +86,13 @@ func Open(ctx context.Context, c Config, version string) (*App, error) {
 	eng := authz.NewEngine(d)
 	dir := &directory.Directory{Authz: eng}
 	an := &authn.Service{DB: d, Box: box, Dir: dir, Hash: authn.NewHasher(c.HashParallel), SMS: c.SMSURL != ""}
+	if c.Breached != "" {
+		if err := client.CheckURL(c.Breached); err != nil {
+			d.Pool.Close()
+			return nil, fmt.Errorf("WARDREEVE_BREACHED_PASSWORDS_URL: %w", err)
+		}
+		an.Breached = &authn.Breached{URL: strings.TrimSuffix(c.Breached, "/") + "/", Do: client.Do}
+	}
 	a := &App{Config: c, DB: d, Box: box, started: time.Now(), limit: newLimiter(c.RateLimit)}
 	a.Fed = &federation.Service{DB: d, Box: box, Dir: dir, Net: client, Authn: an}
 	an.Outside = a.Fed.Outside

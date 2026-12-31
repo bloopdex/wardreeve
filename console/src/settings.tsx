@@ -21,6 +21,8 @@ const sections = {
       { name: 'lifecycle.suspend_inactive_days', label: 'Suspend accounts unused for', unit: 'days', placeholder: 'Never', type: 'number', min: 14, value: s.lifecycle?.suspend_inactive_days, help: 'People get an email a week before. Accounts from your directory and the last owner stay.' },
       { name: 'lifecycle.self_delete', label: 'People may delete their own account', type: 'check', value: s.lifecycle?.self_delete },
       { name: 'audit.personal_days', label: 'Erase names and addresses from the audit log after', unit: 'days', placeholder: 'Never', type: 'number', min: 30, value: s.audit?.personal_days, help: 'The events themselves stay, and can still be verified.' }] },
+    { title: 'Networks for administration', note: 'Whoever manages the organization has to be in one of them. Signing in to applications is not affected.', fields: [
+      { name: 'administration.networks', label: 'Networks', type: 'lines', value: s.administration?.networks, placeholder: '203.0.113.0/24', help: 'One per line. Empty: from anywhere. The one you are in now has to be among them. If nobody can get in any more, “wardreeve tenant anywhere” on the server lifts it.' }] },
     { title: 'Governance', fields: [{ name: 'governance.stale_days', label: 'Access counts as unused after', unit: 'days', placeholder: '90', type: 'number', value: s.governance?.stale_days, help: 'Access insights point it out.' }] },
   ],
   authentication: (s: TenantSettings): Section[] => [
@@ -43,15 +45,15 @@ const sections = {
 };
 
 /** Saves settings by their names, such as “login.mfa”. */
-async function save(v: Record<string, any>) {
+async function save(v: Record<string, any>, was: Tenant) {
   const settings: Record<string, any> = {}, { name, ...rest } = v;
   for (const [k, x] of Object.entries(rest)) {
     const [a, b] = k.split('.') as [string, string?];
     if (b) (settings[a] ??= {})[b] = x ?? ''; else settings[a] = x;
   }
-  await api('PATCH', 'tenant', { ...(name !== undefined && { name }), settings });
+  await api('PATCH', 'tenant', { ...(name !== undefined && { name }), settings }, undefined, was);
 }
-const SettingsForm = ({ of }: { of: Section[] }) => <Sheet of={of} run={save} disabled={!canAll('tenant:settings.write')} text="Your changes to the settings are not saved." />;
+const SettingsForm = ({ of, was }: { of: Section[]; was: Tenant }) => <Sheet of={of} run={v => save(v, was)} disabled={!canAll('tenant:settings.write')} text="Your changes to the settings are not saved." />;
 
 export function Organization() {
   const q = useData(() => Promise.all([get<Tenant>('tenant'), get<Paged<Domain>>('domains')])), head = <Head title="Settings" name="Organization settings" lead={<>Organization-wide settings of {me().tenant.name}.</>} />;
@@ -59,7 +61,7 @@ export function Organization() {
   const [t, domains] = q.data, write = canAll('tenant:settings.write'), s = t.settings as TenantSettings;
   const add = () => askThen({ title: 'Add a domain', text: 'People can then reach this organization under your own host name.', form: [{ name: 'host', label: 'Host name', required: true, placeholder: 'login.example.com' }], submit: 'Add domain', run: v => api('POST', 'domains', v), done: 'Now publish the DNS record that is shown beside it.' });
   return <>{head}
-    <SettingsForm key={JSON.stringify(t)} of={sections.organization(s, t.name)} />
+    <SettingsForm key={JSON.stringify(t)} was={t} of={sections.organization(s, t.name)} />
     <div className="after-sheet">
       <Logo hash={s.branding?.logo} />
       <Setting title="Domains" note="Your own host names for the sign-in pages. A passkey belongs to the host name where it was made.">
@@ -89,7 +91,7 @@ function Logo({ hash }: { hash?: string }) {
 
 export const Authentication = () => <>
   <Head title="Sign-in rules" lead="How people prove who they are, and how long that lasts." tabs={together('authentication')}><Go to={['connections']} icon="connections">Identity providers</Go></Head>
-  <Load of={() => get<Tenant>('tenant')}>{t => <SettingsForm key={JSON.stringify(t)} of={sections.authentication(t.settings as TenantSettings)} />}</Load></>;
+  <Load of={() => get<Tenant>('tenant')}>{t => <SettingsForm key={JSON.stringify(t)} was={t} of={sections.authentication(t.settings as TenantSettings)} />}</Load></>;
 
 // ------------------------------------------------------------------ keys
 

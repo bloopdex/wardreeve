@@ -76,6 +76,9 @@ func (a *Authenticator) Register(opts any) []byte {
 	return out
 }
 
+// Of makes the passkey say that it belongs to another account.
+func (a *Authenticator) Of(user []byte) { a.user = user }
+
 // Sign answers request options.
 func (a *Authenticator) Sign(opts any) []byte {
 	challenge, _ := options(opts)

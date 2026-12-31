@@ -1,6 +1,6 @@
 // What people do with their own account.
-import { useState, type ReactNode } from 'react';
-import { ask as passkey, reason } from '../../internal/web/static/passkey.js';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ask as passkey, known, reason } from '../../internal/web/static/passkey.js';
 import { api, base, can, download, get, kindWord, me, p, plain, refresh, useData, words, wrong, type Paged } from './lib';
 import { Brand } from './brands';
 import { Events, device } from './events';
@@ -62,8 +62,13 @@ const connect = (x: Provider, strong: boolean) => attempt(async () => {
   else throw wrong(v.detail);
 });
 
+/** An account as passkeys name it: the bytes of its ID. */
+const handle = (id: string) => btoa(String.fromCharCode(...id.replaceAll('-', '').match(/../g)!.map(x => parseInt(x, 16)))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+
 function SignIn() {
   const f = me().factors!, q = useData(() => Promise.all([get<Paged<Account>>('me/identities'), get<Paged<Provider>>('me/connections')]));
+  const { user: u, passkey_domain: domain } = me(), mine = f.passkeys.map(x => x.id);
+  useEffect(() => { known(domain, handle(u.id), mine, u.username, u.name || u.username); }, [domain, u.id, u.username, u.name, mine.join()]);
   if (!q.data) return <Wait on={q} />;
   const [{ items: ids }, { items: providers }] = q.data, others = providers.filter(x => !ids.some(i => i.connection_id === x.id));
   const password = () => askThen({
@@ -193,12 +198,13 @@ export function Tokens({ path }: { path: string }) {
     const t = await ask({
       title: 'New API token', submit: 'Create token', run: v => api('POST', path, v),
       form: [{ name: 'name', label: 'Name', placeholder: 'Nightly export', help: 'What it is for, so that you recognize it later.', required: true, max: 100 }, { name: 'scopes', label: 'It may', type: 'checks', options: Object.entries(scopeNames).filter(([k]) => ['admin', 'authz.check', 'authz.write', 'scim', 'clients.register'].includes(k)).map(([value, label]) => ({ value, label })), value: ['authz.check'] },
-        { name: 'days', label: 'Expires after', unit: 'days', type: 'number', min: 1, value: 90 }],
+        { name: 'days', label: 'Expires after', unit: 'days', type: 'number', min: 1, value: 90 },
+        { name: 'networks', label: 'Only from these networks (optional)', type: 'lines', rows: 2, placeholder: '203.0.113.0/24', help: 'One per line. A stolen token is then of no use elsewhere.' }],
     });
     if (t) { await reveal('Your new token', 'Copy it now. It is not shown again.', t.token); refresh(); }
   };
   return <Load of={() => get<Paged<APIToken>>(path)} on={[path]}>{r => <Panel title="Active tokens" note="For scripts and the command line. A token acts for this account, limited to what you allow." actions={<Button icon="plus" onClick={make}>New token</Button>}>
-    <Table name="API tokens" rows={r.items} none={<Empty icon="keys" title="No tokens yet">Create one for a script or a scheduled job.</Empty>} cols={[['Name', t => <span className="name">{t.name}</span>], ['May', t => <Scopes of={t.scopes} />], ['Expires', t => <When at={t.expires_at} />], ['Last used', t => <Ago at={t.last_used_at} />],
+    <Table name="API tokens" rows={r.items} none={<Empty icon="keys" title="No tokens yet">Create one for a script or a scheduled job.</Empty>} cols={[['Name', t => <span className="name">{t.name}</span>], ['May', t => <Lead note={t.networks?.length ? 'Only from ' + t.networks.join(', ') : undefined}><Scopes of={t.scopes} /></Lead>], ['Expires', t => <When at={t.expires_at} />], ['Last used', t => <Ago at={t.last_used_at} />],
       ['', t => <Button tone="danger" onClick={() => sureThen('Revoke this token?', 'Programs that use “' + t.name + '” stop working.', 'Revoke', () => api('DELETE', path + p`/${t.id}`), 'The token was revoked.')}>Revoke</Button>]]} /></Panel>}</Load>;
 }
 

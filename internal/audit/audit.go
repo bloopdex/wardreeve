@@ -65,6 +65,14 @@ func Actor(ctx context.Context) string {
 // IP returns the caller's address set by WithOrigin.
 func IP(ctx context.Context) string { o, _ := ctx.Value(originKey{}).(origin); return o.ip }
 
+// Peer returns the address that the request came from itself: that of the application, if it speaks for a browser.
+func Peer(ctx context.Context) string {
+	if via, ok := ctx.Value(viaKey{}).(string); ok {
+		return via
+	}
+	return IP(ctx)
+}
+
 // Agent returns the caller's User-Agent set by WithOrigin.
 func Agent(ctx context.Context) string { o, _ := ctx.Value(originKey{}).(origin); return o.agent }
 

@@ -30,7 +30,7 @@ wardreeve whoami
 
 The login is kept in a file that only you can read, and renews itself. You can do what your roles allow, as in the console.
 
-**In scripts**, set two variables instead. The token comes from the console, under your name, *API tokens*; give it only the scope it needs, or
+**In scripts**, set two variables instead. The token comes from the console, under your name, *API tokens*; give it only the scope it needs and, if the script has a fixed address, its network, or
 better, make a service account with its own.
 
 ```sh
@@ -63,6 +63,7 @@ wardreeve client secret docs CLIENT                                          # o
 ```sh
 wardreeve user create ada --name "Ada L." --email ada@example.com
 wardreeve user invite ada
+wardreeve user import people.csv --dry-run    # many, with their password hashes
 wardreeve role assign auditor ada --for 8h
 wardreeve role assign app_admin ada --on application:docs
 wardreeve role unassign app_admin ada --on application:docs

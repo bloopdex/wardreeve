@@ -75,7 +75,7 @@ func init() {
 		"genkey":      {"", "Make a master key", func(context.Context, []string) error { fmt.Println(secret.NewKey()); return nil }},
 		"rekey":       {"", "Encrypt all secrets under the first master key", rekey},
 		"restored":    {"[--nothing-lost]", "Must run after restoring a backup with another tool than wardreeve restore: ends sessions, tokens, recovery codes, links and remote copies from before it", restored},
-		"tenant":      {"list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | limits SLUG [--requests N] [--users N] [--applications N] [--relationships N] | export SLUG [--secrets] | import | delete SLUG --confirm SLUG [--days N] | keep SLUG", "Manage tenants on this server. limits changes the limits that are named and shows all; 0 takes one away. delete suspends the tenant and erases it after 30 days, or --days; with 0 at once. Until then keep cancels it", tenants},
+		"tenant":      {"list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | anywhere SLUG | limits SLUG [--requests N] [--users N] [--applications N] [--relationships N] | export SLUG [--secrets] | import | delete SLUG --confirm SLUG [--days N] | keep SLUG", "Manage tenants on this server. limits changes the limits that are named and shows all; 0 takes one away. delete suspends the tenant and erases it after 30 days, or --days; with 0 at once. Until then keep cancels it. anywhere lets people administer from every network again, if a setting shut them all out", tenants},
 		"version":     {"", "Print the version", func(context.Context, []string) error { fmt.Println(versionText()); return nil }},
 
 		"completion": {"bash|zsh|fish|powershell", "Print a script that completes commands in your shell", completion},
@@ -89,7 +89,7 @@ func init() {
 		"init":       {"APPLICATION [DIR] [--name NAME] [--return-to ADDRESS]", "Connect a project: make the application, a client and a first policy, and write the settings to .env", initProject},
 		"app":        {"list [--json] | show APPLICATION | create APPLICATION [--name NAME]", "Manage applications", app},
 		"client":     {"list APPLICATION [--json] | show APPLICATION CLIENT | create APPLICATION NAME [--kind web|own|spa|device|service|agent] [--return-to ADDRESS]... [--env] | secret APPLICATION CLIENT | env APPLICATION CLIENT", "Manage the programs that sign people in or ask for decisions. secret makes one more; env prints settings for your code", clients},
-		"user":       {"list [SEARCH] [--json] | show USER | create USERNAME [--name NAME] [--email ADDRESS] | invite USER | suspend USER | activate USER | until USER TIME|never", "Manage people. USER is an ID, a user name or an address. until gives an account an end, such as 2027-06-30", users},
+		"user":       {"list [SEARCH] [--json] | show USER | create USERNAME [--name NAME] [--email ADDRESS] | invite USER | suspend USER | activate USER | until USER TIME|never | import FILE [--dry-run]", "Manage people. USER is an ID, a user name or an address. until gives an account an end, such as 2027-06-30. import brings accounts from a CSV or JSON file, with the hashes of their passwords; - reads standard input", users},
 		"role":       {"list [--json] | show ROLE | assign ROLE USER [--on TYPE:ID] [--for DURATION] | unassign ROLE USER [--on TYPE:ID]", "Manage roles. Without --on they apply to the whole organization", roles},
 		"permission": {"list [--json]", "List what roles can contain", permissions},
 		"session":    {"list [USER] [--json] | end USER SESSION|all", "See who is signed in, and end it. all also ends the person's tokens", sessions},
@@ -376,7 +376,7 @@ func tenants(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	want := map[string]int{"list": 1, "create": 2, "suspend": 2, "resume": 2, "limits": 2, "export": 2, "import": 1, "delete": 2, "keep": 2}[rest[0]]
+	want := map[string]int{"list": 1, "create": 2, "suspend": 2, "resume": 2, "limits": 2, "export": 2, "import": 1, "delete": 2, "keep": 2, "anywhere": 2}[rest[0]]
 	if rest[0] == "owner" && (len(rest) == 3 || len(rest) == 4) {
 		want = len(rest)
 	}
@@ -420,6 +420,14 @@ func tenants(ctx context.Context, args []string) error {
 			invited(rest[2], email, link)
 		}
 		return err
+	case "anywhere":
+		s := t.Settings
+		s.Administration.Networks = nil
+		if err := a.DB.InTenant(ctx, t.ID, func(tx *db.Tx) error { return tenant.Update(system(ctx), tx, t.Name, s) }); err != nil {
+			return err
+		}
+		fmt.Printf("%s can be administered from every network.\n", t.Slug)
+		return nil
 	case "limits": // changes those that are named, and shows all
 		l := t.Limits
 		for name, field := range map[string]*int{"requests": &l.Requests, "users": &l.Users, "applications": &l.Applications, "relationships": &l.Relationships} {

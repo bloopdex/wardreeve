@@ -152,6 +152,10 @@ With `--secrets` the file holds password hashes, private keys and other secrets 
 together, and delete it. Without, it holds what people may see: use it for reports and answers under data protection law.
 Run `ANALYZE` in the new database after a large import. Sessions, tokens, logs and the audit log stay behind. The address of the issuer changes unless the tenant has its own host name.
 
+## Moving people in from another system
+
+[Import](README.md#people) takes accounts with their password hashes. Two hundred took a quarter of a second in a test; other changes of the tenant wait for that long. Try with `--dry-run` first. Second factors and passkeys cannot be moved: passkeys belong to the old address, unless you keep it.
+
 ## When something is wrong
 
 [Troubleshooting](../troubleshooting/README.md): messages at start, sign-in, decisions, and [people and keys that are lost](../troubleshooting/README.md#recovery).

@@ -46,6 +46,8 @@ type Service struct {
 	Dir  *directory.Directory
 	Hash *Hasher
 	SMS  bool // an SMS provider is configured
+
+	Breached *Breached // nil: only the built-in list
 }
 
 // Site is the address people see. Passkeys are bound to its host.

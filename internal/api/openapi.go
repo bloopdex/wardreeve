@@ -44,6 +44,9 @@ func (s *Server) openapi() map[string]any {
 				}
 			}
 		}
+		if s.sibling(rt) != nil && !rt.NoTx {
+			params = append(params, map[string]any{"name": "If-Match", "in": "header", "required": false, "description": "The ETag of what you read. The change is refused with 412 if it is another one now.", "schema": map[string]any{"type": "string"}})
+		}
 		if params != nil {
 			op["parameters"] = params
 		}

@@ -16,6 +16,53 @@ export class Problem extends Error {
 /** A mistake of the person or a refusal, in contrast to a fault in the program. */
 export const wrong = (detail: string) => new Problem(0, { detail });
 
+/** An account to import, as the API takes it. */
+export type Newcomer = { username: string; [k: string]: unknown };
+/** The cells of a table that was saved as CSV. */
+function cells(text: string): { line: number; row: string[] }[] {
+  const head = text.split('\n', 1)[0]!, by = head.split(';').length > head.split(',').length ? ';' : ',', out: { line: number; row: string[] }[] = [];
+  let row: string[] = [], cell = '', quoted = false, line = 1, begun = 1;
+  const end = () => { row.push(cell); cell = ''; }, over = () => { end(); if (row.length > 1 || row[0]) out.push({ line: begun, row }); row = []; begun = line; };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === '\n') line++;
+    if (quoted) { if (c !== '"') cell += c; else if (text[i + 1] === '"') { cell += c; i++; } else quoted = false; }
+    else if (c === '"' && !cell) quoted = true;
+    else if (c === by) end();
+    else if (c === '\n') over();
+    else if (c !== '\r') cell += c;
+  }
+  if (quoted) throw wrong('A quotation mark that opens after line ' + begun + ' is never closed.');
+  over();
+  return out;
+}
+/** Reads accounts from CSV with a line of names, a JSON array, or JSON objects line by line, as “wardreeve user import” does. */
+export function newcomers(text: string): Newcomer[] {
+  text = text.replace(/^\uFEFF/, '').trim();
+  let out: any[];
+  if (text[0] === '[' || text[0] === '{') {
+    try { out = text[0] === '[' ? JSON.parse(text) : text.split('\n').filter(x => x.trim()).map(x => JSON.parse(x)); } catch (x) { throw wrong('This is not valid JSON: ' + (x as Error).message); }
+  } else {
+    const [head, ...rest] = cells(text), names = head?.row.map(x => x.trim()) ?? [];
+    if (!names.includes('username')) throw wrong('The first line must name the columns, and one of them must be username.');
+    out = rest.map(({ line, row }) => {
+      if (row.length !== names.length) throw wrong('Line ' + line + ' has ' + row.length + ' cells, but there are ' + names.length + ' columns.');
+      const u: any = {};
+      row.forEach((v, i) => {
+        const k = names[i]!;
+        if (!v) return;
+        if (k.startsWith('attributes.')) (u.attributes ??= {})[k.slice(11)] = v;
+        else if (!['email_verified', 'phone_verified', 'must_change'].includes(k)) u[k] = v;
+        else if (/^(true|false|1|0)$/i.test(v)) u[k] = /^(true|1)$/i.test(v);
+        else throw wrong('Line ' + line + ': ' + k + ' is true or false.');
+      });
+      return u;
+    });
+  }
+  if (!out.length) throw wrong('There is nobody in it.');
+  return out;
+}
+
 /** What turns old into now as a JSON merge patch: null removes. */
 export function change(old: any, now: any): any {
   const plain = (x: any) => x && typeof x === 'object' && !Array.isArray(x), out: any = {};

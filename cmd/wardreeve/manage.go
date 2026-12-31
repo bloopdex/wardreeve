@@ -275,13 +275,14 @@ func issuer() (string, error) {
 
 func users(ctx context.Context, args []string) error {
 	var name, email string
-	var asJSON bool
+	var asJSON, dry bool
 	a, err := parse(args, 1, 3, func(f *flag.FlagSet) {
+		f.BoolVar(&dry, "dry-run", false, "")
 		f.StringVar(&name, "name", "", "")
 		f.StringVar(&email, "email", "", "")
 		f.BoolVar(&asJSON, "json", false, "")
 	})
-	if err != nil || (a[0] == "until") != (len(a) == 3) || a[0] != "list" && len(a) == 1 || !slices.Contains([]string{"list", "show", "create", "invite", "suspend", "activate", "until"}, a[0]) {
+	if err != nil || (a[0] == "until") != (len(a) == 3) || a[0] != "list" && len(a) == 1 || !slices.Contains([]string{"list", "show", "create", "invite", "suspend", "activate", "until", "import"}, a[0]) || dry && a[0] != "import" {
 		return errUsage
 	}
 	r, err := connect(asJSON)
@@ -302,6 +303,8 @@ func users(ctx context.Context, args []string) error {
 		}
 		x, err := r.call(ctx, http.MethodPost, "users", in)
 		return printed(x, err)
+	case "import":
+		return r.importUsers(ctx, a[1], dry)
 	}
 	id, err := r.user(ctx, a[1])
 	if err != nil {

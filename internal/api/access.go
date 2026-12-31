@@ -1,7 +1,6 @@
 package api
 
 import (
-	"slices"
 	"strings"
 	"time"
 
@@ -47,6 +46,23 @@ func (c *Call) mayAssign(scope authz.Ref) error {
 	return c.may(scope.Type+":access.write", scope)
 }
 
+type roleName struct {
+	Name string `path:"name"`
+}
+
+func (c *Call) role(name string) (authz.Role, error) {
+	rs, err := authz.Roles(c, c.Tx)
+	if err != nil {
+		return authz.Role{}, err
+	}
+	for _, r := range rs {
+		if r.Name == name {
+			return r, nil
+		}
+	}
+	return authz.Role{}, db.ErrNotFound
+}
+
 func (s *Server) access() []Route {
 	return []Route{
 		route("GET", "/api/v1/roles", "tenant:read", "List roles", func(c *Call, _ none) (Page[RoleRow], error) {
@@ -77,6 +93,9 @@ func (s *Server) access() []Route {
 				}
 			}
 			return out, nil
+		}),
+		route("GET", "/api/v1/roles/{name}", "tenant:read", "Read a role", func(c *Call, in roleName) (authz.Role, error) {
+			return c.role(in.Name)
 		}),
 		route("GET", "/api/v1/permissions/catalog", "tenant:read", "Every permission in words: Wardreeve's own, and those of the active models of applications", func(c *Call, _ none) (Page[authz.Permission], error) {
 			out := Page[authz.Permission]{Items: authz.Permissions()}
@@ -113,15 +132,9 @@ func (s *Server) access() []Route {
 			if err := c.OAuth.Authz.PutRole(c, c.Tx, authz.Role{Name: in.Name, Description: in.Description, Permissions: in.Permissions, Includes: in.Includes, Settings: in.Settings}); err != nil {
 				return authz.Role{}, err
 			}
-			rs, err := authz.Roles(c, c.Tx)
-			if err != nil {
-				return authz.Role{}, err
-			}
-			return rs[slices.IndexFunc(rs, func(r authz.Role) bool { return r.Name == in.Name })], nil
+			return c.role(in.Name)
 		}, fresh),
-		route("DELETE", "/api/v1/roles/{name}", "tenant:roles.write", "Delete a role nobody holds", func(c *Call, in struct {
-			Name string `path:"name"`
-		}) (none, error) {
+		route("DELETE", "/api/v1/roles/{name}", "tenant:roles.write", "Delete a role nobody holds", func(c *Call, in roleName) (none, error) {
 			return none{}, c.OAuth.Authz.DeleteRole(c, c.Tx, in.Name)
 		}, fresh),
 

@@ -206,6 +206,9 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	if err != nil {
 		return u, err
 	}
+	if !u.UpdatedAt.IsZero() && !u.UpdatedAt.Equal(old.UpdatedAt) {
+		return u, db.ErrStale // changed between the caller's reading and now: what is not meant to change would go back
+	}
 	u.Kind = old.Kind
 	name, email, err := u.check()
 	if err != nil {

@@ -51,8 +51,8 @@ Make a master key.
 **`wardreeve rekey`**  
 Encrypt all secrets under the first master key.
 
-**`wardreeve tenant list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | limits SLUG [--requests N] [--users N] [--applications N] [--relationships N] | export SLUG [--secrets] | import | delete SLUG --confirm SLUG [--days N] | keep SLUG`**  
-Manage tenants on this server. limits changes the limits that are named and shows all; 0 takes one away. delete suspends the tenant and erases it after 30 days, or --days; with 0 at once. Until then keep cancels it.
+**`wardreeve tenant list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | anywhere SLUG | limits SLUG [--requests N] [--users N] [--applications N] [--relationships N] | export SLUG [--secrets] | import | delete SLUG --confirm SLUG [--days N] | keep SLUG`**  
+Manage tenants on this server. limits changes the limits that are named and shows all; 0 takes one away. delete suspends the tenant and erases it after 30 days, or --days; with 0 at once. Until then keep cancels it. anywhere lets people administer from every network again, if a setting shut them all out.
 
 **`wardreeve version`**  
 Print the version.
@@ -81,8 +81,8 @@ Manage applications.
 **`wardreeve client list APPLICATION [--json] | show APPLICATION CLIENT | create APPLICATION NAME [--kind web|own|spa|device|service|agent] [--return-to ADDRESS]... [--env] | secret APPLICATION CLIENT | env APPLICATION CLIENT`**  
 Manage the programs that sign people in or ask for decisions. secret makes one more; env prints settings for your code.
 
-**`wardreeve user list [SEARCH] [--json] | show USER | create USERNAME [--name NAME] [--email ADDRESS] | invite USER | suspend USER | activate USER | until USER TIME|never`**  
-Manage people. USER is an ID, a user name or an address. until gives an account an end, such as 2027-06-30.
+**`wardreeve user list [SEARCH] [--json] | show USER | create USERNAME [--name NAME] [--email ADDRESS] | invite USER | suspend USER | activate USER | until USER TIME|never | import FILE [--dry-run]`**  
+Manage people. USER is an ID, a user name or an address. until gives an account an end, such as 2027-06-30. import brings accounts from a CSV or JSON file, with the hashes of their passwords; - reads standard input.
 
 **`wardreeve role list [--json] | show ROLE | assign ROLE USER [--on TYPE:ID] [--for DURATION] | unassign ROLE USER [--on TYPE:ID]`**  
 Manage roles. Without --on they apply to the whole organization.

@@ -9,9 +9,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **People who lost an application went on getting tokens for it** (1.0.0-beta.1 to beta.4). With *Only people with a role in it may sign in*, that was asked at the sign-in, but not when a refresh token was used, for up to 90 days, nor for a token that another client got for this application. Decisions by
   `check` were not affected: they never looked at the token's age. The same holds for the second factor that an application asks for. Both are now asked for every new token.
+- **A registration could be prepared for somebody else** (1.0.0-beta.1 to beta.4), only where a tenant lets anybody register: with another person's address and a password of one's own. If that person clicked the link in the mail, the account existed, with a password that the stranger knew. Now the password has to be typed where the
+  link was opened ([ADR-045](docs/adr/045-how-accounts-arrive.md)).
+- **An imported password hash could demand any amount of memory and time** (1.0.0-beta.1 to beta.4). Only administrators can import. There are limits now.
+- Two changes of the same object at the same moment could lose one that had been answered with 200, also one that took something away (1.0.0-beta.1 to beta.4). They wait for each other now.
 
 ### Added
 
+- **Import of users** from CSV or JSON, with their password hashes and a trial run: console, `wardreeve user import`, `POST /api/v1/users/import`. Hashes of scrypt and PBKDF2 are understood too.
+- **`ETag` and `If-Match`**: a change is refused if somebody else was faster ([ADR-044](docs/adr/044-changes-at-the-same-time.md)). The console uses it. New: `GET /api/v1/roles/{name}` and `GET /api/v1/webhooks/{id}`.
+- **Networks** from which an organization can be managed (`administration.networks`), and from which an API token works (`networks`), with an event when a token is used elsewhere ([ADR-046](docs/adr/046-networks-for-administration.md)).
+- New passwords can be compared with a list of known ones, such as Have I Been Pwned or a copy of it, without telling it the password (`WARDREEVE_BREACHED_PASSWORDS_URL`).
+- A webhook that nobody answers any more is reported by mail and with the event `webhook.failing`.
+- Browsers are told when a passkey was removed or an account renamed (WebAuthn signals); for pages of your own there is `keepPasskeys` in `wardreeve-client/browser`, and `passkey_domain` in `GET /api/v1/me`.
 - **Assistants and other programs that nobody registers** can use an API that lets them ([guide](docs/integrations/mcp.md), [ADR-043](docs/adr/043-clients-that-nobody-registers.md)), as MCP expects: they describe themselves at an address on the web (`published_clients` of an application). Built on a draft, off by default.
 - Client libraries: `describe` makes what an API says about where to sign in (RFC 9728), and the middleware names it.
 - **Attributes of people in tokens** under names of your choice (`claims` and `claims_in_access_token` of a client).
@@ -24,6 +34,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The answer 410 of a webhook's receiver switches the webhook off.
+- `password.blocked` counts at registration too. Where passwords are off, registration does not ask for one and leads to a passkey.
 - The consent page names the application that access is for, and the attributes that the client learns.
 
 ### Fixed

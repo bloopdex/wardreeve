@@ -21,6 +21,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/ops"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 )
 
@@ -33,6 +34,8 @@ type Me struct {
 	Roles       []Held           `json:"roles"`
 	MinPassword int              `json:"min_password"`
 	SelfDelete  bool             `json:"self_delete"` // DELETE /api/v1/me is allowed
+
+	PasskeyDomain string `json:"passkey_domain"` // to which the passkeys belong, for the signal methods of WebAuthn
 }
 
 type TenantInfo struct {
@@ -79,6 +82,10 @@ func (s *Server) me() []Route {
 			f, err := authn.GetFactors(c, c.Tx, c.Caller.User)
 			if err != nil {
 				return out, err
+			}
+			out.PasskeyDomain = c.Site.PasskeyDomain()
+			if at, err := c.passkeySite(c.Tx); err == nil { // that of the application that asks, if it has pages of its own
+				out.PasskeyDomain = at.PasskeyDomain()
 			}
 			out.Factors, out.MinPassword = &f, authn.MinPassword(t.Settings, f)
 			out.Roles, err = held(authz.Grants(c, c.Tx, authz.Node{Ref: authz.Ref{Type: "user", ID: c.Caller.User.String()}}))
@@ -158,18 +165,23 @@ func (s *Server) me() []Route {
 		route("PUT", "/api/v1/me/password", "", "Set a new password and end all other sessions", func(c *Call, in struct {
 			Password string `json:"password"`
 		}) (none, error) {
-			u, err := c.strong()
-			if err != nil {
+			if err := c.OAuth.Authn.CheckBreached(c, in.Password); err != nil {
 				return none{}, err
 			}
-			if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, false); err != nil {
-				return none{}, err
-			}
-			if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.keep(), true); err != nil {
-				return none{}, err
-			}
-			return none{}, c.OAuth.Authn.Notify(c, c.Tx, u, "The password of your account was changed.")
-		}, manage),
+			return none{}, c.begin(func() error {
+				u, err := c.strong()
+				if err != nil {
+					return err
+				}
+				if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, false); err != nil {
+					return err
+				}
+				if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.keep(), true); err != nil {
+					return err
+				}
+				return c.OAuth.Authn.Notify(c, c.Tx, u, "The password of your account was changed.")
+			})
+		}, manage, noTx),
 		route("DELETE", "/api/v1/me/password", "", "Remove your password; a passkey must remain", func(c *Call, _ none) (none, error) {
 			u, err := c.strong()
 			if err != nil {
@@ -612,6 +624,7 @@ type APIToken struct {
 	ExpiresAt  time.Time  `json:"expires_at"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Networks   []string   `json:"networks,omitempty"`     // from where it works; absent: anywhere
 	Token      string     `json:"token,omitempty" db:"-"` // shown once
 }
 
@@ -619,14 +632,18 @@ type NewToken struct {
 	Name   string   `json:"name"`
 	Scopes []string `json:"scopes"` // admin, authz.check, authz.write, scim, clients.register
 	Days   int      `json:"days"`
+
+	Networks []string `json:"networks,omitempty"` // from where it works, such as 192.0.2.0/24; empty: anywhere
 }
+
+const tokenColumns = `id, name, scopes, expires_at, created_at, last_used_at, networks::text[] AS networks`
 
 const scopeSCIM, scopeRegister = "scim", "clients.register"
 
 var tokenScopes = []string{oauth.ScopeAdmin, oauth.ScopeCheck, oauth.ScopeWrite, scopeSCIM, scopeRegister}
 
 func apiTokens(c *Call, user uuid.UUID) ([]APIToken, error) {
-	return db.All[APIToken](c, c.Tx, `SELECT id, name, scopes, expires_at, created_at, last_used_at FROM api_tokens WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at`, c.Tx.Tenant, user)
+	return db.All[APIToken](c, c.Tx, `SELECT `+tokenColumns+` FROM api_tokens WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at`, c.Tx.Tenant, user)
 }
 
 func makeToken(c *Call, user uuid.UUID, in NewToken) (APIToken, error) {
@@ -644,9 +661,17 @@ func makeToken(c *Call, user uuid.UUID, in NewToken) (APIToken, error) {
 			return APIToken{}, bad("scope %q is not one of %v", s, tokenScopes)
 		}
 	}
+	var from []string // NULL
+	ps, err := tenant.Networks(in.Networks)
+	if err != nil {
+		return APIToken{}, err
+	}
+	for _, p := range ps {
+		from = append(from, p.String())
+	}
 	plain := "agt_" + secret.Token()
-	t, err := db.One[APIToken](c, c.Tx, `INSERT INTO api_tokens (tenant_id, hash, user_id, name, scopes, expires_at) VALUES ($1,$2,$3,$4,$5, now() + make_interval(days => $6))
-		RETURNING id, name, scopes, expires_at, created_at, last_used_at`, c.Tx.Tenant, secret.Hash(plain), user, in.Name, in.Scopes, in.Days)
+	t, err := db.One[APIToken](c, c.Tx, `INSERT INTO api_tokens (tenant_id, hash, user_id, name, scopes, expires_at, networks) VALUES ($1,$2,$3,$4,$5, now() + make_interval(days => $6), $7::text[]::cidr[])
+		RETURNING `+tokenColumns, c.Tx.Tenant, secret.Hash(plain), user, in.Name, in.Scopes, in.Days, from)
 	if err != nil {
 		return t, err
 	}

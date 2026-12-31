@@ -97,7 +97,7 @@ function Connect({ offer, callback, others, old }: { offer: Offer; callback: str
     <Head name={old ? 'Edit ' + old.name : 'Connect ' + title(offer)} mark={<Brand of={offer.key} size={32} />} title={old ? 'Edit ' + old.name : 'Connect ' + title(offer)} up={old ? [['Identity providers', 'connections'], [old.name, 'connections', old.id]] : [['Identity providers', 'connections'], ['Connect a provider', 'connections', 'new']]} lead={offer.description} />
     <Wizard start={start} begun={!!old} submit={old ? 'Save changes' : 'Connect provider'} text="What you entered about the provider is not saved." run={async d => {
       const { id, ...b } = body(d) as Record<string, any>;
-      const x = old ? await api<ConnectionInfo>('PATCH', p`connections/${old.id}`, { ...b, settings: change(old.settings, b.settings) }) : await api<ConnectionInfo>('POST', 'connections', b);
+      const x = old ? await api<ConnectionInfo>('PATCH', p`connections/${old.id}`, { ...b, settings: change(old.settings, b.settings) }, undefined, old) : await api<ConnectionInfo>('POST', 'connections', b);
       toast(old ? 'The provider was changed.' : x.enabled ? 'The provider is connected. Try it now with your own account.' : 'The provider was saved, but is disabled.');
       go('connections', x.id);
       refresh();

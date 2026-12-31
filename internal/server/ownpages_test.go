@@ -555,6 +555,7 @@ func TestOwnPagesRegisterAndRecover(t *testing.T) {
 	if out.str("done") == "" || login["step"] != "identify" {
 		t.Fatal(out.raw)
 	}
+	s.refused("/login/answer", m{"flow": login["flow"], "method": "password", "login": "ben", "password": "not the password"}, 400, "wrong")
 	s.redeem(s.send("/login/answer", m{"flow": login["flow"], "method": "password", "login": "ben", "password": good}))
 	s.refused("/login/link", wanted(m{"token": token, "open": true}), 400, "invalid")
 

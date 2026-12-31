@@ -312,7 +312,11 @@ func TestDeliverEmail(t *testing.T) {
 
 func TestDeliverWebhook(t *testing.T) {
 	f := setup(t)
-	ten := f.tenant("acme", "")
+	ten := f.tenant("acme", "olga@acme.test")
+	f.in(ten.ID, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE users SET status = 'active', email_verified = true WHERE tenant_id = $1`, tx.Tenant)
+		return err
+	})
 	var mu sync.Mutex
 	var got []*http.Request
 	var bodies [][]byte
@@ -365,14 +369,72 @@ func TestDeliverWebhook(t *testing.T) {
 	if f.pending(ten.ID) != 0 || f.GaveUp.Load() != 1 {
 		t.Error("410 is tried again")
 	}
-	status = 503
+	letters := func(text string) (n int) {
+		f.ok(f.Deliver(f.ctx))
+		f.mail.Lock()
+		defer f.mail.Unlock()
+		for _, m := range f.mail.sent {
+			if m.To == "olga@acme.test" && strings.Contains(m.Subject, "webhook") && strings.Contains(m.Body, srv.URL) && strings.Contains(m.Body, text) {
+				n++
+			}
+		}
+		return n
+	}
+	events := func(typ string) (n int) {
+		f.in(ten.ID, func(tx *db.Tx) error {
+			return tx.QueryRow(f.ctx, `SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND type = $2 AND target = $3`, tx.Tenant, typ, "webhook:"+hook.String()).Scan(&n)
+		})
+		return n
+	}
+	asked := len(got)
 	event()
-	for range maxAttempts {
+	f.ok(f.Deliver(f.ctx))
+	if len(got) != asked || events("webhook.disabled") != 1 || letters("switched off") != 1 {
+		t.Errorf("a receiver that is gone: %d requests more, %d events, %d letters", len(got)-asked, events("webhook.disabled"), letters("switched off"))
+	}
+	f.in(ten.ID, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE webhooks SET enabled = true WHERE tenant_id = $1`, tx.Tenant)
+		return err
+	})
+	status = 503
+	end := func() {
+		for range maxAttempts {
+			f.due(ten.ID)
+			f.ok(f.Deliver(f.ctx))
+		}
+	}
+	event()
+	event()
+	end()
+	if f.pending(ten.ID) != 0 || f.GaveUp.Load() != 3 {
+		t.Error("no end of attempts", f.pending(ten.ID), f.GaveUp.Load())
+	}
+	// Whoever looks after webhooks hears of it once, and the webhook stays on.
+	if events("webhook.failing") != 1 || letters("status 503") != 1 || events("webhook.disabled") != 1 {
+		t.Errorf("a receiver that fails: %d events, %d letters", events("webhook.failing"), letters("status 503"))
+	}
+	event()
+	end()
+	if events("webhook.failing") != 1 {
+		t.Error("told twice in a week")
+	}
+	// One message that nobody takes is not a webhook that does not work.
+	f.in(ten.ID, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE webhooks SET told_at = NULL WHERE tenant_id = $1`, tx.Tenant)
+		return err
+	})
+	event()
+	for range maxAttempts - 1 {
 		f.due(ten.ID)
 		f.ok(f.Deliver(f.ctx))
 	}
-	if f.pending(ten.ID) != 0 || f.GaveUp.Load() != 2 {
-		t.Error("no end of attempts")
+	status = 200
+	event()
+	f.ok(f.Deliver(f.ctx))
+	status = 503
+	end()
+	if events("webhook.failing") != 1 {
+		t.Error("told although others arrive")
 	}
 }
 

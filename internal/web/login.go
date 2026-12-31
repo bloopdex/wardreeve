@@ -88,6 +88,9 @@ func (p *Pages) step(w http.ResponseWriter, r *http.Request, site oauth.Site, to
 	if problem != nil {
 		status, v.Error = explain(r, problem)
 	}
+	if v.Lost != "" {
+		v.Error = "This passkey was removed from the account. Use another one, or another way to sign in."
+	}
 	var st authn.Step
 	err := p.in(r, site, func(tx *db.Tx) (err error) {
 		if st, err = p.OAuth.Authn.Next(r.Context(), tx, token); err != nil {
@@ -117,7 +120,10 @@ func (p *Pages) step(w http.ResponseWriter, r *http.Request, site oauth.Site, to
 	if r.URL.Query().Has("done") {
 		v.Notice = "That is set. Now sign in with it."
 	} else if r.URL.Query().Has("ready") {
-		v.Notice = "Your account is ready. You can sign in now."
+		v.Notice = "Your address is confirmed. Sign in with the password you chose, and your account is ready."
+		if st.Flow.Kind == "invite" {
+			v.Notice = "Your account is ready. Choose how to sign in to it."
+		}
 	}
 	v.Title = map[string]string{"identify": "Sign in", "second": "Confirm it is you", "confirm_email": "Confirm it is you", "enroll": "Protect your account", "password": "Choose how to sign in", "blocked": "This sign-in was stopped"}[st.Name]
 	p.show(w, r, site, status, st.Name, v)
@@ -189,7 +195,14 @@ func reply(w http.ResponseWriter, r *http.Request, v any, err error) {
 
 func (p *Pages) passkey(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	if token, ok := p.flow(w, r, site); ok {
-		p.next(w, r, site, token, p.OAuth.Authn.Passkey(r.Context(), site.Tenant.ID, token, site.Site, []byte(r.PostForm.Get("response"))), view{})
+		response := []byte(r.PostForm.Get("response"))
+		err, v := p.OAuth.Authn.Passkey(r.Context(), site.Tenant.ID, token, site.Site, response), view{}
+		if err == authn.ErrWrong {
+			if v.Lost = p.OAuth.Authn.LostPasskey(r.Context(), site.Tenant.ID, response); v.Lost != "" {
+				v.Domain = site.PasskeyDomain()
+			}
+		}
+		p.next(w, r, site, token, err, v)
 	}
 }
 

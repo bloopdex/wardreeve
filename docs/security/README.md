@@ -31,7 +31,7 @@ party has examined this product ([policy](../../SECURITY.md)).
 |---|---|---|
 | Passkey with verification by the device | Level 2 | WebAuthn. Bound to the host name, so it cannot be phished |
 | Passkey or security key without verification | Second factor | |
-| Password | Level 1 | Argon2id; refused if common, short, or similar to the name |
+| Password | Level 1 | Argon2id; refused if common, short, or similar to the name, and, [if the operator wants](../deployment/configuration.md), if known from a break-in |
 | Authenticator app (TOTP) | Second factor | Each code once |
 | Recovery code | Second factor | Ten; each once; stored as hashes |
 | Code by email | Level 1 | Off by default |
@@ -45,6 +45,9 @@ party has examined this product ([policy](../../SECURITY.md)).
   a stranger cannot lock them out. Addresses have their own count.
 - Adding or removing a method, a new password and API tokens need a sign-in as strong as the
   account allows. The person gets a message.
+- Imported hashes (Argon2id, bcrypt, scrypt, PBKDF2) are replaced by Argon2id at the first sign-in. One may take at most 128 MiB and a bounded time; memory for hashing is shared out by size.
+- A registration becomes an account when its password is typed in the browser that opened the link from the mail: neither the address nor the link alone is enough.
+- When a passkey was removed, the pages tell the browser, so that it stops offering it. Not every browser listens.
 - Recovery by mail replaces the password only. If the account has a second factor, it is still needed.
 - An account that has a second factor always needs it. So does everybody who administers something, unless the tenant
   says otherwise.
@@ -130,6 +133,7 @@ In the console under *Sign-in rules* and *Settings*, or `PATCH /api/v1/tenant`:
 | `decisions.log_permits`, `log_inputs` | `false` | Refusals are always logged. Inputs can hold personal data; they are needed for `impact` |
 | `decisions.retention_days` | 30 | |
 | `governance.stale_days` | 90 | When unused access is reported |
+| `administration.networks` | from anywhere | Addresses and ranges from which the organization can be managed. Whoever sets it has to be inside |
 | `lifecycle.suspend_inactive_days` | 0 (never) | Accounts of people that were not used for so long are suspended, a week after a warning |
 | `lifecycle.self_delete` | `false` | People can delete their own account |
 | `audit.personal_days` | 0 (as long as the person) | After this time names, addresses and IPs are erased from audit records |

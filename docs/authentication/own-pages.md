@@ -98,7 +98,8 @@ const purpose = await wardreeve.signIn(browser).look(token);   // 'signup', 'rec
 const { done, stage } = await wardreeve.signIn(browser).open(token);
 ```
 
-Open the link only after a click, because mail scanners visit links too. If there is a `stage`, it goes on like a sign-in, for instance with a new password.
+Open the link only after a click, because mail scanners visit links too. If there is a `stage`, it goes on like a sign-in, for instance with a new password. **A registration is an account only once this `stage` is answered** with the password that was chosen: do not begin a new sign-in instead. If the tenant has no passwords, `register` needs none, and the stage
+leads to a passkey.
 
 ## Providers
 
@@ -122,6 +123,13 @@ import { getPasskey, createPasskey, passkeyProblem } from 'wardreeve-client/brow
 
 const response = await getPasskey(await post('/auth/passkey/options'));   // options from prepare(attempt, 'passkey')
 await post('/auth/passkey', { response });                                // to answer(attempt, { method: 'passkey', response })
+```
+
+After a sign-in, and after passkeys or the name changed, tell the browser what there is now, so that it stops offering a passkey that was removed. `me` is the answer of `account(…).get()`, sent to your page:
+
+```ts
+import { keepPasskeys } from 'wardreeve-client/browser';
+await keepPasskeys(me.passkey_domain, me.user, me.factors.passkeys);      // browsers that cannot do this ignore it
 ```
 
 A passkey belongs to a domain. Which ones work:

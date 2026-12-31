@@ -110,7 +110,7 @@ func (w *Worker) suspend(ctx context.Context, t uuid.UUID, why, query string, ar
 					}
 					return audit.Record(ctx, tx, audit.Event{Type: "user.suspended_by_rule", Target: "user:" + id.String(), Data: map[string]any{"why": why}})
 				})
-				if err != nil && !errors.Is(err, authz.ErrLastOwner) {
+				if err != nil && !errors.Is(err, authz.ErrLastOwner) && !errors.Is(err, db.ErrStale) { // the second waits for the next round
 					problems = append(problems, fmt.Errorf("account %s: %w", id, err))
 				}
 			}

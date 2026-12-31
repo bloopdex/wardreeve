@@ -169,21 +169,28 @@ func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, 
 	if err := reserve(ctx, s.DB, t, "send:"+strings.ToLower(email), 3); err != nil {
 		return err
 	}
-	hash, err := s.Hash.Hash(ctx, password)
-	if err != nil {
+	var ten tenant.Tenant
+	if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) (err error) { ten, err = tenant.Get(ctx, tx); return err }); err != nil {
 		return err
 	}
+	if !ten.Settings.Login.SignUp {
+		return authz.Invalid{Msg: "Registration is closed."}
+	}
+	hash := ""
+	if !ten.Settings.Login.NoPassword { // otherwise there is nothing to use one for
+		words := append([]string{username, name, ten.Name, ten.Slug}, ten.Settings.Password.Blocked...)
+		if err := CheckPassword(password, MinPassword(ten.Settings, Factors{}), words...); err != nil {
+			return err
+		}
+		if err := s.CheckBreached(ctx, password); err != nil {
+			return err
+		}
+		var err error
+		if hash, err = s.Hash.Hash(ctx, password); err != nil {
+			return err
+		}
+	}
 	return s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
-		ten, err := tenant.Get(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if !ten.Settings.Login.SignUp {
-			return authz.Invalid{Msg: "Registration is closed."}
-		}
-		if err := CheckPassword(password, MinPassword(ten.Settings, Factors{}), username, name, ten.Name, ten.Slug); err != nil {
-			return err
-		}
 		if u, err := directory.FindEmail(ctx, tx, email); err == nil {
 			return mail.Queue(ctx, tx, s.Box, "email", *u.Email, "signup_exists", map[string]string{"Tenant": ten.Name, "Username": u.Username})
 		} else if err != db.ErrNotFound {
@@ -214,6 +221,14 @@ func PeekLink(ctx context.Context, tx *db.Tx, token string) (string, error) {
 // and a text that says what was done, if anything was. in describes the flow as far as the caller knows it.
 func (s *Service) OpenLink(ctx context.Context, t uuid.UUID, token string, in Flow) (flow, done string, err error) {
 	err = s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
+		purpose, err := PeekLink(ctx, tx, token)
+		if err != nil {
+			return err
+		}
+		if purpose == "signup" {
+			flow, done, err = s.openSignUp(ctx, tx, token, in)
+			return err
+		}
 		k, err := Redeem(ctx, tx, token)
 		if err != nil {
 			return err
@@ -246,30 +261,93 @@ func (s *Service) OpenLink(ctx context.Context, t uuid.UUID, token string, in Fl
 			}
 			done = "Your email address is confirmed."
 			return audit.Record(ctx, tx, audit.Event{Type: "user.email_verified", Actor: "user:" + k.UserID.String(), Target: "user:" + k.UserID.String()})
-		case "signup":
-			var d signup
-			if err := json.Unmarshal(k.Data, &d); err != nil {
-				return err
-			}
-			u, err := s.Dir.CreateUser(ctx, tx, directory.User{Username: d.Username, Email: &d.Email, EmailVerified: true, Name: d.Name})
-			if err != nil {
-				return err
-			}
-			if err := StoreHash(ctx, tx, u.ID, d.Hash, false); err != nil {
-				return err
-			}
-			f := in
-			f.Kind, f.Hint = "login", u.Username
-			if f.ReturnTo, err = Home(ctx, tx, d.Client); err != nil {
-				return err
-			}
-			done = "Your account is ready. You can sign in now."
-			flow, err = s.Begin(ctx, tx, f)
-			return err
 		}
 		return authz.Invalid{Msg: "This link cannot be used here."}
 	})
 	return flow, done, err
+}
+
+// openSignUp begins the sign-in that finishes a registration. The account is made when the password that was
+// chosen is typed there, and not before: whoever has the mailbox may not be who registered with its address,
+// and would open an account for a stranger who knows the password. Until then the link keeps working.
+// Where nobody uses passwords there is none to misuse, and the person goes on to make a passkey.
+func (s *Service) openSignUp(ctx context.Context, tx *db.Tx, token string, f Flow) (flow, done string, err error) {
+	d, err := pending(ctx, tx, secret.Hash(token))
+	if err != nil {
+		return "", "", err
+	}
+	t, err := tenant.Get(ctx, tx)
+	if err != nil {
+		return "", "", err
+	}
+	f.Kind, f.Hint, f.SignUp = "login", d.Username, secret.Hash(token)
+	if f.ReturnTo, err = Home(ctx, tx, d.Client); err != nil {
+		return "", "", err
+	}
+	done = "Your address is confirmed. Sign in with the password you chose, and your account is ready."
+	if t.Settings.Login.NoPassword {
+		u, err := s.join(ctx, tx, &f, *d)
+		if err != nil {
+			return "", "", err
+		}
+		f.Kind, f.User, f.Fixed, done = "invite", u.ID, true, "Your account is ready. Choose how to sign in to it."
+		f.add(1, "email")
+	}
+	flow, err = s.Begin(ctx, tx, f)
+	return flow, done, err
+}
+
+// pending is the registration behind a link that has not been finished yet.
+func pending(ctx context.Context, tx *db.Tx, hash []byte) (*signup, error) {
+	k, err := db.One[Ticket](ctx, tx, `SELECT purpose, user_id, data FROM one_time_tokens WHERE tenant_id = $1 AND hash = $2 AND purpose = 'signup' AND consumed_at IS NULL AND expires_at > now()`, tx.Tenant, hash)
+	if err == db.ErrNotFound {
+		return nil, authz.Invalid{Msg: "This link has expired or was already used."}
+	}
+	d := new(signup)
+	if err == nil {
+		err = json.Unmarshal(k.Data, d)
+	}
+	return d, err
+}
+
+// registered is the registration that a sign-in is about to finish, if login means its account.
+func registered(ctx context.Context, tx *db.Tx, f Flow, login string) (*signup, error) {
+	if f.SignUp == nil {
+		return nil, nil
+	}
+	d, err := pending(ctx, tx, f.SignUp)
+	if err != nil {
+		return nil, nil // finished or too old: like any other name that is not known
+	}
+	login = strings.TrimSpace(login)
+	name, _ := directory.Key(login)
+	email, _ := directory.EmailKey(login)
+	if n, _ := directory.Key(d.Username); name != "" && n == name {
+		return d, nil
+	}
+	if e, _ := directory.EmailKey(d.Email); email != "" && e == email {
+		return d, nil
+	}
+	return nil, nil
+}
+
+// join makes the account of a registration. The link is used up with that, once.
+func (s *Service) join(ctx context.Context, tx *db.Tx, f *Flow, d signup) (u directory.User, err error) {
+	c, err := tx.Exec(ctx, `UPDATE one_time_tokens SET consumed_at = now() WHERE tenant_id = $1 AND hash = $2 AND consumed_at IS NULL AND expires_at > now()`, tx.Tenant, f.SignUp)
+	if err != nil {
+		return u, err
+	}
+	if c.RowsAffected() == 0 {
+		return u, ErrFlow
+	}
+	f.SignUp = nil
+	err = tx.Savepoint(ctx, func(tx *db.Tx) (err error) { // a name that was taken meanwhile is an answer, and not a failure
+		if u, err = s.Dir.CreateUser(ctx, tx, directory.User{Username: d.Username, Email: &d.Email, EmailVerified: true, Name: d.Name}); err != nil || d.Hash == "" {
+			return err
+		}
+		return StoreHash(ctx, tx, u.ID, d.Hash, false)
+	})
+	return u, err
 }
 
 // ResetFactors removes every second factor and passkey, for someone who lost them, and ends all

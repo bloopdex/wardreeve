@@ -32,6 +32,7 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | Event | What | When |
 |---|---|---|
 | `user.created` | An account was created | By an administrator, by registration, by your directory, or at a first sign-in through a provider. |
+| `user.imported` | Accounts were imported **!** | An administrator brought accounts from another system. Each one also has its own event. |
 | `user.updated` | An account was changed | Its profile, attributes or status. The names of the changed fields are given, not their values. |
 | `user.deleted` | An account was deleted **!** | Its access and personal data were erased. |
 | `user.unused` | An unused account will be suspended | Its owner was told by email, if there is an address. Signing in once keeps the account. |
@@ -105,6 +106,7 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `consent.withdrawn` | Somebody took back an agreement | The client's tokens for this person stopped working. |
 | `grant.revoked` | Tokens were revoked **!** | Because of a sign-out, a change, or because a token was used twice and may be stolen. |
 | `token.created` | An API token was created **!** | A person or an administrator made a long-lived token. |
+| `token.used_elsewhere` | An API token was refused in a foreign network **!** | It is right, but was used outside of the networks it is limited to. Somebody may have stolen it. Recorded once an hour for each token. |
 | `token.revoked` | An API token was revoked |  |
 | `token.exchanged` | A token was exchanged | A service got a token to act for a person at another one. |
 
@@ -143,6 +145,8 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `key.revoked` | A signing key was revoked **!** | Tokens that were signed with it stopped working. |
 | `audit.exported` | The audit log was exported **!** |  |
 | `webhook.created` | A webhook was added **!** |  |
+| `webhook.failing` | A webhook does not take its messages **!** | Nothing has reached it for about two days. The administrators were told by email, at most once a week. |
+| `webhook.disabled` | A webhook was switched off **!** | Its receiver answered 410, which means that it is gone. |
 | `webhook.updated` | A webhook was changed **!** | Its address, events or state. |
 | `webhook.secret_rotated` | A webhook got a new secret **!** | Messages are signed with the new one from now on. |
 | `webhook.deleted` | A webhook was removed **!** |  |

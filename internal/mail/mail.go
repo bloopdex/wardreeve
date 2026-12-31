@@ -44,6 +44,7 @@ var texts = map[string]string{
 	"notice":        "Security notice from {{.Tenant}}\n{{.Text}}\n\nAccount: {{.Username}}\nTime: {{.Time}}\n{{if .IP}}Address: {{.IP}}\n{{end}}\nIf this was not you, end all sessions and change your password on your account page now, or contact your administrator.",
 	"unused":        "Your account at {{.Tenant}} will be suspended\nYour account {{.Username}} at {{.Tenant}} has not been used for a long time. It will be suspended after {{.Until}}.\n\nTo keep it, sign in once before then. If you do not need it any more, you need not do anything.",
 	"deleted":       "Your account at {{.Tenant}} was deleted\nYour account {{.Username}} at {{.Tenant}} was deleted, as asked for on its account page at {{.Time}}.\n\nIf this was not you, contact the administrators of {{.Tenant}}.",
+	"webhook":       "A webhook of {{.Tenant}} does not work\nThe webhook {{.URL}} of {{.Tenant}} needs attention.\n\n{{.Text}}\n\nLook at its deliveries in the console, under Webhooks. What it missed can be sent again from there for 30 days.",
 	"approval":      "Access request at {{.Tenant}}\n{{.Text}}\n\nReview it on the console:\n\n    {{.Link}}",
 }
 

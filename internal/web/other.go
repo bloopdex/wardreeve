@@ -30,7 +30,7 @@ func (p *Pages) showLink(w http.ResponseWriter, r *http.Request, site oauth.Site
 		p.Problem(w, r, site, http.StatusBadRequest, "This link cannot be used here.")
 		return
 	}
-	p.show(w, r, site, http.StatusOK, "link", view{Title: title, Token: token, Link: purpose})
+	p.show(w, r, site, http.StatusOK, "link", view{Title: title, Token: token, Link: purpose, Step: signupStep(site)})
 }
 
 func (p *Pages) openLink(w http.ResponseWriter, r *http.Request, site oauth.Site) {
@@ -81,7 +81,7 @@ func (p *Pages) recover(w http.ResponseWriter, r *http.Request, site oauth.Site)
 
 // signupStep tells the page how long a password must be.
 func signupStep(site oauth.Site) authn.Step {
-	return authn.Step{MinPassword: authn.MinPassword(site.Tenant.Settings, authn.Factors{})}
+	return authn.Step{Tenant: site.Tenant, MinPassword: authn.MinPassword(site.Tenant.Settings, authn.Factors{})}
 }
 
 func (p *Pages) showSignup(w http.ResponseWriter, r *http.Request, site oauth.Site) {

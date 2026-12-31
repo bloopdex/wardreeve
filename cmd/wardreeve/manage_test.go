@@ -88,6 +88,25 @@ func TestManageFromScripts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Accounts from another system, as a spreadsheet writes them.
+	table := filepath.Join(dir, "people.csv")
+	if err := os.WriteFile(table, []byte("\ufeffusername;name;email;email_verified;attributes.team\r\neve;\"Eve; the first\";eve@acme.example;TRUE;math\r\nolga;;;;\r\nfay;;;;\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		args []string
+		says string
+	}{{[]string{"--dry-run"}, "2 could be created, 1 refused."}, {nil, "2 created, 1 refused."}, {nil, "0 created, 3 refused."}} {
+		if out, errs, code := i.apart("", append([]string{"user", "import", table}, x.args...)...); code != 1 || !strings.Contains(out, x.says) || !strings.Contains(errs, "2: olga: ") {
+			t.Errorf("import %v: %d %s %s", x.args, code, out, errs)
+		}
+	}
+	if out := i.must("user", "show", "eve"); !strings.Contains(out, "Eve; the first") || !strings.Contains(out, `"team": "math"`) {
+		t.Error(out)
+	}
+	if out, errs, code := i.apart(`{"username":"gus"} {"username":"hal","status":"suspended"}`, "user", "import", "-"); code != 0 || !strings.Contains(out, "2 created, 0 refused.") {
+		t.Errorf("import from standard input: %d %s %s", code, out, errs)
+	}
 	fields := strings.Fields(i.must("user", "create", "ada"))
 	ada := strings.Trim(fields[slices.Index(fields, `"id":`)+1], `",`)
 	ask := client.Question{Principal: ada, Action: "read", Resource: client.Resource{Type: "docs.document", ID: "1"}}

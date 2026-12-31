@@ -12,7 +12,9 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,6 +82,9 @@ type Settings struct {
 	Audit struct {
 		PersonalDays int `json:"personal_days,omitempty"` // names, addresses and devices leave the audit log after this time
 	} `json:"audit,omitzero"`
+	Administration struct {
+		Networks []string `json:"networks,omitempty"` // from where people may administer, such as 192.0.2.0/24; empty: anywhere
+	} `json:"administration,omitzero"`
 	Governance struct {
 		StaleDays int `json:"stale_days,omitempty"` // unused access is reported after this time
 	} `json:"governance,omitzero"`
@@ -112,6 +117,9 @@ func (s Settings) Validate() error {
 			return authz.Invalid{Msg: fmt.Sprintf("%s must be between %d and %d", name, r[1], r[2])}
 		}
 	}
+	if _, err := Networks(s.Administration.Networks); err != nil {
+		return err
+	}
 	if d := s.Login.PasskeyDomain; d != "" && !hostRE.MatchString(d) {
 		return authz.Invalid{Msg: "login.passkey_domain is not a domain"}
 	}
@@ -119,6 +127,34 @@ func (s Settings) Validate() error {
 		return authz.Invalid{Msg: "login.mfa is optional, admins or all; login.risk is step_up or block"}
 	}
 	return nil
+}
+
+// Networks reads a list of networks and single addresses.
+func Networks(list []string) (out []netip.Prefix, err error) {
+	if len(list) > 100 {
+		return nil, authz.Invalid{Msg: "at most 100 networks can be named"}
+	}
+	for _, s := range list {
+		p, err := netip.ParsePrefix(s)
+		if a, e := netip.ParseAddr(s); e == nil && a.Zone() == "" {
+			p, err = netip.PrefixFrom(a, a.BitLen()), nil
+		}
+		if err != nil || p.Addr().Is4In6() {
+			return nil, authz.Invalid{Msg: fmt.Sprintf("%q is not a network such as 192.0.2.0/24 or 2001:db8::/32", s)}
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
+}
+
+// Inside reports whether an address is in one of the networks. Without any, every address is.
+func Inside(networks []string, ip string) bool {
+	if len(networks) == 0 {
+		return true
+	}
+	a, err := netip.ParseAddr(ip)
+	ps, bad := Networks(networks)
+	return err == nil && bad == nil && slices.ContainsFunc(ps, func(p netip.Prefix) bool { return p.Contains(a.Unmap().WithZone("")) })
 }
 
 func oneOf(s string, list ...string) bool {

@@ -102,6 +102,9 @@ func (c *Call) checkLogin(old, set tenant.Settings) error {
 			return err
 		}
 	}
+	if n := set.Administration.Networks; !slices.Equal(n, old.Administration.Networks) && !tenant.Inside(n, audit.Peer(c)) {
+		return bad("administration.networks must contain your own address, %s: otherwise you would lock yourself out", audit.Peer(c))
+	}
 	d := set.Login.PasskeyDomain
 	if d == old.Login.PasskeyDomain {
 		return nil
@@ -290,6 +293,9 @@ func (s *Server) administration() []Route {
 			}
 			return w, audit.Record(c, c.Tx, audit.Event{Type: "webhook.created", Target: "webhook:" + id.String(), Data: map[string]any{"url": in.URL, "events": in.Events}})
 		}, fresh, created),
+		route("GET", "/api/v1/webhooks/{id}", "tenant:webhooks.write", "Read a webhook, without its secret", func(c *Call, in byID) (Webhook, error) {
+			return db.One[Webhook](c, c.Tx, webhookSQL+`AND w.id = $2`, c.Tx.Tenant, in.ID)
+		}),
 		route("PUT", "/api/v1/webhooks/{id}", "tenant:webhooks.write", "Change a webhook", func(c *Call, in struct {
 			ID uuid.UUID `path:"id"`
 			WebhookChange

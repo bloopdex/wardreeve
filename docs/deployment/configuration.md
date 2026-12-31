@@ -25,6 +25,7 @@ start, so a misspelled one cannot pass in silence.
 | `WARDREEVE_MAIL_FROM` |  | Sender address of mail. |
 | `WARDREEVE_SMS_URL` |  | HTTPS address of an SMS gateway that takes a JSON POST with to and text. Without it SMS codes are not offered. |
 | `WARDREEVE_SMS_TOKEN` |  | Bearer token for the SMS gateway. |
+| `WARDREEVE_BREACHED_PASSWORDS_URL` |  | List of passwords from data breaches to ask about new passwords, such as https://api.pwnedpasswords.com/range/ or a copy of your own. It learns five characters of a SHA-1 hash, never the password. Off when empty; a built-in list always applies. |
 | `WARDREEVE_OUTBOUND_ALLOW` |  | Private networks that Wardreeve may call, for directories, providers and webhooks inside your own network. |
 | `WARDREEVE_OUTBOUND_CA` |  | PEM file with certificate authorities of your own, trusted besides those of the system when Wardreeve calls providers, directories, webhooks and mail servers. |
 | `WARDREEVE_RATE_LIMIT` | `300` | Form posts per minute from one address on the sign-in pages. 0 switches it off. |
