@@ -370,11 +370,25 @@ type Filter struct {
 
 // List returns the newest matching events first.
 func List(ctx context.Context, tx *db.Tx, f Filter) ([]Row, error) {
+	// Three filters are left out of the statement when nobody asks for them, so that PostgreSQL sees which index helps. The
+	// credential is searched only when the filter names one: together with it, no index helps with the actor.
+	where := ""
+	if f.Actor != "" {
+		where = ` AND (e.target = $3 AND e.actor = $3 OR e.actor = $3 AND e.actor <> e.target)` // each half has its index
+		if !strings.HasPrefix(f.Actor, "user:") {
+			where = ` AND (e.actor = $3 OR e.data->>'with' = $3)`
+		}
+	}
+	if f.Target != "" {
+		where += ` AND e.target = $4`
+	}
+	if f.Request != "" {
+		where += ` AND p.data->>'request_id' = $10`
+	}
 	rows, err := db.All[Row](ctx, tx, `SELECT e.id, e.at, e.type, e.actor, e.target, e.outcome, e.data, e.commitment, CASE WHEN $9 THEN p.data END AS personal
 		FROM audit_events e LEFT JOIN audit_personal p ON p.tenant_id = e.tenant_id AND p.event_id = e.id
-		WHERE e.tenant_id = $1 AND ($2 = '' OR starts_with(e.type, $2)) AND ($3 = '' OR e.actor = $3 OR e.data->>'with' = $3) AND ($4 = '' OR e.target = $4)
-		  AND ($5::timestamptz IS NULL OR e.at >= $5) AND ($6::timestamptz IS NULL OR e.at < $6) AND ($7::uuid IS NULL OR e.id < $7)
-		  AND ($10 = '' OR p.data->>'request_id' = $10)
+		WHERE e.tenant_id = $1 AND ($2 = '' OR starts_with(e.type, $2)) AND $3::text IS NOT NULL AND $4::text IS NOT NULL AND $10::text IS NOT NULL
+		  AND ($5::timestamptz IS NULL OR e.at >= $5) AND ($6::timestamptz IS NULL OR e.at < $6) AND ($7::uuid IS NULL OR e.id < $7)`+where+`
 		ORDER BY e.id DESC LIMIT $8`, tx.Tenant, f.Type, f.Actor, f.Target, nz(f.Since), nz(f.Until), nz(f.Before), f.Limit, f.Personal, f.Request)
 	for i := range rows {
 		rows[i].Title = titles[rows[i].Type]

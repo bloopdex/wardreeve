@@ -240,9 +240,10 @@ func (c *Call) overview(days int) (out Overview, err error) {
 			`SELECT 'tokens_expiring', count(*)::int FROM api_tokens WHERE tenant_id = $1 AND revoked_at IS NULL AND expires_at BETWEEN now() AND now() + interval '14 days'`)
 	}
 	if rights["tenant:audit.read"] {
-		if out.SignIns, err = db.All[SignInDay](c, c.Tx, `SELECT d AS day, count(e.id) FILTER (WHERE type = 'login.succeeded')::int AS succeeded, count(e.id) FILTER (WHERE type = 'login.failed')::int AS failed
-			FROM generate_series(date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1), now(), interval '1 day') d
-			LEFT JOIN audit_events e ON e.tenant_id = $1 AND e.type IN ('login.succeeded', 'login.failed') AND e.at >= d AND e.at < d + interval '1 day' GROUP BY d ORDER BY d`, t, days); err != nil {
+		if out.SignIns, err = db.All[SignInDay](c, c.Tx, `WITH e AS (SELECT date_trunc('day', at, 'UTC') AS day, count(*) FILTER (WHERE type = 'login.succeeded')::int AS succeeded, count(*) FILTER (WHERE type = 'login.failed')::int AS failed
+				FROM audit_events WHERE tenant_id = $1 AND type IN ('login.succeeded', 'login.failed') AND at >= date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1) GROUP BY 1)
+			SELECT d AS day, coalesce(succeeded, 0) AS succeeded, coalesce(failed, 0) AS failed
+			FROM generate_series(date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1), now(), interval '1 day') d LEFT JOIN e ON e.day = d ORDER BY d`, t, days); err != nil {
 			return out, err
 		}
 		if out.Methods, err = db.All[Count](c, c.Tx, `SELECT m AS name, sum(n)::int AS count FROM (SELECT amr, count(*) AS n FROM sessions
@@ -253,10 +254,11 @@ func (c *Call) overview(days int) (out Overview, err error) {
 			`SELECT 'clone_warning', count(*)::int FROM audit_events WHERE tenant_id = $1 AND type = 'credential.passkey_clone_warning' AND at > now() - interval '7 days'`)
 	}
 	if rights["tenant:access.read"] {
-		if out.Decisions, err = db.All[DecisionDay](c, c.Tx, `SELECT d AS day, count(l.id) FILTER (WHERE result = 'allow')::int AS allow, count(l.id) FILTER (WHERE result = 'deny')::int AS deny,
-			count(l.id) FILTER (WHERE result = 'indeterminate')::int AS indeterminate
-			FROM generate_series(date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1), now(), interval '1 day') d
-			LEFT JOIN decision_log l ON l.tenant_id = $1 AND strpos(split_part(l.object, ':', 1), '.') > 0 AND l.at >= d AND l.at < d + interval '1 day' GROUP BY d ORDER BY d`, t, days); err != nil {
+		if out.Decisions, err = db.All[DecisionDay](c, c.Tx, `WITH l AS (SELECT date_trunc('day', at, 'UTC') AS day, count(*) FILTER (WHERE result = 'allow')::int AS allow, count(*) FILTER (WHERE result = 'deny')::int AS deny,
+				count(*) FILTER (WHERE result = 'indeterminate')::int AS indeterminate
+				FROM decision_log WHERE tenant_id = $1 AND strpos(split_part(object, ':', 1), '.') > 0 AND at >= date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1) GROUP BY 1)
+			SELECT d AS day, coalesce(allow, 0) AS allow, coalesce(deny, 0) AS deny, coalesce(indeterminate, 0) AS indeterminate
+			FROM generate_series(date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1), now(), interval '1 day') d LEFT JOIN l ON l.day = d ORDER BY d`, t, days); err != nil {
 			return out, err
 		}
 		notices = append(notices, `SELECT 'requests_pending', count(*)::int FROM access_requests WHERE tenant_id = $1 AND state = 'pending' AND expires_at > now()`,

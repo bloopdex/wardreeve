@@ -103,6 +103,25 @@ over. The most memory of a server was the same with both: 384 to 460 MiB on the 
 
 A share of three quarters of the connections per tenant was measured too, and was neither faster nor slower than seven of eight.
 
+## A large tenant
+
+What people who manage one open, with 100,000 people, 500,000 sessions, 3 million audit events of 87 days and a million decisions; PostgreSQL with its default 128 MB of shared buffers, on the machine above:
+
+| | Before (1.0.0-beta.4 and later work) | Now |
+|---|---|---|
+| Overview | up to 6.9 s | 1.8 s |
+| Overview of 90 days | failed after 30 s | 3.5 to 4 s |
+| Audit log of one person | 0.7 to 0.8 s, growing with the log | 4 to 9 ms |
+| Audit log by the ID of a request, or by a type that never occurs | 0.4 to 0.8 s | the same: it reads through the log, so say since when |
+| Analysis | 0.2 s | the same |
+| Everything else: people, sessions, groups, access, decisions | under 0.2 s | the same |
+
+```sh
+WARDREEVE_TEST_LOAD=1 go test -count=1 ./cmd/wardreeve -run TestLargeTenant -v -timeout 30m
+```
+
+An audit event costs more to write for it: about 0.1 ms instead of 0.02 ms with so many in the table. A sign-in with a password takes 50 ms.
+
 ## What costs what
 
 A check is one transaction of indexed queries, about a dozen short messages between server and PostgreSQL; evaluating the policies takes microseconds. So the
