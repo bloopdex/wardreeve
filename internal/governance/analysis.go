@@ -19,7 +19,7 @@ type Finding struct {
 	Level   string       `json:"level"` // info, warning, critical
 	Subject string       `json:"subject"`
 	Name    string       `json:"name"`
-	Detail  string       `json:"detail"`
+	Detail  string       `json:"detail" say:"yes"`
 	Tuple   *authz.Tuple `json:"tuple,omitempty"` // what to remove, if that is the remedy
 }
 

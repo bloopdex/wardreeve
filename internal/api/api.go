@@ -192,7 +192,7 @@ func problemOf(err error) Problem {
 		p.Findings = rej
 		return p
 	case errors.As(err, &full):
-		return problem(409, "limit_reached", full.Error()+".")
+		return problem(409, "limit_reached", full.Error())
 	case errors.As(err, &sod):
 		return problem(409, "separation_of_duties", err.Error())
 	case errors.As(err, &inv):
@@ -222,12 +222,11 @@ func problemOf(err error) Problem {
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	p := problemOf(err)
 	lang := i18n.From(r.Context())
-	if said := i18n.Say(lang, p.Detail); said != p.Detail { // programs go by the code
-		w.Header().Set("Content-Language", lang)
-		defer func(p Problem) { p.Detail = said; reply(w, "application/problem+json", p.Status, p) }(p)
-	} else {
-		defer func() { reply(w, "application/problem+json", p.Status, p) }()
-	}
+	// Programs go by the code. The log below keeps the English text.
+	defer func(said Problem) {
+		said.Detail, said.Findings = i18n.Say(lang, p.Detail), i18n.Values(lang, p.Findings)
+		reply(w, "application/problem+json", p.Status, said)
+	}(p)
 	if p.Status >= 500 {
 		slog.Log(r.Context(), db.Severity(r.Context()), "api request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 	}
@@ -369,9 +368,6 @@ func (c *Call) can(permission string, on authz.Ref) (bool, error) {
 	c.OAuth.Authz.Log(c.Tx.Tenant, req, ds, false, false)
 	return ds[0].Allowed, nil
 }
-
-// say is an English text of a catalog in the language of whoever asks.
-func (c *Call) say(text string) string { return i18n.Say(i18n.From(c), text) }
 
 func (c *Call) tenant() authz.Ref { return authz.Ref{Type: "tenant", ID: c.Site.Tenant.ID.String()} }
 
@@ -536,7 +532,7 @@ func (s *Server) serve(rt *Route, w http.ResponseWriter, r *http.Request) {
 	} else if rt.out == reflect.TypeFor[none]() {
 		w.WriteHeader(http.StatusNoContent)
 	} else {
-		reply(w, "application/json", status, out)
+		reply(w, "application/json", status, i18n.Values(i18n.From(r.Context()), out))
 	}
 }
 

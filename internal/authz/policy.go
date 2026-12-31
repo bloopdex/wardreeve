@@ -133,7 +133,7 @@ func uniq(s []string) []string { slices.Sort(s); return slices.Compact(s) }
 type Problem struct {
 	Policy  string `json:"policy,omitempty"`
 	Line    int    `json:"line,omitempty"`
-	Message string `json:"message"`
+	Message string `json:"message" say:"yes"`
 }
 
 func (p Problem) Error() string {

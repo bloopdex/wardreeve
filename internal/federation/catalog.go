@@ -18,14 +18,14 @@ const (
 type Offer struct {
 	Key         string   `json:"key"`
 	Name        string   `json:"name"`
-	Description string   `json:"description"`
+	Description string   `json:"description" say:"yes"`
 	Kind        string   `json:"kind"` // of the connection; empty: cannot be connected
 	Status      string   `json:"status"`
-	Note        string   `json:"note"`   // what the status means here
-	Issuer      string   `json:"issuer"` // with the parts in braces that a field fills in; empty: a field asks for all of it
+	Note        string   `json:"note" say:"yes"` // what the status means here
+	Issuer      string   `json:"issuer"`         // with the parts in braces that a field fills in; empty: a field asks for all of it
 	Scopes      []string `json:"scopes"`
-	Console     string   `json:"console"` // where the provider is set up
-	Steps       []string `json:"steps"`   // what to do there
+	Console     string   `json:"console"`         // where the provider is set up
+	Steps       []string `json:"steps" say:"yes"` // what to do there
 	Fields      []Field  `json:"fields"`
 	LDAP        *LDAP    `json:"ldap,omitempty"` // what usually fits
 	match       *regexp.Regexp
@@ -35,8 +35,8 @@ type Offer struct {
 type Field struct {
 	Key         string `json:"key"`  // client_id, secret, issuer, a setting of ldap, or a part of the issuer
 	Goes        string `json:"goes"` // to: settings, secret, issuer (as a part of it) or ldap
-	Label       string `json:"label"`
-	Help        string `json:"help"`
+	Label       string `json:"label" say:"yes"`
+	Help        string `json:"help" say:"yes"`
 	Placeholder string `json:"placeholder"`
 	Type        string `json:"type"` // text, secret, url, long or yes
 	Required    bool   `json:"required"`

@@ -11,7 +11,7 @@ import { Relationship, Said } from './relations';
 import { Select, Value, objects, useModels, type Common } from './select';
 import { Studio, Versions } from './studio';
 import { Ago, Avatar, Button, Copyable, Empty, Facts, Figure, Go, Head, Json, Lead, Link, Menu, Pages, Panel, Radios, Segments, Setting, Sheet, Tag, Technical, Table, Wait, When, act, ask, askThen, inspect, reveal, State, sure, sureThen, type TabList } from './ui';
-import { tr, trn } from './i18n.ts';
+import { comma, tr, trn } from './i18n.ts';
 
 export type May = (x: string) => boolean;
 

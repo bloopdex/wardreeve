@@ -74,7 +74,7 @@ type Scenario struct {
 type Outcome struct {
 	Name     string   `json:"name"`
 	Passed   bool     `json:"passed"`
-	Problem  string   `json:"problem,omitempty"`
+	Problem  string   `json:"problem,omitempty" say:"yes"`
 	Decision Decision `json:"decision"`
 }
 

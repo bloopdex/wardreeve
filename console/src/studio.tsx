@@ -172,7 +172,7 @@ function Desk({ app, may, path, fresh, all, v, up }: { up: Trail; app: App; may:
   };
   const step = (name: string, done: string) => act(() => api('POST', path + '/' + n + '/' + name), done);
   const publish = () => sureThen(v.state === 'published' ? tr`Return to version ${n}?` : tr`Publish version ${n}?`, tr`From now on it decides every request about ${app.name}. You can return to an older version at any time.`, tr`Publish`, () => api('POST', path + '/' + n + '/activate'), tr`Version ${n} is active.`);
-  const discard = async () => { if (await sure(tr`${v.state === 'draft' ? tr`Discard` : tr`Reject`} version ${n}?`, tr`It is deleted and cannot be brought back.`, v.state === 'draft' ? tr`Discard` : tr`Reject`, () => api('DELETE', path + '/' + n))) { now.current = false; go('apps', app.slug, 'policies'); } };
+  const discard = async () => { if (await sure(v.state === 'draft' ? tr`Discard version ${n}?` : tr`Reject version ${n}?`, tr`It is deleted and cannot be brought back.`, v.state === 'draft' ? tr`Discard` : tr`Reject`, () => api('DELETE', path + '/' + n))) { now.current = false; go('apps', app.slug, 'policies'); } };
 
   const f = found?.f, bad = new Map(f?.problems.filter(x => x.line).map(x => [x.line!, x.message]));
   const tabs = (Object.keys(names) as Tab[]).filter(k => k !== 'schema' || f?.schema);

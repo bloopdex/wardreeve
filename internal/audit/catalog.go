@@ -8,9 +8,9 @@ import (
 // Kind describes one type of event, for people who choose what a webhook tells and who read the log.
 type Kind struct {
 	Type      string         `json:"type"`
-	Name      string         `json:"name"`
-	Category  string         `json:"category"`
-	When      string         `json:"when"`
+	Name      string         `json:"name" say:"yes"`
+	Category  string         `json:"category" say:"yes"`
+	When      string         `json:"when" say:"yes"`
 	Sensitive bool           `json:"sensitive"` // worth looking at: a refusal, or a change to who can do what
 	Example   map[string]any `json:"example"`   // what a webhook gets
 }

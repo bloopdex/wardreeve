@@ -9,7 +9,7 @@ import { ID, Named, Party, RoleName, Thing, refOf, ways } from './names';
 import { Value, type Common } from './select';
 import type { APIToken, Consented, Delegation, Link as Account, MyDelegations, OwnObject, PasskeyStart, Places, Provider, Request, Role, Session, TOTPStart, User } from './types';
 import { Ago, Avatar, Button, Empty, Facts, Lead, Load, Panel, Setting, State, Table, Tag, Tags, Wait, When, act, ask, askThen, attempt, reveal, stepUp, sure, sureThen, toast, type Field } from './ui';
-import { autonym, languages, tr, trn } from './i18n.ts';
+import { autonym, comma, languages, tr, trn } from './i18n.ts';
 
 const keep = async (codes?: string[]) => { if (codes?.length) await reveal(tr`Keep your recovery codes`, tr`Each of these codes signs you in once if you lose your device. Print them or keep them in a safe place.`, codes); };
 
@@ -126,7 +126,7 @@ export function Source({ of }: { of?: string }) {
   const r = of ? refOf(of) : undefined;
   if (!of) return <>{tr`Direct`}</>;
   if (r?.type === 'connection') return <><Named of={r} plain /></>;
-  if (r?.type === 'request') return <>{tr`Approved request${<ID of={r.id} />}`}</>;
+  if (r?.type === 'request') return <>{tr`Approved request ${<ID of={r.id} />}`}</>;
   return <>{of === 'scim' ? tr`Your directory (SCIM)` : plain(words(of))}</>;
 }
 

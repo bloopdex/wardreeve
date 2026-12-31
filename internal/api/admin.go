@@ -164,11 +164,7 @@ func (s *Server) administration() []Route {
 		route("GET", "/api/v1/mail-texts", "tenant:settings.write", "What the mails of the organization say, and what can stand in them. With language, what somebody who reads it gets", func(c *Call, in struct {
 			Language string `query:"language"`
 		}) (Page[mail.MailText], error) {
-			l, err := mail.Texts(c, c.Tx, in.Language)
-			for i := range l {
-				l[i].Title = c.say(l[i].Title)
-			}
-			return all(l, err)
+			return all(mail.Texts(c, c.Tx, in.Language))
 		}),
 		route("PUT", "/api/v1/mail-texts/{name}", "tenant:settings.write", "Write a mail in your own words", func(c *Call, in struct {
 			Name     string `path:"name"`

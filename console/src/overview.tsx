@@ -14,7 +14,7 @@ import { comma, tr, trn } from './i18n.ts';
 /** What needs a person: how grave it is, in words, what to do about it, and where. */
 const notices: Record<string, [level: 'bad' | 'warn', text: (n: number) => string, act: string, ...to: string[]]> = {
   single_owner: ['warn', () => tr`Only one person owns this organization. If they lose their devices, nobody can help them.`, tr`Add an owner`, 'assignments', 'role', 'owner'],
-  clone_warning: ['bad', n => trn(n, '# passkey behaved as if it had been copied.', '# passkeys behaved as if it had been copied.'), tr`See sign-ins`, 'audit', 'login.'],
+  clone_warning: ['bad', n => trn(n, '# passkey behaved as if it had been copied.', '# passkeys behaved as if they had been copied.'), tr`See sign-ins`, 'audit', 'login.'],
   tokens_expiring: ['warn', n => trn(n, '# API token expires within two weeks.', '# API tokens expire within two weeks.'), tr`Renew`, 'services'],
   audit_unsealed: ['bad', n => trn(n, '# audit event has waited over 15 minutes for a seal. The background work may have stopped.', '# audit events have waited over 15 minutes for a seal. The background work may have stopped.'), tr`Check status`, 'status'],
   requests_pending: ['warn', n => trn(n, '# access request waits for a decision.', '# access requests wait for a decision.'), tr`Review`, 'requests', 'pending'],

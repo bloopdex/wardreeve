@@ -9,15 +9,15 @@ import (
 // Permission describes one permission for people who put roles together.
 type Permission struct {
 	ID          string   `json:"id"` // type:action
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Category    string   `json:"category"`
-	Resource    string   `json:"resource"`            // what it is about
-	Scopes      []string `json:"scopes"`              // where a role must be given for this to count
-	Constraint  string   `json:"constraint"`          // what else is needed; empty: nothing
-	Sensitive   bool     `json:"sensitive"`           // it can widen somebody's access, expose data or lock people out
-	App         string   `json:"application"`         // short name of the application whose model has it; empty: Wardreeve's own
-	Relations   []string `json:"relations,omitempty"` // relationships that give the action without a role
+	Name        string   `json:"name" say:"yes"`
+	Description string   `json:"description" say:"yes"`
+	Category    string   `json:"category" say:"yes"`
+	Resource    string   `json:"resource" say:"yes"`   // what it is about
+	Scopes      []string `json:"scopes"`               // where a role must be given for this to count
+	Constraint  string   `json:"constraint" say:"yes"` // what else is needed; empty: nothing
+	Sensitive   bool     `json:"sensitive"`            // it can widen somebody's access, expose data or lock people out
+	App         string   `json:"application"`          // short name of the application whose model has it; empty: Wardreeve's own
+	Relations   []string `json:"relations,omitempty"`  // relationships that give the action without a role
 }
 
 type about struct {

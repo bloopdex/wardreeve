@@ -17,9 +17,9 @@ import (
 
 // Trial is one thing that was tried with a provider.
 type Trial struct {
-	What   string `json:"what"`
+	What   string `json:"what" say:"yes"`
 	Result string `json:"result"` // ok, failed, or unknown if the provider does not say
-	Detail string `json:"detail"`
+	Detail string `json:"detail" say:"yes"`
 }
 
 // Try finds out what can be found out about settings without a person signing in. Nothing is saved.

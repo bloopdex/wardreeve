@@ -47,7 +47,7 @@ export function Feed({ rows, few }: { rows: AuditRow[]; few?: boolean }) {
     return <li key={r.id}><span className={'sign ' + bad}><Icon name={bad === 'bad' ? 'alert' : icons[r.type.split('.')[0]!] ?? 'audit'} /></span>
       <div><p><span className="name">{title(r)}</span>{bad && <> <State of={r.outcome} /></>}{more && <> {more}</>}<ID of={r.type} /></p><p className="said"><Party of={r.actor} />{r.target && r.target !== r.actor && !/^(session|tenant):/.test(r.target) && <> → <On of={r.target} /></>}</p></div>
       {few ? <Ago at={r.at} /> : <time dateTime={r.at} title={new Date(r.at).toLocaleString(locale)}>{times.format(new Date(r.at))}</time>}
-      <Button tone="quiet" onClick={() => { inspect(title(r), <Details of={r} />); }}>{tr`Details${<span className="sr">{' '}{tr`of ${title(r)}`}</span>}`}</Button></li>; }} />)}</ul>;
+      <Button tone="quiet" onClick={() => { inspect(title(r), <Details of={r} />); }}>{tr`Details`}<span className="sr">{' '}{tr`of ${title(r)}`}</span></Button></li>; }} />)}</ul>;
   if (few) return list(rows);
   const groups: [string, AuditRow[]][] = [];
   for (const r of rows) { const d = said(new Date(r.at)); if (groups.at(-1)?.[0] === d) groups.at(-1)![1].push(r); else groups.push([d, [r]]); }

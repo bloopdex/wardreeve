@@ -37,6 +37,21 @@ var Languages = []Language{
 	{"fr", "Français", "ltr", false}, {"ja", "日本語", "ltr", false}, {"pt", "Português", "ltr", false},
 }
 
+// Units are what a span of time is counted in, one and several.
+var Units = [][2]string{{"# second", "# seconds"}, {"# minute", "# minutes"}, {"# hour", "# hours"}, {"# day", "# days"}}
+
+// span says something like "3 days", in which other languages have more forms than two.
+func span(lang, s string) (string, bool) {
+	count, word, _ := strings.Cut(s, " ")
+	n, err := strconv.Atoi(count)
+	for _, u := range Units {
+		if err == nil && (u[0] == "# "+word || u[1] == "# "+word) {
+			return N(lang, n, u[0], u[1]), true
+		}
+	}
+	return s, false
+}
+
 type texts struct {
 	tag      language.Tag
 	rtl      bool
@@ -254,6 +269,9 @@ func Say(lang, sentence string) string {
 	if s, ok := find(lang, sentence); ok {
 		return s
 	}
+	if s, ok := span(lang, sentence); ok {
+		return s
+	}
 	if len(sentence) > 2000 {
 		return sentence
 	}
@@ -266,6 +284,9 @@ func Say(lang, sentence string) string {
 				i := slices.Index(p.order, n)
 				if i < 0 {
 					return "", false
+				}
+				if s, ok := span(lang, m[i+1]); ok {
+					return s, true
 				}
 				s, _ := find(lang, m[i+1])
 				return s, true

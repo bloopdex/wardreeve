@@ -45,9 +45,9 @@ type Message struct {
 // MailText is what a message says. {link} and the like stand for values. An organization can write its own.
 type MailText struct {
 	Name     string   `json:"name"`
-	Language string   `json:"language"` // of the text; empty for one of the organization's that is for all
-	Title    string   `json:"title"`    // when it is sent, in a few words
-	Subject  string   `json:"subject"`  // empty for a text message
+	Language string   `json:"language"`        // of the text; empty for one of the organization's that is for all
+	Title    string   `json:"title" say:"yes"` // when it is sent, in a few words
+	Subject  string   `json:"subject"`         // empty for a text message
 	Body     string   `json:"body"`
 	Own      bool     `json:"own"`     // written by the organization
 	Values   []string `json:"values"`  // that can stand in it
@@ -100,6 +100,9 @@ var values = map[string]struct{ key, example string }{
 }
 
 var placeholder = regexp.MustCompile(`\{[^{}\s]*\}`)
+
+// Usual are the texts that come with Wardreeve, in English.
+func Usual() []MailText { return slices.Clone(texts) }
 
 func known(name string) (MailText, bool) {
 	i := slices.IndexFunc(texts, func(t MailText) bool { return t.Name == name })

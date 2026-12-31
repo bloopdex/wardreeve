@@ -53,7 +53,7 @@ const Page = ({ of, rest }: { of: (rest: string[]) => ReactNode; rest: string[] 
 type Hit = { key: string; name: string; note?: string; icon: IconName; to?: string[]; run?: () => unknown; /** other words that find it */ also?: string };
 /** Everything one can go to or begin, for the person who is here. */
 function commands(): [string, Hit[]][] {
-  const page = (name: string, icon: IconName, to: string[], also = ''): Hit | false => may(to[0]!) && { key: tr`page ${name}`, name, icon, to, also }, write = canAll('tenant:users.write');
+  const page = (name: string, icon: IconName, to: string[], also = ''): Hit | false => may(to[0]!) && { key: 'page ' + name, name, icon, to, also }, write = canAll('tenant:users.write');
   const pages = [...nav.flatMap(([, l]) => l.flatMap(x => x.keys.slice(0, 1).map(k => page(x.name, x.icon, [k])))),
     page(tr`Role assignments`, 'roles', ['assignments'], tr`who has which role`), page(tr`Access requests`, 'governance', ['requests'], 'approve'), page(tr`Access reviews`, 'governance', ['reviews'], 'recertification'), page(tr`Access insights`, 'governance', ['analysis'], tr`analysis unused`), page(tr`Signing keys`, 'keys', ['keys'], tr`jwks rotate`),
     page(tr`Who has access?`, 'explorer', ['explorer', 'who']), page(tr`Relationship graph`, 'explorer', ['explorer', 'graph']), page(tr`Simulate a change`, 'explorer', ['explorer', 'whatif'], tr`what if`), page(tr`Quickstart`, 'developers', ['developers'], tr`sdk connect`), page(tr`API reference`, 'developers', ['developers', 'api'], tr`openapi endpoints errors`)].filter(x => !!x);

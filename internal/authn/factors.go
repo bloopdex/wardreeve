@@ -569,5 +569,9 @@ func (s *Service) RemoveFactor(ctx context.Context, tx *db.Tx, user directory.Us
 	if err := audit.Record(ctx, tx, audit.Event{Type: "credential." + kind + "_removed", Target: "user:" + user.ID.String()}); err != nil {
 		return err
 	}
-	return s.Notify(ctx, tx, user, "A sign-in method ("+map[string]string{"passkey": "passkey", "totp": "authenticator app"}[kind]+") was removed from your account.")
+	text := "A passkey was removed from your account."
+	if kind == "totp" {
+		text = "An authenticator app was removed from your account."
+	}
+	return s.Notify(ctx, tx, user, text)
 }
