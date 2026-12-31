@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
@@ -144,13 +145,17 @@ func (p *Pages) finish(w http.ResponseWriter, r *http.Request, site oauth.Site, 
 	var reads string
 	_, sid, to, err := p.OAuth.Authn.FinishThen(r.Context(), site.Tenant.ID, token, func(tx *db.Tx, f authn.Flow, _ session.Session) (err error) {
 		// Whoever chose a language on the way in gets mails in it from now on, unless their account names another.
-		if reads, err = db.One[string](r.Context(), tx, `SELECT language FROM users WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.User); err != nil || reads != "" {
+		var status string
+		if err = tx.QueryRow(r.Context(), `SELECT language, status FROM users WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.User).Scan(&reads, &status); err != nil || reads != "" {
 			return err
 		}
-		if reads = i18n.Match(cookie(r, site, "lang"), site.Tenant.Settings.Languages.Offered); reads != "" {
-			_, err = tx.Exec(r.Context(), `UPDATE users SET language = $3 WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.User, reads)
+		if reads = i18n.Match(cookie(r, site, "lang"), site.Tenant.Settings.Languages.Offered); reads == "" {
+			return nil
 		}
-		return err
+		if _, err = tx.Exec(r.Context(), `UPDATE users SET language = $3, updated_at = now() WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.User, reads); err != nil {
+			return err
+		}
+		return audit.Record(r.Context(), tx, audit.Event{Type: "user.updated", Actor: "user:" + f.User.String(), Target: "user:" + f.User.String(), User: f.User, Data: map[string]any{"fields": []string{"language"}, "status": status}})
 	})
 	if err != nil {
 		p.fail(w, r, site, err)

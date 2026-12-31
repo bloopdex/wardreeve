@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 )
 
 // The example that every application starts from, in the command line and in the console, was wrong in
@@ -18,13 +20,13 @@ func TestStarterLetsNoStrangerIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := regexp.MustCompile(`(?m)^  policies: '(.*)',$`).FindSubmatch(source)
+	found := regexp.MustCompile("(?s)\\n  policies: \\(tr`(.*?)` \\+ '\\\\n'\\),\n").FindSubmatch(source)
 	if found == nil {
 		t.Fatal("the example of the console is not where it was")
 	}
-	files := starter("docs")
-	if text := strings.ReplaceAll(string(found[1]), `\n`, "\n"); text != files.Policies {
-		t.Errorf("the console and the command line start with different policies:\n%s\n%s", text, files.Policies)
+	files, example := starter("docs"), strings.ReplaceAll(string(found[1]), "\r", "")
+	if example+"\n" != files.Policies {
+		t.Errorf("the console and the command line start with different policies:\n%s\n%s", example, files.Policies)
 	}
 	ask := func(policies string) (strangers, below int, wide bool) {
 		suite := authz.Suite{Users: map[string]*authz.Principal{"ana": {}, "ben": {}}, Tuples: []string{"docs.document:1#owner@user:ana"}}
@@ -63,6 +65,29 @@ func TestStarterLetsNoStrangerIn(t *testing.T) {
 	}
 	if strangers, below, wide := ask(files.Policies); strangers+below > 0 || wide {
 		t.Errorf("%d strangers and %d people without a second factor were let in; for everybody: %v", strangers, below, wide)
+	}
+	// In every language the example decides the same: a translation is only of what people read.
+	for _, l := range i18n.Languages[1:] {
+		raw, err := i18n.Console(l.Code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var texts map[string]string
+		if err := json.Unmarshal(raw, &texts); err != nil || texts[example] == "" {
+			t.Fatalf("%s has no example: %v", l.Code, err)
+		}
+		if strangers, below, wide := ask(texts[example]); strangers+below > 0 || wide {
+			t.Errorf("%s: %d strangers and %d people without a second factor were let in; for everybody: %v", l.Code, strangers, below, wide)
+		}
+		for english, text := range texts {
+			if !strings.Contains(english, "@id(") {
+				continue
+			}
+			code := regexp.MustCompile(`(?m)@message\(".*"\)|//.*$`)
+			if a, b := code.ReplaceAllString(english, ""), code.ReplaceAllString(text, ""); a != b {
+				t.Errorf("%s changes more than what people read:\n%s", l.Code, text)
+			}
+		}
 	}
 	// The one from beta.1 fails this test, and is marked now when somebody writes it.
 	beta1 := `@id("confidential-needs-second-factor") @obligation("require_aal 2") permit (principal, action, resource is document) when { resource has confidential && resource.confidential };`

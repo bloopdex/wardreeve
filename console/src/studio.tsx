@@ -27,18 +27,18 @@ const starter = (slug: string) => ({
 @message("Confidential documents need a sign-in with two factors")
 forbid (principal, action, resource is document)
 when { resource has confidential && resource.confidential }
-unless { context.sys.aal >= 2 };` + ' '),
+unless { context.sys.aal >= 2 };` + '\n'),
   scenarios: { users: { ana: {}, ben: {} }, tuples: [slug + '.document:1#owner@user:ana'], tests: [{ name: tr`the owner writes`, principal: 'ana', action: 'write', resource: { type: slug + '.document', id: '1' }, expect: 'allow' }, { name: tr`a stranger does not read`, principal: 'ben', action: 'read', resource: { type: slug + '.document', id: '1' }, expect: 'deny' }, { name: tr`confidential needs two factors`, principal: 'ana', action: 'read', resource: { type: slug + '.document', id: '1', attributes: { confidential: true } }, expect: 'deny' }] },
 });
 const snippets: [string, string][] = [
   [tr`A permit`, '\n@id("name-of-the-rule")\n@description("Who may do what, and why")\npermit (principal, action == Action::"read", resource)\nwhen { principal.department == "sales" };\n'],
-  [tr`A prohibition`, (' ' + tr`@id("name-of-the-rule")
+  [tr`A prohibition`, ('\n' + tr`@id("name-of-the-rule")
 @message("Shown to the person who is refused")
 forbid (principal, action, resource)
-unless { context.sys.aal >= 2 };` + ' ')],
-  [tr`Only at certain hours`, (' ' + tr`@id("office-hours")
+unless { context.sys.aal >= 2 };` + '\n')],
+  [tr`Only at certain hours`, ('\n' + tr`@id("office-hours")
 forbid (principal, action, resource)
-unless { context.sys.weekday <= 5 && context.sys.hour >= 8 && context.sys.hour < 18 };` + ' ')],
+unless { context.sys.weekday <= 5 && context.sys.hour >= 8 && context.sys.hour < 18 };` + '\n')],
   [tr`With an approval`, '\n@id("needs-approval")\n@obligation("require_approval 1")\npermit (principal, action == Action::"write", resource)\nwhen { context.sys.granted };\n'],
 ];
 

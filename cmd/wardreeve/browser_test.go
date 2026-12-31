@@ -224,7 +224,7 @@ func (p *person) decent() {
 	if regexp.MustCompile(`(?i)<script[^>]*>[^<]|\son\w+=|\sstyle=|javascript:`).MatchString(p.page) {
 		p.Errorf("%s: the page contains code or styles that its policy forbids", p.at)
 	}
-	if n := strings.Count(p.page, "<h1>"); n > 1 || !strings.Contains(p.page, `<html lang="en">`) || !strings.Contains(p.page, "<title>") {
+	if n := strings.Count(p.page, "<h1>"); n > 1 || !regexp.MustCompile(`<html lang="[a-z]{2}"( dir="(ltr|rtl)"|>)`).MatchString(p.page) || !strings.Contains(p.page, "<title>") {
 		p.Errorf("%s: the page lacks its language, title or has %d headings", p.at, n)
 	}
 	for _, m := range regexp.MustCompile(`<input[^>]*>`).FindAllString(p.page, -1) {
@@ -316,8 +316,9 @@ func (p *person) passkey() *person {
 
 func (p *person) sees(texts ...string) *person {
 	p.Helper()
+	page := html.UnescapeString(strings.NewReplacer("<bdi>", "", "</bdi>", "").Replace(p.page)) // values keep their own direction
 	for _, s := range texts {
-		if !strings.Contains(html.UnescapeString(p.page), s) {
+		if !strings.Contains(page, s) {
 			p.Fatalf("%s (%d) does not show %q:\n%s", p.at, p.code, s, p.page)
 		}
 	}
