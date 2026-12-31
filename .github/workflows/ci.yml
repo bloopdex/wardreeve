@@ -146,6 +146,10 @@ jobs:
           echo "4e9aad1a4beed29335f2b4e0880cbf63409c9e87ec99ae2de89a44870e88b1d0  keycloak-26.8.4.zip" | sha256sum -c -
           unzip -q keycloak-26.8.4.zip && cd ../..
           WARDREEVE_TEST_KEYCLOAK=$PWD/.dev/kc/keycloak-26.8.4 go test -count=1 ./cmd/wardreeve -run TestKeycloak -v -timeout 10m
+      - name: The official client of the Model Context Protocol
+        run: |
+          mkdir -p .dev/mcp && npm install --prefix .dev/mcp --no-audit --no-fund --ignore-scripts @modelcontextprotocol/client@2.6.0
+          WARDREEVE_TEST_MCP=$PWD/.dev/mcp WARDREEVE_TEST_NODE=node go test -count=1 ./cmd/wardreeve -run TestMCPClient -v -timeout 5m
       - name: OpenID conformance suite
         run: .github/conformance.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

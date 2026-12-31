@@ -15,6 +15,7 @@ skipped, unless `WARDREEVE_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 | `WARDREEVE_TEST_REQUIRE_LDAP`, `_BROWSER`, `_SDKS`, `_PG_DUMP` | Fail instead of skip. `pg_dump` and `pg_restore` of PostgreSQL 18 in the `PATH` are for `TestBackupAndRestore` |
 | `WARDREEVE_TEST_SHOTS` | A directory for a picture of every page that `TestConsole` checks, light and dark |
 | `WARDREEVE_TEST_KEYCLOAK` | A directory with Keycloak, for `TestKeycloak` |
+| `WARDREEVE_TEST_MCP` | A directory where the npm package `@modelcontextprotocol/client` is installed, for `TestMCPClient` |
 | `WARDREEVE_TEST_CONFORMANCE` | The address of the OpenID conformance suite, for `TestConformance` ([how](security/conformance.md)) |
 | `WARDREEVE_TEST_LOAD` | `TestLoad`, about ten minutes ([performance](performance.md)). `WARDREEVE_TEST_LOAD_CHECKS` is how many checks a second, 1000 unless set |
 | `WARDREEVE_TEST_FAILOVER` | `TestFailover`, about three minutes ([reliability](reliability.md)). Needs the programs of a PostgreSQL 18 server in the `PATH`, and for one of its cases Linux with `sudo iptables`. Also `TestPointInTime`: a table is destroyed and the database brought back to the moment before |
@@ -25,7 +26,7 @@ skipped, unless `WARDREEVE_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 | Kind | How | Examples |
 |---|---|---|
 | Whole product | The server on a real port with a real database, used through the command line, pages, a browser and other people's clients | `TestCommandLine`, `TestSignInPages`, `TestConsole`, `TestExamples` |
-| Against others | Conformance suite; Keycloak in both directions; token libraries of three languages; a foreign LDAP server | `TestConformance`, `TestKeycloak`, `TestLDAP` |
+| Against others | Conformance suite; Keycloak in both directions; the official client of MCP; token libraries of three languages; a foreign LDAP server | `TestConformance`, `TestKeycloak`, `TestMCPClient`, `TestLDAP` |
 | Everything against a second tenant | Each route is called with the rights and the IDs of another tenant; a route without this fails the build | `TestTwoTenants`, `TestEveryRouteHasAPermission` |
 | Against a naive twin | Random worlds, decided by the engine and by a simple evaluator written separately; the same for lists and agents | `TestEngineAgreesWithReference`, `TestDatabaseAgreesWithReference`, `TestReplicaFollows` |
 | At the same time | Every one-time credential is used in parallel; guesses, approvals, owners and duties race | `TestParallelRedemption`, `TestLinksWorkOnceInParallel`, `TestSeparationOfDutiesUnderConcurrency` |

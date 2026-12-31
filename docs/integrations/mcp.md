@@ -65,5 +65,7 @@ under *Applications* they end it. Administrators find the client under the appli
 **What this cannot do**: prove that a program is honest. The host is certain, the name is not. A program on the person's device can use the document of another one, because everything on the same machine can
 listen on `localhost`; this is so for every public client ([RFC 8252, section 8.6](https://www.rfc-editor.org/rfc/rfc8252#section-8.6)).
 
+The official TypeScript client of MCP (`@modelcontextprotocol/client` 2.6.0) signs in and renews its token this way in our tests (`TestMCPClient`). No assistant of a vendor was tried.
+
 Programs that only know dynamic registration (RFC 7591) need a token for registration (`POST /api/v1/applications/{app}/register`), or a client that you register. Open registration is
 [left out on purpose](../adr/035-what-was-examined-and-left-out.md).
