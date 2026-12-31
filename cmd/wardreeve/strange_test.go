@@ -28,7 +28,7 @@ func (s *strange) text() string {
 		return s.known[s.IntN(len(s.known))]
 	}
 	return s.pick("", " ", "\x00", "a\x00b", "\n", "../../x", "%00%2f", `'"\`, "*", "a:b#c@d", "docs.document:1", "-1", "null", "true", "0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z", "2026-12-31T00:00:00+14:00",
-		"00000000-0000-0000-0000-000000000000", "ﬁ＠example.com", "‮gnp.exe", "👩‍👩‍👧", "é", "İ", "http://[::1", "https://a.test/\u0000", "javascript:alert(1)", "https://user:pw@a.test#x", "0.0.0.0/0", "10.0.0.0/99",
+		"00000000-0000-0000-0000-000000000000", "ﬁ＠example.com", "\u202egnp.exe", "👩\u200d👩\u200d👧", "é", "İ", "http://[::1", "https://a.test/\u0000", "javascript:alert(1)", "https://user:pw@a.test#x", "0.0.0.0/0", "10.0.0.0/99",
 		"permit (principal, action, resource);", "{{.Tenant}}", "{{", strings.Repeat("ü", 300), strings.Repeat("x", 70_000)).(string)
 }
 

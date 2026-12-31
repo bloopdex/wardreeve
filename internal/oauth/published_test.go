@@ -300,7 +300,7 @@ func TestPublishedClientChanges(t *testing.T) {
 }
 
 func TestPublishedNames(t *testing.T) {
-	for in, want := range map[string]string{"Helper": "Helper", " a\n\tb‮​c ": "a b c", strings.Repeat("ä", 30): strings.Repeat("ä", 24) + "…", " ": ""} {
+	for in, want := range map[string]string{"Helper": "Helper", " a\n\tb\u202e\u200bc ": "a b c", strings.Repeat("ä", 30): strings.Repeat("ä", 24) + "…", " ": ""} {
 		if got := clean(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}
