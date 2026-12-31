@@ -16,7 +16,7 @@ New here? [Getting started](getting-started/README.md) takes you from nothing to
 | Look after it | [Administration in the console](administration/README.md), [operations](administration/operations.md), [what happens when something breaks](reliability.md) |
 | See it in a whole application | [Local environment](testing/local-full-stack-environment.md), [its accounts](testing/test-accounts.md), [passkeys](testing/passkey-testing.md), [roles and permissions](testing/role-and-permission-testing.md) |
 | Find out what is wrong | [Troubleshooting](troubleshooting/README.md) |
-| Judge whether it is safe enough | [Security](security/README.md), [threat model](security/threat-model.md), [conformance](security/conformance.md), [when a defect is reported](security/incident-response.md), **[limitations](limitations.md)** |
+| Judge whether it is safe enough | [Security](security/README.md), [threat model](security/threat-model.md), [conformance](security/conformance.md), [personal data](security/privacy.md), [for examiners](security/examination.md), [when a defect is reported](security/incident-response.md), **[limitations](limitations.md)** |
 
 For reference: [what is supported](compatibility.md), [performance](performance.md), [testing](testing.md), [architecture](architecture.md),
 [decisions](adr/INDEX.md), [requirements](requirements.md), [extending](extending.md), [maintenance](maintenance.md),

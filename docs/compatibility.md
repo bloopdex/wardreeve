@@ -37,6 +37,7 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Implicit and hybrid flow, password grant | Not supported | | | RFC 9700 advises against them |
 | PKCE | Supported | RFC 7636 | S | `S256` only; required unless a confidential client is exempted |
 | Logout: by the application, back and front channel | Supported | OpenID Connect logout specifications | S | Wardreeve does not sign out of upstream providers |
+| Wardreeve proves itself to an upstream provider with a key | Supported | `private_key_jwt`, OpenID Connect Core §9, RFC 7523 | K, S | RS256; no certificate for Entra ID |
 | Back-channel logout from an upstream OpenID provider | Supported | OpenID Connect Back-Channel Logout 1.0 | K | Not from SAML providers; no front channel |
 | Refresh, client credentials | Supported | RFC 6749, 9700 | S, T | |
 | Device flow | Supported | RFC 8628 | T | |

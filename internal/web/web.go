@@ -215,6 +215,7 @@ func New(s *oauth.Server, fed *federation.Service) *Pages {
 	})
 	// The provider's server says that somebody signed out there. No browser is involved: the signature counts.
 	p.mux.HandleFunc("POST /login/callback/{slug}/ended", p.endedElsewhere)
+	p.mux.HandleFunc("GET /login/callback/{slug}/keys", p.keysForProvider)
 	post("/login/link/{slug}", p.link)
 	post("/login/new-password", p.newPassword)
 	post("/login/enroll/options", p.enrollOptions)

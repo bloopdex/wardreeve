@@ -245,7 +245,7 @@ export function settingsOf(offer: Offer, d: Record<string, any>, old: Federation
   }
   if (offer.kind === 'ldap') out.ldap = dir;
   if (offer.kind === 'oidc') out.scopes = d.scopes?.length ? d.scopes : offer.scopes;
-  for (const k of ['domains', 'existing_only', 'trust_email', 'hidden', 'mfa', 'group_claim', 'groups', 'attributes', 'secret_expires_on']) {
+  for (const k of ['domains', 'existing_only', 'trust_email', 'hidden', 'mfa', 'group_claim', 'groups', 'attributes', 'secret_expires_on', 'client_auth']) {
     const v = d[k], none = !v || typeof v === 'object' && !Object.keys(v).length;
     if (none) delete out[k]; else out[k] = v;
   }

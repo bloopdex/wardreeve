@@ -2,7 +2,6 @@ package federation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -36,7 +35,10 @@ func (s *Service) Try(ctx context.Context, t uuid.UUID, c Connection, plain *str
 			if err != nil {
 				return err
 			}
-			if old.HasSecret && old.secretGoes() != c.secretGoes() {
+			if old.Settings.Auth != c.Settings.Auth {
+				return nil // what is saved is for the other way
+			}
+			if old.HasSecret && c.Settings.Auth == "" && old.secretGoes() != c.secretGoes() {
 				return errOtherPlace
 			}
 			password, err = s.secret(ctx, tx, c.ID)
@@ -70,41 +72,34 @@ func (s *Service) Try(ctx context.Context, t uuid.UUID, c Connection, plain *str
 // tryClient redeems a code that does not exist. A provider that knows the client complains about the
 // code, and one that does not complains about the client.
 func (s *Service) tryClient(ctx context.Context, c Connection, m metadata, password, callback string) Trial {
-	const what = "Accept the client ID and secret"
+	what := "Accept the client ID and secret"
+	if c.Settings.Auth == byKey {
+		what = "Accept the client ID and key"
+		if password == "" {
+			return Trial{what, "unknown", "The key is made when the connection is saved. Register its address at the provider, then test again."}
+		}
+	}
 	if password == "" {
 		return Trial{what, "unknown", "There is no secret to try."}
 	}
-	status, code, err := s.redeem(ctx, c, m, password, url.Values{"grant_type": {"authorization_code"}, "code": {secret.Token()}, "redirect_uri": {callback}, "code_verifier": {secret.Token()}, "client_id": {c.Settings.ClientID}})
+	status, code, _, err := s.ask(ctx, c, m, password, url.Values{"grant_type": {"authorization_code"}, "code": {secret.Token()}, "redirect_uri": {callback}, "code_verifier": {secret.Token()}, "client_id": {c.Settings.ClientID}})
 	switch {
 	case err != nil:
 		return Trial{what, "failed", clip(err.Error())}
 	case code == "invalid_grant", code == "bad_verification_code":
 		return Trial{what, "ok", "The provider knows this client."}
 	case code == "invalid_client", code == "incorrect_client_credentials", code == "unauthorized_client", status == http.StatusUnauthorized:
-		return Trial{what, "failed", "The provider refused them (" + clip(code) + "). Look at the client ID and the secret."}
+		return Trial{what, "failed", "The provider refused them (" + clip(code) + "). Look at the client ID and the secret, or the address of the key."}
 	case code == "redirect_uri_mismatch":
 		return Trial{what, "failed", "The provider does not know the redirect address " + callback + "."}
 	}
 	return Trial{what, "unknown", clip(fmt.Sprintf("The provider answered with status %d %s, which does not tell. Sign in with your own account to be sure.", status, code))}
 }
 
-func (s *Service) redeem(ctx context.Context, c Connection, m metadata, password string, v url.Values) (int, string, error) {
-	req, err := tokenRequest(ctx, c, m, password, v)
-	if err != nil {
-		return 0, "", err
-	}
-	status, _, body, err := s.Net.Do(req)
-	if err != nil {
-		return 0, "", err
-	}
-	var a struct {
-		Error string `json:"error"`
-	}
-	json.Unmarshal(body, &a) // whatever else it says does not matter
-	return status, a.Error, nil
-}
-
 func tokenRequest(ctx context.Context, c Connection, m metadata, password string, v url.Values) (*http.Request, error) {
+	if c.Settings.Auth == byKey {
+		password = "" // it signs, and is not sent
+	}
 	post := slices.Contains(m.Auth, "client_secret_post") && !slices.Contains(m.Auth, "client_secret_basic")
 	if post && password != "" {
 		v.Set("client_secret", password)

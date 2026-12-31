@@ -55,6 +55,8 @@ type Settings struct {
 	ClientID string   `json:"client_id,omitempty"`
 	Scopes   []string `json:"scopes,omitempty"`
 
+	Auth string `json:"client_auth,omitempty"` // how Wardreeve proves itself: "" with the secret, "key" with a signature
+
 	LDAP *LDAP `json:"ldap,omitempty"`
 }
 
@@ -103,6 +105,12 @@ func (s *Service) check(c *Connection) error {
 	}
 	if set.Provider != "" && !offered(set.Provider, c.Kind) {
 		return invalid("there is no provider %q for connections of the kind %q", set.Provider, c.Kind)
+	}
+	if set.Auth != "" && (set.Auth != byKey || c.Kind != "oidc") {
+		return invalid("client_auth is key or empty, and a key is for connections of the kind oidc")
+	}
+	if set.SecretEnds != "" && set.Auth == byKey {
+		return invalid("a key does not expire: secret_expires_on is for secrets")
 	}
 	if set.SecretEnds != "" {
 		if _, err := time.Parse(time.DateOnly, set.SecretEnds); err != nil {
@@ -218,8 +226,9 @@ func (s *Service) Save(ctx context.Context, tx *db.Tx, c Connection, plain *stri
 			return c, err
 		}
 	}
-	if plain == nil && old.HasSecret && c.secretGoes() != old.secretGoes() {
-		return c, errOtherPlace
+	plain, err := credential(old, c, plain)
+	if err != nil {
+		return c, err
 	}
 	var sealed []byte
 	if plain != nil && *plain != "" {

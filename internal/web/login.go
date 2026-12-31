@@ -18,6 +18,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/go-jose/go-jose/v4"
 )
 
 // SignIn stores a flow and sends the browser to its first step.
@@ -290,6 +291,23 @@ func (p *Pages) endedElsewhere(w http.ResponseWriter, r *http.Request) {
 		status, code, said = http.StatusBadRequest, "invalid_request", err.Error()
 	}
 	answerJSON(w, status, map[string]string{"error": code, "error_description": said})
+}
+
+// keysForProvider shows a provider the key with which Wardreeve signs its requests there.
+func (p *Pages) keysForProvider(w http.ResponseWriter, r *http.Request) {
+	var set jose.JSONWebKeySet
+	err := p.OAuth.DB.InTenant(r.Context(), siteOf(r).Tenant.ID, func(tx *db.Tx) (err error) {
+		set, err = p.Fed.PublicKeys(r.Context(), tx, r.PathValue("slug"))
+		return err
+	})
+	switch {
+	case err == db.ErrNotFound:
+		answerJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+	case err != nil:
+		answerJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "temporarily_unavailable"})
+	default:
+		answerJSON(w, http.StatusOK, set)
+	}
 }
 
 func (p *Pages) callback(w http.ResponseWriter, r *http.Request, site oauth.Site) {

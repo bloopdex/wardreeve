@@ -268,6 +268,9 @@ func server(t *testing.T) found {
 	for _, s := range []string{"users", "applications", "relationships"} {
 		f.add(s, "db.go")
 	}
+	for _, s := range []string{"Accept the client ID and secret", "Accept the client ID and key"} { // in a variable there
+		f.add(s, "federation/try.go")
+	}
 	set := token.NewFileSet()
 	for _, p := range packages {
 		names, _ := filepath.Glob("../" + p + "/*.go")

@@ -58,6 +58,7 @@ rewritten when things change: a later one supersedes or amends them, and the ear
 | [049](049-languages.md) | Seven languages, with the English text as the key | Accepted |
 | [050](050-languages-of-the-libraries.md) | Libraries in six languages, by hand, with one set of tests | Accepted |
 | [051](051-keeping-the-audit-log.md) | How long the audit log is kept | Accepted |
+| [052](052-a-key-at-providers.md) | A key instead of a secret at identity providers | Accepted |
 
 The records of Phase 0 (001 to 015) use other headings: *Problem* and *Context* hold the context and requirements,
 *Options* the alternatives, *Why* and *Assessment* the criteria and evidence, *Proposed direction* the decision,

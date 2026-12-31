@@ -47,6 +47,7 @@ type ConnectionInfo struct {
 	federation.Connection
 	Callback string `json:"callback_url,omitempty"` // to register at the provider
 	Logout   string `json:"logout_url,omitempty"`   // to register for messages that somebody signed out there (back-channel logout)
+	Keys     string `json:"jwks_uri,omitempty"`     // to register at the provider if Wardreeve proves itself with a key
 	Provider string `json:"provider"`               // its entry in the catalog
 }
 
@@ -63,6 +64,9 @@ func (c *Call) connection(x federation.Connection) ConnectionInfo {
 	}
 	if x.Kind == "oidc" {
 		out.Logout = federation.LogoutURL(c.Site.Site, x.Slug)
+		if x.Settings.Auth != "" {
+			out.Keys = federation.KeysURL(c.Site.Site, x.Slug)
+		}
 	}
 	return out
 }
