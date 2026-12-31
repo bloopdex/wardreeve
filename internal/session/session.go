@@ -161,7 +161,7 @@ func Tell(ctx context.Context, tx *db.Tx, ids []uuid.UUID) error {
 // accepted from now on. However many there are, it is a few statements: the sessions are over at once, and the background
 // work, which ends those that are over, tells applications and agents within a minute.
 func EndEverybody(ctx context.Context, tx *db.Tx, keep uuid.UUID, tokens bool) (int64, error) {
-	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '55s'`); err != nil { // 300,000 sessions took 9 s, and the answer may take a minute
+	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '55s'`); err != nil { // 500,000 sessions took 18 s; the request itself ends after 45
 		return 0, err
 	}
 	ended, err := tx.Exec(ctx, `UPDATE sessions s SET expires_at = now() WHERE s.tenant_id = $1 AND s.id <> $2 AND `+current, tx.Tenant, keep)

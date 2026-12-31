@@ -44,7 +44,7 @@ func TestLargeTenant(t *testing.T) {
 		`CREATE INDEX audit_events_tenant_id_target_id_idx ON audit_events (tenant_id, target, id)`,
 		`CREATE INDEX audit_events_tenant_id_actor_id_idx ON audit_events (tenant_id, actor, id) WHERE actor <> target`,
 		`INSERT INTO audit_personal (tenant_id, event_id, user_id, salt, data) SELECT tenant_id, id, NULL, '', '{"ip": "192.0.2.1", "request_id": "x"}' FROM audit_events WHERE $1::int > 0 ON CONFLICT DO NOTHING`,
-		`INSERT INTO decision_log (tenant_id, at, client_id, principal, action, object, result, reason, revision) SELECT t.id, now() - make_interval(secs => 2 * n), '', 'user:00000000-0000-7000-8000-' || lpad((n % 50000)::text, 12, '0'), 'read', 'docs.document:' || n % 1000, CASE WHEN n % 3 = 0 THEN 'deny' ELSE 'allow' END, '', 1 FROM tenants t, generate_series(1, 1000000 + 0 * $1::int) n WHERE t.slug = 'acme'`,
+		`INSERT INTO decision_log (tenant_id, at, client_id, principal, action, object, result, reason, revision) SELECT t.id, now() - make_interval(secs => 2 * n), '', '00000000-0000-7000-8000-' || lpad((n % 50000)::text, 12, '0'), 'read', 'docs.document:' || n % 1000, CASE WHEN n % 3 = 0 THEN 'deny' ELSE 'allow' END, '', 1 FROM tenants t, generate_series(1, 1000000 + 0 * $1::int) n WHERE t.slug = 'acme'`,
 	} {
 		args := []any{people}
 		if !strings.Contains(q, "$1") {
@@ -63,7 +63,7 @@ func TestLargeTenant(t *testing.T) {
 		"overview", "overview?days=90", "status", "sessions", "users", "users?search=person+77777", "users?search=nobody-of-that-name", "users?status=suspended", "groups", "groups?search=g1999",
 		"users/" + busy, "users/" + busy + "/access", "users/" + quiet + "/access", "users/" + quiet + "/sessions", "groups/" + group + "/members",
 		"audit", "audit?type=login.failed", "audit?type=nothing.", "audit?actor=user:" + busy, "audit?actor=user:" + quiet, "audit?target=user:" + quiet, "audit?request=none", "audit?type=user.updated&target=user:" + busy,
-		"applications/docs/decisions", "applications/docs/decisions?result=deny", "applications/docs/decisions?result=indeterminate", "applications/docs/decisions?principal=user:" + quiet,
+		"applications/docs/decisions", "applications/docs/decisions?result=deny", "applications/docs/decisions?result=indeterminate", "applications/docs/decisions?principal=" + quiet,
 		"applications/docs/objects?type=document", "graph?type=group&id=" + group, "graph?up=true&type=user&id=" + busy, "users/" + busy + "/factors", "deliveries", "me/places", "assignments", "requests", "reviews", "analysis", "roles", "me/activity",
 	} {
 		worst := time.Duration(0)
@@ -84,6 +84,32 @@ func TestLargeTenant(t *testing.T) {
 		t.Logf("%6d ms  %s", worst.Milliseconds(), path)
 		if code != 200 || worst > 5*time.Second {
 			t.Errorf("%s answers %d after %s", path, code, worst)
+		}
+	}
+	// Every other change of the tenant waits for these.
+	for _, x := range []struct {
+		method, path string
+		in           any
+	}{
+		{"PATCH", "users/" + busy, m{"name": "Somebody Else"}},
+		{"PATCH", "users/" + quiet, m{"status": "suspended"}},
+		{"DELETE", "users/" + busy, nil},
+		{"POST", "users", m{"username": "newcomer"}},
+		{"DELETE", "groups/" + group, nil},
+		{"POST", "applications/docs/versions", m{"policies": docsPolicies, "model": json.RawMessage(docsModel)}},
+		{"POST", "applications/docs/versions/2/submit", nil},
+		{"GET", "applications/docs/versions/2/impact", nil},
+		{"POST", "applications/docs/versions/2/activate", nil},
+		{"PATCH", "tenant", m{"name": "Acme Ltd"}},
+		{"DELETE", "applications/docs", nil},
+		{"DELETE", "sessions", nil},
+	} {
+		at := time.Now()
+		olga.do("acme", x.method, "/api/v1/"+x.path, x.in, nil)
+		took := time.Since(at)
+		t.Logf("%6d ms  %s %s", took.Milliseconds(), x.method, x.path)
+		if took > 5*time.Second && x.path != "sessions" || took > 40*time.Second { // it ends half a million
+			t.Errorf("%s %s takes %s", x.method, x.path, took)
 		}
 	}
 }

@@ -1,3 +1,4 @@
+-- This one is last: sign-ins wait while it builds its indexes, and must not wait for those of the others too.
 -- Everything done by somebody and everything done to them, found without reading the whole log. Plain columns and not a
 -- shorter hash of them: behind row level security PostgreSQL uses an index only for functions that are leakproof.
 CREATE INDEX ON audit_events (tenant_id, target, id);

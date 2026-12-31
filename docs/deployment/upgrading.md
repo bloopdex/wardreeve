@@ -30,7 +30,7 @@ Nothing has to be done for people and applications.
 | Lists of members, requests, reviews and versions give `next` when there is more. Members come in the order of their letters' codes: capitals first | Programs that read only the first answer read the rest too |
 | Migration 8 adds a table for the texts of mails | `wardreeve migrate`. It takes moments |
 | Migration 9 adds a column for sessions of identity providers | `wardreeve migrate`. It takes moments. People who are signed in from before end with their provider's session only after the next sign-in |
-| Migrations 10 and 11 add indexes | About 5 seconds for each million events in the audit log. Meanwhile servers can read and not write it, so sign-ins and changes wait, and get 503 after some seconds: with a very large log, choose a quiet hour |
+| Migrations 10 to 12 add indexes | About 5 seconds for each million events in the audit log and 7 for each million entries in the decision log. While that of the audit log is built, last, servers can read and not write it, so sign-ins and changes wait, and get 503 after some seconds: with a very large log, choose a quiet hour |
 | Mails that wait are sent newest first, and each webhook has a queue of its own | Nothing. Within one webhook the order is as before |
 | Imported password hashes that cost too much are refused, also when a tenant is imported | Nothing for hashes that Wardreeve made. Others: [limits](../security/README.md#signing-in) |
 

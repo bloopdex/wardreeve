@@ -233,8 +233,12 @@ func (s *Server) decisions() []Route {
 			Limit     int       `query:"limit"`
 		}) (Page[LoggedDecision], error) {
 			n := limited(in.Limit)
+			who := `$3::text IS NOT NULL`
+			if in.Principal != "" {
+				who = `principal = $3` // so that PostgreSQL sees that the index helps
+			}
 			rows, err := db.All[LoggedDecision](c, c.Tx, `SELECT id, at, client_id, principal, action, object, result, reason, version, request FROM decision_log
-				WHERE tenant_id = $1 AND starts_with(object, $2) AND ($3 = '' OR principal = $3) AND ($4 = '' OR object = $4) AND ($5 = '' OR result = $5)
+				WHERE tenant_id = $1 AND starts_with(object, $2) AND `+who+` AND ($4 = '' OR object = $4) AND ($5 = '' OR result = $5)
 				  AND ($6 = '00000000-0000-0000-0000-000000000000'::uuid OR id < $6) ORDER BY id DESC LIMIT $7`, c.Tx.Tenant, c.App.Slug+".", in.Principal, in.Object, in.Result, in.After, n)
 			return page(rows, n, func(r LoggedDecision) string { return r.ID.String() }), err
 		}),
