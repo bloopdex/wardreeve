@@ -596,7 +596,7 @@
  "Everybody can: a relationship names all users.": "全員ができます。関係がすべてのユーザーを指定しています。",
  "Everybody else is signed out.": "ほかの人は全員サインアウトされます。",
  "Everybody in the organization can get it without approval.": "組織の全員が承認なしで取得できます。",
- "Everybody reads the pages and mails in their own language, as far as you offer it. Only English was checked by people who speak it from home; the others are waiting for that.": "提供している言語であれば、誰もが自分の言語でページとメールを読めます。母語とする人が確認したのは英語だけで、ほかの言語は確認待ちです。",
+ "Everybody reads the pages and mails in their own language, as far as you offer it. English is the original. The others were translated by a machine, and nobody who speaks them has checked them yet.": "提供している言語であれば、誰もが自分の言語でページとメールを読めます。原文は英語です。ほかの言語は機械による翻訳で、その言語を話す人による確認はまだ行われていません。",
  "Everybody who is signed in": "サインインしている全員",
  "Everyone": "全員",
  "Everyone here": "ここの全員",

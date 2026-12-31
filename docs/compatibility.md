@@ -139,4 +139,4 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Encrypted backup, restore, export and import of a tenant | Supported | Every run |
 | Recovery to a moment | Supported | Weekly, `TestPointInTime`, with tools of PostgreSQL |
 | Keys in a KMS or HSM | Planned | |
-| Languages | English only | Texts of mails can be replaced by each organization: `TestMailTexts` |
+| Languages: English, Arabic, French, German, Japanese, Portuguese, Spanish | Supported | `TestTexts`, `TestLanguages`, `TestConsoleLanguages`. All but English were translated by a machine and checked by nobody who speaks them ([what that means](languages.md)) |

@@ -28,7 +28,7 @@ type Language struct {
 	Code     string `json:"code"`
 	Name     string `json:"name"` // in itself
 	Dir      string `json:"dir"`
-	Reviewed bool   `json:"reviewed"` // read by somebody who speaks it from home; the others are drafts of good will
+	Reviewed bool   `json:"reviewed"` // the original, or checked by somebody who speaks it; the others are what a machine translated
 }
 
 // Languages are all there are. English comes first: it is what the others are made from.

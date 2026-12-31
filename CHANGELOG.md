@@ -26,7 +26,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- **Mails in your own words**: an organization can replace the text of each mail and text message (*Settings*, *Mails*; `GET /api/v1/mail-texts`), in any language ([how](docs/authentication/README.md#mails)).
+- **Arabic, French, German, Japanese, Portuguese and Spanish** besides English: on all pages, in the console, in mails and text messages, and in the reasons that the API gives ([languages](docs/languages.md), [ADR-049](docs/adr/049-languages.md)). Arabic is read from right to left. People choose before, during or after the sign-in; an organization says which
+  languages it offers. Translated by a machine, and not checked yet by anybody who speaks them.
+- `language` of an account, also through import, SCIM and OpenID providers; the claim `locale`; `ui_locales` of an application and `ui_locales_supported`.
+- **Mails in your own words**: an organization can replace the text of each mail and text message (*Settings*, *Mails*; `GET /api/v1/mail-texts`), for everybody or for one language ([how](docs/authentication/README.md#mails)).
 - **The setup of an organization in files**: `wardreeve state pull`, `plan` and `apply` compare settings, applications, clients, policies, roles, groups, providers, webhooks and assignments with a file for version control ([how](docs/cli/README.md#common-tasks), [ADR-048](docs/adr/048-setup-in-files.md)).
 - **Sign out everybody** at once, for when something was stolen and nobody knows how much: *Sessions* in the console, `wardreeve session end --everybody`, `DELETE /api/v1/sessions`. API tokens too, if asked ([when](docs/security/incident-response.md)).
 - **Whoever signs out at an OpenID provider, or is signed out there, is signed out here**, if the provider sends back-channel logout messages, as Keycloak, authentik and Auth0 do. The address to register is on the page of the connection (`logout_url`).
@@ -50,6 +53,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Programs, styles and translations are sent compressed: the console is 182 KB instead of 577.
 - The answer 410 of a webhook's receiver switches the webhook off.
 - `password.blocked` counts at registration too. Where passwords are off, registration does not ask for one and leads to a passkey.
 - The consent page names the application that access is for, and the attributes that the client learns.

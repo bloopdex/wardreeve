@@ -60,6 +60,12 @@ func TestSCIM(t *testing.T) {
 	if a = f.ok(sp, tok, "PATCH", path, patchOp(m{"op": "replace", "value": m{"displayName": "K", "name": m{"formatted": "Other"}}})); a.str("displayName") != "K" {
 		t.Error(a.raw)
 	}
+	// Entra ID sends a language as "pt-BR"; one that is not spoken here is no reason to refuse somebody.
+	for sent, want := range map[string]any{"pt-BR": "pt", "ar": "ar", "ko": nil} {
+		if a = f.ok(sp, tok, "PATCH", path, patchOp(m{"op": "Add", "path": "preferredLanguage", "value": sent})); a.body["preferredLanguage"] != want {
+			t.Errorf("preferredLanguage %s: %s", sent, a.raw)
+		}
+	}
 	if a = f.call(sp, tok, "PATCH", path, m{"Operations": []any{}}); a.status != 400 {
 		t.Error(a.raw)
 	}

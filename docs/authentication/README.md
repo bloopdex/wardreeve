@@ -107,7 +107,7 @@ wardreeve api PATCH tenant '{"settings": {"login": {"mfa": "all", "no_password":
 
 ## Mails
 
-Under *Settings*, *Mails*, or with `PUT /api/v1/mail-texts/{name}`, an organization writes invitations, codes, notices and the rest in its own words and language. `{organization}`, `{username}`, `{link}` and
+Under *Settings*, *Mails*, or with `PUT /api/v1/mail-texts/{name}`, an organization writes invitations, codes, notices and the rest in its own words: for everybody, or with `?language=fr` for those who read French. Without that, everybody gets ours [in their language](../languages.md). `{organization}`, `{username}`, `{link}` and
 others stand for values; the console says which each text can have and needs. Mails are plain text. Addresses of web pages are refused, so that nobody can use the server to lead people to a page of their own.
 
 ## Sign in with another provider
@@ -156,5 +156,5 @@ hurt. An **API token** (`agt_...`) belongs to a person or service account and is
 
 ## Limits of the beta
 
-No implicit or hybrid flow, no password grant, no request objects, no pairwise IDs, no attestation of keys, English only, and no hardware key,
+No implicit or hybrid flow, no password grant, no request objects, no pairwise IDs, no attestation of keys, and no hardware key,
 phone or commercial identity provider was tried with a real account. The [list](../limitations.md#signing-in) is complete.

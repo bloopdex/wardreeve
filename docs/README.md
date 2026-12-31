@@ -6,6 +6,7 @@ New here? [Getting started](getting-started/README.md) takes you from nothing to
 |---|---|
 | Try it, and connect a first application | [Getting started](getting-started/README.md) |
 | Let people sign in | [Authentication](authentication/README.md), [with pages of your own](authentication/own-pages.md), [through another provider](authentication/providers.md) |
+| Give people pages and mails in their language | [Languages](languages.md) |
 | Decide who may do what | [Authorization](authorization/README.md), [roles and permissions](authorization/roles.md), [working on policies](authorization/policies.md) |
 | Find out why somebody has access | [The access explorer](administration/explorer.md) |
 | Be told when something happens | [Webhooks](api/webhooks.md), [every event](api/events.md) |

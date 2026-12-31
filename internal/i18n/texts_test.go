@@ -452,3 +452,31 @@ func TestTexts(t *testing.T) {
 		}
 	}
 }
+
+func TestMatch(t *testing.T) {
+	for _, c := range []struct {
+		wanted  string
+		offered []string
+		want    string
+	}{
+		{"fr-CA,fr;q=0.8,en;q=0.5", nil, "fr"},
+		{"pt-PT", nil, "pt"},
+		{"es-419", nil, "es"},
+		{"nl, de;q=0.5", nil, "de"},
+		{"ko", nil, ""},
+		{"eu", nil, "es"}, // what most of them read too, by the data of Unicode
+		{"fr", []string{"en", "de"}, ""},
+		{"fr, de;q=0.1", []string{"en", "de"}, "de"},
+		{"ja en", nil, "ja"}, // ui_locales has spaces
+		{"x_%!, ar", nil, "ar"},
+		{"en;q=0.1, ar;q=0.9", nil, "ar"},
+		{"*", nil, ""},
+		{"", nil, ""},
+		{strings.Repeat("xx-", 5000), nil, ""},
+		{"ja," + strings.Repeat("de-DE,", 5000), nil, "ja"},
+	} {
+		if got := i18n.Match(c.wanted, c.offered); got != c.want {
+			t.Errorf("%.40q of %v: %q, not %q", c.wanted, c.offered, got, c.want)
+		}
+	}
+}

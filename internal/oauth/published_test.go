@@ -368,6 +368,7 @@ func TestClaims(t *testing.T) {
 	f := setup(t)
 	f.do(func(tx *db.Tx) (err error) {
 		f.user.Attributes = map[string]any{"department": "sales", "sites": []any{"rome", "oslo"}, "salary": 9}
+		f.user.Language = "ja"
 		f.user, err = f.Authn.Dir.UpdateUser(f.ctx, tx, f.user)
 		return err
 	})
@@ -376,13 +377,13 @@ func TestClaims(t *testing.T) {
 	})
 	tok := f.redeem(f.code(f.client, "scope", "openid profile"))
 	id := claimsOf(t, str(tok.J, "id_token"))
-	if id["https://shop.test/dept"] != "sales" || len(id["sites"].([]any)) != 2 || id["none"] != nil || id["salary"] != nil {
+	if id["locale"] != "ja" || id["https://shop.test/dept"] != "sales" || len(id["sites"].([]any)) != 2 || id["none"] != nil || id["salary"] != nil {
 		t.Error(id)
 	}
 	if c := claimsOf(t, str(tok.J, "access_token")); c["sites"] != nil {
 		t.Error("in the access token unasked", c)
 	}
-	if id := claimsOf(t, str(f.redeem(f.code(f.client, "scope", "openid")).J, "id_token")); id["sites"] != nil {
+	if id := claimsOf(t, str(f.redeem(f.code(f.client, "scope", "openid")).J, "id_token")); id["sites"] != nil || id["locale"] != nil {
 		t.Error("without the scope", id)
 	}
 	for _, opaque := range []bool{false, true} {

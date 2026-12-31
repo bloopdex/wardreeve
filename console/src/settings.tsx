@@ -14,7 +14,7 @@ import { useState } from 'react';
 const sections = {
   organization: (s: TenantSettings, name: string): Section[] => [
     { title: tr`General`, fields: [{ name: 'name', label: tr`Organization name`, value: name, required: true, max: 200 }, { name: 'timezone', label: tr`Time zone`, placeholder: 'UTC', help: tr`For policies about hours and weekdays, such as Europe/Berlin.`, value: s.timezone }] },
-    { title: tr`Languages`, note: tr`Everybody reads the pages and mails in their own language, as far as you offer it. Only English was checked by people who speak it from home; the others are waiting for that.`, fields: [
+    { title: tr`Languages`, note: tr`Everybody reads the pages and mails in their own language, as far as you offer it. English is the original. The others were translated by a machine, and nobody who speaks them has checked them yet.`, fields: [
       { name: 'languages.offered', label: tr`Offered`, type: 'checks', value: s.languages?.offered?.length ? s.languages.offered : every, options: every.map(k => ({ value: k, label: <span lang={k}>{autonym(k)}</span> })) },
       { name: 'languages.default', label: tr`Otherwise`, type: 'select', value: s.languages?.default ?? '', options: [{ value: '', label: tr`The first that is offered` }, ...every.map(k => ({ value: k, label: autonym(k) }))], help: tr`For people whose language is not known or not offered.` }] },
     { title: tr`Sign-in page`, note: tr`What people see when they sign in. The text on buttons turns black or white by itself, so that it stays readable.`, fields: [

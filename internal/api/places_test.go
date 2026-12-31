@@ -79,7 +79,7 @@ func TestImportUsers(t *testing.T) {
 	raw, _ := bcrypt.GenerateFromPassword([]byte(pw), 10)
 	hash := string(raw)
 	body := m{"users": []m{
-		{"username": "ina", "email": "ina@acme.test", "email_verified": true, "password_hash": hash, "external_id": "old-1"},
+		{"username": "ina", "email": "ina@acme.test", "email_verified": true, "password_hash": hash, "external_id": "old-1", "language": "fr"},
 		{"username": "ULF"},
 		{"username": "ivo", "password_hash": "$2b$04$weak"},
 		{"username": "ida", "email": "ina@acme.test", "email_verified": true},
@@ -109,6 +109,10 @@ func TestImportUsers(t *testing.T) {
 	}
 	delete(body, "dry_run")
 	look(f.ok(sp, me, "POST", "/api/v1/users/import", body), true)
+
+	if u := f.ok(sp, me, "GET", "/api/v1/users?search=ina", nil).items()[0].(m); u["language"] != "fr" {
+		t.Errorf("the language was not imported: %v", u)
+	}
 
 	login := func(who string) (st authn.Step, err error) {
 		var tok string

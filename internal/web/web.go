@@ -4,6 +4,7 @@ package web
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -21,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
@@ -449,12 +451,7 @@ func asset(w http.ResponseWriter, r *http.Request, _ oauth.Site) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", types[path.Ext(r.PathValue("file"))])
-	w.Header().Set("Cache-Control", "no-cache")
-	if r.PathValue("build") == build {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	}
-	w.Write(b)
+	send(w, r, types[path.Ext(r.PathValue("file"))], b)
 }
 
 // spoken serves the texts of the console and the account page in one language.
@@ -465,12 +462,50 @@ func spoken(w http.ResponseWriter, r *http.Request, _ oauth.Site) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache")
+	send(w, r, "application/json", b)
+}
+
+var packed sync.Map // files by their type and name, compressed once
+
+// send answers with a file of ours. These are the same for everybody, so compressing them tells nobody anything;
+// answers with secrets in them are never compressed, as their length could give those away.
+func send(w http.ResponseWriter, r *http.Request, typ string, b []byte) {
+	h := w.Header()
+	h.Set("Content-Type", typ)
+	h.Set("Cache-Control", "no-cache")
 	if r.PathValue("build") == build {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	}
+	if typ != types[".woff2"] {
+		h.Add("Vary", "Accept-Encoding")
+		if gzips(r.Header.Get("Accept-Encoding")) {
+			key := typ + " " + r.PathValue("file")
+			z, ok := packed.Load(key)
+			if !ok {
+				var out bytes.Buffer
+				zw, _ := gzip.NewWriterLevel(&out, gzip.BestCompression)
+				zw.Write(b)
+				zw.Close()
+				z, _ = packed.LoadOrStore(key, out.Bytes())
+			}
+			b = z.([]byte)
+			h.Set("Content-Encoding", "gzip")
+		}
+	}
+	h.Set("Content-Length", strconv.Itoa(len(b)))
 	w.Write(b)
+}
+
+// gzips reports whether somebody takes gzip, by an Accept-Encoding header.
+func gzips(accept string) bool {
+	for one := range strings.SplitSeq(accept, ",") {
+		name, q, _ := strings.Cut(one, ";")
+		if strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			n, err := strconv.ParseFloat(strings.TrimPrefix(strings.ReplaceAll(q, " ", ""), "q="), 64)
+			return q == "" || err == nil && n > 0
+		}
+	}
+	return false
 }
 
 func languages(site oauth.Site) (out []i18n.Language) {
