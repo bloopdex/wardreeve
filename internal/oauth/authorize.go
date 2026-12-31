@@ -20,6 +20,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
@@ -38,6 +39,7 @@ type request struct {
 	Prompt    []string  `json:"prompt,omitempty"`
 	MaxAge    *int      `json:"max_age,omitempty"`
 	Hint      string    `json:"login_hint,omitempty"`
+	Languages string    `json:"ui_locales,omitempty"`
 	Subject   string    `json:"subject,omitempty"` // from id_token_hint
 	AAL       int       `json:"aal,omitempty"`
 	JKT       string    `json:"dpop_jkt,omitempty"`
@@ -83,7 +85,7 @@ func target(ctx context.Context, tx *db.Tx, q url.Values) (Client, string, error
 
 // parse checks the other parameters.
 func (s *Server) parse(ctx context.Context, tx *db.Tx, site Site, c Client, to string, q url.Values) (request, error) {
-	r := request{Redirect: to, State: q.Get("state"), Nonce: q.Get("nonce"), Hint: q.Get("login_hint")}
+	r := request{Redirect: to, State: q.Get("state"), Nonce: q.Get("nonce"), Hint: q.Get("login_hint"), Languages: i18n.Match(q.Get("ui_locales"), site.Tenant.Settings.Languages.Offered)}
 	switch r.Mode = q.Get("response_mode"); r.Mode {
 	case "", "query":
 		r.Mode = ""
@@ -378,7 +380,7 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 		if err := wait(); err != nil {
 			return outcome{}, err
 		}
-		f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/oauth/authorize?rid=" + id, App: c.AppName, Client: c.ID, MinAAL: req.AAL, Hint: req.Hint, Create: slices.Contains(req.Prompt, "create")}
+		f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/oauth/authorize?rid=" + id, App: c.AppName, Client: c.ID, MinAAL: req.AAL, Hint: req.Hint, Languages: req.Languages, Create: slices.Contains(req.Prompt, "create")}
 		if sess != nil {
 			f.Session = sess.ID
 			if !again && !other { // only the level is missing

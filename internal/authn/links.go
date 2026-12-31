@@ -11,6 +11,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/mail"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
@@ -64,12 +65,12 @@ func address(ctx context.Context, tx *db.Tx, site Site, client, token string) (s
 	return own[0] + sep + "token=" + token, nil
 }
 
-func (s *Service) link(ctx context.Context, tx *db.Tx, site Site, client, to, text, token, username, valid string) error {
+func (s *Service) link(ctx context.Context, tx *db.Tx, site Site, client, to, lang, text, token, username, valid string) error {
 	at, err := address(ctx, tx, site, client, token)
 	if err != nil {
 		return err
 	}
-	return mail.Queue(ctx, tx, s.Box, "email", to, text, map[string]string{"Tenant": site.Name, "Username": username, "Link": at, "Valid": valid})
+	return mail.Queue(ctx, tx, s.Box, "email", to, lang, text, map[string]string{"Tenant": site.Name, "Username": username, "Link": at, "Valid": valid})
 }
 
 // Invite sends an invitation, or returns its link when the user has no address. An administrator
@@ -92,7 +93,7 @@ func (s *Service) Invite(ctx context.Context, tx *db.Tx, site Site, user directo
 	if user.Email == nil {
 		return address(ctx, tx, site, "", token)
 	}
-	return "", s.link(ctx, tx, site, "", *user.Email, text, token, user.Username, "3 days")
+	return "", s.link(ctx, tx, site, "", *user.Email, user.Language, text, token, user.Username, "3 days")
 }
 
 // Recover sends a recovery link if login belongs to someone with a verified address. The caller
@@ -119,7 +120,7 @@ func (s *Service) Recover(ctx context.Context, t uuid.UUID, site Site, login, cl
 		if err := audit.Record(ctx, tx, audit.Event{Type: "login.recovery_requested", Target: "user:" + user.ID.String()}); err != nil {
 			return err
 		}
-		return s.link(ctx, tx, site, client, *user.Email, "recover", token, user.Username, "1 hour")
+		return s.link(ctx, tx, site, client, *user.Email, user.Reads(ctx), "recover", token, user.Username, "1 hour")
 	})
 }
 
@@ -194,7 +195,7 @@ func (s *Service) prove(ctx context.Context, tx *db.Tx, site Site, user director
 	if err != nil {
 		return err
 	}
-	return s.link(ctx, tx, site, client, p.Email, "verify", token, user.Username, "24 hours")
+	return s.link(ctx, tx, site, client, p.Email, user.Reads(ctx), "verify", token, user.Username, "24 hours")
 }
 
 // proved ends what prove began.
@@ -250,7 +251,7 @@ func voidLinks(ctx context.Context, tx *db.Tx, user uuid.UUID, purposes ...strin
 	return err
 }
 
-type signup struct{ Username, Email, Name, Hash, Client string }
+type signup struct{ Username, Email, Name, Hash, Client, Language string }
 
 // origin remembers the application that somebody came from until they open the link.
 type origin struct{ Client string }
@@ -308,15 +309,15 @@ func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, 
 	}
 	return s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		if u, err := directory.FindEmail(ctx, tx, email); err == nil {
-			return mail.Queue(ctx, tx, s.Box, "email", *u.Email, "signup_exists", map[string]string{"Tenant": ten.Name, "Username": u.Username})
+			return mail.Queue(ctx, tx, s.Box, "email", *u.Email, u.Reads(ctx), "signup_exists", map[string]string{"Tenant": ten.Name, "Username": u.Username})
 		} else if err != db.ErrNotFound {
 			return err
 		}
-		token, err := Issue(ctx, tx, "signup", uuid.Nil, signup{username, email, name, hash, client}, 24*time.Hour)
+		token, err := Issue(ctx, tx, "signup", uuid.Nil, signup{username, email, name, hash, client, i18n.From(ctx)}, 24*time.Hour)
 		if err != nil {
 			return err
 		}
-		return s.link(ctx, tx, site, client, email, "signup", token, username, "24 hours")
+		return s.link(ctx, tx, site, client, email, i18n.From(ctx), "signup", token, username, "24 hours")
 	})
 }
 
@@ -458,7 +459,7 @@ func (s *Service) join(ctx context.Context, tx *db.Tx, f *Flow, d signup) (u dir
 	}
 	f.SignUp = nil
 	err = tx.Savepoint(ctx, func(tx *db.Tx) (err error) { // a name that was taken meanwhile is an answer, and not a failure
-		if u, err = s.Dir.CreateUser(ctx, tx, directory.User{Username: d.Username, Email: &d.Email, EmailVerified: true, Name: d.Name}); err != nil || d.Hash == "" {
+		if u, err = s.Dir.CreateUser(ctx, tx, directory.User{Username: d.Username, Email: &d.Email, EmailVerified: true, Name: d.Name, Language: d.Language}); err != nil || d.Hash == "" {
 			return err
 		}
 		return StoreHash(ctx, tx, u.ID, d.Hash, false)

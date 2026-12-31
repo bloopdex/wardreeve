@@ -13,8 +13,10 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/federation"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
 )
 
 // SignIn stores a flow and sends the browser to its first step.
@@ -22,6 +24,11 @@ func (p *Pages) SignIn(w http.ResponseWriter, r *http.Request, site oauth.Site, 
 	if _, err := p.begin(w, r, site, f); err != nil {
 		p.fail(w, r, site, err)
 		return
+	}
+	if f.Languages != "" {
+		setCookie(w, site, "uilang", f.Languages, time.Hour)
+	} else if cookie(r, site, "uilang") != "" { // of an application before
+		dropCookie(w, site, "uilang")
 	}
 	to := "/login"
 	if f.Create && site.Tenant.Settings.Login.SignUp {
@@ -118,6 +125,9 @@ func (p *Pages) step(w http.ResponseWriter, r *http.Request, site oauth.Site, to
 	if st.Name == "identify" && st.Flow.Fixed {
 		v.Login = st.User.Username
 	}
+	if asked := r.URL.Query().Get("asked"); asked == "email" || asked == "sms" { // the same page in another language
+		v.Asked = true
+	}
 	if r.URL.Query().Has("done") {
 		v.Notice = "That is set. Now sign in with it."
 	} else if r.URL.Query().Has("ready") {
@@ -131,13 +141,26 @@ func (p *Pages) step(w http.ResponseWriter, r *http.Request, site oauth.Site, to
 }
 
 func (p *Pages) finish(w http.ResponseWriter, r *http.Request, site oauth.Site, token string) {
-	_, sid, to, err := p.OAuth.Authn.Finish(r.Context(), site.Tenant.ID, token)
+	var reads string
+	_, sid, to, err := p.OAuth.Authn.FinishThen(r.Context(), site.Tenant.ID, token, func(tx *db.Tx, f authn.Flow, _ session.Session) (err error) {
+		// Whoever chose a language on the way in gets mails in it from now on, unless their account names another.
+		if reads, err = db.One[string](r.Context(), tx, `SELECT language FROM users WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.User); err != nil || reads != "" {
+			return err
+		}
+		if reads = i18n.Match(cookie(r, site, "lang"), site.Tenant.Settings.Languages.Offered); reads != "" {
+			_, err = tx.Exec(r.Context(), `UPDATE users SET language = $3 WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.User, reads)
+		}
+		return err
+	})
 	if err != nil {
 		p.fail(w, r, site, err)
 		return
 	}
 	dropCookie(w, site, "flow")
 	setCookie(w, site, "sid", sid, 0)
+	if reads != "" {
+		setCookie(w, site, "mylang", reads, 0)
+	}
 	if to == "" {
 		to = site.Base + "/console/"
 	}
@@ -188,7 +211,7 @@ func (p *Pages) passkeyOptions(w http.ResponseWriter, r *http.Request, site oaut
 func reply(w http.ResponseWriter, r *http.Request, v any, err error) {
 	if err != nil {
 		status, text := explain(r, err)
-		answerJSON(w, status, map[string]string{"detail": text})
+		answerJSON(w, status, map[string]string{"detail": i18n.Say(langOf(r, siteOf(r)), text)})
 		return
 	}
 	answerJSON(w, http.StatusOK, v)
@@ -324,7 +347,7 @@ func (p *Pages) link(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 		return err
 	})
 	if err == nil && stale {
-		answerJSON(w, http.StatusForbidden, map[string]string{"code": "step_up_required", "detail": "Sign in again to do this."})
+		answerJSON(w, http.StatusForbidden, map[string]string{"code": "step_up_required", "detail": i18n.T(langOf(r, site), "Sign in again to do this.")})
 		return
 	}
 	var token, to string
@@ -416,7 +439,7 @@ func (p *Pages) restart(w http.ResponseWriter, r *http.Request, site oauth.Site)
 	}
 	var f authn.Flow
 	err := p.OAuth.Authn.With(r.Context(), site.Tenant.ID, token, func(_ *db.Tx, old *authn.Flow) error {
-		f = authn.Flow{Kind: "login", ReturnTo: old.ReturnTo, App: old.App, Client: old.Client, MinAAL: old.MinAAL}
+		f = authn.Flow{Kind: "login", ReturnTo: old.ReturnTo, App: old.App, Client: old.Client, MinAAL: old.MinAAL, Languages: old.Languages}
 		return nil
 	})
 	if err != nil {

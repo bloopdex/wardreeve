@@ -2,9 +2,10 @@
 import { useState, type ReactNode } from 'react';
 import { ceiling } from './pure.ts';
 import { Empty, More, Table, number } from './ui';
+import { locale, tr } from './i18n.ts';
 
 type Series<T> = { name: string; color: 'a' | 'b' | 'c'; of: (r: T) => number };
-const day = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const day = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /** Counts by day, stacked. Every number is also in the table below. */
 export function Days<T extends { day: string }>({ rows, series, name, none }: { rows: T[]; series: Series<T>[]; name: string; none: ReactNode }) {
@@ -21,6 +22,6 @@ export function Days<T extends { day: string }>({ rows, series, name, none }: { 
       </div>
       <div className="axis" aria-hidden="true"><span>{label(rows[0]!)}</span><span>{label(rows.at(-1)!)}</span></div>
     </div>
-    <More label="As a table"><Table name={name} rows={rows} cols={[['Day', r => label(r)], ...series.map(s => [s.name, (r: T) => number.format(s.of(r))] as [string, (r: T) => ReactNode])]} /></More>
+    <More label={tr`As a table`}><Table name={name} rows={rows} cols={[[tr`Day`, r => label(r)], ...series.map(s => [s.name, (r: T) => number.format(s.of(r))] as [string, (r: T) => ReactNode])]} /></More>
   </figure>;
 }

@@ -32,6 +32,8 @@ type Flow struct {
 	Create   bool   `json:"create,omitempty"`  // show the registration first (prompt=create)
 	MinAAL   int    `json:"min_aal,omitempty"` // asked for by the client or application
 	Hint     string `json:"hint,omitempty"`
+	// Languages are those that the application says the person reads (ui_locales).
+	Languages string `json:"languages,omitempty"`
 	// Own marks a sign-in on pages of the client. Want is the request that its authorization code answers.
 	Own     bool            `json:"own,omitempty"`
 	Want    json.RawMessage `json:"want,omitempty"`
@@ -607,9 +609,9 @@ func (s *Service) SendCode(ctx context.Context, t uuid.UUID, token, kind, login 
 		case err != nil || user.Status != "active":
 			return nil
 		case kind == "email" && user.Email != nil && user.EmailVerified:
-			return mail.Queue(ctx, tx, s.Box, "email", *user.Email, "code", vars)
+			return mail.Queue(ctx, tx, s.Box, "email", *user.Email, user.Reads(ctx), "code", vars)
 		case kind == "sms":
-			return mail.Queue(ctx, tx, s.Box, "sms", *user.Phone, "code", vars)
+			return mail.Queue(ctx, tx, s.Box, "sms", *user.Phone, user.Reads(ctx), "code", vars)
 		}
 		return nil
 	})

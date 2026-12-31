@@ -528,6 +528,9 @@
      "kind": {
       "type": "string"
      },
+     "language": {
+      "type": "string"
+     },
      "last_login_at": {
       "format": "date-time",
       "type": "string"
@@ -1715,6 +1718,9 @@
       },
       "type": "array"
      },
+     "language": {
+      "type": "string"
+     },
      "mfa": {
       "type": "boolean"
      },
@@ -1842,6 +1848,9 @@
       "type": "string"
      },
      "kind": {
+      "type": "string"
+     },
+     "language": {
       "type": "string"
      },
      "last_login_at": {
@@ -2321,6 +2330,9 @@
      "example": {
       "type": "string"
      },
+     "language": {
+      "type": "string"
+     },
      "name": {
       "type": "string"
      },
@@ -2348,6 +2360,7 @@
     },
     "required": [
      "name",
+     "language",
      "title",
      "subject",
      "body",
@@ -2707,6 +2720,9 @@
       "type": "string"
      },
      "kind": {
+      "type": "string"
+     },
+     "language": {
       "type": "string"
      },
      "last_login_at": {
@@ -5032,6 +5048,20 @@
       },
       "type": "object"
      },
+     "languages": {
+      "properties": {
+       "default": {
+        "type": "string"
+       },
+       "offered": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "type": "object"
+     },
      "lifecycle": {
       "properties": {
        "self_delete": {
@@ -5246,6 +5276,9 @@
       "type": "string"
      },
      "kind": {
+      "type": "string"
+     },
+     "language": {
       "type": "string"
      },
      "last_login_at": {
@@ -11394,6 +11427,16 @@
   "/api/v1/mail-texts": {
    "get": {
     "operationId": "get_mail_texts",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "language",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -11426,7 +11469,7 @@
       "session": []
      }
     ],
-    "summary": "What the mails of the organization say, and what can stand in them",
+    "summary": "What the mails of the organization say, and what can stand in them. With language, what somebody who reads it gets",
     "tags": [
      "mail-texts"
     ],
@@ -11441,6 +11484,14 @@
       "in": "path",
       "name": "name",
       "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "language",
+      "required": false,
       "schema": {
        "type": "string"
       }
@@ -11484,6 +11535,14 @@
       "in": "path",
       "name": "name",
       "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "language",
+      "required": false,
       "schema": {
        "type": "string"
       }
@@ -11618,6 +11677,9 @@
       "application/json": {
        "schema": {
         "properties": {
+         "language": {
+          "type": "string"
+         },
          "name": {
           "type": "string"
          }
@@ -11660,7 +11722,7 @@
       "session": []
      }
     ],
-    "summary": "Change your name",
+    "summary": "Change your name, or the language you read; empty: that of the browser",
     "tags": [
      "me"
     ]
@@ -15473,6 +15535,9 @@
          "kind": {
           "type": "string"
          },
+         "language": {
+          "type": "string"
+         },
          "last_login_at": {
           "format": "date-time",
           "type": "string"
@@ -15749,6 +15814,9 @@
           "type": "string"
          },
          "kind": {
+          "type": "string"
+         },
+         "language": {
           "type": "string"
          },
          "last_login_at": {

@@ -5,30 +5,41 @@ import type { App, Diff, Findings, Impact, Model, PolicyInfo, Version as Raw } f
 import { Conditions, Decision, TryVersion, reasonOf } from './explorer';
 import { Party, Thing, refOf } from './names';
 import type { May } from './apps';
-import { Button, Copyable, Empty, Go, Head, Lead, Link, Menu, More, Out, Panel, Row, State, Table, Tag, Tags, Wait, When, act, attempt, docs, many, sure, sureThen, toast, useUnsaved } from './ui';
+import { Button, Copyable, Empty, Go, Head, Lead, Link, Menu, More, Out, Panel, Row, State, Table, Tag, Tags, Wait, When, act, attempt, docs, sure, sureThen, toast, useUnsaved } from './ui';
+import { rtl, tr, trn } from './i18n.ts';
 
 type Version = Raw & { model: Model; scenarios: unknown };
-const Badge = ({ v }: { v: Raw }) => v.active ? <Tag tone="good">Active</Tag> : <State of={v.state} />;
+const Badge = ({ v }: { v: Raw }) => v.active ? <Tag tone="good">{tr`Active`}</Tag> : <State of={v.state} />;
 
 export function Versions({ app, may }: { app: App; may: May }) {
   const q = useData(() => get<Paged<Raw>>(p`applications/${app.id}/versions`), app.id);
   if (!q.data) return <Wait on={q} />;
-  const items = q.data.items, begin = may('policies.write') && <Go tone="primary" icon="plus" to={['apps', app.slug, 'policies', 'new']}>{items.length ? 'New version' : 'Write the first version'}</Go>;
-  return <Panel title="Policies" note="Each version holds the model of your objects, the policies, and test scenarios. One version is active. A new one is written, checked, compared and then published." actions={items.length > 0 && begin}>
-    <Table name="Versions" rows={items} none={<Empty icon="edit" title="No policies yet" action={begin}>Until a version is active, every request is denied. You start from a small example that works.</Empty>} cols={[['Version', v => <Lead note={v.note}><Link to={['apps', app.slug, 'policies', v.version]}>{'Version ' + v.version}</Link></Lead>], ['Status', v => <><Badge v={v} />{v.approved_by && <> <Tag>Approved</Tag></>}</>], ['Written by', v => <Party of={v.created_by} />], ['Created', v => <When at={v.created_at} />], ['Published', v => <When at={v.published_at} none="–" />]]} />
+  const items = q.data.items, begin = may('policies.write') && <Go tone="primary" icon="plus" to={['apps', app.slug, 'policies', 'new']}>{items.length ? tr`New version` : tr`Write the first version`}</Go>;
+  return <Panel title={tr`Policies`} note={tr`Each version holds the model of your objects, the policies, and test scenarios. One version is active. A new one is written, checked, compared and then published.`} actions={items.length > 0 && begin}>
+    <Table name={tr`Versions`} rows={items} none={<Empty icon="edit" title={tr`No policies yet`} action={begin}>{tr`Until a version is active, every request is denied. You start from a small example that works.`}</Empty>} cols={[[tr`Version`, v => <Lead note={v.note}><Link to={['apps', app.slug, 'policies', v.version]}>{tr`Version ${v.version}`}</Link></Lead>], [tr`Status`, v => <><Badge v={v} />{v.approved_by && <> <Tag>{tr`Approved`}</Tag></>}</>], [tr`Written by`, v => <Party of={v.created_by} />], [tr`Created`, v => <When at={v.created_at} />], [tr`Published`, v => <When at={v.published_at} none="–" />]]} />
   </Panel>;
 }
 
 const starter = (slug: string) => ({
   model: { types: { document: { relations: { owner: { subjects: ['user'], implies: ['viewer'] }, viewer: { subjects: ['user', 'group#member'] } }, actions: { read: ['viewer'], write: ['owner'] }, attributes: { confidential: 'bool?' } } }, context: {} },
-  policies: '// Relations in the model already allow read and write. Policies add or refuse.\n@id("confidential-needs-second-factor")\n@message("Confidential documents need a sign-in with two factors")\nforbid (principal, action, resource is document)\nwhen { resource has confidential && resource.confidential }\nunless { context.sys.aal >= 2 };\n',
-  scenarios: { users: { ana: {}, ben: {} }, tuples: [slug + '.document:1#owner@user:ana'], tests: [{ name: 'the owner writes', principal: 'ana', action: 'write', resource: { type: slug + '.document', id: '1' }, expect: 'allow' }, { name: 'a stranger does not read', principal: 'ben', action: 'read', resource: { type: slug + '.document', id: '1' }, expect: 'deny' }, { name: 'confidential needs two factors', principal: 'ana', action: 'read', resource: { type: slug + '.document', id: '1', attributes: { confidential: true } }, expect: 'deny' }] },
+  policies: (tr`// Relations in the model already allow read and write. Policies add or refuse.
+@id("confidential-needs-second-factor")
+@message("Confidential documents need a sign-in with two factors")
+forbid (principal, action, resource is document)
+when { resource has confidential && resource.confidential }
+unless { context.sys.aal >= 2 };` + ' '),
+  scenarios: { users: { ana: {}, ben: {} }, tuples: [slug + '.document:1#owner@user:ana'], tests: [{ name: tr`the owner writes`, principal: 'ana', action: 'write', resource: { type: slug + '.document', id: '1' }, expect: 'allow' }, { name: tr`a stranger does not read`, principal: 'ben', action: 'read', resource: { type: slug + '.document', id: '1' }, expect: 'deny' }, { name: tr`confidential needs two factors`, principal: 'ana', action: 'read', resource: { type: slug + '.document', id: '1', attributes: { confidential: true } }, expect: 'deny' }] },
 });
 const snippets: [string, string][] = [
-  ['A permit', '\n@id("name-of-the-rule")\n@description("Who may do what, and why")\npermit (principal, action == Action::"read", resource)\nwhen { principal.department == "sales" };\n'],
-  ['A prohibition', '\n@id("name-of-the-rule")\n@message("Shown to the person who is refused")\nforbid (principal, action, resource)\nunless { context.sys.aal >= 2 };\n'],
-  ['Only at certain hours', '\n@id("office-hours")\nforbid (principal, action, resource)\nunless { context.sys.weekday <= 5 && context.sys.hour >= 8 && context.sys.hour < 18 };\n'],
-  ['With an approval', '\n@id("needs-approval")\n@obligation("require_approval 1")\npermit (principal, action == Action::"write", resource)\nwhen { context.sys.granted };\n'],
+  [tr`A permit`, '\n@id("name-of-the-rule")\n@description("Who may do what, and why")\npermit (principal, action == Action::"read", resource)\nwhen { principal.department == "sales" };\n'],
+  [tr`A prohibition`, (' ' + tr`@id("name-of-the-rule")
+@message("Shown to the person who is refused")
+forbid (principal, action, resource)
+unless { context.sys.aal >= 2 };` + ' ')],
+  [tr`Only at certain hours`, (' ' + tr`@id("office-hours")
+forbid (principal, action, resource)
+unless { context.sys.weekday <= 5 && context.sys.hour >= 8 && context.sys.hour < 18 };` + ' ')],
+  [tr`With an approval`, '\n@id("needs-approval")\n@obligation("require_approval 1")\npermit (principal, action == Action::"write", resource)\nwhen { context.sys.granted };\n'],
 ];
 
 // ------------------------------------------------------------------ editor
@@ -89,20 +100,20 @@ function Editor({ label, value, change, language, readOnly, bad, model }: { labe
     {offer && <pre aria-hidden="true" className="ghost">{value.slice(0, offer.at - offer.typed.length)}<span ref={mark} /></pre>}
     <textarea ref={area} aria-label={label} aria-describedby={bad?.size ? id + 'p' : undefined} aria-autocomplete={model ? 'list' : undefined} aria-controls={offer ? id : undefined} aria-activedescendant={offer && offer.pick >= 0 ? id + offer.pick : undefined}
       spellCheck={false} autoCapitalize="none" autoComplete="off" readOnly={readOnly} value={value} onChange={ev => { change(ev.target.value); look(false); }} onKeyDown={key} onBlur={() => propose(null)} />
-    {offer && <ul className="offer" id={id} role="listbox" aria-label="Suggestions" style={place}>{offer.options.map((o, i) => <li key={o} id={id + i} role="option" aria-selected={i === offer.pick} onMouseDown={ev => { ev.preventDefault(); take(offer, i); }}>{o}</li>)}</ul>}
-    {bad && bad.size > 0 && <p className="sr" id={id + 'p'}>{[...bad].map(([n, text]) => 'Line ' + n + ': ' + text).join('. ')}</p>}
+    {offer && <ul className="offer" id={id} role="listbox" aria-label={tr`Suggestions`} style={place}>{offer.options.map((o, i) => <li key={o} id={id + i} role="option" aria-selected={i === offer.pick} onMouseDown={ev => { ev.preventDefault(); take(offer, i); }}>{o}</li>)}</ul>}
+    {bad && bad.size > 0 && <p className="sr" id={id + 'p'}>{[...bad].map(([n, text]) => tr`Line ${n}: ${text}`).join('. ')}</p>}
   </div>;
 }
 
 // ------------------------------------------------------------------ one version
 
 type Texts = { policies: string; model: string; scenarios: string; note: string };
-const names = { policies: 'Policies', model: 'Model', scenarios: 'Scenarios', schema: 'Cedar schema' };
+const names = { policies: tr`Policies`, model: tr`Model`, scenarios: tr`Scenarios`, schema: tr`Cedar schema` };
 type Tab = keyof typeof names;
 
 function parse(t: Texts) {
   const out: { policies: string; note: string; model?: Model; scenarios?: unknown } = { policies: t.policies, note: t.note };
-  for (const k of ['model', 'scenarios'] as const) try { out[k] = JSON.parse(t[k]); } catch (x) { throw wrong((k === 'model' ? 'The model' : 'The scenarios') + ' cannot be read: ' + (x as Error).message); }
+  for (const k of ['model', 'scenarios'] as const) try { out[k] = JSON.parse(t[k]); } catch (x) { throw wrong(tr`${k === 'model' ? tr`The model` : tr`The scenarios`} cannot be read: ${(x as Error).message}`); }
   return out;
 }
 
@@ -114,7 +125,7 @@ export function Studio({ app, may, id, up }: { app: App; may: May; id: string; u
     const v = !fresh ? await get<Version>(path + p`/${id}`) : from ? { ...await get<Version>(path + '/' + from.version), note: '' } : { ...starter(app.slug), note: '' } as unknown as Version;
     return { all, v };
   }, app.id, id);
-  if (!q.data) return <><Head title={fresh ? 'New version' : 'Version ' + id} up={up} /><Wait on={q} /></>;
+  if (!q.data) return <><Head title={fresh ? tr`New version` : tr`Version ${id}`} up={up} /><Wait on={q} /></>;
   return <Desk up={up} key={fresh ? 'new' : q.data.v.version + q.data.v.state} app={app} may={may} path={path} fresh={fresh} {...q.data} />;
 }
 
@@ -123,7 +134,7 @@ function Desk({ app, may, path, fresh, all, v, up }: { up: Trail; app: App; may:
   const start = useMemo<Texts>(() => ({ policies: v.policies ?? '', model: JSON.stringify(v.model, null, 2), scenarios: JSON.stringify(v.scenarios ?? { tests: [] }, null, 2), note: v.note ?? '' }), []);
   const [texts, set] = useState(start), [saved, keep] = useState(start), [tab, show] = useState<Tab>('policies');
   const [found, find] = useState<{ f?: Findings; broken?: string } | null>(null), [checking, check] = useState(false);
-  const dirty = (Object.keys(texts) as (keyof Texts)[]).some(k => texts[k] !== saved[k]), now = useUnsaved(dirty, 'Your changes to this version are not saved.');
+  const dirty = (Object.keys(texts) as (keyof Texts)[]).some(k => texts[k] !== saved[k]), now = useUnsaved(dirty, tr`Your changes to this version are not saved.`);
   const last = useRef<object>(v); // as the server had it
   const known = useRef<Model>(v.model); // the last model that could be read, for suggestions
 
@@ -151,7 +162,7 @@ function Desk({ app, may, path, fresh, all, v, up }: { up: Trail; app: App; may:
     last.current = r;
     keep(texts);
     now.current = false;
-    toast('Version ' + r.version + ' was saved.');
+    toast(tr`Version ${r.version} was saved.`);
     return r.version;
   };
   const saveThen = async (then?: (n: number) => Promise<unknown>) => {
@@ -160,29 +171,29 @@ function Desk({ app, may, path, fresh, all, v, up }: { up: Trail; app: App; may:
     if (fresh) go('apps', app.slug, 'policies', version); else refresh();
   };
   const step = (name: string, done: string) => act(() => api('POST', path + '/' + n + '/' + name), done);
-  const publish = () => sureThen(v.state === 'published' ? 'Return to version ' + n + '?' : 'Publish version ' + n + '?', 'From now on it decides every request about ' + app.name + '. You can return to an older version at any time.', 'Publish', () => api('POST', path + '/' + n + '/activate'), 'Version ' + n + ' is active.');
-  const discard = async () => { if (await sure((v.state === 'draft' ? 'Discard' : 'Reject') + ' version ' + n + '?', 'It is deleted and cannot be brought back.', v.state === 'draft' ? 'Discard' : 'Reject', () => api('DELETE', path + '/' + n))) { now.current = false; go('apps', app.slug, 'policies'); } };
+  const publish = () => sureThen(v.state === 'published' ? tr`Return to version ${n}?` : tr`Publish version ${n}?`, tr`From now on it decides every request about ${app.name}. You can return to an older version at any time.`, tr`Publish`, () => api('POST', path + '/' + n + '/activate'), tr`Version ${n} is active.`);
+  const discard = async () => { if (await sure(tr`${v.state === 'draft' ? tr`Discard` : tr`Reject`} version ${n}?`, tr`It is deleted and cannot be brought back.`, v.state === 'draft' ? tr`Discard` : tr`Reject`, () => api('DELETE', path + '/' + n))) { now.current = false; go('apps', app.slug, 'policies'); } };
 
   const f = found?.f, bad = new Map(f?.problems.filter(x => x.line).map(x => [x.line!, x.message]));
   const tabs = (Object.keys(names) as Tab[]).filter(k => k !== 'schema' || f?.schema);
-  const next = (ev: KeyboardEvent) => { const i = tabs.indexOf(tab) + ({ ArrowRight: 1, ArrowLeft: -1 }[ev.key] ?? 0); if (ev.key.startsWith('Arrow') && tabs[i]) { show(tabs[i]); (ev.currentTarget.parentElement!.children[i] as HTMLElement).focus(); } };
+  const next = (ev: KeyboardEvent) => { const i = tabs.indexOf(tab) + ({ ArrowRight: 1, ArrowLeft: -1 }[ev.key] ?? 0) * (rtl ? -1 : 1); if (ev.key.startsWith('Arrow') && tabs[i]) { show(tabs[i]); (ev.currentTarget.parentElement!.children[i] as HTMLElement).focus(); } };
   const editor = (k: 'policies' | 'model' | 'scenarios', language: Language) => <Editor key={k} label={names[k]} value={texts[k]} change={x => set({ ...texts, [k]: x })} language={language} readOnly={!editing} bad={k === 'policies' ? bad : undefined} model={k === 'policies' ? known.current : undefined} />;
   return <>
-    <Head name={fresh ? 'New version' : 'Version ' + n} title={fresh ? 'New version' : 'Version ' + n} up={up} state={<>{!fresh && <Badge v={v} />}{v.approved_by && <Tag>Approved by <Party of={v.approved_by} /></Tag>}{dirty && <Tag tone="warn">Not saved</Tag>}</>}>
-      {editing && <><Button disabled={!dirty && !fresh} onClick={() => saveThen()}>Save draft</Button><Button tone="primary" onClick={() => saveThen(x => api('POST', path + '/' + x + '/submit'))}>Submit for review</Button></>}
-      {v.state === 'review' && !fresh && may('policies.approve') && !v.approved_by && <Button onClick={() => step('approve', 'The version is approved.')}>Approve</Button>}
-      {!draft && !v.active && may('policies.publish') && <Button tone="primary" onClick={publish}>{v.state === 'published' ? 'Return to this version' : 'Publish'}</Button>}
-      {!fresh && ['draft', 'review'].includes(v.state) && write && <Menu label="More actions for the version" items={[{ name: v.state === 'draft' ? 'Discard' : 'Reject', icon: 'trash', danger: true, run: discard }]} />}</Head>
+    <Head name={fresh ? tr`New version` : tr`Version ${n}`} title={fresh ? tr`New version` : tr`Version ${n}`} up={up} state={<>{!fresh && <Badge v={v} />}{v.approved_by && <Tag>{tr`Approved by`}{' '}<Party of={v.approved_by} /></Tag>}{dirty && <Tag tone="warn">{tr`Not saved`}</Tag>}</>}>
+      {editing && <><Button disabled={!dirty && !fresh} onClick={() => saveThen()}>{tr`Save draft`}</Button><Button tone="primary" onClick={() => saveThen(x => api('POST', path + '/' + x + '/submit'))}>{tr`Submit for review`}</Button></>}
+      {v.state === 'review' && !fresh && may('policies.approve') && !v.approved_by && <Button onClick={() => step('approve', tr`The version is approved.`)}>{tr`Approve`}</Button>}
+      {!draft && !v.active && may('policies.publish') && <Button tone="primary" onClick={publish}>{v.state === 'published' ? tr`Return to this version` : tr`Publish`}</Button>}
+      {!fresh && ['draft', 'review'].includes(v.state) && write && <Menu label={tr`More actions for the version`} items={[{ name: v.state === 'draft' ? tr`Discard` : tr`Reject`, icon: 'trash', danger: true, run: discard }]} />}</Head>
     <Stages v={fresh ? undefined : v} fourEyes={!!app.settings.four_eyes} />
-    <div className="field change-note"><label htmlFor="note">What changed and why</label><input id="note" placeholder="For whoever reviews it" value={texts.note} maxLength={500} disabled={!editing} onChange={ev => set({ ...texts, note: ev.target.value })} /></div>
+    <div className="field change-note"><label htmlFor="note">{tr`What changed and why`}</label><input id="note" placeholder={tr`For whoever reviews it`} value={texts.note} maxLength={500} disabled={!editing} onChange={ev => set({ ...texts, note: ev.target.value })} /></div>
     <div className="studio">
       <div>
-        <div className="bar"><div className="tabs" role="tablist" aria-label="Parts of the version">{tabs.map(k => <button key={k} type="button" role="tab" className="tab" aria-selected={k === tab} tabIndex={k === tab ? 0 : -1} onClick={() => show(k)} onKeyDown={next}>{names[k]}{k === 'policies' && bad.size > 0 && <span className="count bad">{bad.size}</span>}</button>)}</div>
-          {editing && tab === 'policies' && <select aria-label="Insert an example" value="" onChange={ev => { const s = snippets[Number(ev.target.value)]; if (s) set({ ...texts, policies: texts.policies.trimEnd() + '\n' + s[1] }); }}><option value="">Insert example …</option>{snippets.map(([t], i) => <option key={t} value={i}>{t}</option>)}</select>}</div>
-        {tab === 'policies' ? editor('policies', 'cedar') : tab === 'model' ? editor('model', 'json') : tab === 'scenarios' ? editor('scenarios', 'json') : <Copyable text={f!.schema} label="Cedar schema" />}
-        <p className="small">{tab === 'policies' ? <>Policies are written in <Out href="https://docs.cedarpolicy.com/">Cedar</Out>. Press Ctrl+Space for suggestions.</> : tab === 'schema' ? 'Made from the model. Cedar checks the types in your policies against it.' : <Out href={docs + 'authorization/README.md'}>How the model and scenarios are written</Out>}</p>
+        <div className="bar"><div className="tabs" role="tablist" aria-label={tr`Parts of the version`}>{tabs.map(k => <button key={k} type="button" role="tab" className="tab" aria-selected={k === tab} tabIndex={k === tab ? 0 : -1} onClick={() => show(k)} onKeyDown={next}>{names[k]}{k === 'policies' && bad.size > 0 && <span className="count bad">{bad.size}</span>}</button>)}</div>
+          {editing && tab === 'policies' && <select aria-label={tr`Insert an example`} value="" onChange={ev => { const s = snippets[Number(ev.target.value)]; if (s) set({ ...texts, policies: texts.policies.trimEnd() + '\n' + s[1] }); }}><option value="">{tr`Insert example …`}</option>{snippets.map(([t], i) => <option key={t} value={i}>{t}</option>)}</select>}</div>
+        {tab === 'policies' ? editor('policies', 'cedar') : tab === 'model' ? editor('model', 'json') : tab === 'scenarios' ? editor('scenarios', 'json') : <Copyable text={f!.schema} label={tr`Cedar schema`} />}
+        <p className="small">{tab === 'policies' ? <>{tr`Policies are written in ${<Out href="https://docs.cedarpolicy.com/">{tr`Cedar`}</Out>}. Press Ctrl+Space for suggestions.`}</> : tab === 'schema' ? tr`Made from the model. Cedar checks the types in your policies against it.` : <Out href={docs + 'authorization/README.md'}>{tr`How the model and scenarios are written`}</Out>}</p>
       </div>
-      <section aria-label="Result of the check" aria-busy={undefined}><h2>Check {checking && <span className="small">running …</span>}</h2><div aria-live="polite">{found && <Result found={found} />}</div></section>
+      <section aria-label={tr`Result of the check`} aria-busy={undefined}><h2>{tr`Check`}{' '}{checking && <span className="small">{tr`running …`}</span>}</h2><div aria-live="polite">{found && <Result found={found} />}</div></section>
     </div>
     {!fresh && <Before app={app} path={path} v={v} others={all.filter(x => x.version !== n)} may={may} dirty={dirty} />}
   </>;
@@ -191,24 +202,24 @@ function Desk({ app, may, path, fresh, all, v, up }: { up: Trail; app: App; may:
 /** How far a version has come. */
 function Stages({ v, fourEyes }: { v?: Raw; fourEyes: boolean }) {
   const at = !v || v.state === 'draft' ? 0 : v.state === 'review' ? v.approved_by || !fourEyes ? 2 : 1 : 3;
-  const list = ['Draft', fourEyes ? 'Review by someone else' : 'Review', 'Ready to publish', v && v.state === 'published' && !v.active ? 'Replaced' : 'Published'];
-  return <ol className="stages" aria-label="How far this version has come">{list.map((x, i) => <li key={x} className={i < at ? 'past' : undefined} aria-current={i === at ? 'step' : undefined}>{x}</li>)}</ol>;
+  const list = [tr`Draft`, fourEyes ? tr`Review by someone else` : tr`Review`, tr`Ready to publish`, v && v.state === 'published' && !v.active ? tr`Replaced` : tr`Published`];
+  return <ol className="stages" aria-label={tr`How far this version has come`}>{list.map((x, i) => <li key={x} className={i < at ? 'past' : undefined} aria-current={i === at ? 'step' : undefined}>{x}</li>)}</ol>;
 }
 
 function Result({ found: { f, broken } }: { found: { f?: Findings; broken?: string } }) {
   if (!f) return <p className="error">{broken}</p>;
   const passed = f.outcomes.filter(o => o.passed).length;
   return <>
-    {f.ok ? <p className="notice">No problems found. {passed} of {many(f.outcomes.length, 'scenario')} pass.</p> : <p className="error">This version cannot be submitted yet.</p>}
-    {f.problems.length > 0 && <ul className="problems">{f.problems.map((x, i) => <li key={i}>{x.policy && <><code>{x.policy}</code> </>}{x.line && <strong>line {x.line}: </strong>}{x.message}</li>)}</ul>}
-    {f.outcomes.length > 0 && <><h3>Scenarios</h3>{[f.outcomes.filter(o => !o.passed), f.outcomes.filter(o => o.passed)].map((l, i) => { const list = l.map(o => <More key={o.name} open={!o.passed} label={<><Tag tone={o.passed ? 'good' : 'bad'}>{o.passed ? 'Passed' : 'Failed'}</Tag> {o.name}</>}>{o.problem && <p>{o.problem}</p>}<Decision d={o.decision} /></More>); return i && l.length > 8 ? <More key={i} label={l.length + ' passed'}><div className="tall">{list}</div></More> : list; })}</>}
-    {f.policies.length > 0 && <><h3>What the policies say</h3>{f.policies.map(x => <PolicyCard key={x.id} of={x} />)}</>}
+    {f.ok ? <p className="notice">{trn(f.outcomes.length, 'No problems found. {0} of # scenario pass.', 'No problems found. {0} of # scenarios pass.', passed)}</p> : <p className="error">{tr`This version cannot be submitted yet.`}</p>}
+    {f.problems.length > 0 && <ul className="problems">{f.problems.map((x, i) => <li key={i}>{x.policy && <><code>{x.policy}</code> </>}{x.line && <strong>{tr`line ${x.line}:`}{' '}</strong>}{x.message}</li>)}</ul>}
+    {f.outcomes.length > 0 && <><h3>{tr`Scenarios`}</h3>{[f.outcomes.filter(o => !o.passed), f.outcomes.filter(o => o.passed)].map((l, i) => { const list = l.map(o => <More key={o.name} open={!o.passed} label={<><Tag tone={o.passed ? 'good' : 'bad'}>{o.passed ? tr`Passed` : tr`Failed`}</Tag> {o.name}</>}>{o.problem && <p>{o.problem}</p>}<Decision d={o.decision} /></More>); return i && l.length > 8 ? <More key={i} label={tr`${l.length} passed`}><div className="tall">{list}</div></More> : list; })}</>}
+    {f.policies.length > 0 && <><h3>{tr`What the policies say`}</h3>{f.policies.map(x => <PolicyCard key={x.id} of={x} />)}</>}
   </>;
 }
-const PolicyCard = ({ of: x }: { of: PolicyInfo }) => <More label={<><Tag tone={x.effect === 'permit' ? 'good' : 'bad'}>{plain(x.effect)}</Tag> {x.id}{x.everybody && <> <Tag tone="warn">For everybody</Tag></>}</>}>
-  {x.everybody && <p><strong>This lets in everybody who meets its conditions, related to the object or not.</strong> For people who have access anyway, write <code>context.sys.granted</code> first in the condition. To ask more of them, for example a second factor, use a <code>forbid</code>.</p>}
-  <p>{x.description || 'No description. Add @description("…") above the policy.'}</p>{x.message && <p className="small">The person is told: {x.message}</p>}
-  {x.reads && x.reads.length > 0 && <p>Reads <Tags of={x.reads} /></p>}{x.obligations && x.obligations.length > 0 && <><p>Conditions:</p><Conditions of={x.obligations} /></>}</More>;
+const PolicyCard = ({ of: x }: { of: PolicyInfo }) => <More label={<><Tag tone={x.effect === 'permit' ? 'good' : 'bad'}>{plain(x.effect)}</Tag> {x.id}{x.everybody && <> <Tag tone="warn">{tr`For everybody`}</Tag></>}</>}>
+  {x.everybody && <p>{tr`${<strong>{tr`This lets in everybody who meets its conditions, related to the object or not.`}</strong>} For people who have access anyway, write ${<code>context.sys.granted</code>} first in the condition. To ask more of them, for example a second factor, use a ${<code>forbid</code>}.`}</p>}
+  <p>{x.description || tr`No description. Add @description("…") above the policy.`}</p>{x.message && <p className="small">{tr`The person is told: ${x.message}`}</p>}
+  {x.reads && x.reads.length > 0 && <p>{tr`Reads`}{' '}<Tags of={x.reads} /></p>}{x.obligations && x.obligations.length > 0 && <><p>{tr`Conditions:`}</p><Conditions of={x.obligations} /></>}</More>;
 
 // ------------------------------------------------------------------ before publishing
 
@@ -217,10 +228,10 @@ function Before({ app, path, v, others, may, dirty }: { app: App; path: string; 
   const ask = may('decisions.explain') && !v.active;
   if (!others.length && !ask) return null;
   const compare = (n: string) => attempt(async () => show(n ? <Difference d={await get(path + '/' + v.version + '/compare', { with: n })} with={n} /> : null));
-  return <Panel title={v.active ? 'Compare' : 'Before you publish'} note={dirty ? 'These use the version as it was last saved.' : undefined}>
-    <Row>{others.length > 0 && <select aria-label="Compare with" defaultValue="" onChange={ev => compare(ev.target.value)}><option value="">Compare with …</option>{others.map(x => <option key={x.version} value={x.version}>{'version ' + x.version + (x.active ? ' (active)' : '')}</option>)}</select>}
-      {ask && <Button onClick={() => attempt(async () => show(<Effect i={await get(path + '/' + v.version + '/impact')} />))}>Test against recorded requests</Button>}
-      {ask && active && <Button onClick={() => show(<TryVersion app={app} version={v.version} model={v.model} />)}>Try a request</Button>}</Row>
+  return <Panel title={v.active ? tr`Compare` : tr`Before you publish`} note={dirty ? tr`These use the version as it was last saved.` : undefined}>
+    <Row>{others.length > 0 && <select aria-label={tr`Compare with`} defaultValue="" onChange={ev => compare(ev.target.value)}><option value="">{tr`Compare with …`}</option>{others.map(x => <option key={x.version} value={x.version}>{x.active ? tr`version ${x.version} (active)` : tr`version ${x.version}`}</option>)}</select>}
+      {ask && <Button onClick={() => attempt(async () => show(<Effect i={await get(path + '/' + v.version + '/impact')} />))}>{tr`Test against recorded requests`}</Button>}
+      {ask && active && <Button onClick={() => show(<TryVersion app={app} version={v.version} model={v.model} />)}>{tr`Try a request`}</Button>}</Row>
     <div aria-live="polite">{out}</div>
   </Panel>;
 }
@@ -228,14 +239,14 @@ function Before({ app, path, v, others, may, dirty }: { app: App; path: string; 
 const Lines = ({ of }: { of: [' ' | '-' | '+', string][] }) => <pre className="diff" tabIndex={0}>{of.map(([s, l], i) => <span key={i} className={s === '+' ? 'diff-add' : s === '-' ? 'diff-del' : undefined}>{s} {l}{'\n'}</span>)}</pre>;
 const each = (l: PolicyInfo[], sign: '+' | '-') => l.map(x => <Lines key={x.id} of={x.text.split('\n').map(t => [sign, t])} />);
 function Difference({ d, with: n }: { d: Diff; with: string }) {
-  if (!d.added?.length && !d.removed?.length && !d.changed?.length && !d.model?.length) return <Empty>There is no difference to version {n}.</Empty>;
+  if (!d.added?.length && !d.removed?.length && !d.changed?.length && !d.model?.length) return <Empty>{tr`There is no difference to version ${n}.`}</Empty>;
   return <>
-    {d.model?.length > 0 && <><h3>Model</h3><ul>{(d.model as string[]).map(x => <li key={x}>{x}</li>)}</ul></>}
-    {d.added?.length > 0 && <><h3>New policies</h3>{each(d.added as PolicyInfo[], '+')}</>}
-    {d.removed?.length > 0 && <><h3>Removed policies</h3>{each(d.removed as PolicyInfo[], '-')}</>}
-    {d.changed?.length > 0 && <><h3>Changed policies</h3>{(d.changed as PolicyInfo[][]).map(([a, b]) => <Lines key={a!.id} of={lines(a!.text, b!.text)} />)}</>}
+    {d.model?.length > 0 && <><h3>{tr`Model`}</h3><ul>{(d.model as string[]).map(x => <li key={x}>{x}</li>)}</ul></>}
+    {d.added?.length > 0 && <><h3>{tr`New policies`}</h3>{each(d.added as PolicyInfo[], '+')}</>}
+    {d.removed?.length > 0 && <><h3>{tr`Removed policies`}</h3>{each(d.removed as PolicyInfo[], '-')}</>}
+    {d.changed?.length > 0 && <><h3>{tr`Changed policies`}</h3>{(d.changed as PolicyInfo[][]).map(([a, b]) => <Lines key={a!.id} of={lines(a!.text, b!.text)} />)}</>}
   </>;
 }
 const Effect = ({ i }: { i: Impact }) => <>
-  <p className={i.changes.length ? 'warning' : 'notice'}>{many(i.compared, 'recorded request was', 'recorded requests were')} evaluated again. {i.changes.length} would get a different answer.{i.skipped ? ' ' + i.skipped + ' could not be compared.' : ''}</p>{i.note && <p className="small">{i.note}</p>}
-  {i.changes.length > 0 && <Table name="Changes" rows={i.changes} cols={[['Person or service', c => <Party of={refOf(c.principal) ? c.principal : 'user:' + c.principal} />], ['Action', c => plain(c.action)], ['Object', c => refOf(c.resource) ? <Thing of={refOf(c.resource)!} /> : c.resource], ['Now', c => <State of={c.before} />], ['With this version', c => <State of={c.after} />], ['Reason', c => reasonOf(c.reason)]]} />}</>;
+  <p className={i.changes.length ? 'warning' : 'notice'}>{trn(i.compared, '# recorded request was evaluated again. {0} would get a different answer.{1}', '# recorded requests were evaluated again. {0} would get a different answer.{1}', i.changes.length, i.skipped ? ' ' + tr`${i.skipped} could not be compared.` : '')}</p>{i.note && <p className="small">{i.note}</p>}
+  {i.changes.length > 0 && <Table name={tr`Changes`} rows={i.changes} cols={[[tr`Person or service`, c => <Party of={refOf(c.principal) ? c.principal : 'user:' + c.principal} />], [tr`Action`, c => plain(c.action)], [tr`Object`, c => refOf(c.resource) ? <Thing of={refOf(c.resource)!} /> : c.resource], [tr`Now`, c => <State of={c.before} />], [tr`With this version`, c => <State of={c.after} />], [tr`Reason`, c => reasonOf(c.reason)]]} />}</>;

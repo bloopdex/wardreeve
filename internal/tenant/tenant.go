@@ -21,6 +21,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/keys"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/google/uuid"
@@ -43,7 +44,11 @@ type Tenant struct {
 
 // Settings are chosen by the tenant's administrators. Zero values mean the default.
 type Settings struct {
-	Timezone string `json:"timezone,omitempty"`
+	Timezone  string `json:"timezone,omitempty"`
+	Languages struct {
+		Default string   `json:"default,omitempty"` // for whoever has not said which, and whose browser asks for none that is offered
+		Offered []string `json:"offered,omitempty"` // empty: all that Wardreeve has
+	} `json:"languages,omitzero"`
 	Branding struct {
 		Color   string `json:"color,omitempty"`   // #rrggbb
 		Logo    string `json:"logo,omitempty"`    // hash of the uploaded picture; SetLogo writes it
@@ -102,6 +107,14 @@ func (s Settings) Validate() error {
 	if _, err := time.LoadLocation(s.Timezone); err != nil {
 		return authz.Invalid{Msg: "timezone is not a known IANA zone"}
 	}
+	for _, l := range append(slices.Clone(s.Languages.Offered), s.Languages.Default) {
+		if l != "" && !i18n.Known(l) {
+			return authz.Invalid{Msg: fmt.Sprintf("%q is not a language that Wardreeve has", l)}
+		}
+	}
+	if o, d := s.Languages.Offered, s.Languages.Default; len(o) > 0 && d != "" && !slices.Contains(o, d) {
+		return authz.Invalid{Msg: "languages.default is not among those that are offered"}
+	}
 	if c := s.Branding.Color; c != "" && !colorRE.MatchString(c) {
 		return authz.Invalid{Msg: "branding.color is not of the form #rrggbb"}
 	}
@@ -155,6 +168,23 @@ func Inside(networks []string, ip string) bool {
 	a, err := netip.ParseAddr(ip)
 	ps, bad := Networks(networks)
 	return err == nil && bad == nil && slices.ContainsFunc(ps, func(p netip.Prefix) bool { return p.Contains(a.Unmap().WithZone("")) })
+}
+
+// Language is the one to use for somebody who asks for these, the most wanted first. Each is a code, a list of
+// tags or a header Accept-Language.
+func (s Settings) Language(wanted ...string) string {
+	for _, w := range wanted {
+		if w == "" {
+			continue
+		}
+		if l := i18n.Match(w, s.Languages.Offered); l != "" {
+			return l
+		}
+	}
+	if s.Languages.Default != "" {
+		return s.Languages.Default
+	}
+	return i18n.Offered(s.Languages.Offered)[0]
 }
 
 func oneOf(s string, list ...string) bool {

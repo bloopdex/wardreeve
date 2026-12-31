@@ -27,6 +27,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/federation"
 	"github.com/bloopdex/wardreeve/internal/governance"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/safehttp"
 	"github.com/bloopdex/wardreeve/internal/secret"
@@ -220,6 +221,13 @@ func problemOf(err error) Problem {
 
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	p := problemOf(err)
+	lang := i18n.From(r.Context())
+	if said := i18n.Say(lang, p.Detail); said != p.Detail { // programs go by the code
+		w.Header().Set("Content-Language", lang)
+		defer func(p Problem) { p.Detail = said; reply(w, "application/problem+json", p.Status, p) }(p)
+	} else {
+		defer func() { reply(w, "application/problem+json", p.Status, p) }()
+	}
 	if p.Status >= 500 {
 		slog.Log(r.Context(), db.Severity(r.Context()), "api request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 	}
@@ -229,7 +237,6 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if p.Status == http.StatusUnauthorized {
 		oauth.Challenge(w, &oauth.Error{Code: p.Code, Desc: p.Detail, Status: p.Status})
 	}
-	reply(w, "application/problem+json", p.Status, p)
 }
 
 func reply(w http.ResponseWriter, typ string, status int, v any) {
@@ -362,6 +369,9 @@ func (c *Call) can(permission string, on authz.Ref) (bool, error) {
 	c.OAuth.Authz.Log(c.Tx.Tenant, req, ds, false, false)
 	return ds[0].Allowed, nil
 }
+
+// say is an English text of a catalog in the language of whoever asks.
+func (c *Call) say(text string) string { return i18n.Say(i18n.From(c), text) }
 
 func (c *Call) tenant() authz.Ref { return authz.Ref{Type: "tenant", ID: c.Site.Tenant.ID.String()} }
 

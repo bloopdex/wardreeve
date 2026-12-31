@@ -1,13 +1,14 @@
 // What needs no browser, and is tested without one.
 import type { FederationSettings, Obligation, Offer, Path, Ref, Node as Subject, Tuple } from './schema';
 import type { Model } from './types';
+import { comma, lang, locale, tr, trn } from './i18n.ts';
 
 export class Problem extends Error {
   status: number;
   code?: string;
   required?: Obligation[];
   constructor(status: number, body: { detail?: string; title?: string; code?: string; required?: Obligation[] }) {
-    super(body.detail || body.title || 'The server answered with status ' + status + '.');
+    super(body.detail || body.title || tr`The server answered with status ${status}.`);
     this.status = status;
     this.code = body.code;
     this.required = body.required;
@@ -32,7 +33,7 @@ function cells(text: string): { line: number; row: string[] }[] {
     else if (c === '\n') over();
     else if (c !== '\r') cell += c;
   }
-  if (quoted) throw wrong('A quotation mark that opens after line ' + begun + ' is never closed.');
+  if (quoted) throw wrong(tr`A quotation mark that opens after line ${begun} is never closed.`);
   over();
   return out;
 }
@@ -41,12 +42,12 @@ export function newcomers(text: string): Newcomer[] {
   text = text.replace(/^\uFEFF/, '').trim();
   let out: any[];
   if (text[0] === '[' || text[0] === '{') {
-    try { out = text[0] === '[' ? JSON.parse(text) : text.split('\n').filter(x => x.trim()).map(x => JSON.parse(x)); } catch (x) { throw wrong('This is not valid JSON: ' + (x as Error).message); }
+    try { out = text[0] === '[' ? JSON.parse(text) : text.split('\n').filter(x => x.trim()).map(x => JSON.parse(x)); } catch (x) { throw wrong(tr`This is not valid JSON: ${(x as Error).message}`); }
   } else {
     const [head, ...rest] = cells(text), names = head?.row.map(x => x.trim()) ?? [];
-    if (!names.includes('username')) throw wrong('The first line must name the columns, and one of them must be username.');
+    if (!names.includes('username')) throw wrong(tr`The first line must name the columns, and one of them must be username.`);
     out = rest.map(({ line, row }) => {
-      if (row.length !== names.length) throw wrong('Line ' + line + ' has ' + row.length + ' cells, but there are ' + names.length + ' columns.');
+      if (row.length !== names.length) throw wrong(tr`Line ${line} has not as many cells as there are columns: ${row.length} instead of ${names.length}.`);
       const u: any = {};
       row.forEach((v, i) => {
         const k = names[i]!;
@@ -54,12 +55,12 @@ export function newcomers(text: string): Newcomer[] {
         if (k.startsWith('attributes.')) (u.attributes ??= {})[k.slice(11)] = v;
         else if (!['email_verified', 'phone_verified', 'must_change'].includes(k)) u[k] = v;
         else if (/^(true|false|1|0)$/i.test(v)) u[k] = /^(true|1)$/i.test(v);
-        else throw wrong('Line ' + line + ': ' + k + ' is true or false.');
+        else throw wrong(tr`Line ${line}: ${k} is true or false.`);
       });
       return u;
     });
   }
-  if (!out.length) throw wrong('There is nobody in it.');
+  if (!out.length) throw wrong(tr`There is nobody in it.`);
   return out;
 }
 
@@ -78,12 +79,12 @@ export const node = (n: Subject | Ref) => n.type + ':' + n.id + ('relation' in n
 export const tuple = (t: Tuple) => node(t.object) + '#' + t.relation + '@' + node(t.subject);
 export function readNode(s: string): Subject {
   const m = /^([^:]+):([^#]+)(?:#(.+))?$/.exec(s.trim());
-  if (!m) throw wrong('Write it as type:id or type:id#relation.');
+  if (!m) throw wrong(tr`Write it as type:id or type:id#relation.`);
   return { type: m[1]!, id: m[2]!, ...(m[3] && { relation: m[3] }) };
 }
 export function readTuple(s: string): Tuple {
   const m = /^([^:]+):([^#]+)#([^@]+)@(.+)$/.exec(s.trim());
-  if (!m) throw wrong('Write a relationship as type:id#relation@type:id.');
+  if (!m) throw wrong(tr`Write a relationship as type:id#relation@type:id.`);
   return { object: { type: m[1]!, id: m[2]! }, relation: m[3]!, subject: readNode(m[4]!) };
 }
 export const words = (s: string) => s.replaceAll('_', ' ');
@@ -92,20 +93,24 @@ export const words = (s: string) => s.replaceAll('_', ' ');
 
 /** An identifier as words: "read_all" becomes "Read all". */
 export const plain = (s: string) => { const w = s.split(/[_.-]+/).filter(Boolean).join(' '); return w ? w[0]!.toUpperCase() + w.slice(1) : s; };
-const kindWords: Record<string, string> = { user: 'person', tenant: 'organization', connection: 'identity provider', sod_rule: 'separation rule', key: 'signing key', review: 'access review', request: 'access request', grant: 'sign-in' };
+const kindWords: Record<string, string> = { user: tr`person`, group: tr`group`, role: tr`role`, client: tr`client`, application: tr`application`, webhook: tr`webhook`, session: tr`session`, tenant: tr`organization`, delegation: tr`delegation`, api_token: tr`API token`, connection: tr`identity provider`, sod_rule: tr`separation rule`, key: tr`signing key`, review: tr`access review`, request: tr`access request`, grant: tr`sign-in` };
+/** A text of ours inside a sentence. Only in English is it surely small: German has large ones. */
+export const lower = (s: string) => lang === 'en' ? s.toLowerCase() : s;
 /** What kind of thing a type is: "docs.document" is a document. */
 export const kindWord = (type: string) => kindWords[type] ?? plain(type.slice(type.indexOf('.') + 1)).toLowerCase();
-export const some = (w: string) => (/^[aeiou]/.test(w) ? 'an ' : 'a ') + w;
+export const some = (w: string) => lang !== 'en' ? w : (/^[aeiou]/.test(w) ? 'an ' : 'a ') + w; // others say it without, as each text is translated for that
+/** Words that begin a line. */
+export const capital = (s: string) => s && s[0]!.toLocaleUpperCase(locale) + s.slice(1);
 /** What somebody is called. The account of a client has an ID for its username, and the client's name. */
 export const called = (u: { username: string; name?: string }) => u.name && /^client-[0-9a-f-]{36}$/.test(u.username) ? u.name : u.username;
 export const isID = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s) || /^[\w-]{30,}$/.test(s);
 /** What to call something without a name. An ID that nobody can read is cut to what tells two of them apart. */
 export function nameless(r: Ref, gone?: boolean): string {
   const w = kindWord(r.type);
-  if (r.type === 'tenant') return 'the whole organization';
-  if (r.id === '*') return r.type === 'user' ? 'everybody who is signed in' : 'every ' + w;
-  if (r.type.includes('.')) return isID(r.id) ? 'Unnamed ' + w + ' …' + r.id.slice(-4) : plain(w) + ' ' + (r.id.length > 40 ? r.id.slice(0, 39) + '…' : r.id);
-  return gone && ['user', 'group', 'client', 'role', 'application', 'connection', 'webhook', 'review'].includes(r.type) ? some('deleted ' + w) : some(w);
+  if (r.type === 'tenant') return tr`the whole organization`;
+  if (r.id === '*') return r.type === 'user' ? tr`everybody who is signed in` : tr`every ${w}`;
+  if (r.type.includes('.')) return isID(r.id) ? tr`Unnamed ${w} …${r.id.slice(-4)}` : plain(w) + ' ' + (r.id.length > 40 ? r.id.slice(0, 39) + '…' : r.id);
+  return gone && ['user', 'group', 'client', 'role', 'application', 'connection', 'webhook', 'review'].includes(r.type) ? some(tr`deleted ${w}`) : some(w);
 }
 /** Whether one permission, which may have a *, gives another. */
 export function grants(have: string, want: string): boolean {
@@ -146,10 +151,10 @@ export function chain(path: Path): { node: string; by?: string }[] {
 /** In what ways an access is not simply direct and lasting. */
 export function kinds(path: Path, object: string): string[] {
   const out = [];
-  if (path.via.length > 1) out.push('through ' + (chain(path)[1]!.node.split(':')[0] === 'group' ? 'a group' : 'another object'));
-  if (path.on !== object) out.push(path.on.startsWith('tenant:') ? 'from the whole organization' : 'inherited from above');
-  if (!out.length) out.push('direct');
-  if (path.until) out.push('temporary');
+  if (path.via.length > 1) out.push(tr`through ${chain(path)[1]!.node.split(':')[0] === 'group' ? tr`a group` : tr`another object`}`);
+  if (path.on !== object) out.push(path.on.startsWith('tenant:') ? tr`from the whole organization` : tr`inherited from above`);
+  if (!out.length) out.push(tr`direct`);
+  if (path.until) out.push(tr`temporary`);
   return out;
 }
 
@@ -197,20 +202,20 @@ export function suggest(before: string, model: Model): { typed: string; options:
 
 // ------------------------------------------------------------------ what a decision asks for
 
-const span = (s: number) => s % 86400 === 0 ? s / 86400 + (s === 86400 ? ' day' : ' days') : s % 3600 === 0 ? s / 3600 + (s === 3600 ? ' hour' : ' hours') : s % 60 === 0 ? s / 60 + (s === 60 ? ' minute' : ' minutes') : s + ' seconds';
+const span = (s: number) => s % 86400 === 0 ? trn(s / 86400, '# day', '# days') : s % 3600 === 0 ? trn(s / 3600, '# hour', '# hours') : s % 60 === 0 ? trn(s / 60, '# minute', '# minutes') : trn(s, '# second', '# seconds');
 /** A condition of an answer in words. Those of an application's own keep the name it gave them. */
 export function obligation({ kind, args: [a = '', ...more] = [] }: Obligation): string {
-  const all = [a, ...more].filter(Boolean).map(x => plain(x).toLowerCase()).join(', '), n = Number(a);
+  const all = [a, ...more].filter(Boolean).map(x => plain(x).toLowerCase()).join(comma), n = Number(a);
   switch (kind) {
-    case 'require_aal': return n > 1 ? 'a sign-in with a second factor' : 'a sign-in';
-    case 'reauthenticate': return 'a sign-in within the last ' + span(n);
-    case 'require_approval': return n === 1 ? 'the approval of somebody else' : 'the approval of ' + n + ' people';
-    case 'audit': return 'a record in the audit log';
-    case 'mask_fields': return 'hiding the fields ' + all;
-    case 'limit_fields': return 'showing only the fields ' + all;
-    case 'no_export': return 'no export';
-    case 'rate': { const [count, per] = a.split('/'); return 'at most ' + count + ' times in ' + span(Number(per)); }
-    case 'expires_in': return 'asking again after ' + span(n);
+    case 'require_aal': return n > 1 ? tr`a sign-in with a second factor` : tr`a sign-in`;
+    case 'reauthenticate': return tr`a sign-in within the last ${span(n)}`;
+    case 'require_approval': return trn(n, 'the approval of somebody else', 'the approval of # people');
+    case 'audit': return tr`a record in the audit log`;
+    case 'mask_fields': return tr`hiding the fields ${all}`;
+    case 'limit_fields': return tr`showing only the fields ${all}`;
+    case 'no_export': return tr`no export`;
+    case 'rate': { const [count, per] = a.split('/'); return trn(Number(count), 'at most once in {0}', 'at most # times in {0}', span(Number(per))); }
+    case 'expires_in': return tr`asking again after ${span(n)}`;
     default: return [plain(kind.replace(/^x_/, '')).toLowerCase(), all].filter(Boolean).join(' ');
   }
 }

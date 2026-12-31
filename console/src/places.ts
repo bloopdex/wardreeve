@@ -2,6 +2,7 @@
 import { can, me } from './lib';
 import type { IconName } from './icons';
 import type { TabList } from './ui';
+import { tr } from './i18n.ts';
 
 /** What one has to be allowed for a page; one of them is enough. */
 const rights: Record<string, string[]> = {
@@ -15,9 +16,9 @@ export const may = (key: string) => (key !== 'tenants' || me().tenant.slug === '
 
 /** Pages that stand together under one entry of the navigation, as its tabs. */
 const kin: [string, string][][] = [
-  [['roles', 'Roles'], ['assignments', 'Assignments']],
-  [['requests', 'Requests'], ['reviews', 'Access reviews'], ['analysis', 'Insights']],
-  [['authentication', 'Sign-in rules'], ['keys', 'Signing keys']],
+  [['roles', tr`Roles`], ['assignments', tr`Assignments`]],
+  [['requests', tr`Requests`], ['reviews', tr`Access reviews`], ['analysis', tr`Insights`]],
+  [['authentication', tr`Sign-in rules`], ['keys', tr`Signing keys`]],
 ];
 export function together(now: string): TabList | undefined {
   const list = kin.find(l => l.some(([k]) => k === now))?.filter(([k]) => may(k));
@@ -26,10 +27,10 @@ export function together(now: string): TabList | undefined {
 
 export type Place = { icon: IconName; name: string; /** The first that one may see is where it leads. */ keys: string[] };
 export const nav: [string, Place[]][] = [
-  ['', [{ icon: 'overview', name: 'Overview', keys: ['overview'] }, { icon: 'apps', name: 'Applications', keys: ['apps'] }]],
-  ['Directory', [{ icon: 'users', name: 'Users', keys: ['users'] }, { icon: 'groups', name: 'Groups', keys: ['groups'] }, { icon: 'services', name: 'Service accounts', keys: ['services'] }, { icon: 'sessions', name: 'Sessions', keys: ['sessions'] }]],
-  ['Access', [{ icon: 'explorer', name: 'Access explorer', keys: ['explorer'] }, { icon: 'roles', name: 'Roles', keys: ['roles', 'assignments'] }, { icon: 'governance', name: 'Governance', keys: ['requests', 'reviews', 'analysis'] }]],
-  ['Authentication', [{ icon: 'authentication', name: 'Sign-in rules', keys: ['authentication', 'keys'] }, { icon: 'connections', name: 'Identity providers', keys: ['connections'] }]],
-  ['Build', [{ icon: 'developers', name: 'Developers', keys: ['developers'] }, { icon: 'webhooks', name: 'Webhooks', keys: ['webhooks'] }]],
-  ['Operate', [{ icon: 'audit', name: 'Audit log', keys: ['audit'] }, { icon: 'status', name: 'System status', keys: ['status'] }, { icon: 'organization', name: 'Settings', keys: ['organization'] }, { icon: 'tenants', name: 'Tenants', keys: ['tenants'] }]],
+  ['', [{ icon: 'overview', name: tr`Overview`, keys: ['overview'] }, { icon: 'apps', name: tr`Applications`, keys: ['apps'] }]],
+  [tr`Directory`, [{ icon: 'users', name: tr`Users`, keys: ['users'] }, { icon: 'groups', name: tr`Groups`, keys: ['groups'] }, { icon: 'services', name: tr`Service accounts`, keys: ['services'] }, { icon: 'sessions', name: tr`Sessions`, keys: ['sessions'] }]],
+  [tr`Access`, [{ icon: 'explorer', name: tr`Access explorer`, keys: ['explorer'] }, { icon: 'roles', name: tr`Roles`, keys: ['roles', tr`assignments`] }, { icon: 'governance', name: tr`Governance`, keys: ['requests', 'reviews', 'analysis'] }]],
+  [tr`Authentication`, [{ icon: 'authentication', name: tr`Sign-in rules`, keys: ['authentication', tr`keys`] }, { icon: 'connections', name: tr`Identity providers`, keys: ['connections'] }]],
+  [tr`Build`, [{ icon: 'developers', name: tr`Developers`, keys: ['developers'] }, { icon: 'webhooks', name: tr`Webhooks`, keys: ['webhooks'] }]],
+  [tr`Operate`, [{ icon: 'audit', name: tr`Audit log`, keys: ['audit'] }, { icon: 'status', name: tr`System status`, keys: ['status'] }, { icon: 'organization', name: tr`Settings`, keys: ['organization'] }, { icon: 'tenants', name: tr`Tenants`, keys: ['tenants'] }]],
 ];

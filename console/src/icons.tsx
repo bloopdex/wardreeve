@@ -51,6 +51,8 @@ const paths = {
   dark: 'M13.500 9.800A6 6 0 0 1 6.200 2.500a6 6 0 1 0 7.300 7.300z',
 };
 export type IconName = keyof typeof paths;
-export const Icon = ({ name }: { name: IconName }) => <svg className={'icon i-' + name} viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d={paths[name]} /></svg>;
+/** These point along the line of reading. */
+const turn = new Set<IconName>(['arrow', 'next', 'leave', 'sidebar', 'send', 'out']);
+export const Icon = ({ name }: { name: IconName }) => <svg className={'icon i-' + name + (turn.has(name) ? ' turn' : '')} viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d={paths[name]} /></svg>;
 /** A key's bit with three wards, which also reads as a W. */
 export const Mark = ({ size = 24 }: { size?: number }) => <svg className="mark" viewBox="0 0 32 32" width={size} height={size} aria-hidden="true"><rect width="32" height="32" rx="7" /><path className="bit" d="M8.500 7.500v15h15v-15M16 13v9.500" /><path className="ward" d="M21.750 7.500h5v3.500h-5z" /></svg>;

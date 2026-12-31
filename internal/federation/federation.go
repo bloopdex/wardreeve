@@ -290,6 +290,7 @@ type Identity struct {
 	Email         string         `json:"email"`
 	EmailVerified bool           `json:"email_verified"`
 	Name          string         `json:"name"`
+	Language      string         `json:"language,omitempty"`
 	Groups        []string       `json:"groups"`
 	Attributes    map[string]any `json:"attributes"`
 	MFA           bool           `json:"mfa"`
@@ -428,7 +429,7 @@ func (s *Service) adopt(ctx context.Context, tx *db.Tx, c Connection, id Identit
 	if c.Settings.Existing {
 		return user, "", errNoAccount
 	}
-	user = directory.User{Kind: "human", Name: id.Name}
+	user = directory.User{Kind: "human", Name: id.Name, Language: id.Language}
 	if email != "" {
 		user.Email, user.EmailVerified = &id.Email, verified
 	}

@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/federation"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
@@ -41,20 +43,57 @@ var files embed.FS
 var (
 	static, _ = fs.Sub(files, "static")
 	build     = fingerprint()
-	pages     = template.Must(template.New("").Funcs(template.FuncMap{"scope": scopeText}).ParseFS(files, "pages.html"))
+	pages     = parse()
 )
+
+// parse makes the pages in each language.
+func parse() map[string]*template.Template {
+	out := map[string]*template.Template{}
+	for _, l := range i18n.Languages {
+		strong := func(v any) template.HTML {
+			return template.HTML("<strong><bdi>" + template.HTMLEscaper(v) + "</bdi></strong>")
+		}
+		out[l.Code] = template.Must(template.New("").Funcs(template.FuncMap{
+			"lang": func() string { return l.Code }, "dir": func() string { return l.Dir },
+			"t":    func(text string, args ...any) template.HTML { return i18n.HTML(l.Code, text, args...) },
+			"s":    func(text string, args ...any) string { return i18n.T(l.Code, text, args...) },
+			"n":    func(n int, one, other string) string { return i18n.N(l.Code, n, one, other) },
+			"b":    strong,
+			"code": func(v any) template.HTML { return template.HTML("<code>" + template.HTMLEscaper(v) + "</code>") },
+			"key": func(v any) template.HTML {
+				return template.HTML(`<code class="key">` + template.HTMLEscaper(v) + "</code>")
+			},
+			"list": func(l []string) template.HTML {
+				var all []string
+				for _, x := range l {
+					all = append(all, string(strong(x)))
+				}
+				return template.HTML(strings.Join(all, ", "))
+			},
+			"scope": func(s string) string {
+				if text := scopeText(s); text != "" {
+					return i18n.T(l.Code, text)
+				}
+				return ""
+			},
+		}).ParseFS(files, "pages.html"))
+	}
+	return out
+}
 
 // fingerprint names the present static files, so that browsers may keep them for ever.
 func fingerprint() string {
 	h := sha256.New()
-	fs.WalkDir(static, ".", func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			b, _ := fs.ReadFile(static, p)
-			fmt.Fprintf(h, "%s %d ", p, len(b))
-			h.Write(b)
-		}
-		return err
-	})
+	for _, all := range []fs.FS{static, i18n.Files()} {
+		fs.WalkDir(all, ".", func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				b, _ := fs.ReadFile(all, p)
+				fmt.Fprintf(h, "%s %d ", p, len(b))
+				h.Write(b)
+			}
+			return err
+		})
+	}
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
@@ -70,9 +109,55 @@ var _ oauth.UI = (*Pages)(nil)
 type siteKey struct{}
 
 // For attaches the site to a request. Every request that reaches the pages or the protocol has
-// gone through it.
+// gone through it. It also finds out which language is read there: that of the account that signed in here, the
+// one that was chosen here, the one that the application asked for, or the one that the browser asks for.
 func For(r *http.Request, site oauth.Site) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), siteKey{}, site))
+	ctx := context.WithValue(r.Context(), siteKey{}, site)
+	for _, w := range []string{cookie(r, site, "mylang"), cookie(r, site, "lang"), cookie(r, site, "uilang"), r.Header.Get("Accept-Language")} {
+		if l := i18n.Match(w, site.Tenant.Settings.Languages.Offered); l != "" {
+			ctx = i18n.With(ctx, l)
+			break
+		}
+	}
+	return r.WithContext(ctx)
+}
+
+// langOf is the language of the pages for a request.
+func langOf(r *http.Request, site oauth.Site) string {
+	return site.Tenant.Settings.Language(i18n.From(r.Context()))
+}
+
+// choose keeps the language that somebody picked, and shows the page again. A sign-in that has begun goes on.
+func choose(w http.ResponseWriter, r *http.Request, site oauth.Site) {
+	if l := r.PostForm.Get("language"); slices.Contains(i18n.Offered(site.Tenant.Settings.Languages.Offered), l) {
+		setCookie(w, site, "lang", l, 400*24*time.Hour)
+		dropCookie(w, site, "mylang")
+	} else if l == "" { // that of the browser again
+		dropCookie(w, site, "lang")
+		dropCookie(w, site, "mylang")
+	}
+	back := r.PostForm.Get("back")
+	if !strings.HasPrefix(back, "/") || strings.ContainsAny(back, "\\\r\n") || strings.HasPrefix(back, "//") { // it stays here
+		back = "/login"
+	}
+	http.Redirect(w, r, site.Base+back, http.StatusSeeOther)
+}
+
+// back is the address of the page that is shown, for coming back to it in another language. A page that a form led to
+// has none of its own, but the step it belongs to has.
+func back(r *http.Request, name string) string {
+	switch {
+	case name == "codes" || name == "app" || name == "message" || name == "signout": // cannot be shown twice
+		return ""
+	case r.Method == http.MethodGet && r.URL.Path != "/login/callback":
+		if strings.HasPrefix(r.URL.Path, "/login/") {
+			return "/login"
+		}
+		return r.URL.RequestURI()
+	case r.URL.Path == "/signup" || r.URL.Path == "/recover" || r.URL.Path == "/device":
+		return r.URL.Path
+	}
+	return "/login"
 }
 
 func siteOf(r *http.Request) oauth.Site { s, _ := r.Context().Value(siteKey{}).(oauth.Site); return s }
@@ -103,8 +188,10 @@ func New(s *oauth.Server, fed *federation.Service) *Pages {
 		http.Redirect(w, r, site.Base+"/console/", http.StatusSeeOther)
 	})
 	get("/console/{$}", p.console)
-	get("/account/{$}", func(w http.ResponseWriter, r *http.Request, site oauth.Site) { app(w, site, "account") })
+	get("/account/{$}", func(w http.ResponseWriter, r *http.Request, site oauth.Site) { app(w, r, site, "account") })
 	get("/assets/{build}/{file}", asset)
+	get("/assets/{build}/texts/{file}", spoken)
+	post("/language", choose)
 	get("/brand.css", brand)
 	get("/logo/{hash}", p.logo)
 
@@ -196,7 +283,10 @@ func (p *Pages) Session(r *http.Request, tx *db.Tx) (*session.Session, error) {
 }
 
 // Forget removes the session cookie.
-func (p *Pages) Forget(w http.ResponseWriter, site oauth.Site) { dropCookie(w, site, "sid") }
+func (p *Pages) Forget(w http.ResponseWriter, site oauth.Site) {
+	dropCookie(w, site, "sid")
+	dropCookie(w, site, "mylang") // whoever comes next may read another
+}
 
 // Posted reports whether a request came from a page of this site. Browsers send at least one of the
 // two headers with every POST.
@@ -228,6 +318,8 @@ type view struct {
 	Title, Error, Notice string
 	Base, Assets, Tenant string
 	Logo, Support, App   string
+	Back, Texts          string // the page again, in another language; the texts of a program
+	Languages            []i18n.Language
 	Login, Email, Name   string // what the person typed
 	FID                  string // which sign-in the page belongs to
 
@@ -269,8 +361,16 @@ func (p *Pages) show(w http.ResponseWriter, r *http.Request, site oauth.Site, st
 	if set.Branding.Logo != "" {
 		v.Logo = site.Base + "/logo/" + set.Branding.Logo
 	}
+	lang := langOf(r, site)
+	if v.Languages = languages(site); len(v.Languages) > 1 {
+		v.Back = back(r, name)
+		if kind := r.PostForm.Get("kind"); v.Asked && (kind == "email" || kind == "sms") {
+			v.Back += "?asked=" + kind // the code that was sent still counts
+		}
+	}
+	v.Title, v.Error, v.Notice = i18n.Say(lang, v.Title), i18n.Say(lang, v.Error), i18n.Say(lang, v.Notice)
 	var b bytes.Buffer
-	if err := pages.ExecuteTemplate(&b, name, v); err != nil {
+	if err := pages[lang].ExecuteTemplate(&b, name, v); err != nil {
 		slog.ErrorContext(r.Context(), "page failed", "page", name, "error", err)
 		http.Error(w, "The page cannot be shown.", http.StatusInternalServerError)
 		return
@@ -280,6 +380,7 @@ func (p *Pages) show(w http.ResponseWriter, r *http.Request, site oauth.Site, st
 		csp += "; frame-src https: http://localhost:* http://127.0.0.1:*"
 	}
 	headers(w, csp)
+	w.Header().Set("Content-Language", lang)
 	w.WriteHeader(status)
 	w.Write(b.Bytes())
 }
@@ -356,6 +457,29 @@ func asset(w http.ResponseWriter, r *http.Request, _ oauth.Site) {
 	w.Write(b)
 }
 
+// spoken serves the texts of the console and the account page in one language.
+func spoken(w http.ResponseWriter, r *http.Request, _ oauth.Site) {
+	name, _ := strings.CutSuffix(r.PathValue("file"), ".json")
+	b, err := i18n.Console(name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-cache")
+	if r.PathValue("build") == build {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
+	w.Write(b)
+}
+
+func languages(site oauth.Site) (out []i18n.Language) {
+	for _, c := range i18n.Offered(site.Tenant.Settings.Languages.Offered) {
+		out = append(out, i18n.Of(c))
+	}
+	return out
+}
+
 // brand carries the tenant's color, because the policy allows no styles inside a page.
 func brand(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	w.Header().Set("Content-Type", types[".css"])
@@ -427,18 +551,23 @@ func (p *Pages) console(w http.ResponseWriter, r *http.Request, site oauth.Site)
 		http.Redirect(w, r, to, http.StatusSeeOther)
 		return
 	}
-	app(w, site, "console")
+	app(w, r, site, "console")
 }
 
 // app shows one of the two programs that use the API: console or account.
-func app(w http.ResponseWriter, site oauth.Site, name string) {
-	v := view{Title: site.Name, Base: site.Base, Assets: site.Base + "/assets/" + build, App: name}
+func app(w http.ResponseWriter, r *http.Request, site oauth.Site, name string) {
+	lang := langOf(r, site)
+	v := view{Title: site.Name, Base: site.Base, Assets: site.Base + "/assets/" + build, App: name, Languages: languages(site)}
+	if lang != "en" {
+		v.Texts = v.Assets + "/texts/" + lang + ".json"
+	}
 	if logo := site.Tenant.Settings.Branding.Logo; logo != "" {
 		v.Logo = site.Base + "/logo/" + logo
 	}
 	headers(w, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
 	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin") // a page that opened this one has no hold of its window
-	pages.ExecuteTemplate(w, "program", v)
+	w.Header().Set("Content-Language", lang)
+	pages[lang].ExecuteTemplate(w, "program", v)
 }
 
 func answerJSON(w http.ResponseWriter, status int, v any) {

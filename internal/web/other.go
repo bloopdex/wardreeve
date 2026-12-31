@@ -11,6 +11,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
@@ -25,7 +26,7 @@ func (p *Pages) showLink(w http.ResponseWriter, r *http.Request, site oauth.Site
 		p.fail(w, r, site, err)
 		return
 	}
-	title := map[string]string{"invite": "Welcome to " + site.Name, "recover": "Recover your account", "verify": "Confirm your email address", "signup": "Finish your registration"}[purpose]
+	title := map[string]string{"invite": i18n.T(langOf(r, site), "Welcome to {0}", site.Name), "recover": "Recover your account", "verify": "Confirm your email address", "signup": "Finish your registration"}[purpose]
 	if title == "" {
 		p.Problem(w, r, site, http.StatusBadRequest, "This link cannot be used here.")
 		return

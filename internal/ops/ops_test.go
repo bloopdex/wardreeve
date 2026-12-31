@@ -357,7 +357,7 @@ func TestSlowReceivers(t *testing.T) {
 	}
 	// The next round finds the other tenant's new message, although the first has not ended.
 	f.in(other.ID, func(tx *db.Tx) error {
-		return mail.Queue(f.ctx, tx, f.Box, "email", "otto@other.test", "code", map[string]string{"Tenant": "Other", "Code": "123456"})
+		return mail.Queue(f.ctx, tx, f.Box, "email", "otto@other.test", "", "code", map[string]string{"Tenant": "Other", "Code": "123456"})
 	})
 	_, err = f.dispatch(f.ctx, &round)
 	f.ok(err)
@@ -387,7 +387,7 @@ func TestSlowReceivers(t *testing.T) {
 	// Of many letters the newest goes first.
 	for i := range 5 {
 		f.in(acme.ID, func(tx *db.Tx) error {
-			return mail.Queue(f.ctx, tx, f.Box, "email", fmt.Sprintf("p%d@acme.test", i), "code", map[string]string{"Tenant": "Acme", "Code": "1"})
+			return mail.Queue(f.ctx, tx, f.Box, "email", fmt.Sprintf("p%d@acme.test", i), "", "code", map[string]string{"Tenant": "Acme", "Code": "1"})
 		})
 	}
 	f.ok(f.Deliver(f.ctx))

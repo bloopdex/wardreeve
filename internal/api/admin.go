@@ -161,23 +161,31 @@ func (s *Server) administration() []Route {
 		route("DELETE", "/api/v1/tenant/logo", "tenant:settings.write", "Remove the logo", func(c *Call, _ none) (none, error) {
 			return none{}, tenant.SetLogo(c, c.Tx, nil)
 		}, fresh),
-		route("GET", "/api/v1/mail-texts", "tenant:settings.write", "What the mails of the organization say, and what can stand in them", func(c *Call, _ none) (Page[mail.MailText], error) {
-			return all(mail.Texts(c, c.Tx))
+		route("GET", "/api/v1/mail-texts", "tenant:settings.write", "What the mails of the organization say, and what can stand in them. With language, what somebody who reads it gets", func(c *Call, in struct {
+			Language string `query:"language"`
+		}) (Page[mail.MailText], error) {
+			l, err := mail.Texts(c, c.Tx, in.Language)
+			for i := range l {
+				l[i].Title = c.say(l[i].Title)
+			}
+			return all(l, err)
 		}),
 		route("PUT", "/api/v1/mail-texts/{name}", "tenant:settings.write", "Write a mail in your own words", func(c *Call, in struct {
-			Name    string `path:"name"`
-			Subject string `json:"subject"`
-			Body    string `json:"body"`
+			Name     string `path:"name"`
+			Language string `query:"language"`
+			Subject  string `json:"subject"`
+			Body     string `json:"body"`
 		}) (none, error) {
 			if in.Body == "" {
 				return none{}, bad("body is missing; DELETE brings the usual text back")
 			}
-			return none{}, mail.SetText(c, c.Tx, in.Name, in.Subject, in.Body)
+			return none{}, mail.SetText(c, c.Tx, in.Name, in.Language, in.Subject, in.Body)
 		}, fresh),
 		route("DELETE", "/api/v1/mail-texts/{name}", "tenant:settings.write", "Go back to the usual text of a mail", func(c *Call, in struct {
-			Name string `path:"name"`
+			Name     string `path:"name"`
+			Language string `query:"language"`
 		}) (none, error) {
-			return none{}, mail.SetText(c, c.Tx, in.Name, "", "")
+			return none{}, mail.SetText(c, c.Tx, in.Name, in.Language, "", "")
 		}, fresh),
 		route("GET", "/api/v1/domains", "tenant:read", "Host names of the tenant", func(c *Call, _ none) (Page[tenant.Domain], error) {
 			return all(tenant.Domains(c, c.Tx))

@@ -539,7 +539,7 @@ func (w *Worker) tell(ctx context.Context, tx *db.Tx, m queued, text string) err
 		if err != nil {
 			return err
 		}
-		if err := mail.Queue(ctx, tx, w.Box, "email", *u.Email, "webhook", map[string]string{"Tenant": t.Name, "URL": address[0], "Text": text}); err != nil {
+		if err := mail.Queue(ctx, tx, w.Box, "email", *u.Email, u.Language, "webhook", map[string]string{"Tenant": t.Name, "URL": address[0], "Text": text}); err != nil {
 			return err
 		}
 	}

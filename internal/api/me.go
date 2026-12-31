@@ -102,14 +102,20 @@ func (s *Server) me() []Route {
 			out.Roles, err = held(authz.Grants(c, c.Tx, authz.Node{Ref: authz.Ref{Type: "user", ID: c.Caller.User.String()}}))
 			return out, err
 		}, scope(oauth.ScopeAccount)),
-		route("PATCH", "/api/v1/me", "", "Change your name", func(c *Call, in struct {
-			Name string `json:"name"`
+		route("PATCH", "/api/v1/me", "", "Change your name, or the language you read; empty: that of the browser", func(c *Call, in struct {
+			Name     *string `json:"name,omitempty"`
+			Language *string `json:"language,omitempty"`
 		}) (directory.User, error) {
 			u, err := c.me()
 			if err != nil {
 				return u, err
 			}
-			u.Name = in.Name
+			if in.Name != nil {
+				u.Name = *in.Name
+			}
+			if in.Language != nil {
+				u.Language = *in.Language
+			}
 			return c.OAuth.Authn.Dir.UpdateUser(c, c.Tx, u)
 		}, scope(oauth.ScopeAccount)),
 		route("GET", "/api/v1/me/export", "", "Everything that is kept about you, as one JSON document. Sign-in secrets are not in it", func(c *Call, _ none) (stream, error) {
@@ -142,7 +148,7 @@ func (s *Server) me() []Route {
 				return none{}, problem(403, "not_allowed", "Your account comes from your organization's directory, which would make it again. Ask an administrator.")
 			}
 			if u.Email != nil && u.EmailVerified {
-				if err := mail.Queue(c, c.Tx, c.OAuth.Authn.Box, "email", *u.Email, "deleted", map[string]string{"Tenant": c.Site.Tenant.Name, "Username": u.Username, "Time": time.Now().UTC().Format("2 January 2006 15:04 UTC")}); err != nil {
+				if err := mail.Queue(c, c.Tx, c.OAuth.Authn.Box, "email", *u.Email, u.Reads(c), "deleted", map[string]string{"Tenant": c.Site.Tenant.Name, "Username": u.Username, "Time": time.Now().UTC().Format("2006-01-02 15:04 UTC")}); err != nil {
 					return none{}, err
 				}
 			}

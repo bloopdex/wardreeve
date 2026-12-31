@@ -19,6 +19,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
@@ -366,7 +367,7 @@ func texts(v any) (out []string) {
 
 func fromClaims(c Connection, m map[string]any) Identity {
 	str := func(k string) string { s, _ := m[k].(string); return s }
-	id := Identity{Subject: str("sub"), Session: str("sid"), Username: str("preferred_username"), Email: str("email"), Name: str("name"), Attributes: map[string]any{}}
+	id := Identity{Subject: str("sub"), Session: str("sid"), Username: str("preferred_username"), Email: str("email"), Name: str("name"), Language: i18n.Match(str("locale"), nil), Attributes: map[string]any{}}
 	switch v := m["email_verified"].(type) {
 	case bool:
 		id.EmailVerified = v

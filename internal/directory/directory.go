@@ -14,6 +14,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 	"golang.org/x/text/secure/precis"
@@ -37,9 +38,18 @@ type User struct {
 	UpdatedAt     time.Time      `json:"updated_at"`
 	LastLoginAt   *time.Time     `json:"last_login_at,omitempty"`
 	ValidUntil    *time.Time     `json:"valid_until,omitempty"` // the account ends then, by itself
+	Language      string         `json:"language,omitempty"`    // that the person reads, such as fr; empty: nobody has said
 }
 
-const userColumns = `id, kind, username, email, email_verified, phone, phone_verified, name, ` + db.Status + ` AS status, attributes, external_id, managed_by, created_at, updated_at, last_login_at, valid_until`
+const userColumns = `id, kind, username, email, email_verified, phone, phone_verified, name, ` + db.Status + ` AS status, attributes, external_id, managed_by, created_at, updated_at, last_login_at, valid_until, language`
+
+// Reads is the language for something that the person has just asked for: their own, or that of the request.
+func (u User) Reads(ctx context.Context) string {
+	if u.Language != "" {
+		return u.Language
+	}
+	return i18n.From(ctx)
+}
 
 type Directory struct{ Authz *authz.Engine }
 
@@ -113,6 +123,9 @@ func (u *User) check() (username, email *string, err error) {
 	if u.Attributes == nil {
 		u.Attributes = map[string]any{}
 	}
+	if u.Language != "" && !i18n.Known(u.Language) {
+		return nil, nil, invalid("the language is not one that Wardreeve has")
+	}
 	if u.Kind != "human" && u.Kind != "service" {
 		return nil, nil, invalid("kind is human or service")
 	}
@@ -145,9 +158,9 @@ func (d *Directory) CreateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	if err := tx.BumpRevision(ctx); err != nil {
 		return u, err
 	}
-	out, err := db.One[User](ctx, tx, `INSERT INTO users (tenant_id, kind, username, username_key, email, email_key, email_verified, phone, phone_verified, name, status, attributes, external_id, valid_until)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING `+userColumns,
-		tx.Tenant, u.Kind, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID, u.ValidUntil)
+	out, err := db.One[User](ctx, tx, `INSERT INTO users (tenant_id, kind, username, username_key, email, email_key, email_verified, phone, phone_verified, name, status, attributes, external_id, valid_until, language)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING `+userColumns,
+		tx.Tenant, u.Kind, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID, u.ValidUntil, u.Language)
 	if db.Violates(err, "users") {
 		return u, ErrTaken
 	}
@@ -247,8 +260,8 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	var out User
 	err = d.Authz.Guarded(ctx, tx, func() (err error) {
 		out, err = db.One[User](ctx, tx, `UPDATE users SET username = $3, username_key = $4, email = $5, email_key = $6, email_verified = $7, phone = $8, phone_verified = $9,
-			name = $10, status = $11, attributes = $12, external_id = $13, valid_until = $14, warned_at = CASE WHEN status = $11 THEN warned_at END, updated_at = now() WHERE tenant_id = $1 AND id = $2 RETURNING `+userColumns,
-			tx.Tenant, u.ID, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID, u.ValidUntil)
+			name = $10, status = $11, attributes = $12, external_id = $13, valid_until = $14, language = $15, warned_at = CASE WHEN status = $11 THEN warned_at END, updated_at = now() WHERE tenant_id = $1 AND id = $2 RETURNING `+userColumns,
+			tx.Tenant, u.ID, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID, u.ValidUntil, u.Language)
 		return err
 	})
 	if db.Violates(err, "users") {
@@ -276,7 +289,7 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	}
 	fields := []string{}
 	for f, differs := range map[string]bool{"username": old.Username != out.Username, "email": !same(old.Email, out.Email), "phone": !same(old.Phone, out.Phone), "name": old.Name != out.Name,
-		"status": old.Status != out.Status, "attributes": !sameJSON(old.Attributes, out.Attributes), "external_id": !same(old.ExternalID, out.ExternalID), "valid_until": term} {
+		"status": old.Status != out.Status, "attributes": !sameJSON(old.Attributes, out.Attributes), "external_id": !same(old.ExternalID, out.ExternalID), "language": old.Language != out.Language, "valid_until": term} {
 		if differs {
 			fields = append(fields, f)
 		}

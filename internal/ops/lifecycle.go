@@ -47,13 +47,14 @@ func (w *Worker) Unused(ctx context.Context, t tenant.Tenant) error {
 		ID       uuid.UUID
 		Username string
 		Email    *string
+		Language string
 		Until    time.Time
 	}
 	const who = ` FROM users u WHERE u.tenant_id = $1 AND u.kind = 'human' AND u.managed_by = '' AND ` + db.Live + ` AND u.id > $2`
 	for after := uuid.Nil; ; {
 		var people []person
 		if err := w.OAuth.DB.InTenant(ctx, t.ID, func(tx *db.Tx) (err error) {
-			people, err = db.All[person](ctx, tx, `SELECT u.id, u.username, CASE WHEN u.email_verified THEN u.email END AS email, greatest(now(), `+used+` + make_interval(days => $4) - interval '7 days') + interval '7 days' AS until`+who+`
+			people, err = db.All[person](ctx, tx, `SELECT u.id, u.username, u.language, CASE WHEN u.email_verified THEN u.email END AS email, greatest(now(), `+used+` + make_interval(days => $4) - interval '7 days') + interval '7 days' AS until`+who+`
 				AND `+used+` < now() - make_interval(days => $4) + interval '7 days' AND (u.warned_at IS NULL OR u.warned_at < `+used+`) ORDER BY u.id LIMIT $3`, tx.Tenant, after, someAccounts, days)
 			if err != nil {
 				return err
@@ -68,7 +69,7 @@ func (w *Worker) Unused(ctx context.Context, t tenant.Tenant) error {
 				if p.Email == nil {
 					continue
 				}
-				if err := mail.Queue(ctx, tx, w.Box, "email", *p.Email, "unused", map[string]string{"Tenant": t.Name, "Username": p.Username, "Until": p.Until.UTC().Format("2 January 2006")}); err != nil {
+				if err := mail.Queue(ctx, tx, w.Box, "email", *p.Email, p.Language, "unused", map[string]string{"Tenant": t.Name, "Username": p.Username, "Until": p.Until.UTC().Format("2006-01-02")}); err != nil {
 					return err
 				}
 			}

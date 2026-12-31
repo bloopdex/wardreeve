@@ -2,6 +2,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Me, Names, Ref } from './schema';
 import { Problem, grants, nameKey } from './pure.ts';
+import { lang, tr } from './i18n.ts';
 export * from './pure.ts';
 
 export const base = document.body.dataset.base!;
@@ -39,6 +40,13 @@ export function route(): string[] {
   } catch { return ['?']; } // not an address of ours
 }
 
+/** Reads everything in another language from now on: this browser, and the account wherever it signs in. */
+export async function speak(language: string) {
+  await api('PATCH', 'me', { language });
+  await fetch(base + '/language', { method: 'POST', body: new URLSearchParams({ language, back: '/brand.css' }) });
+  location.reload();
+}
+
 /** Goes to the sign-in pages and comes back to this place. */
 export function signIn(level?: number) {
   location.href = base + '/login?to=' + encodeURIComponent(location.hash.slice(1)) + (hosted ? '&at=account' : '') + (level ? '&level=' + level : '');
@@ -57,11 +65,11 @@ async function send(method: string, path: string, body?: unknown, query?: Query,
   let r;
   try {
     r = await fetch(base + '/api/v1/' + path + (q.size ? '?' + q : ''), {
-      method, headers: { 'X-Requested-With': 'fetch', ...(tag && { 'If-Match': tag }), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      method, headers: { 'X-Requested-With': 'fetch', 'Accept-Language': lang, ...(tag && { 'If-Match': tag }), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new Problem(0, { detail: 'The server cannot be reached. Check your connection and try again.' });
+    throw new Problem(0, { detail: tr`The server cannot be reached. Check your connection and try again.` });
   }
   if (r.ok) return r;
   if (r.status === 401) signIn();
