@@ -131,3 +131,20 @@ func TestKeySetsAreKept(t *testing.T) {
 	get("two", false, 4)
 	get("two", false, 4)
 }
+
+// Whoever hangs up while the keys of others are being read does not keep them from everybody else.
+func TestKeysOfSomebodyWhoLeft(t *testing.T) {
+	ctx, leave := context.WithCancel(context.Background())
+	key, _, _ := ed25519.GenerateKey(nil)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leave()
+		time.Sleep(50 * time.Millisecond)
+		json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: key, KeyID: "one"}}})
+	}))
+	defer s.Close()
+	c := New([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, true)
+	c.Keys(ctx, s.URL, "one")
+	if set, err := c.Keys(context.Background(), s.URL, "one"); err != nil || len(set.Key("one")) != 1 {
+		t.Error(err, set)
+	}
+}

@@ -374,6 +374,8 @@ class Client:
             now = time.monotonic()
             key = self._keys.get(kid)
             if (key and now - self._keys_at < 600) or (self._keys and now - self._keys_tried < 30):
+                if key and now - self._keys_at > 3600:
+                    raise httpx.ConnectError("the signing keys could not be fetched for an hour")
                 return key
             self._keys_tried = now
             try:

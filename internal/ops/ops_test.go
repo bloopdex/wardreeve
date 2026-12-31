@@ -435,14 +435,20 @@ func TestSlowDirectory(t *testing.T) {
 		return err
 	})
 	ended := make(chan error, 1)
-	go func() { ended <- f.Directories(f.ctx) }()
+	go func() {
+		ran, err := f.Directories(f.ctx)
+		if !ran {
+			err = errors.Join(err, errors.New("it did not run"))
+		}
+		ended <- err
+	}()
 	conn := <-asked
 	defer conn.Close()
 	if ran, err := f.Jobs(f.ctx, true); err != nil || !ran {
 		t.Error(ran, err)
 	}
-	if err := f.Directories(f.ctx); err != nil || len(asked) != 0 { // another instance leaves it alone
-		t.Error(err, len(asked))
+	if ran, err := f.Directories(f.ctx); err != nil || ran || len(asked) != 0 { // another instance leaves it alone
+		t.Error(ran, err, len(asked))
 	}
 	select {
 	case <-ended:
@@ -756,4 +762,27 @@ func TestRestored(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// Work that could not be done does not wait another hour.
+func TestHourly(t *testing.T) {
+	var last time.Time
+	n := 0
+	answers := []func() (bool, error){
+		func() (bool, error) { return false, errors.New("the database is away") },
+		func() (bool, error) { return false, nil }, // another instance has it
+		func() (bool, error) { panic("one bad directory") },
+		func() (bool, error) { return true, nil },
+		func() (bool, error) { t.Error("done again within the hour"); return true, nil },
+	}
+	for range 6 {
+		hourly(&last, func() (bool, error) { n++; return answers[n-1]() })
+	}
+	if n != 4 {
+		t.Errorf("tried %d times", n)
+	}
+	last = last.Add(-time.Hour)
+	if hourly(&last, func() (bool, error) { n++; return true, nil }); n != 5 {
+		t.Error("not done after an hour")
+	}
 }

@@ -183,7 +183,7 @@ func (c *Client) Keys(ctx context.Context, address, kid string) (jose.JSONWebKey
 	if !fresh && time.Since(e.at) > 30*time.Second {
 		e.at = time.Now()
 		var set jose.JSONWebKeySet
-		err := c.JSON(ctx, address, &set)
+		err := c.JSON(context.WithoutCancel(ctx), address, &set) // for everybody who comes in the next 30 seconds; it has its own time limit
 		if err == nil {
 			e.keys, e.good = set, time.Now()
 		} else if time.Since(e.good) > 24*time.Hour {

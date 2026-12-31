@@ -334,7 +334,7 @@ var maxAge = regexp.MustCompile(`(?:^|[\s,])max-age="?(\d{1,9})`)
 
 // fetch reads and checks a document. An *Error means that it is wrong; anything else, that it could not be read.
 func (s *Server) fetch(ctx context.Context, id string, u *url.URL) (Settings, error) {
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second) // nobody else may ask for a while, so it is finished even if this one has left
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, id, nil)
 	if err != nil {

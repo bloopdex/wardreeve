@@ -88,9 +88,15 @@ func (k *keySet) find(ctx context.Context, id string) (*jose.JSONWebKey, error) 
 	key := get()
 	stale := time.Since(k.at) > 10*time.Minute // so that a withdrawn key stops working
 	if (key != nil && !stale) || time.Since(k.last) < 30*time.Second && k.set != nil {
+		if key != nil && time.Since(k.at) > time.Hour {
+			return nil, errors.New("wardreeve: the signing keys could not be fetched for an hour")
+		}
 		return key, nil
 	}
 	k.last = time.Now()
+	// For everybody who comes in the next 30 seconds, so it does not end when this caller hangs up.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 	set, err := k.fetch(ctx)
 	if err != nil {
 		if key != nil && time.Since(k.at) < time.Hour { // the server is away: the known keys do for a while

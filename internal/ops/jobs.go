@@ -77,7 +77,10 @@ func (w *Worker) Run(ctx context.Context) {
 		sending.Wait()
 	})
 	wg.Go(func() {
-		every(ctx, time.Hour, func() { w.report(ctx, "directories", guard(func() error { return w.Directories(ctx) })) })
+		last := time.Time{}
+		every(ctx, time.Minute, func() {
+			w.report(ctx, "directories", hourly(&last, func() (bool, error) { return w.Directories(ctx) }))
+		})
 	})
 	wg.Go(func() {
 		last := time.Time{}
@@ -109,6 +112,21 @@ func (w *Worker) report(ctx context.Context, what string, err error) {
 	if err != nil && ctx.Err() == nil {
 		slog.ErrorContext(ctx, "background work failed", "work", what, "error", err)
 	}
+}
+
+// hourly does the work if an hour has passed since it was last done. What could not be done, because the database was away
+// or another instance had it, is tried again the next time: whoever left the company should not have an hour more for that.
+func hourly(last *time.Time, work func() (ran bool, err error)) error {
+	if time.Since(*last) < time.Hour {
+		return nil
+	}
+	return guard(func() error {
+		ran, err := work()
+		if ran && err == nil {
+			*last = time.Now()
+		}
+		return err
+	})
 }
 
 func every(ctx context.Context, d time.Duration, fn func()) {
@@ -198,21 +216,20 @@ const (
 
 // Directories compares accounts with the LDAP directories they come from, unless another instance is doing so. It is not
 // among the Jobs because it waits for servers of others: a slow one must not keep every tenant's sessions and keys waiting.
-func (w *Worker) Directories(ctx context.Context) error {
+func (w *Worker) Directories(ctx context.Context) (ran bool, err error) {
 	d := w.OAuth.DB
 	conn, err := d.Pool.Acquire(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer conn.Release()
-	var ran bool
 	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, directoryLock).Scan(&ran); err != nil || !ran {
-		return err
+		return false, err
 	}
 	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, directoryLock)
 	ts, err := tenant.List(ctx, d)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 8)
@@ -231,7 +248,7 @@ func (w *Worker) Directories(ctx context.Context) error {
 		})
 	}
 	wg.Wait()
-	return nil
+	return true, nil
 }
 
 // Mark notes that something was done now, for the status.

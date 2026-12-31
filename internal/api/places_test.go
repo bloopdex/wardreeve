@@ -160,3 +160,19 @@ func TestBreachedPasswordsAPI(t *testing.T) {
 		f.ok(sp, c.cred, "PUT", c.path, m{"password": fmt.Sprint(i, " another set of words, known to nobody")})
 	}
 }
+
+// Codes go to a confirmed address or number, so only who has control over somebody can say that theirs are confirmed.
+func TestConfirmedByOthers(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	o, helper := sp.ownerSID, f.login(sp, sp.user, 2)
+	f.ok(sp, o, "PUT", "/api/v1/roles/helper", m{"permissions": []string{"tenant:users.write", "tenant:users.read"}})
+	f.ok(sp, o, "POST", "/api/v1/assignments", m{"role": "helper", "scope": m{"type": "tenant", "id": sp.site.Tenant.ID}, "subject": m{"type": "user", "id": sp.user.ID}})
+	owner := "/api/v1/users/" + sp.owner.ID.String()
+	f.ok(sp, o, "PATCH", owner, m{"email": "o2@acme.test", "phone": "+4915112345678"})
+	for _, x := range []m{{"email_verified": true}, {"phone_verified": true}, {"phone": "+4915112345679"}} {
+		f.no(sp, helper, "PATCH", owner, x, 403, "escalation")
+	}
+	kim := "/api/v1/users/" + f.ok(sp, o, "POST", "/api/v1/users", m{"username": "kim", "phone": "+4915112345670"}).str("id")
+	f.ok(sp, helper, "PATCH", kim, m{"phone_verified": true})
+}

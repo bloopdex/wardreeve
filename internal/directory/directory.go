@@ -234,7 +234,7 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	}
 	term := !sameTime(old.ValidUntil, u.ValidUntil)
 	moved := !same(old.Email, u.Email) || !same(old.Phone, u.Phone)
-	if moved || old.Username != u.Username || u.EmailVerified && !old.EmailVerified {
+	if moved || old.Username != u.Username || u.EmailVerified && !old.EmailVerified || u.PhoneVerified && !old.PhoneVerified {
 		if err := d.Authz.MayControl(ctx, tx, u.ID); err != nil {
 			return u, err
 		}

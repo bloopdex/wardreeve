@@ -20,6 +20,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - An address with a wide @ and the like is refused.
 - **A standby of PostgreSQL is never asked** (1.0.0-beta.1 to beta.4). An address that led to one by mistake, such as a proxy's for reading, made `check` answer with what the standby knew, which can be behind: access that had been taken away was still permitted. Of several addresses the primary is now found without `target_session_attrs`.
 - Two changes of the same object at the same moment could lose one that had been answered with 200, also one that took something away (1.0.0-beta.1 to beta.4). They wait for each other now.
+- **Whoever hung up at the right moment kept the keys of an outside client or provider from being read** (1.0.0-beta.1 to beta.4), for everybody and 30 seconds each time. The Go library had the same for the server's keys.
+- The Go and Python libraries accepted the server's known keys for longer than an hour while it was away. After an hour they refuse now, as they always said.
+- Marking somebody's phone number as confirmed needs control over that person, as it does for their address.
 
 ### Added
 
@@ -60,6 +63,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   4 seconds. What one person did, or what happened to them, is found in the audit log in some milliseconds, however long it is. The upgrade builds two indexes for that, about 5 seconds for each million events.
 - **Old decisions, tokens and messages were deleted all at once**, which PostgreSQL stopped after 30 seconds when there were some millions: then nothing was deleted, and there were more an hour later. They are deleted in pieces now, and trouble with one table does not keep the others. A tenant with a table that takes longer than 30 seconds to read can be exported.
 - Lists that ended silently: the members of a group (the console showed 50), requests for access, reviews and versions of a policy now have `next`. **Somebody who approves for a part of the organization could miss requests** when 200 newer ones were waiting that were not for them.
+- The comparison with LDAP directories waits a minute, not an hour, if the database was away when it was due.
 - After PostgreSQL had restarted, a server with more than four connections waiting for work answered the first requests with 503, although the database was back (1.0.0-beta.1 to beta.4).
 - Two people of the same name, or one person with two windows, who came from an identity provider for the first time at the same moment: only one got in, the other saw an error.
 - **One person whom a directory no longer knows could keep all others here** (1.0.0-beta.1 to beta.4): if the last owner had left the LDAP directory, or anything else went wrong with one account, people who had left too were not suspended. Each is now treated for themselves.

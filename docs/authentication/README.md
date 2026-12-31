@@ -67,7 +67,7 @@ hears when the session ends elsewhere, for instance because an administrator end
 
 ### What the application learns
 
-The scopes `profile`, `email`, `phone`, `groups` and `roles` give the usual claims, from `userinfo`, or in the ID token with `claims_in_id_token`. Attributes that you keep about people reach an application under names of your choice, with the scope
+The scopes `profile`, `email`, `phone`, `groups` (the first 500 by name) and `roles` give the usual claims, from `userinfo`, or in the ID token with `claims_in_id_token`. Attributes that you keep about people reach an application under names of your choice, with the scope
 `profile`:
 
 ```sh
