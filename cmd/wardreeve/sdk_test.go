@@ -62,6 +62,7 @@ func TestExamples(t *testing.T) {
 		{"python", "WARDREEVE_TEST_PYTHON", "sdk/python", []string{"example/app.py"}},
 		{"java", "WARDREEVE_TEST_JAVA", "sdk/java", []string{"-cp", "target/classes" + string(os.PathListSeparator) + "target/lib/*", "example/App.java"}},
 		{"dotnet", "WARDREEVE_TEST_DOTNET", "sdk/dotnet", []string{"example/bin/app/app.dll"}},
+		{"php", "WARDREEVE_TEST_PHP", "sdk/php", []string{"-S", "localhost:PORT", "example/app.php"}},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			if x.env != "" {
@@ -81,6 +82,9 @@ func TestExamples(t *testing.T) {
 			_, port, _ := net.SplitHostPort(ln.Addr().String())
 			ln.Close()
 			address := "http://localhost:" + port
+			for i, a := range x.args {
+				x.args[i] = strings.Replace(a, "PORT", port, 1)
+			}
 			var cl struct {
 				ID     string `json:"client_id"`
 				Secret string `json:"client_secret"`
@@ -170,6 +174,9 @@ func TestExamples(t *testing.T) {
 				*last = goQuick
 			} else {
 				*last = strings.NewReplacer("app/", "quickstart/", "app.", "quickstart.", "App.", "Quickstart.").Replace(*last)
+			}
+			if x.name == "php" {
+				quick = []string{quick[0], quick[len(quick)-1]}
 			}
 			run := exec.CommandContext(t.Context(), quick[0], quick[1:]...)
 			run.Dir, run.Env = cmd.Dir, append(slices.Clone(cmd.Env), "WARDREEVE_PERSON="+ulf.ID)

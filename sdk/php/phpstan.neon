@@ -1,0 +1,5 @@
+parameters:
+  level: 9
+  paths: [src, tests, example]
+  excludePaths: [tests/stub.php]
+  phpVersion: { min: 80300, max: 80599 }
