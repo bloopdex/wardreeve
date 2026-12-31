@@ -65,7 +65,7 @@ What this version does not do, does only partly, or does in a way that may surpr
 ## OpenID Connect
 
 - No `claims` parameter, `address` scope, request objects, or pairwise subject identifiers. Discovery says so.
-- Registration of clients needs a token.
+- Registration of clients needs a token. Programs that describe themselves ([MCP](integrations/mcp.md)) need none, where an application lets them in; that part follows a draft and can change with it.
 
 [Why these were left out](adr/035-what-was-examined-and-left-out.md), and when to look again.
 

@@ -65,6 +65,17 @@ all people of an application, set the level in the client (*Two factors*), or wr
 Send the browser to `end_session_endpoint` (`signOutURL`). Register a back-channel logout address in the client, so that your application
 hears when the session ends elsewhere, for instance because an administrator ended it.
 
+### What the application learns
+
+The scopes `profile`, `email`, `phone`, `groups` and `roles` give the usual claims, from `userinfo`, or in the ID token with `claims_in_id_token`. Attributes that you keep about people reach an application under names of your choice, with the scope
+`profile`:
+
+```sh
+wardreeve api PATCH /api/v1/applications/docs/clients/CLIENT_ID '{"settings": {"claims": {"department": "department", "https://docs.example.com/site": "site"}, "claims_in_id_token": true}}'
+```
+
+`claims_in_access_token` puts them into access tokens too, for programs that decide from the token alone. They are as they were when the token was made. Whoever arranges this needs the right to see people, and the consent page names the attributes.
+
 ## Protect an API
 
 ```ts

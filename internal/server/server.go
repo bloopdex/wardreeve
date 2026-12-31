@@ -227,7 +227,11 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 	note(r, "tenant", t.Slug)
 	site := a.at(t, origin, prefix)
 	u := *r.URL
-	u.Path, u.RawPath = path, "" // from here on, paths begin at the tenant
+	// From here on, paths begin at the tenant. An escaped slash stays one: it belongs to an ID.
+	raw, whole := strings.CutPrefix(u.RawPath, prefix)
+	if u.Path, u.RawPath = path, raw; !whole {
+		u.RawPath = ""
+	}
 	r2 := web.For(r, site)
 	r2.URL = &u
 	a.tenant(w, r2, site)

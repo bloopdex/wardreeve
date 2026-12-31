@@ -47,6 +47,8 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Client assertions; workload tokens | Supported | RFC 7523, SPIFFE JWT-SVID | T | |
 | Access tokens as JWT | Supported | RFC 9068 | I: `jose`, PyJWT, Nimbus | |
 | Client registration | Limited | RFC 7591 | T | Only with a token; no RFC 7592 |
+| Clients that describe themselves, for MCP | Experimental | Client ID Metadata Documents, draft 03; MCP 2026-07-28 | T, stand-ins | The standard is a draft. Off until an application lets them in ([guide](integrations/mcp.md)) |
+| Protected resource metadata | Supported | RFC 9728 | T | Made by the client libraries, served by your API |
 | FAPI 2.0 | Planned | | | Its parts are here: PAR, DPoP, mTLS, `private_key_jwt`. The profile was not run |
 | CIBA, OpenID4VCI, OpenID4VP | Not supported | | | No user needs them yet |
 | SAML 2.0, both roles | Limited | SAML 2.0 Web SSO | K | In [`wardreeve-saml`](deployment/README.md#the-saml-bridge). No single logout, no artifact binding. Several instances with a [shared memory](deployment/README.md#the-saml-bridge) |

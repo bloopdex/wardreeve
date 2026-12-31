@@ -459,3 +459,52 @@ func TestHomeOfClient(t *testing.T) {
 	f.no(&f.other, f.other.userSID, "GET", "/api/v1/me/clients/"+id, nil, 404, "")
 	f.no(sp, sp.userSID, "GET", "/api/v1/me/clients/nothing", nil, 404, "")
 }
+
+// An application says which programs it takes that nobody registered. What it can give them has limits,
+// and administrators see and stop them like any other client.
+func TestPublishedClientsAPI(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	for name, p := range map[string]m{
+		"nothing": {}, "no scopes": {"hosts": []string{"a.test"}}, "an address": {"hosts": []string{"https://a.test"}, "scopes": []string{"x"}}, "a star inside": {"hosts": []string{"a.*.test"}, "scopes": []string{"x"}},
+		"administration": {"hosts": []string{"a.test"}, "scopes": []string{"admin"}}, "decisions": {"hosts": []string{"a.test"}, "scopes": []string{"authz.check"}}, "own pages": {"hosts": []string{"a.test"}, "scopes": []string{"login"}}} {
+		if a := f.call(sp, sp.ownerSID, "PATCH", "/api/v1/applications/docs", m{"settings": m{"published_clients": p}}); a.status != 400 {
+			t.Error(name, a.status, a.raw)
+		}
+	}
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/applications/docs", m{"settings": m{"published_clients": m{"hosts": []string{"a.test", "*.b.test"}, "scopes": []string{"tools.use"}}}})
+	const id = "https://a.test/client.json"
+	f.in(sp, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `INSERT INTO clients (tenant_id, id, app_id, settings) SELECT $1, $2, id, '{"client_name":"Helper","token_endpoint_auth_method":"none","grant_types":["authorization_code"],"scopes":[],"redirect_uris":["https://a.test/cb"],"document_until":"2026-01-01T00:00:00Z"}' FROM applications WHERE tenant_id = $1 AND slug = 'docs'`, tx.Tenant, id)
+		return err
+	})
+	path := "/api/v1/applications/docs/clients/" + url.PathEscape(id)
+	if a := f.ok(sp, sp.ownerSID, "GET", path, nil); a.str("client_id") != id {
+		t.Error(a.raw)
+	}
+	f.no(sp, sp.ownerSID, "PATCH", path, m{"settings": m{"trusted": true}}, 400, "")
+	if a := f.ok(sp, sp.ownerSID, "PATCH", path, m{"enabled": false}); a.body["enabled"] != false {
+		t.Error(a.raw)
+	}
+	f.ok(sp, sp.ownerSID, "DELETE", path, nil)
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/applications/docs", m{"settings": m{"published_clients": nil}})
+	if a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/applications/docs", nil); strings.Contains(a.raw, "published_clients") {
+		t.Error(a.raw)
+	}
+}
+
+// Attributes reach a client's tokens only if whoever arranges it may see people.
+func TestClaimsNeedARight(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	c := f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications/docs/clients", m{"client_name": "Web", "redirect_uris": []string{"https://a.test/cb"}})
+	f.ok(sp, sp.ownerSID, "PUT", "/api/v1/roles/keeper", m{"permissions": []string{"application:read", "application:clients.write"}})
+	who := f.person(sp, "kim")
+	f.assign(sp, who, "keeper", authz.Ref{Type: "tenant", ID: sp.site.Tenant.ID.String()})
+	sid := f.login(sp, who, 2)
+	path := "/api/v1/applications/docs/clients/" + c.str("client_id")
+	f.ok(sp, sid, "PATCH", path, m{"settings": m{"client_name": "Website"}})
+	f.no(sp, sid, "PATCH", path, m{"settings": m{"claims": m{"pay": "salary"}}}, 403, "")
+	f.ok(sp, sp.ownerSID, "PATCH", path, m{"settings": m{"claims": m{"pay": "salary"}}})
+	f.ok(sp, sid, "PATCH", path, m{"settings": m{"client_name": "Web"}})
+}

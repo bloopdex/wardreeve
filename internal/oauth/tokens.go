@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -37,7 +38,43 @@ type Claims struct {
 	Roles    []string       `json:"roles,omitempty"`
 	Confirm  *confirmation  `json:"cnf,omitempty"`
 	Actor    map[string]any `json:"act,omitempty"`
+	More     map[string]any `json:"-"` // attributes of the person that the client wants in its tokens
 }
+
+type plainClaims Claims
+
+// all is everything a token says.
+func (c Claims) all() map[string]any {
+	raw, _ := json.Marshal(plainClaims(c))
+	out := map[string]any{}
+	json.Unmarshal(raw, &out)
+	for k, v := range c.More {
+		if !slices.Contains(ownClaims, k) {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func (c Claims) MarshalJSON() ([]byte, error) { return json.Marshal(c.all()) }
+
+func (c *Claims) UnmarshalJSON(b []byte) error {
+	*c = Claims{}
+	if err := json.Unmarshal(b, (*plainClaims)(c)); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, &c.More); err != nil {
+		return err
+	}
+	for _, k := range ownClaims {
+		delete(c.More, k)
+	}
+	return nil
+}
+
+// ownClaims have a meaning for whoever reads a token of Wardreeve. A client cannot give them another.
+var ownClaims = []string{"iss", "sub", "aud", "exp", "iat", "nbf", "jti", "client_id", "scope", "gid", "sid", "auth_time", "acr", "amr", "azp", "nonce", "at_hash", "c_hash", "s_hash", "cnf", "act", "may_act", "events", "active", "token_type",
+	"username", "name", "preferred_username", "updated_at", "email", "email_verified", "phone_number", "phone_number_verified", "groups", "roles", "toe", "txn"}
 
 // AAL is the assurance level of the sign-in behind the token.
 func (c Claims) AAL() int {
@@ -87,6 +124,11 @@ type grantData struct {
 	JKT  string `json:"jkt,omitempty"`  // refresh tokens of public clients are bound to this key
 	Cert string `json:"cert,omitempty"` // or to this certificate
 	Iss  string `json:"iss,omitempty"`  // under which address the client got its tokens, for the sign-out message
+}
+
+// session is the sign-in behind a grant, as policies see it.
+func (g grant) session() session.Session {
+	return session.Session{UserID: g.UserID, AAL: g.AAL, AMR: g.AMR, AuthTime: g.AuthTime}
 }
 
 const grantColumns = `g.id, g.client_id, g.user_id, g.session_id, g.scopes, g.audience, g.offline, g.auth_time, g.aal, g.amr, g.data, g.expires_at`
@@ -175,6 +217,14 @@ func (s *Server) access(ctx context.Context, tx *db.Tx, site Site, c Client, g *
 			return tokenResponse{}, err
 		}
 	}
+	if g != nil && c.Settings.ClaimsInAccess && slices.Contains(scopes, "profile") {
+		u, err := directory.GetUser(ctx, tx, g.UserID)
+		if err != nil {
+			return tokenResponse{}, err
+		}
+		cl.More = map[string]any{}
+		c.attributes(u, cl.More)
+	}
 	out := tokenResponse{TokenType: "Bearer", ExpiresIn: minutes * 60, Scope: cl.Scope}
 	if b.jkt != "" {
 		out.TokenType = "DPoP"
@@ -228,7 +278,7 @@ func (s *Server) idToken(ctx context.Context, tx *db.Tx, site Site, c Client, g 
 	cl := map[string]any{}
 	if c.Settings.ClaimsInIDToken {
 		var err error
-		if cl, err = s.userClaims(ctx, tx, g.UserID, g.Scopes, c.AppID); err != nil {
+		if cl, err = s.userClaims(ctx, tx, g.UserID, g.Scopes, c); err != nil {
 			return "", err
 		}
 	}
@@ -248,7 +298,7 @@ func (s *Server) idToken(ctx context.Context, tx *db.Tx, site Site, c Client, g 
 }
 
 // userClaims returns what the scopes allow to know about a user.
-func (s *Server) userClaims(ctx context.Context, tx *db.Tx, id uuid.UUID, scopes []string, app uuid.UUID) (map[string]any, error) {
+func (s *Server) userClaims(ctx context.Context, tx *db.Tx, id uuid.UUID, scopes []string, c Client) (map[string]any, error) {
 	u, err := directory.GetUser(ctx, tx, id)
 	if err != nil {
 		return nil, err
@@ -260,6 +310,7 @@ func (s *Server) userClaims(ctx context.Context, tx *db.Tx, id uuid.UUID, scopes
 		if u.Name == "" {
 			out["name"] = u.Username
 		}
+		c.attributes(u, out)
 	}
 	if slices.Contains(scopes, "email") && u.Email != nil {
 		out["email"], out["email_verified"] = *u.Email, u.EmailVerified
@@ -278,11 +329,28 @@ func (s *Server) userClaims(ctx context.Context, tx *db.Tx, id uuid.UUID, scopes
 		out["groups"] = gs
 	}
 	if slices.Contains(scopes, "roles") {
-		if out["roles"], err = rolesFor(ctx, tx, id.String(), app); err != nil {
+		if out["roles"], err = rolesFor(ctx, tx, id.String(), c.AppID); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
+}
+
+// attributes adds what the client wants to learn of the person's attributes.
+func (c Client) attributes(u directory.User, to map[string]any) {
+	for claim, name := range c.Settings.Claims {
+		if v, ok := u.Attributes[name]; ok && v != nil {
+			to[claim] = v
+		}
+	}
+}
+
+// Learns names the attributes that a client gets with these scopes, for the page that asks the person.
+func (c Client) Learns(scopes []string) []string {
+	if !slices.Contains(scopes, "profile") {
+		return nil
+	}
+	return slices.Compact(slices.Sorted(maps.Values(c.Settings.Claims)))
 }
 
 // ErrToken is the answer to every access token that is not good.

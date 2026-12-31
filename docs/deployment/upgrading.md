@@ -20,6 +20,7 @@ Nothing has to be done for people and applications.
 | What | What to do |
 |---|---|
 | Migration 6 adds columns for the end of accounts and tenants, and lets the server's database login delete tenants that are due | `wardreeve migrate`. It takes moments |
+| For applications that only assigned people may use, and for those that ask for a second factor, both are checked again whenever a token is renewed or exchanged, and also for the application that a token is *for* | Check that people who use one application through another are assigned to both. Whoever is not gets `invalid_grant` and has to sign in again |
 | Agents of beta.4 do not know the end of an account | Update them when convenient. Until then they hear of it within a minute, when the server suspends the account |
 
 ## From 1.0.0-beta.3

@@ -28,19 +28,21 @@ class Access:
 
 
 class Bearer:
-    """Lets requests through that bring a good access token, and answers others with 401."""
+    """Lets requests through that bring a good access token, and answers others with 401. described says that the
+    application serves what client.describe returns, so that the answer can name it."""
 
-    def __init__(self, client: Client) -> None:
+    def __init__(self, client: Client, described: bool = False) -> None:
         self.client = client
+        self.where = f'resource_metadata="{client.describe()[0]}"' if described else ""
 
     def __call__(self, request: Request) -> Access:
         scheme, _, token = request.headers.get("Authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
-            raise HTTPException(401, "An access token is needed.", {"WWW-Authenticate": "Bearer"})
+            raise HTTPException(401, "An access token is needed.", {"WWW-Authenticate": f"Bearer {self.where}".strip()})
         try:
             return Access(token.strip(), self.client.verify(token.strip()))
         except TokenError:
-            raise HTTPException(401, "The access token is not valid.", {"WWW-Authenticate": 'Bearer error="invalid_token"'}) from None
+            raise HTTPException(401, "The access token is not valid.", {"WWW-Authenticate": 'Bearer error="invalid_token"' + (f", {self.where}" if self.where else "")}) from None
         except Exception as e:
             raise HTTPException(503, "Access tokens cannot be checked right now.") from e
 

@@ -56,6 +56,8 @@ type Server struct {
 	Net       *safehttp.Client
 	UI        UI
 	ClientCAs *x509.CertPool // for tls_client_auth
+
+	attempts attempts // to read the documents of published clients
 }
 
 // send writes a JSON answer that must not be cached.
@@ -139,6 +141,14 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request, site Site, fn func
 		s.sendError(w, r, site, err)
 		return
 	}
+	id := r.PostForm.Get("client_id")
+	if id == "" {
+		id = unverifiedSubject(r.PostForm.Get("client_assertion"))
+	}
+	if err := s.Learn(r.Context(), site, id); err != nil {
+		s.sendError(w, r, site, err)
+		return
+	}
 	var out any
 	err := s.do(r.Context(), site, func(tx *db.Tx) error {
 		c, err := s.authenticate(r.Context(), tx, r, site)
@@ -160,6 +170,15 @@ func (s *Server) Metadata(w http.ResponseWriter, r *http.Request, site Site) {
 		return
 	}
 	b := site.Base
+	var takes bool // clients that describe themselves
+	if err := s.DB.InTenant(r.Context(), site.Tenant.ID, func(tx *db.Tx) error {
+		apps, err := opened(r.Context(), tx)
+		takes = len(apps) > 0
+		return err
+	}); err != nil {
+		s.sendError(w, r, site, err)
+		return
+	}
 	auth := allAuth
 	algs := []string{"ES256", "ES384", "EdDSA", "RS256", "PS256"}
 	w.Header().Set("Content-Type", "application/json")
@@ -176,7 +195,7 @@ func (s *Server) Metadata(w http.ResponseWriter, r *http.Request, site Site) {
 		"tls_client_certificate_bound_access_tokens": true, "scopes_supported": []string{"openid", "profile", "email", "phone", "groups", "roles", "offline_access"},
 		"claims_supported":     []string{"sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "sid", "name", "preferred_username", "updated_at", "email", "email_verified", "phone_number", "phone_number_verified", "groups", "roles"},
 		"acr_values_supported": []string{"aal1", "aal2"}, "prompt_values_supported": []string{"none", "login", "consent", "select_account", "create"},
-		"claims_parameter_supported": false, "request_parameter_supported": false, "request_uri_parameter_supported": false,
+		"client_id_metadata_document_supported": takes, "claims_parameter_supported": false, "request_parameter_supported": false, "request_uri_parameter_supported": false,
 		"backchannel_logout_supported": true, "backchannel_logout_session_supported": true, "frontchannel_logout_supported": true, "frontchannel_logout_session_supported": true,
 	}
 	if site.MTLS != "" {

@@ -197,6 +197,9 @@ func Cleanup(ctx context.Context, d *db.DB, t tenant.Tenant) error {
 		`DELETE FROM changes WHERE tenant_id = $1 AND at < now() - interval '7 days'`,
 		`DELETE FROM outbox WHERE tenant_id = $1 AND done_at < now() - interval '30 days'`,
 		`DELETE FROM devices WHERE tenant_id = $1 AND last_seen < now() - interval '400 days'`,
+		`DELETE FROM clients c WHERE tenant_id = $1 AND id LIKE 'http%' AND created_at < now() - interval '1 day' AND enabled
+			AND NOT EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = $1 AND k.client_id = c.id) AND NOT EXISTS (SELECT 1 FROM grants g WHERE g.tenant_id = $1 AND g.client_id = c.id)
+			AND NOT EXISTS (SELECT 1 FROM pushed_requests p WHERE p.tenant_id = $1 AND p.client_id = c.id AND p.expires_at > now())`,
 		`DELETE FROM agents WHERE tenant_id = $1 AND seen_at < now() - interval '1 day'`,
 	} {
 		if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) error { _, err := tx.Exec(ctx, q, tx.Tenant); return err }); err != nil {

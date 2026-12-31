@@ -141,6 +141,11 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T69 | A tenant is erased by mistake, by a defect, or by somebody without the right | Its name must be typed; it is suspended for a time first; the database refuses to delete a tenant that is not due; another tenant's rows are out of reach | `TestDeleteTenant`, `TestTenantsAreManagedInOnePlace` |
 | T70 | Rules lock everybody out | An owner without an end is always required; the last one is never suspended | `TestAccountEndByAPI`, `TestUnusedAccounts` |
 | T71 | A stolen session downloads everything about a person or deletes the account | Deleting needs a fresh sign-in at the account's level; the download has no secrets or hashes in it and is recorded | `TestLeaving`, `TestPersonalData` |
+| T72 | A program that nobody registered pretends to be another one | The host that describes it is on the consent page, its own name is cut and cleaned, and people are asked every time; return addresses only on that host or the person's device. **A program on the same device can still use another one's document** | `TestPublishedClient`, `TestPublishedClientRefusals`, `TestPublishedNames` |
+| T73 | The document of a client makes Wardreeve call inside the network, or endlessly | The guarded client, no redirects, 5 KB, 6 seconds, one attempt in 5 seconds for each address, and only hosts that an application named | `TestPublishedClientRefusals`, `TestAddresses` |
+| T74 | Somebody takes over the address of a client | When the document is about another client, everything the client held ends; a change of addresses counts at the next reading, at most a day later | `TestPublishedClientChanges` |
+| T75 | Somebody loses an application and keeps getting tokens for it with an old refresh token, through another client, or by exchange. **Possible until 1.0.0-beta.4** | Whether they may use it, and the level it asks for, are asked again for every new token, for the application that the token is for | `TestAssignmentCountsLater` |
+| T76 | Whoever runs an application reads attributes of people through its tokens | Arranging that needs the right to see people; the consent page names them; claims with a meaning cannot be replaced | `TestClaimsNeedARight`, `TestClaims` |
 
 ## What remains
 

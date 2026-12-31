@@ -413,4 +413,19 @@ public final class Wardreeve {
 
 	/** Wardreeve's own page where people manage passkeys, password, second factors and sessions, for applications without one; see account. It leads back to the home page that is registered for the client (client_uri). */
 	public String accountUrl() { return issuer + "/account/?" + form(Map.of("from", o.clientId)); }
+
+	/** What an API says about itself: the JSON to serve, to everybody, at the address. */
+	public record Description(String address, String json) {}
+
+	/**
+	 * What an API says about itself, so that programs which know only its address, such as assistants that use an MCP server, find the way to sign in (RFC 9728).
+	 * The audience must be the https address of the API, exactly as its users write it. scopes are what they may ask for.
+	 */
+	public Description describe(String... scopes) {
+		var u = URI.create(o.audience == null ? "" : o.audience);
+		if (!Set.of("http", "https").contains(String.valueOf(u.getScheme())) || u.getRawAuthority() == null || u.getFragment() != null) throw new IllegalStateException("wardreeve: the audience \"" + o.audience + "\" is not the address of an API");
+		var said = new java.util.LinkedHashMap<String, Object>(Map.of("resource", o.audience, "authorization_servers", List.of(issuer), "bearer_methods_supported", List.of("header")));
+		if (scopes.length > 0) said.put("scopes_supported", List.of(scopes));
+		return new Description(u.getScheme() + "://" + u.getRawAuthority() + "/.well-known/oauth-protected-resource" + u.getRawPath().replaceAll("/$", "") + (u.getRawQuery() == null ? "" : "?" + u.getRawQuery()), JSONObjectUtils.toJSONString(said));
+	}
 }

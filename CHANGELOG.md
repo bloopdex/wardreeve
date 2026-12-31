@@ -5,13 +5,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- **People who lost an application went on getting tokens for it** (1.0.0-beta.1 to beta.4). With *Only people with a role in it may sign in*, that was asked at the sign-in, but not when a refresh token was used, for up to 90 days, nor for a token that another client got for this application. Decisions by
+  `check` were not affected: they never looked at the token's age. The same holds for the second factor that an application asks for. Both are now asked for every new token.
+
 ### Added
+
+- **Assistants and other programs that nobody registers** can use an API that lets them ([guide](docs/integrations/mcp.md), [ADR-043](docs/adr/043-clients-that-nobody-registers.md)), as MCP expects: they describe themselves at an address on the web (`published_clients` of an application). Built on a draft, off by default.
+- Client libraries: `describe` makes what an API says about where to sign in (RFC 9728), and the middleware names it.
+- **Attributes of people in tokens** under names of your choice (`claims` and `claims_in_access_token` of a client).
 
 - **Accounts can end by themselves** ([ADR-042](docs/adr/042-ends-of-accounts-and-tenants.md)): a moment after which nothing of an account works (`valid_until`, `wardreeve user until`), and a rule that suspends unused accounts a week after a warning (`lifecycle.suspend_inactive_days`).
 - **Tenants can be deleted**: suspended at once, erased after a time, with a way back until then (`wardreeve tenant delete` and `keep`, `PUT` and `DELETE /api/v1/tenants/{id}/deletion`, *Settings*, *Tenants*).
 - **People can download what is stored about them** (`GET /api/v1/me/export`) and, if the tenant allows it, delete their account (`DELETE /api/v1/me`, `lifecycle.self_delete`).
 - Names, addresses and IPs in audit records can be erased after a time (`audit.personal_days`).
 - Browsers that were remembered and not used for 400 days are forgotten.
+
+### Changed
+
+- The consent page names the application that access is for, and the attributes that the client learns.
+
+### Fixed
+
+- `DELETE /api/v1/applications/{app}/objects/{type}/{id}` and other addresses with an ID that contains a slash, written `%2F`, were not found.
 
 ## [1.0.0-beta.4] - 2026-12-30
 

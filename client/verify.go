@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -138,18 +139,45 @@ func From(ctx context.Context) (Claims, bool) {
 	return c.claims, ok
 }
 
+// Describe returns what an API says about itself, so that programs which know only its address, such as
+// assistants that use an MCP server, find the way to sign in (RFC 9728). Serve the description as JSON, to
+// everybody, at the address, whose path is all that matters behind a proxy. The audience must be the https
+// address of the API, exactly as its users write it. scopes are what they may ask for.
+func (c *Client) Describe(scopes ...string) (address string, description map[string]any, err error) {
+	u, err := url.Parse(c.o.Audience)
+	if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || u.Fragment != "" {
+		return "", nil, fmt.Errorf("wardreeve: the audience %q is not the address of an API", c.o.Audience)
+	}
+	description = map[string]any{"resource": c.o.Audience, "authorization_servers": []string{c.issuer}, "bearer_methods_supported": []string{"header"}}
+	if len(scopes) > 0 {
+		description["scopes_supported"] = scopes
+	}
+	address = u.Scheme + "://" + u.Host + "/.well-known/oauth-protected-resource" + strings.TrimSuffix(u.EscapedPath(), "/")
+	if u.RawQuery != "" {
+		address += "?" + u.RawQuery
+	}
+	return address, description, nil
+}
+
+func (c *Client) described() string {
+	if address, _, err := c.Describe(); c.o.Described && err == nil {
+		return `resource_metadata="` + address + `"`
+	}
+	return ""
+}
+
 // Authenticate lets requests through that bring a good access token, and answers others with 401.
 func (c *Client) Authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		if !strings.EqualFold(scheme, "Bearer") || token == "" {
-			w.Header().Set("WWW-Authenticate", "Bearer")
+			w.Header().Set("WWW-Authenticate", strings.TrimSuffix("Bearer "+c.described(), " "))
 			http.Error(w, "An access token is needed.", http.StatusUnauthorized)
 			return
 		}
 		cl, err := c.Verify(r.Context(), token)
 		if errors.Is(err, ErrToken) {
-			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+			w.Header().Set("WWW-Authenticate", strings.TrimSuffix(`Bearer error="invalid_token", `+c.described(), ", "))
 			http.Error(w, "The access token is not valid.", http.StatusUnauthorized)
 			return
 		} else if err != nil {

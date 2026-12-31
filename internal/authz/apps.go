@@ -28,6 +28,38 @@ type AppSettings struct {
 	MinAAL            int  `json:"min_aal,omitempty"`
 	RequireAssignment bool `json:"require_assignment,omitempty"` // only users with application:use may sign in
 	FourEyes          bool `json:"four_eyes,omitempty"`          // policies need a second person's approval
+
+	Published *PublishedClients `json:"published_clients,omitempty"`
+}
+
+// PublishedClients lets programs in that nobody has registered, such as assistants that use the
+// application's MCP server. They describe themselves in a document on the web, and its address is their ID.
+type PublishedClients struct {
+	Hosts  []string `json:"hosts"`  // of the documents: a name, "*.example.com" for all below it, or "*"
+	Scopes []string `json:"scopes"` // what they may ask people for
+}
+
+var hostRE = regexp.MustCompile(`^(\*|(\*\.)?[a-z0-9]([a-z0-9.-]{0,250}[a-z0-9])?)$`)
+var openScopeRE = regexp.MustCompile(`^[\x21\x23-\x5b\x5d-\x7e]{1,100}$`)
+
+func (p *PublishedClients) check() error {
+	if p == nil {
+		return nil
+	}
+	if len(p.Hosts) == 0 || len(p.Hosts) > 100 || len(p.Scopes) == 0 || len(p.Scopes) > 50 {
+		return invalid("published_clients needs 1 to 100 hosts and 1 to 50 scopes")
+	}
+	for _, h := range p.Hosts {
+		if !hostRE.MatchString(h) {
+			return invalid("published_clients: %q is not a host name, *.example.com or *", h)
+		}
+	}
+	for _, x := range p.Scopes {
+		if !openScopeRE.MatchString(x) || slices.Contains([]string{"admin", "account", "account.manage", "login", "roles", "groups"}, x) || strings.HasPrefix(x, "authz.") {
+			return invalid("published_clients: the scope %q cannot be given to clients that nobody has registered", x)
+		}
+	}
+	return nil
 }
 
 const appColumns = `id, slug, name, audience, settings, active_version, created_at`
@@ -50,6 +82,9 @@ func SaveApp(ctx context.Context, tx *db.Tx, a App) (App, error) {
 	}
 	if a.Settings.MinAAL < 0 || a.Settings.MinAAL > 2 {
 		return a, invalid("min_aal is 0, 1 or 2")
+	}
+	if err := a.Settings.Published.check(); err != nil {
+		return a, err
 	}
 	if a.Audience == "" {
 		a.Audience = "app:" + a.Slug

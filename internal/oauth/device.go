@@ -108,7 +108,11 @@ func FindDevice(ctx context.Context, tx *db.Tx, code string) (DeviceRequest, err
 	if err != nil || len(p) != 8 {
 		return DeviceRequest{}, err
 	}
-	return DeviceRequest{Client: c, Code: p[:4] + "-" + p[4:], Scopes: d.Data.Scopes, IP: d.Data.IP, Agent: d.Data.Agent, AAL: max(c.Settings.MinAAL, c.AppSettings.MinAAL)}, nil
+	need, err := level(ctx, tx, c, d.Data.Audience)
+	if err != nil {
+		return DeviceRequest{}, err
+	}
+	return DeviceRequest{Client: c, Code: p[:4] + "-" + p[4:], Scopes: d.Data.Scopes, IP: d.Data.IP, Agent: d.Data.Agent, AAL: need}, nil
 }
 
 // AnswerDevice lets the person of a session allow or refuse a waiting device. The page always
@@ -122,10 +126,12 @@ func (s *Server) AnswerDevice(ctx context.Context, tx *db.Tx, sess session.Sessi
 		_, err := tx.Exec(ctx, `UPDATE device_codes SET denied = true WHERE tenant_id = $1 AND hash = $2`, tx.Tenant, d.Hash)
 		return err
 	}
-	if sess.AAL < max(c.Settings.MinAAL, c.AppSettings.MinAAL) {
+	if need, err := level(ctx, tx, c, d.Data.Audience); err != nil {
+		return err
+	} else if sess.AAL < need {
 		return fail("access_denied", "The application needs a second factor.")
 	}
-	if err := s.assigned(ctx, tx, c, sess); err != nil {
+	if err := s.assigned(ctx, tx, c, d.Data.Audience, sess); err != nil {
 		return err
 	}
 	g, err := s.grantFor(ctx, tx, c, sess, d.Data.Scopes, d.Data.Audience, d.Data.Issuer)

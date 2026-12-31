@@ -141,4 +141,12 @@ class ContractTest {
 		assertTrue(c.signOutUrl("https://app.test/", "x.y").endsWith("&id_token_hint=x.y"));
 		assertTrue(c.accountUrl().matches("https://id\\.example\\.com/t/a/account/\\?from=.+"));
 	}
+
+	@Test void describe() {
+		var options = Wardreeve.Options.client("x", null);
+		var d = new Wardreeve("https://id.example.com/t/a", options.withAudience("https://tools.example.com/mcp")).describe("tools.use");
+		assertEquals("https://tools.example.com/.well-known/oauth-protected-resource/mcp", d.address());
+		for (var part : List.of("\"resource\":\"https:\\/\\/tools.example.com\\/mcp\"", "\"scopes_supported\":[\"tools.use\"]")) assertTrue(d.json().replace("\\/", "/").contains(part.replace("\\/", "/")), d.json());
+		assertThrows(IllegalStateException.class, () -> new Wardreeve("https://id.example.com/t/a", options.withAudience("app:docs")).describe());
+	}
 }

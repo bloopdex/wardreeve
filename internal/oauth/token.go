@@ -102,6 +102,9 @@ func (s *Server) fromCode(ctx context.Context, tx *db.Tx, site Site, c Client, r
 	if err := checkResource(r, g); err != nil {
 		return nil, err
 	}
+	if c, err = at(ctx, tx, c, g.Audience[0]); err != nil {
+		return nil, err
+	}
 	return s.issue(ctx, tx, site, c, g, b, x.Nonce)
 }
 
@@ -169,6 +172,12 @@ func (s *Server) fromRefresh(ctx context.Context, tx *db.Tx, site Site, c Client
 		return nil, fail("invalid_grant", "The refresh token has expired.")
 	case g.Data.JKT != "" && g.Data.JKT != b.jkt, g.Data.Cert != "" && g.Data.Cert != b.cert:
 		return nil, fail("invalid_grant", "The refresh token is bound to another key.")
+	}
+	if c, err = at(ctx, tx, c, g.Audience[0]); err != nil {
+		return nil, lost(err)
+	}
+	if err := s.still(ctx, tx, c, g, g.Audience[0]); err != nil {
+		return nil, err
 	}
 	scopes := g.Scopes
 	if v := strings.Fields(r.PostForm.Get("scope")); len(v) > 0 {
@@ -298,6 +307,9 @@ func (s *Server) exchange(ctx context.Context, tx *db.Tx, site Site, c Client, r
 	if err != nil {
 		return nil, err
 	}
+	if err := s.still(ctx, tx, c, g, aud); err != nil {
+		return nil, err
+	}
 	act := map[string]any{"sub": c.ID}
 	if sub.Actor != nil {
 		act["act"] = sub.Actor
@@ -353,11 +365,9 @@ func (s *Server) Introspect(w http.ResponseWriter, r *http.Request, site Site) {
 		if cl.Confirm != nil && cl.Confirm.JKT != "" {
 			kind = "DPoP"
 		}
-		return struct {
-			Active bool   `json:"active"`
-			Type   string `json:"token_type"`
-			Claims
-		}{true, kind, cl}, nil
+		out := cl.all()
+		out["active"], out["token_type"] = true, kind
+		return out, nil
 	})
 }
 
@@ -416,10 +426,13 @@ func (s *Server) UserInfo(w http.ResponseWriter, r *http.Request, site Site) {
 				return ErrToken
 			}
 			c, err := GetClient(r.Context(), tx, cl.Client)
+			if err == nil {
+				c, err = at(r.Context(), tx, c, cl.Audience)
+			}
 			if err != nil {
 				return err
 			}
-			out, err = s.userClaims(r.Context(), tx, id, scopes, c.AppID)
+			out, err = s.userClaims(r.Context(), tx, id, scopes, c)
 			return err
 		})
 	}

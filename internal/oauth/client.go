@@ -58,11 +58,14 @@ type Settings struct {
 	KeepRefresh      bool                `json:"keep_refresh,omitempty"`    // confidential clients: do not rotate refresh tokens
 	RolesInTokens    bool                `json:"roles_in_tokens,omitempty"` // snapshot of role names; may be stale
 	ClaimsInIDToken  bool                `json:"claims_in_id_token,omitempty"`
+	Claims           map[string]string   `json:"claims,omitempty"`                 // claim -> attribute of the person, for the scope profile
+	ClaimsInAccess   bool                `json:"claims_in_access_token,omitempty"` // a snapshot; may be stale
 	MinAAL           int                 `json:"min_aal,omitempty"`
 	AccessMinutes    int                 `json:"access_token_minutes,omitempty"`
 	RefreshIdleHours int                 `json:"refresh_idle_hours,omitempty"`
 	RefreshMaxDays   int                 `json:"refresh_max_days,omitempty"`
-	Resources        []string            `json:"resources,omitempty"` // audiences besides the client's own application
+	Resources        []string            `json:"resources,omitempty"`      // audiences besides the client's own application
+	DocumentUntil    *time.Time          `json:"document_until,omitempty"` // of a client that describes itself: when its document is read again
 }
 
 // Workload lets a process prove itself with a token from another issuer instead of a secret, for
@@ -128,7 +131,11 @@ const clientSQL = `SELECT c.id, c.app_id, c.user_id, c.settings, c.secrets, c.en
 	FROM clients c JOIN applications a ON a.tenant_id = c.tenant_id AND a.id = c.app_id WHERE c.tenant_id = $1 `
 
 func GetClient(ctx context.Context, tx *db.Tx, id string) (Client, error) {
-	return db.One[Client](ctx, tx, clientSQL+`AND c.id = $2`, tx.Tenant, id)
+	c, err := db.One[Client](ctx, tx, clientSQL+`AND c.id = $2`, tx.Tenant, id)
+	if published(c.ID) {
+		c.Audience, c.AppSettings = "", authz.AppSettings{} // it has none until it says which (see at)
+	}
+	return c, err
 }
 
 func Clients(ctx context.Context, tx *db.Tx, app uuid.UUID) ([]Client, error) {
@@ -290,6 +297,17 @@ func (s *Settings) check(net *safehttp.Client) error {
 			return invalid("signing algorithms are ES256, RS256 and EdDSA")
 		}
 	}
+	if len(s.Claims) > 30 {
+		return invalid("a client can have at most 30 claims")
+	}
+	for claim, attribute := range s.Claims {
+		if !claimRE.MatchString(claim) || slices.Contains(ownClaims, claim) {
+			return invalid("claims: %q is not a name for a claim, or has a meaning already", claim)
+		}
+		if attribute == "" || len(attribute) > 100 {
+			return invalid("claims: %q needs the name of an attribute", claim)
+		}
+	}
 	for name, r := range map[string][4]int{"min_aal": {s.MinAAL, 0, 2}, "access_token_minutes": {s.AccessMinutes, 0, 1440}, "refresh_idle_hours": {s.RefreshIdleHours, 0, 24 * 365}, "refresh_max_days": {s.RefreshMaxDays, 0, 3650}} {
 		if r[0] < r[1] || r[0] > r[2] {
 			return invalid("%s must be between %d and %d", name, r[1], r[2])
@@ -297,6 +315,8 @@ func (s *Settings) check(net *safehttp.Client) error {
 	}
 	return nil
 }
+
+var claimRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_:/.-]{0,199}$`)
 
 func loopback(u *url.URL) bool {
 	a, err := netip.ParseAddr(u.Hostname())
@@ -356,6 +376,15 @@ func (s *Server) mayChange(ctx context.Context, tx *db.Tx, app uuid.UUID, old Cl
 			return err
 		}
 	}
+	// Its tokens show attributes to people who may run an application, but not see everybody.
+	for claim, attribute := range set.Claims {
+		if old.Settings.Claims[claim] != attribute {
+			if err := s.Authz.MayGive(ctx, tx, []string{"tenant:users.read"}, authz.Ref{Type: "tenant", ID: tx.Tenant.String()}, nil); err != nil {
+				return err
+			}
+			break
+		}
+	}
 	if old.UserID != nil {
 		if err := s.Authz.MayControl(ctx, tx, *old.UserID); err != nil {
 			return err
@@ -396,7 +425,14 @@ func (s *Server) mayChange(ctx context.Context, tx *db.Tx, app uuid.UUID, old Cl
 // SaveClient creates a client when id is empty, else updates it. A new confidential client gets a
 // secret, returned once. Clients that act on their own get a service account.
 func (s *Server) SaveClient(ctx context.Context, tx *db.Tx, id string, app uuid.UUID, set Settings, enabled bool) (Client, string, error) {
-	if err := set.check(s.Net); err != nil {
+	if published(id) {
+		// Its document says what it is. Here it can only be switched off and on.
+		if c, err := GetClient(ctx, tx, id); err != nil {
+			return c, "", err
+		} else if !same(c.Settings, set) {
+			return c, "", invalid("this client describes itself at its address; here it can only be switched off and on")
+		}
+	} else if err := set.check(s.Net); err != nil {
 		return Client{}, "", err
 	}
 	event, plain := "client.updated", ""

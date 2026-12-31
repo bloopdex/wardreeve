@@ -176,8 +176,10 @@ function Access({ ask: [verb, wantedRole, type, id] = [] }: { ask?: string[] }) 
 /** A place by the name that the person's own list has. */
 const Mine = ({ of: r, places }: { of: { type: string; id: string }; places: Places }) => { const x = places.roles.find(x => x.type === r.type && x.id === r.id); return x ? <>{plain(x.type)} {x.name}</> : <Thing of={r} />; };
 
+/** Where a program says who it is, if nobody here has registered it. */
+const hostOf = (id: string) => /^https?:/.test(id) ? new URL(id).host : '';
 const Consents = () => <Load of={() => get<Paged<Consented>>('me/consents')}>{r =>
-  <Table name="Applications" rows={r.items} none={<Empty icon="apps" title="No application has access">Applications that ask to act for you appear here once you allow it.</Empty>} cols={[['Application', c => <Lead mark={<Avatar name={c.name} kind="app" />} note={<>Since <When at={c.granted_at} /></>}>{c.name}</Lead>], ['May', c => <Scopes of={c.scopes} />],
+  <Table name="Applications" rows={r.items} none={<Empty icon="apps" title="No application has access">Applications that ask to act for you appear here once you allow it.</Empty>} cols={[['Application', c => <Lead mark={<Avatar name={c.name} kind="app" />} note={<>{hostOf(c.client_id) && 'Described at ' + hostOf(c.client_id) + ' · '}Since <When at={c.granted_at} /></>}>{c.name}</Lead>], ['May', c => <Scopes of={c.scopes} />],
     ['', c => <Button tone="danger" onClick={() => sureThen('Withdraw this access?', c.name + ' can no longer act for you, and asks again next time.', 'Withdraw', () => api('DELETE', p`me/consents/${c.client_id}`), 'The access was withdrawn.')}>Withdraw</Button>]]} />}</Load>;
 
 const allowances: Record<string, string> = { openid: 'Know who you are', profile: 'See your name', email: 'See your email address', phone: 'See your phone number', groups: 'See your groups', roles: 'See your roles', offline_access: 'Stay connected while you are away', account: 'See your account', 'account.manage': 'Change your account' };

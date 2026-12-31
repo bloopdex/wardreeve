@@ -746,3 +746,18 @@ func TestPasskeysOfOtherDomains(t *testing.T) {
 		}
 	}
 }
+
+// IDs of objects and clients can hold a slash. In an address it is written %2F, and stays part of the ID.
+func TestSlashInAnID(t *testing.T) {
+	s := newShop(t, nil)
+	id, secret := s.newClient(oauth.Settings{Name: "Job", Grants: []string{"client_credentials"}, Scopes: []string{"authz.write"}})
+	token := s.own(id, secret, "authz.write")
+	for _, object := range []string{"plain", "a%2Fb", "a%2Fb%2F", "%2Fa"} {
+		if r := s.api(token, "DELETE", "/applications/store/objects/document/"+object, nil); r.status != 200 && r.status != 204 {
+			t.Error(object, r.status, r.raw)
+		}
+	}
+	if r := s.api(token, "DELETE", "/applications/store/objects/document/a/b", nil); r.status != 404 {
+		t.Error("two parts are not one ID", r.status)
+	}
+}

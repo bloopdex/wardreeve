@@ -200,6 +200,9 @@
      "min_aal": {
       "type": "integer"
      },
+     "published_clients": {
+      "$ref": "#/components/schemas/PublishedClients"
+     },
      "require_assignment": {
       "type": "boolean"
      }
@@ -3199,6 +3202,27 @@
     ],
     "type": "object"
    },
+   "PublishedClients": {
+    "properties": {
+     "hosts": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "scopes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "hosts",
+     "scopes"
+    ],
+    "type": "object"
+   },
    "Question": {
     "properties": {
      "action": {
@@ -4143,6 +4167,15 @@
      "bound_tokens": {
       "type": "string"
      },
+     "claims": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object"
+     },
+     "claims_in_access_token": {
+      "type": "boolean"
+     },
      "claims_in_id_token": {
       "type": "boolean"
      },
@@ -4150,6 +4183,10 @@
       "type": "string"
      },
      "client_uri": {
+      "type": "string"
+     },
+     "document_until": {
+      "format": "date-time",
       "type": "string"
      },
      "frontchannel_logout_uri": {
@@ -6234,6 +6271,15 @@
          "bound_tokens": {
           "type": "string"
          },
+         "claims": {
+          "additionalProperties": {
+           "type": "string"
+          },
+          "type": "object"
+         },
+         "claims_in_access_token": {
+          "type": "boolean"
+         },
          "claims_in_id_token": {
           "type": "boolean"
          },
@@ -6241,6 +6287,10 @@
           "type": "string"
          },
          "client_uri": {
+          "type": "string"
+         },
+         "document_until": {
+          "format": "date-time",
           "type": "string"
          },
          "frontchannel_logout_uri": {

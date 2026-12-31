@@ -31,6 +31,7 @@ type Options struct {
 	Source                 func(context.Context) (string, error) // makes access tokens, instead of the above
 	Scopes                 []string                              // for the client's own tokens; default authz.check and authz.write
 	Audience               string                                // what tokens for this application must name; needed by Verify
+	Described              bool                                  // the application serves what Describe returns: Authenticate says where
 	HTTP                   *http.Client                          // default: a client with a timeout of 10 seconds
 	Attempts               int                                   // for requests that are safe to repeat; default 3
 	Agent                  string                                // address of an agent beside the application, such as http://127.0.0.1:8181: Check and CheckAll ask it

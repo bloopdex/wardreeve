@@ -470,6 +470,19 @@ class Client:
         q = {"client_id": self._id, "post_logout_redirect_uri": back} | ({"id_token_hint": id_token} if id_token else {})
         return f"{self.issuer}/oauth/logout?{urlencode(q)}"
 
+    def describe(self, scopes: Iterable[str] = ()) -> tuple[str, dict[str, Any]]:
+        """What an API says about itself, so that programs which know only its address, such as assistants that
+        use an MCP server, find the way to sign in (RFC 9728): the address, and the description to serve there as
+        JSON, to everybody. The audience must be the https address of the API, exactly as its users write it.
+        scopes are what they may ask for."""
+        u = urlsplit(self.audience)
+        if u.scheme not in ("http", "https") or not u.netloc or u.fragment:
+            raise ValueError(f"wardreeve: the audience {self.audience!r} is not the address of an API")
+        said: dict[str, Any] = {"resource": self.audience, "authorization_servers": [self.issuer], "bearer_methods_supported": ["header"]}
+        if wanted := list(scopes):
+            said["scopes_supported"] = wanted
+        return f"{u.scheme}://{u.netloc}/.well-known/oauth-protected-resource{u.path.removesuffix('/')}{'?' + u.query if u.query else ''}", said
+
     def account_url(self) -> str:
         """Wardreeve's own page where people manage passkeys, password, second factors and sessions, for
         applications without one; see account. It leads back to the home page that is registered for the client
