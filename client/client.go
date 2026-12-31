@@ -80,6 +80,10 @@ func New(issuer string, o Options) (*Client, error) {
 	if o.HTTP == nil {
 		o.HTTP = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }} // tokens go nowhere else
 	}
+	if o.HTTP.Transport == nil {
+		own := *o.HTTP
+		own.Transport, o.HTTP = transport(), &own
+	}
 	if o.Attempts == 0 {
 		o.Attempts = 3
 	}
@@ -93,6 +97,18 @@ func New(issuer string, o Options) (*Client, error) {
 	}
 	return c, nil
 }
+
+// transport is the usual one, but keeps as many connections as an application needs that asks many questions at once.
+// The usual one keeps two for each server and opens a new one for nearly every other question.
+var transport = sync.OnceValue(func() http.RoundTripper {
+	t, ok := http.DefaultTransport.(*http.Transport)
+	if !ok { // the application has put its own in its place
+		return http.DefaultTransport
+	}
+	t = t.Clone()
+	t.MaxIdleConnsPerHost = t.MaxIdleConns
+	return t
+})
 
 // Error is a refusal by the server (RFC 9457).
 type Error struct {
