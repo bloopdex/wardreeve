@@ -33,6 +33,7 @@ Each pass went through the [matrix](MASTER-CAPABILITY-MATRIX.md) again. "Materia
 | 25 | Ten minutes of everything at once: 1.4 million checks, strangers, administration. Does anything grow? Memory, goroutines and connections do not | **Deleting somebody read the whole decision log**, a little slower with every check, and all changes waited | | `34701de` |
 | 26 | Changes, not only questions, in a tenant of 100,000 people; the update of a large beta.4 | **None** | Sign-ins waited for all new indexes during the update, not only for their own; signing out everybody ends at about 1.2 million sessions | `34701de` |
 | 27 | Everything that can be deleted, and whether the database finds what goes with it | **None** | 14 references without an index, all of small tables | |
+| 28 | The whole pipeline: Linux with the race detector, Windows, macOS, containers, Kubernetes, the conformance suite, Keycloak, failover with machines that vanish, fuzzing | **None** | A race in a test, not in the product | [#10](https://github.com/bloopdex/wardreeve/pull/10) |
 
 16, 17 and 18 were three in a row without a material finding, and the search was about to end with them. Pass 19 then found a fault that had been there since the first version and that a test had shown since `91641ef`; it had not been seen because only
 the tests near each change were run. So the count began again: 26, 27 and 28 are three in a row. All were done by the author of the code, which is their limit: see [assessment](COMPLETION-ASSESSMENT.md).

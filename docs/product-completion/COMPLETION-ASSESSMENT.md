@@ -50,7 +50,8 @@ On the final code, 2026-12-31. The commands are in [testing](../testing.md).
 | On request | Failover, recovery to a moment, large tenant, strange input | Passed. `TestFailover` failed once before `dc3ee19`: the machine had no ports left, which is how pass 23 found its fault |
 | On request | Load against 1.0.0-beta.4, [measured](../performance.md) | No operation slower; before the last changes |
 | Analysis | `go vet`, `staticcheck`, `govulncheck`, `npm audit` | Nothing found |
-| Pipeline | Linux with the race detector, containers, other systems, conformance | See the pull request |
+| Pipeline | `ci`, all of it: Linux with the race detector, Windows, macOS, containers, Kubernetes, OpenID conformance, Keycloak, failover with Patroni, load, fuzzing | Passed, but for a race in one test, corrected since: [#10](https://github.com/bloopdex/wardreeve/pull/10) |
+| Pipeline | CodeQL | One alarm, a false one: the list of leaked passwords is sorted by SHA-1. Nothing is protected by it, and five characters leave the server. Open for the owner to dismiss |
 | Not tested | A real Entra ID, Okta, Google, GitHub, Active Directory; hardware keys and phones; a real full disk; a week under load | Blocked: accounts, devices, a machine |
 | Not tested | Examination by others | Blocked: the owner decides |
 

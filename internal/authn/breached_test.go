@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,10 +24,14 @@ func TestBreachedPasswords(t *testing.T) {
 		h := sha1.Sum([]byte(s))
 		return strings.ToUpper(hex.EncodeToString(h[:]))
 	}
+	var mu sync.Mutex // a caller who gives up does not wait for the list
 	var asked []*http.Request
+	count := func() int { mu.Lock(); defer mu.Unlock(); return len(asked) }
 	fault := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		asked = append(asked, r)
+		mu.Unlock()
 		switch fault {
 		case "status":
 			w.WriteHeader(503)
@@ -71,8 +76,8 @@ func TestBreachedPasswords(t *testing.T) {
 			t.Errorf("%s: %v after %v", fault, err, time.Since(begun))
 		}
 	}
-	n := len(asked)
-	if err := f.CheckBreached(f.ctx, strings.Repeat("x", maxPassword+1)); err != nil || len(asked) != n {
+	n := count()
+	if err := f.CheckBreached(f.ctx, strings.Repeat("x", maxPassword+1)); err != nil || count() != n {
 		t.Error("asked about something that cannot be a password")
 	}
 }
