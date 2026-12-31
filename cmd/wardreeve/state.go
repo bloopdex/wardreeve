@@ -848,7 +848,7 @@ func (now present) write(ctx context.Context, r remote, name string) error {
 	for k, x := range now.conns {
 		c := full(only(x, "kind", "name", "settings"))
 		c["enabled"] = x["enabled"]
-		if x["has_secret"] == true && field(x, "settings.client_auth") == "" {
+		if x["has_secret"] == true && field(x, "settings.client_auth") != "key" {
 			c["secret"] = obj{"env": strings.ToUpper(strings.ReplaceAll(k, "-", "_")) + "_SECRET"}
 		}
 		out.Connections[k] = c

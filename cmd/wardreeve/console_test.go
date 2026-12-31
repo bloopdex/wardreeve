@@ -828,6 +828,29 @@ func TestConsoleWizards(t *testing.T) {
 	b.fill("Client secret", "another-one")
 	b.click("Replace")
 	b.sees("The new one is used from now on", "An identity provider was changed")
+
+	// A key instead: no secret is asked for, and the address for the provider is shown.
+	b.click("Edit")
+	b.click("Next")
+	b.fill("Last day of the secret (optional)", "2030-01-31")
+	b.click("Advanced")
+	b.fill("How Wardreeve proves itself", "key")
+	b.click("Save changes")
+	b.sees("A key does not expire")
+	b.fill("Last day of the secret (optional)", "")
+	b.clean("provider with a key")
+	b.click("Save changes")
+	b.sees("The provider was changed", "often called “JWKS URL”", "/t/acme/login/callback/partner/keys")
+	b.clean("provider by key")
+
+	// People find the applications of the organization on their own page.
+	b.js("an application", `if (window.made) return window.made.ok; const post = (path, v) => fetch('/t/acme/api/v1/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(v) });
+		window.made = {}; post('applications', { slug: 'docs', name: 'Documents' }).then(() => post('applications/docs/clients', { client_name: 'Team wiki', trusted: true, client_uri: 'https://wiki.example.com/', redirect_uris: ['https://wiki.example.com/cb'], grant_types: ['authorization_code'], scopes: ['openid'] })).then(r => { window.made = r; });`)
+	b.do(chromedp.Navigate("http://" + i.host + "/t/acme/account/#applications"))
+	b.sees("Open an application", "Team wiki", "wiki.example.com")
+	b.clean("account with applications")
+	b.do(chromedp.Navigate("http://" + i.host + "/t/acme/console/#connections"))
+	b.sees("Partner Ltd")
 	b.forget() // the address where nobody answered
 
 	// A webhook with a receiver, which refuses at first.

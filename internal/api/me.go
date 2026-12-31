@@ -302,6 +302,9 @@ func (s *Server) me() []Route {
 		route("DELETE", "/api/v1/me/sessions", "", "End all your other sessions and every token", func(c *Call, _ none) (none, error) {
 			return none{}, session.EndUser(c, c.Tx, c.Caller.User, "signed_out_everywhere", c.keep(), true)
 		}, scope(oauth.ScopeAccount)),
+		route("GET", "/api/v1/me/applications", "", "The organization's own applications that you may sign in to, with where to go", func(c *Call, _ none) (Page[MyApplication], error) {
+			return all(c.myApplications(s.OAuth.Authz))
+		}, scope(oauth.ScopeAccount)),
 		route("GET", "/api/v1/me/consents", "", "Applications you have allowed to act for you", func(c *Call, _ none) (Page[oauth.Consented], error) {
 			return all(oauth.Consents(c, c.Tx, c.Caller.User))
 		}, scope(oauth.ScopeAccount)),
@@ -577,6 +580,49 @@ func (c *Call) model(slug string) (m authz.Model, err error) {
 type Home struct {
 	Name string `json:"name"`
 	URI  string `json:"client_uri,omitempty"`
+}
+
+// MyApplication is a place to go for somebody who is signed in.
+type MyApplication struct {
+	Client string `json:"client_id"`
+	Name   string `json:"name"`
+	URI    string `json:"uri"` // where it begins a sign-in, else its home page
+}
+
+// myApplications are the organization's own applications that the caller may sign in to. Others are left out, since
+// whoever registers a client could otherwise put an address of theirs before everybody.
+func (c *Call) myApplications(e *authz.Engine) ([]MyApplication, error) {
+	found, err := db.All[struct {
+		MyApplication
+		App  uuid.UUID
+		Some bool
+	}](c, c.Tx, `SELECT c.id AS client, c.settings->>'client_name' AS name, coalesce(nullif(c.settings->>'initiate_login_uri', ''), c.settings->>'client_uri') AS uri, a.id AS app, coalesce((a.settings->>'require_assignment')::boolean, false) AS some
+		FROM clients c JOIN applications a ON a.tenant_id = c.tenant_id AND a.id = c.app_id
+		WHERE c.tenant_id = $1 AND c.enabled AND (c.settings->>'trusted')::boolean AND coalesce(nullif(c.settings->>'initiate_login_uri', ''), c.settings->>'client_uri', '') <> '' ORDER BY lower(c.settings->>'client_name'), c.id LIMIT 500`, c.Tx.Tenant)
+	if err != nil {
+		return nil, err
+	}
+	var asked []authz.Request
+	for _, x := range found {
+		if x.Some {
+			asked = append(asked, authz.Request{Principal: c.Caller.User.String(), Action: "use", Resource: authz.Resource{Ref: authz.Ref{Type: "application", ID: x.App.String()}}, Session: c.Caller.Auth})
+		}
+	}
+	d, err := e.CheckTx(c, c.Tx, asked, authz.Options{})
+	if err != nil {
+		return nil, err
+	}
+	var out []MyApplication
+	for _, x := range found {
+		if x.Some {
+			ok := d[0].Allowed
+			if d = d[1:]; !ok {
+				continue
+			}
+		}
+		out = append(out, x.MyApplication)
+	}
+	return out, nil
 }
 
 // Provider is an identity provider as everybody may see it.

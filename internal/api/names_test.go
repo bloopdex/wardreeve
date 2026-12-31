@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -126,7 +127,30 @@ func TestNames(t *testing.T) {
 	if got := places(""); strings.Contains(got, "Travel") {
 		t.Error("a blocked document is offered:", got)
 	}
+	// Where they can go: the organization's own applications with an address, and none that would refuse them.
+	apps := func(sid string) string {
+		t.Helper()
+		out := []string{}
+		for _, x := range f.ok(sp, sid, "GET", "/api/v1/me/applications", nil).body["items"].([]any) {
+			out = append(out, x.(m)["name"].(string)+" "+x.(m)["uri"].(string))
+		}
+		return strings.Join(out, ", ")
+	}
+	for name, x := range map[string]m{"Reader": {"client_uri": "https://docs.test/", "trusted": true}, "Editor": {"client_uri": "https://docs.test/", "initiate_login_uri": "https://docs.test/login", "trusted": true},
+		"Stranger": {"client_uri": "https://evil.test/"}, "Job": {"trusted": true}} {
+		maps.Copy(x, m{"client_name": name, "redirect_uris": []string{"https://docs.test/cb"}, "grant_types": []string{"authorization_code"}, "scopes": []string{"openid"}})
+		f.ok(sp, sp.ownerSID, "POST", "/api/v1/applications/docs/clients", x)
+	}
+	if got := apps(sp.userSID); got != "Editor https://docs.test/login, Reader https://docs.test/" {
+		t.Error("applications:", got)
+	}
 	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/applications/docs", m{"settings": m{"require_assignment": true}})
+	if got := apps(sp.userSID); got != "" {
+		t.Error("an application that refuses them is offered:", got)
+	}
+	if got := apps(sp.ownerSID); got == "" {
+		t.Error("the owner may use it, and does not see it")
+	}
 	if got := places(""); strings.Contains(got, "application Documents") {
 		t.Error("an application that is for a few is named to everybody:", got)
 	}

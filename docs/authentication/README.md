@@ -120,6 +120,8 @@ To create and remove accounts automatically, connect [SCIM](../api/README.md#sci
 
 ## Sessions
 
+The account page also lists, under *Applications*, where people can go: clients that are marked as *First-party* and have a *home page* or an address where a sign-in begins. An application only for people with a role is shown only to them. The address is opened as it was registered.
+
 People see and end their own sessions on their [account page](own-pages.md#hosted-pages), or on yours. Administrators:
 
 ```sh

@@ -7,7 +7,7 @@ import { Events, device } from './events';
 import { Icon, type IconName } from './icons';
 import { ID, Named, Party, RoleName, Thing, refOf, ways } from './names';
 import { Value, type Common } from './select';
-import type { APIToken, Consented, Delegation, Link as Account, MyDelegations, OwnObject, PasskeyStart, Places, Provider, Request, Role, Session, TOTPStart, User } from './types';
+import type { APIToken, Consented, MyApplication, Delegation, Link as Account, MyDelegations, OwnObject, PasskeyStart, Places, Provider, Request, Role, Session, TOTPStart, User } from './types';
 import { Ago, Avatar, Button, Empty, Facts, Lead, Load, Panel, Setting, State, Table, Tag, Tags, Wait, When, act, ask, askThen, attempt, reveal, stepUp, sure, sureThen, toast, type Field } from './ui';
 import { autonym, comma, languages, tr, trn } from './i18n.ts';
 
@@ -189,6 +189,8 @@ const Mine = ({ of: r, places }: { of: { type: string; id: string }; places: Pla
 
 /** Where a program says who it is, if nobody here has registered it. */
 const hostOf = (id: string) => /^https?:/.test(id) ? new URL(id).host : '';
+const MyApplications = () => <Load of={() => get<Paged<MyApplication>>('me/applications')}>{r => r.items.length > 0 && <Panel title={tr`Open an application`}><ul className="offers">{r.items.map(x => <li key={x.client_id}><a href={x.uri}><Avatar name={x.name} kind="app" /><strong>{x.name}</strong><p>{hostOf(x.uri)}</p></a></li>)}</ul></Panel>}</Load>;
+
 const Consents = () => <Load of={() => get<Paged<Consented>>('me/consents')}>{r =>
   <Table name={tr`Applications`} rows={r.items} none={<Empty icon="apps" title={tr`No application has access`}>{tr`Applications that ask to act for you appear here once you allow it.`}</Empty>} cols={[[tr`Application`, c => <Lead mark={<Avatar name={c.name} kind="app" />} note={<>{hostOf(c.client_id) && tr`Described at ${hostOf(c.client_id)}` + ' · '}{tr`Since ${<When at={c.granted_at} />}`}</>}>{c.name}</Lead>], [tr`May`, c => <Scopes of={c.scopes} />],
     ['', c => <Button tone="danger" onClick={() => sureThen(tr`Withdraw this access?`, tr`${c.name} can no longer act for you, and asks again next time.`, tr`Withdraw`, () => api('DELETE', p`me/consents/${c.client_id}`), tr`The access was withdrawn.`)}>{tr`Withdraw`}</Button>]]} />}</Load>;
@@ -220,7 +222,7 @@ export const views: Record<string, { name: string; icon: IconName; lead?: string
   signin: { name: tr`Sign-in and security`, icon: 'authentication', lead: tr`How you prove that it’s you.`, show: () => <SignIn /> },
   sessions: { name: tr`Sessions`, icon: 'sessions', lead: tr`Browsers and devices that are signed in to your account. End any you don’t recognize.`, show: () => <MySessions /> },
   access: { name: tr`Access`, icon: 'roles', lead: tr`What you may do, what you asked for, and who may act for you.`, show: rest => <Access ask={rest} /> },
-  applications: { name: tr`Applications`, icon: 'apps', lead: tr`Applications that you allowed to act for you.`, show: () => <Consents /> },
+  applications: { name: tr`Applications`, icon: 'apps', lead: tr`Where you can go with this account, and which applications you allowed to act for you.`, show: () => <><MyApplications /><Panel title={tr`Allowed to act for you`}><Consents /></Panel></> },
   tokens: { name: tr`API tokens`, icon: 'keys', show: () => <Tokens path="me/tokens" /> },
   activity: { name: tr`Activity`, icon: 'audit', lead: tr`What was done with your account.`, show: () => <Events path="me/activity" /> },
 };
