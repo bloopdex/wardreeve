@@ -76,6 +76,9 @@ What this version does not do, does only partly, or does in a way that may surpr
 
 ## Client libraries
 
+- The libraries for C# and PHP are in no registry; install the files of the release. Two builds of the C# packages have the same content, but not the same bytes: `dotnet pack` writes the time into the archive.
+- The PHP library fetches keys and a token for every request unless it is given a cache.
+- No library for browsers and mobile applications, except for the passkey dialog in the browser: they use a certified OpenID Connect library, or the application's own server.
 - The TypeScript library is not in npm; install the file of the [release](https://github.com/bloopdex/wardreeve/releases).
 - An error while renewing a token is not the end of the session. Only `invalid_grant` is; with any other, such as `server_error`, keep the session and try again.
 

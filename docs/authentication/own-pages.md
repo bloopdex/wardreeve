@@ -8,7 +8,7 @@ for those who look after the identity system, and nobody else is ever sent there
 |---|---|---|---|
 | **A. Your own pages** | Yours | Your server, for a moment | The application belongs to the same organization as the tenant, and you want one product |
 | **B. Hosted pages** | Wardreeve's, with your name, colour and logo: `/login`, `/signup`, `/recover`, `/account/` | Only Wardreeve | The application belongs to somebody else, has no server, or you want the least work |
-| **C. Libraries** | None. They do the steps of A and the redirects of B in four languages | | Either way |
+| **C. Libraries** | None. They do the steps of A and the redirects of B in six languages | | Either way |
 
 A and B can be mixed: one application with pages of its own, another with the hosted ones, for the same people.
 

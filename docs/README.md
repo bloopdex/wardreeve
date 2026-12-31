@@ -10,7 +10,7 @@ New here? [Getting started](getting-started/README.md) takes you from nothing to
 | Decide who may do what | [Authorization](authorization/README.md), [roles and permissions](authorization/roles.md), [working on policies](authorization/policies.md) |
 | Find out why somebody has access | [The access explorer](administration/explorer.md) |
 | Be told when something happens | [Webhooks](api/webhooks.md), [every event](api/events.md) |
-| Connect your code | [Integrations](integrations/README.md), [client libraries](../sdk/README.md), [API](api/README.md) |
+| Connect your code | [Integrations](integrations/README.md), [frameworks](integrations/frameworks.md), [client libraries](../sdk/README.md), [API](api/README.md) |
 | Work from a terminal or a pipeline | [Command line](cli/README.md), [every command](cli/reference.md) |
 | Run it | [Deployment](deployment/README.md), [Docker](deployment/docker.md), [Podman](deployment/podman.md), [high availability](deployment/high-availability.md), [the agent](deployment/agent.md), [every setting](deployment/configuration.md), [upgrading](deployment/upgrading.md) |
 | Look after it | [Administration in the console](administration/README.md), [operations](administration/operations.md), [what happens when something breaks](reliability.md) |

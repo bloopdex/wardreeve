@@ -6,6 +6,8 @@
 | TypeScript, JavaScript | [`sdk/typescript`](typescript) | Node.js 22, or another runtime with `fetch` and Web Crypto | Beta |
 | Python | [`sdk/python`](python) | Python 3.10 | Beta |
 | Java, Kotlin | [`sdk/java`](java) | Java 17 | Beta |
+| C# | [`sdk/dotnet`](dotnet) | .NET 10 | Beta, new after 1.0.0-beta.4 |
+| PHP | [`sdk/php`](php) | PHP 8.3 | Beta, new after 1.0.0-beta.4 |
 
 ## Installing
 
@@ -25,7 +27,9 @@ Java and Kotlin, from Maven Central:
 </dependency>
 ```
 
-Python writes `1.0.0b4` for `1.0.0-beta.4`. Every file is also attached to the [release](https://github.com/bloopdex/wardreeve/releases), with checksums and a signed statement of origin; the
+C# and PHP are in no registry and in no release yet; from the next one on they are files of it: [C#](dotnet/README.md), [PHP](php/README.md).
+
+Python writes `1.0.0b4` for `1.0.0-beta.4`. The files of the other libraries are also attached to the [release](https://github.com/bloopdex/wardreeve/releases), with checksums and a signed statement of origin; the
 registries got the same files ([how](../docs/adr/036-libraries-in-registries.md)). For machines without the registries: `pip install FILE.whl`, and
 `mvn install:install-file -Dfile=wardreeve-client-1.0.0-beta.4.jar`.
 
@@ -41,23 +45,27 @@ In other languages use an OpenID Connect library for sign-in, and [plain HTTP](.
 
 ## What they do
 
-| Task | Go | TypeScript | Python | Java |
-|---|---|---|---|---|
-| Decide one question | `Check` | `check` | `check` | `check` |
-| Decide several from one state | `CheckAll` | `checkAll` | `check_all` | `checkAll` |
-| Which objects may somebody act on? | `ListObjects` | `listObjects` | `list_objects` | `listObjects` |
-| Change relationships | `Write`, `Forget` | `write`, `forget` | `write`, `forget` | `write`, `forget` |
-| Say what objects are called | `Name` | `name` | `name` | `name` |
-| Any other request | `Do` | `do` | `do` | `call` |
-| Check an access token | `Verify` | `verify` | `verify` | `verify` |
-| Sign a person in | `Begin`, `Finish` | `begin`, `finish` | `begin`, `finish` | `begin`, `finish` |
-| Sign out | `SignOutURL`, `SignedOut` | `signOutURL`, `signedOut` | `sign_out_url`, `signed_out` | `signOutUrl`, `signedOut` |
-| Sign a person in on [your own pages](../docs/authentication/own-pages.md) | `SignIn` | `signIn` | `sign_in` | `signIn` |
-| Your own account pages | `Account` | `account` | `account` | `account` |
-| Passkeys in the browser | – | `wardreeve-client/browser` | – | – |
-| The hosted account page | `AccountURL` | `accountURL` | `account_url` | `accountUrl` |
-| Say where to sign in, for [assistants and other clients](../docs/integrations/mcp.md) | `Describe` | `describe` | `describe` | `describe` |
-| In a web framework | `Authenticate`, `Authorize` for `net/http` | the same for Express, Connect and `node:http` | `wardreeve_client.fastapi` | – |
+| Task | Go | TypeScript | Python | Java | C# | PHP |
+|---|---|---|---|---|---|---|
+| Decide one question | `Check` | `check` | `check` | `check` | `CheckAsync` | `check` |
+| Decide several from one state | `CheckAll` | `checkAll` | `check_all` | `checkAll` | `CheckAllAsync` | `checkAll` |
+| Which objects may somebody act on? | `ListObjects` | `listObjects` | `list_objects` | `listObjects` | `ListObjectsAsync` | `listObjects` |
+| Change relationships | `Write`, `Forget` | `write`, `forget` | `write`, `forget` | `write`, `forget` | `WriteAsync`, `ForgetAsync` | `write`, `forget` |
+| Say what objects are called | `Name` | `name` | `name` | `name` | `NameAsync` | `name` |
+| Any other request, such as users, roles, providers and sessions | `Do` | `do` | `do` | `call` | `CallAsync` | `call` |
+| Check an access token | `Verify` | `verify` | `verify` | `verify` | `VerifyAsync` | `verify` |
+| Check a message of a [webhook](../docs/api/webhooks.md#check-the-signature) | `Webhook` | `webhook` | `webhook` | `Webhook.read` | `WebhookEvent.Read` | `Webhook::read` |
+| Sign a person in | `Begin`, `Finish` | `begin`, `finish` | `begin`, `finish` | `begin`, `finish` | `Begin`, `FinishAsync` | `begin`, `finish` |
+| Renew, exchange and get tokens | `Grant` | `grant` | `grant` | `grant` | `GrantAsync` | `grant` |
+| Sign out | `SignOutURL`, `SignedOut` | `signOutURL`, `signedOut` | `sign_out_url`, `signed_out` | `signOutUrl`, `signedOut` | `SignOutUrl`, `SignedOutAsync` | `signOutUrl`, `signedOut` |
+| Sign a person in on [your own pages](../docs/authentication/own-pages.md), with every factor | `SignIn` | `signIn` | `sign_in` | `signIn` | `SignIn` | `signIn` |
+| Your own account pages: passkeys, factors, sessions | `Account` | `account` | `account` | `account` | `Account` | `account` |
+| Passkeys in the browser | – | `wardreeve-client/browser`, for pages of any language | – | – | – | – |
+| The hosted account page | `AccountURL` | `accountURL` | `account_url` | `accountUrl` | `AccountUrl` | `accountUrl` |
+| Say where to sign in, for [assistants and other clients](../docs/integrations/mcp.md) | `Describe` | `describe` | `describe` | `describe` | `Describe` | `describe` |
+| [In a web framework](../docs/integrations/frameworks.md) | `net/http` | Express, Connect, `node:http`; `admit` for others | FastAPI, Flask, Django; `bearer` for others | `Bearer`, for any | ASP.NET Core | Laravel, Symfony |
+
+What is not in a library, and why: `Do` answers with the page that you ask for (`limit`, `cursor`) and does not collect all of them; conditional changes with [`If-Match`](../docs/api/README.md) go by plain HTTP.
 
 ## What you can rely on
 
@@ -79,14 +87,15 @@ In other languages use an OpenID Connect library for sign-in, and [plain HTTP](.
 
 ## Options
 
-| | Go | TypeScript | Python | Java |
-|---|---|---|---|---|
-| Longest time for one request, 10 s | `HTTP` | `timeout` | `timeout` | `withTimeout` |
-| Tries for what is safe to repeat, 3 | `Attempts` | `attempts` | `attempts` | `withAttempts` |
-| Giving up earlier | `context.Context` | an `AbortSignal` as last parameter | – (the timeout) | interrupt the thread |
-| ID of the request you are answering, for the server's log | `RequestID` | `requestID` | `request_id` | `withRequestId` |
-| Hearing of every request, for logs, metrics and traces | `Observe` | `observe` | `observe` | `withObserver` |
-| Agent beside the application | `Agent` | `agent` | `agent` | `withAgent` |
+| | Go | TypeScript | Python | Java | C# | PHP |
+|---|---|---|---|---|---|---|
+| Longest time for one request, 10 s | `HTTP` | `timeout` | `timeout` | `withTimeout` | `Timeout` | `timeout` |
+| Tries for what is safe to repeat, 3 | `Attempts` | `attempts` | `attempts` | `withAttempts` | `Attempts` | `attempts` |
+| Giving up earlier | `context.Context` | an `AbortSignal` as last parameter | – (the timeout) | interrupt the thread | a `CancellationToken` | – (the timeout) |
+| ID of the request you are answering, for the server's log | `RequestID` | `requestID` | `request_id` | `withRequestId` | `RequestId` | `requestId` |
+| Hearing of every request, for logs, metrics and traces | `Observe` | `observe` | `observe` | `withObserver` | `Observe` | `observe` |
+| Agent beside the application | `Agent` | `agent` | `agent` | `withAgent` | `Agent` | `agent` |
+| What outlives a request: keys and the library's own token | in memory | in memory | in memory | in memory | in memory | `cache`, [needed](php/README.md) |
 
 Errors carry the server's request ID. What an observer hears holds no token and no body.
 
@@ -105,8 +114,8 @@ API for programs. It expects an application `docs` whose model has a type `docum
 
 ## Tests
 
-[`internal/contract`](../internal/contract/contract.go) is a stand-in for the server with about 80 cases:
-forged, expired and misused tokens, sign-ins that do not fit together, busy and broken servers. Every
+[`internal/contract`](../internal/contract/contract.go) is a stand-in for the server with 95 cases:
+forged, expired and misused tokens, sign-ins that do not fit together, busy and broken servers, false webhooks. Every
 library must pass all of them:
 
 ```sh
@@ -114,7 +123,9 @@ go test ./client
 go run ./sdk/contract sdk/typescript npm test
 go run ./sdk/contract sdk/python python -m unittest discover tests
 go run ./sdk/contract sdk/java mvn test
+go run ./sdk/contract sdk/dotnet dotnet run --project test
+go run ./sdk/contract sdk/php php vendor/bin/phpunit
 ```
 
 `go test ./cmd/wardreeve -run TestExamples` runs the examples against a real server. Name the programs with
-`WARDREEVE_TEST_NODE`, `WARDREEVE_TEST_PYTHON` and `WARDREEVE_TEST_JAVA`; what is not named is skipped.
+`WARDREEVE_TEST_NODE`, `WARDREEVE_TEST_PYTHON`, `WARDREEVE_TEST_JAVA`, `WARDREEVE_TEST_DOTNET` and `WARDREEVE_TEST_PHP`; what is not named is skipped.

@@ -11,13 +11,15 @@ import { tr } from './i18n.ts';
 /** The programs of the examples directories, which are run in the tests; put in by build.mjs. */
 declare const QUICKSTART: Record<Language, string>;
 declare const VERSION: string;
-type Language = 'go' | 'typescript' | 'python' | 'java';
+type Language = 'go' | 'typescript' | 'python' | 'java' | 'csharp' | 'php';
 const python = VERSION.replace(/-beta\./, 'b'), files = 'https://github.com/bloopdex/wardreeve/releases/download/v' + VERSION;
 const languages: Record<Language, { name: string; needs: string; install: string; run: string; more: string }> = {
   typescript: { name: 'TypeScript', needs: tr`Node.js 22, or another runtime with fetch and Web Crypto`, install: `npm install ${files}/wardreeve-client-${VERSION}.tgz`, run: 'node quickstart.ts', more: 'sdk/typescript' },
   python: { name: 'Python', needs: 'Python 3.10', install: `pip install wardreeve-client==${python}`, run: 'python quickstart.py', more: 'sdk/python' },
   go: { name: 'Go', needs: 'Go 1.27', install: `go get github.com/bloopdex/wardreeve/client@v${VERSION}`, run: 'go run .', more: 'client' },
   java: { name: 'Java', needs: tr`Java 17; Kotlin works too`, install: `<dependency>\n  <groupId>io.github.bloopdex</groupId>\n  <artifactId>wardreeve-client</artifactId>\n  <version>${VERSION}</version>\n</dependency>`, run: 'java Quickstart.java', more: 'sdk/java' },
+  csharp: { name: 'C#', needs: '.NET 10', install: `curl -LO ${files}/Wardreeve.Client.${VERSION}.nupkg\ndotnet nuget add source "$PWD" --name wardreeve`, run: 'dotnet run quickstart.cs', more: 'sdk/dotnet' },
+  php: { name: 'PHP', needs: 'PHP 8.3', install: `curl -L --create-dirs --output-dir packages -O ${files}/wardreeve-client-php-${VERSION}.zip\ncomposer config repositories.wardreeve artifact packages\ncomposer require bloopdex/wardreeve-client:${VERSION}`, run: 'php quickstart.php', more: 'sdk/php' },
 };
 const source = 'https://github.com/bloopdex/wardreeve/tree/main/';
 

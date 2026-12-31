@@ -61,7 +61,7 @@ An idea gets in when somebody needs it and it fits one graph, one engine, one da
 
 ## Phase 5: when somebody needs it
 
-Each with its own decision record: signing keys in a KMS or HSM; the FAPI 2.0 profile; libraries for C# and Rust; importers for OpenFGA and
+Each with its own decision record: signing keys in a KMS or HSM; the FAPI 2.0 profile; a library for Rust; importers for OpenFGA and
 Casbin; several stages of approval; other languages for the pages.
 
 - **Objective:** one user's named need. **Needs first:** that user.

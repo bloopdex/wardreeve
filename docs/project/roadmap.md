@@ -30,7 +30,7 @@ Each with tasks and an end that can be checked: the [plan](feature-roadmap.md). 
 
 - Signing keys and the master key in a KMS or HSM.
 - FAPI 2.0 profile, run against the conformance suite; the parts are there.
-- Libraries for C# and Rust; adapters for Next.js and Spring Boot.
+- [Further languages](../product-evolution/SDK-AND-INTEGRATION-ROADMAP.md).
 - Importers for OpenFGA models and Casbin policies that name what they cannot convert.
 - Several stages of approval; other languages for the pages.
 

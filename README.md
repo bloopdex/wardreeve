@@ -31,7 +31,7 @@ Here it is one database, one transaction and one engine:
 | **Authorization** | Roles, relationships, attributes, context, denials and [Cedar](https://www.cedarpolicy.com/) policies in one decision; obligations; lists; delegation; AuthZEN 1.0 |
 | **Governance** | Temporary and emergency access, approvals, separation of duties, reviews, unused access |
 | **Tenants** | Each with its own issuer, keys, policies, audit log and host names |
-| **For developers** | [Libraries](sdk/README.md) for Go, TypeScript, Python and Java, REST with OpenAPI, a command line, webhooks, an [agent](docs/deployment/agent.md) for decisions beside the application |
+| **For developers** | [Libraries](sdk/README.md) for Go, TypeScript, Python, Java, C# and PHP, REST with OpenAPI, a command line, webhooks, an [agent](docs/deployment/agent.md) for decisions beside the application |
 
 What exactly is supported, and tested against what: [compatibility](docs/compatibility.md).
 

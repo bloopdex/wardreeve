@@ -5,7 +5,7 @@ Wardreeve never touches your database. New here? Do [getting started](../getting
 
 | You have | Use |
 |---|---|
-| Go, TypeScript or JavaScript, Python, Java or Kotlin | A [client library](../../sdk/README.md) |
+| Go, TypeScript or JavaScript, Python, Java or Kotlin, C#, PHP | A [client library](../../sdk/README.md) |
 | Another language | An OpenID Connect library for sign-in, and [plain HTTP](#without-a-library) for decisions |
 | A program that you cannot change | A proxy that speaks OpenID Connect in front of it; [the SAML bridge](../deployment/README.md#the-saml-bridge) if it speaks only SAML |
 | An MCP server, or another API for assistants and programs that you do not know | [Clients that nobody registers](mcp.md) |
@@ -86,15 +86,10 @@ Use a separate tenant for tests and one for production. They share nothing.
 
 ## Frameworks
 
-| | |
-|---|---|
-| Go `net/http`, and routers built on it | `Authenticate`, `Authorize` in [`client`](../../client) |
-| Express, Connect, `node:http` | the same in [`sdk/typescript`](../../sdk/typescript) |
-| FastAPI | `wardreeve_client.fastapi` in [`sdk/python`](../../sdk/python) |
-| Next.js, NestJS, Django, Spring Boot and others | No adapter, and not tried. Use the framework's own OpenID Connect support for sign-in, and the client library for decisions |
+[Frameworks](frameworks.md) shows tested code for Express, Fastify, Hono, Next.js, NestJS, FastAPI, Flask, Django, Starlette, Spring Boot, ASP.NET Core, Laravel, Symfony and Go's `net/http`.
 
 A complete small application in each language: [Go](../../client/example/main.go), [TypeScript](../../sdk/typescript/example/app.ts),
-[Python](../../sdk/python/example/app.py), [Java](../../sdk/java/example/App.java). `TestExamples` runs all four against a real server.
+[Python](../../sdk/python/example/app.py), [Java](../../sdk/java/example/App.java), [C#](../../sdk/dotnet/example/app.cs), [PHP](../../sdk/php/example/app.php). `TestExamples` runs them all against a real server.
 
 ## Without a library
 

@@ -223,8 +223,8 @@ As of the work after 1.0.0-beta.4. *Met* means that the acceptance above is chec
 | API-03 | Met | `TestCommandLine` |
 | API-04 | Met | `TestDeliverWebhook`, `TestWebhookSignature` |
 | API-05 | Not built |  |
-| SDK-01 | Changed: examples in Go, TypeScript with Express, Python with FastAPI, and Java, instead of Next.js, NestJS and Spring Boot | `TestExamples` |
-| SDK-02 | Met, in four languages, written by hand | `TestContract` |
+| SDK-01 | Met, except that Next.js is tried as a function only: examples in six languages, and [frameworks](integrations/frameworks.md) with NestJS and Spring Boot among them | `TestExamples`, `TestContract` |
+| SDK-02 | Met, in six languages, written by hand | `TestContract` |
 | DA-01, DA-02 | Met | `TestAgent`, `TestReplicaFollows`, `TestRestored` |
 | SC-01 | Met | `TestSCIM`, `TestSCIMAndAdministrators` |
 | FD-01, FD-02 | Met; see the limits in [compatibility](compatibility.md) | `TestSAML`, `TestUpstreamRefuses`, `TestLDAP` |

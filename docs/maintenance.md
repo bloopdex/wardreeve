@@ -10,7 +10,7 @@
 
 ## Dependencies
 
-Fourteen direct Go modules, three only for tests; the libraries for TypeScript, Python and Java have one or two each; no npm packages in the
+Fourteen direct Go modules, three only for tests; the libraries for other languages have one or two each, and more for their tests; no npm packages in the
 product. Before taking a new one: does the standard library do it; who maintains it; what may it reach? Look first at `go-jose`, `go-webauthn`,
 `cedar-go`, `crewjam/saml`, `go-ldap` and `pgx`: a defect there is a defect here. After an update of `cedar-go`, `FuzzCompile` runs longer and the
 comparison with the naive evaluator decides.
@@ -18,7 +18,7 @@ comparison with the naive evaluator decides.
 ## Releasing
 
 1. Choose the version by [semantic versioning](https://semver.org/) ([ADR-025](adr/025-beta-until-examined.md)).
-2. Change it in `sdk/typescript/package.json`, `sdk/python/pyproject.toml`, `sdk/java/pom.xml`, `deploy/*.yaml`, and give the changelog a section.
+2. Change it in `sdk/typescript/package.json`, `sdk/python/pyproject.toml`, `sdk/java/pom.xml`, `sdk/dotnet/Directory.Build.props`, `sdk/php/composer.json`, `deploy/*.yaml`, and give the changelog a section.
    `scripts/check-version.sh VERSION` finds what is missing.
 3. Run a release candidate. Then tag: `git tag -s vVERSION && git push origin vVERSION`.
 4. The pipeline checks again, builds for six systems, writes checksums, an SBOM and a statement of origin, publishes, downloads what it published and

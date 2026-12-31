@@ -114,10 +114,12 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 
 | Item | Status | Evidence |
 |---|---|---|
-| Go, TypeScript, Python, Java libraries | Supported | 70 shared cases, and an example against a real server each |
-| `net/http`, Express, FastAPI | Supported | same |
-| Next.js, NestJS, Django, Spring Boot, others | Limited | By standard OpenID Connect; no adapter, not tried |
-| C#, Rust, PHP, Ruby | Planned | REST and OpenAPI work today |
+| Go, TypeScript, Python, Java libraries | Supported | 95 shared cases, and an example against a real server each |
+| C# (.NET 10), PHP 8.3 libraries | Supported, after 1.0.0-beta.4 | same |
+| `net/http`, Express, FastAPI; after 1.0.0-beta.4 also Flask, Django, Starlette, Fastify, Hono, NestJS, Spring Boot, ASP.NET Core, Laravel, Symfony | Supported | The same requests in each [framework](integrations/frameworks.md) itself |
+| Next.js | Limited | Its route handler is tested as a function, without Next.js |
+| Gin, Echo, Quarkus, Micronaut, Ktor, Remix, others | Limited | Through the library's general calls; not tried |
+| Ruby, Rust, Swift, Dart, Elixir | No library | REST and OpenAPI work today ([why](product-evolution/SDK-AND-INTEGRATION-ROADMAP.md)) |
 | Browser and mobile applications | Limited | Public clients, PKCE, DPoP; no library for them |
 
 ## Tenants, integration, operations

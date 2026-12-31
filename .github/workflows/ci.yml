@@ -33,6 +33,8 @@ jobs:
       WARDREEVE_TEST_BROWSER: /usr/bin/google-chrome
       WARDREEVE_TEST_NODE: node
       WARDREEVE_TEST_JAVA: java
+      WARDREEVE_TEST_DOTNET: dotnet
+      WARDREEVE_TEST_PHP: php
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -42,6 +44,8 @@ jobs:
         with: { node-version: "24", cache: npm, cache-dependency-path: "sdk/typescript/package-lock.json\nconsole/package-lock.json" }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with: { distribution: temurin, java-version: "25", cache: maven, cache-dependency-path: sdk/java/pom.xml }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: "10.0.x" }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: PostgreSQL
         run: |
@@ -76,6 +80,14 @@ jobs:
           go run ./sdk/contract sdk/python uv run python -m unittest discover tests
       - name: Java library
         run: go run ./sdk/contract sdk/java mvn -B -ntp verify
+      - name: C# library
+        run: |
+          go run ./sdk/contract sdk/dotnet dotnet run --project test
+          for x in app quickstart; do dotnet build "sdk/dotnet/example/$x.cs" -o "sdk/dotnet/example/bin/$x"; done
+      - name: PHP library
+        run: |
+          (cd sdk/php && composer validate && composer install --no-interaction --no-progress && composer audit && composer check)
+          go run ./sdk/contract sdk/php php vendor/bin/phpunit
       - name: All tests, with the race detector
         run: |
           docker exec pg pg_isready -h 127.0.0.1
@@ -235,4 +247,19 @@ jobs:
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with: { languages: "go,javascript-typescript", queries: security-extended }
       - run: go build ./...
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+
+  code-scanning-libraries:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # CodeQL does not read PHP; phpstan does, above.
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with: { languages: "python,java-kotlin,csharp", build-mode: none, queries: security-extended }
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
