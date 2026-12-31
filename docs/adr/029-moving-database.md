@@ -28,4 +28,6 @@
 
 **Security.** Without synchronous replication a standby can miss the last changes, among them a suspension. The guide says so, and that `wardreeve restored` ends all sessions then.
 
+**Added on 2026-12-31.** Every new connection asks whether it has a primary. Before, only `target_session_attrs` did, if the operator knew it, and an address that led to a standby gave decisions as old as the standby.
+
 **Reconsider when** a tool that promotes by itself shows other failures than the test does.

@@ -160,6 +160,8 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T88 | A request for access is not seen by the one who has to decide, because many others are newer. **Possible until 1.0.0-beta.4** | Those of others are passed over and do not take its place; lists say when there is more | `TestRequestsBehindOthers`, `TestListsGoOn` |
 | T89 | An organization writes mails that lead people to somebody else's page, in the name of the server's operator | Its texts cannot contain addresses of pages, control characters or markup; only `{link}` leads somewhere, and it is always this server or the application chosen for links. **It can still write any words**, and an operator who hosts strangers should watch `mail_text.changed` | `TestMailTexts` |
 | T90 | A file for the setup brings secrets into version control, or removes what nobody meant to | Secrets are names of variables, and are never printed; what is not in the file is only reported, unless `--delete` is given | `TestStateInFiles`, `TestStateFileIsChecked` |
+| T91 | An address leads to a standby that is behind, and what was taken away is permitted | Every connection asks whether it has a primary, whatever the address says | `TestFailover` |
+| T92 | Two arrivals at the same moment make two accounts for one person, or mix two people | First arrivals of a tenant wait for each other and look again; the database allows each outside identity once | `TestArrivingTogether` |
 
 ## What remains
 

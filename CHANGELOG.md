@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **People's own change of an address counts when the link sent there is opened**, not before ([ADR-047](docs/adr/047-an-address-counts-when-proven.md)). Until 1.0.0-beta.4 the old address stopped working at once, and the answer told which addresses are taken.
 - Older recovery links end when an account is recovered or its password is changed.
 - An address with a wide @ and the like is refused.
+- **A standby of PostgreSQL is never asked** (1.0.0-beta.1 to beta.4). An address that led to one by mistake, such as a proxy's for reading, made `check` answer with what the standby knew, which can be behind: access that had been taken away was still permitted. Of several addresses the primary is now found without `target_session_attrs`.
 - Two changes of the same object at the same moment could lose one that had been answered with 200, also one that took something away (1.0.0-beta.1 to beta.4). They wait for each other now.
 
 ### Added
@@ -48,6 +49,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - Lists that ended silently: the members of a group (the console showed 50), requests for access, reviews and versions of a policy now have `next`. **Somebody who approves for a part of the organization could miss requests** when 200 newer ones were waiting that were not for them.
+- Two people of the same name, or one person with two windows, who came from an identity provider for the first time at the same moment: only one got in, the other saw an error.
 - `DELETE /api/v1/applications/{app}/objects/{type}/{id}` and other addresses with an ID that contains a slash, written `%2F`, were not found.
 
 ## [1.0.0-beta.4] - 2026-12-30

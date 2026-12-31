@@ -67,6 +67,16 @@ func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
 		cfg.ConnConfig.ConnectTimeout = connect
 	}
 	cfg.ConnConfig.DialFunc = dial
+	// A standby can be behind, and would permit what was taken away. Whatever the address says, only a primary will do.
+	asked := cfg.ConnConfig.ValidateConnect
+	cfg.ConnConfig.ValidateConnect = func(ctx context.Context, c *pgconn.PgConn) error {
+		if asked != nil {
+			if err := asked(ctx, c); err != nil {
+				return err
+			}
+		}
+		return pgconn.ValidateConnectTargetSessionAttrsPrimary(ctx, c)
+	}
 	cfg.ShouldPing = func(context.Context, pgxpool.ShouldPingParams) bool { return false } // transaction finds out, and does not wait as long
 	cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
 		for name, t := range map[string]struct {

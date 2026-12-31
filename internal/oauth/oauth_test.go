@@ -804,7 +804,15 @@ func TestClientRules(t *testing.T) {
 	}
 	// Deleting the application takes its clients and service accounts along.
 	c, _ := f.add(Settings{Name: "Job", Grants: []string{grantClient}, Scopes: []string{"x"}})
+	tok := f.redeem(f.code(f.client, "scope", "openid offline_access")) // somebody is using it
+	if f.userinfo(str(tok.J, "access_token")) != 200 {
+		t.Fatal("no access before")
+	}
 	f.do(func(tx *db.Tx) error { return f.DeleteApp(f.ctx, tx, f.app.ID) })
+	if f.userinfo(str(tok.J, "access_token")) != 401 {
+		t.Error("tokens of a deleted application go on working")
+	}
+	f.refresh(str(tok.J, "refresh_token")).want(t, 401, "invalid_client")
 	f.do(func(tx *db.Tx) error {
 		var n int
 		err := tx.QueryRow(f.ctx, `SELECT count(*) FROM users WHERE tenant_id = $1 AND id = $2`, tx.Tenant, c.UserID).Scan(&n)

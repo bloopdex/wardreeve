@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -322,6 +324,35 @@ func TestLinking(t *testing.T) {
 		}
 		return err
 	})
+}
+
+// People open several windows, and new people arrive together: each gets one account, and nobody an error.
+func TestArrivingTogether(t *testing.T) {
+	f := setup(t)
+	corp := f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: "https://corp.test", ClientID: "wardreeve"}}, "x")
+	for round := range 5 {
+		var ids [8]uuid.UUID
+		var wg sync.WaitGroup
+		for n := range ids {
+			wg.Go(func() {
+				err := f.DB.InTenant(f.ctx, f.t, func(tx *db.Tx) error {
+					id := Identity{Subject: fmt.Sprint(round, "-", n/2), Username: fmt.Sprint("sam", round)} // four people who want the same name, twice each
+					u, err := f.resolve(f.ctx, tx, corp, id, uuid.Nil)
+					ids[n] = u.ID
+					return err
+				})
+				if err != nil {
+					t.Errorf("round %d, %d: %v", round, n, err)
+				}
+			})
+		}
+		wg.Wait()
+		for n := 0; n < len(ids); n += 2 {
+			if ids[n] != ids[n+1] || n > 0 && ids[n] == ids[n-1] {
+				t.Error("accounts:", ids)
+			}
+		}
+	}
 }
 
 // A delegated administrator must not become someone else through a connection of their own.

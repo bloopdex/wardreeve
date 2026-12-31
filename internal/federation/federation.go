@@ -343,7 +343,16 @@ func (s *Service) resolve(ctx context.Context, tx *db.Tx, c Connection, id Ident
 		return none, errors.New("the provider gave no usable subject")
 	}
 	ctx = authz.AsSystem(ctx)
-	owner, err := db.Column[uuid.UUID](ctx, tx, `UPDATE external_identities SET last_login_at = now() WHERE tenant_id = $1 AND connection_id = $2 AND subject = $3 RETURNING user_id`, tx.Tenant, c.ID, id.Subject)
+	known := func() ([]uuid.UUID, error) {
+		return db.Column[uuid.UUID](ctx, tx, `UPDATE external_identities SET last_login_at = now() WHERE tenant_id = $1 AND connection_id = $2 AND subject = $3 RETURNING user_id`, tx.Tenant, c.ID, id.Subject)
+	}
+	owner, err := known()
+	if err == nil && len(owner) == 0 {
+		// The first time. New people come in one after the other: the same person may come twice at once, and two may want the same name.
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('arrival' || $1::text, 0))`, tx.Tenant); err == nil {
+			owner, err = known()
+		}
+	}
 	if err != nil {
 		return none, err
 	}
