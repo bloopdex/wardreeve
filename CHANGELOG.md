@@ -55,6 +55,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Two people of the same name, or one person with two windows, who came from an identity provider for the first time at the same moment: only one got in, the other saw an error.
 - **One person whom a directory no longer knows could keep all others here** (1.0.0-beta.1 to beta.4): if the last owner had left the LDAP directory, or anything else went wrong with one account, people who had left too were not suspended. Each is now treated for themselves.
 - The last owner, whom a group of an identity provider makes owner, could not sign in any more once the provider left that group out. Now they come in and keep it, and the event `identity.groups_refused` says so.
+- A query parameter that is given twice is refused with 400. Until now the first one counted.
 - A member of a group that is neither a user nor a group is refused with 400, not 503.
 - `DELETE /api/v1/applications/{app}/objects/{type}/{id}` and other addresses with an ID that contains a slash, written `%2F`, were not found.
 

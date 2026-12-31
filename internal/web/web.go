@@ -435,6 +435,7 @@ func app(w http.ResponseWriter, site oauth.Site, name string) {
 		v.Logo = site.Base + "/logo/" + logo
 	}
 	headers(w, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
+	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin") // a page that opened this one has no hold of its window
 	pages.ExecuteTemplate(w, "program", v)
 }
 

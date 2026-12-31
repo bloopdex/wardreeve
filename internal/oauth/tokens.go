@@ -49,7 +49,7 @@ func (c Claims) all() map[string]any {
 	out := map[string]any{}
 	json.Unmarshal(raw, &out)
 	for k, v := range c.More {
-		if !slices.Contains(ownClaims, k) {
+		if !ownClaim(k) {
 			out[k] = v
 		}
 	}
@@ -66,10 +66,13 @@ func (c *Claims) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &c.More); err != nil {
 		return err
 	}
-	for _, k := range ownClaims {
-		delete(c.More, k)
-	}
+	maps.DeleteFunc(c.More, func(k string, _ any) bool { return ownClaim(k) })
 	return nil
+}
+
+// ownClaim reports whether a claim has a meaning already, in any spelling: Go, and others, read "ACR" as "acr".
+func ownClaim(claim string) bool {
+	return slices.ContainsFunc(ownClaims, func(k string) bool { return strings.EqualFold(k, claim) })
 }
 
 // ownClaims have a meaning for whoever reads a token of Wardreeve. A client cannot give them another.

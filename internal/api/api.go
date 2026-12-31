@@ -644,9 +644,12 @@ func decode(r *http.Request, in any, authzen bool) error {
 			}
 		}
 	}
-	for n := range q {
+	for n, given := range q {
 		if !slices.Contains(known, n) {
 			return bad("unknown query parameter %s", n)
+		}
+		if len(given) > 1 { // two readers of one address could each take another one
+			return bad("the query parameter %s is given twice", n)
 		}
 	}
 	return nil

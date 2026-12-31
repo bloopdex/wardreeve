@@ -221,6 +221,9 @@ func (p *person) decent() {
 	if p.head.Get("Cache-Control") != "no-store" || p.head.Get("X-Content-Type-Options") != "nosniff" || p.head.Get("X-Frame-Options") != "DENY" {
 		p.Errorf("%s: headers are missing: %v", p.at, p.head)
 	}
+	if strings.Contains(csp, "require-trusted-types-for") && p.head.Get("Cross-Origin-Opener-Policy") != "same-origin" {
+		p.Errorf("%s: another page can keep a hold of this window", p.at)
+	}
 	if regexp.MustCompile(`(?i)<script[^>]*>[^<]|\son\w+=|\sstyle=|javascript:`).MatchString(p.page) {
 		p.Errorf("%s: the page contains code or styles that its policy forbids", p.at)
 	}

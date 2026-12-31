@@ -301,7 +301,7 @@ func (s *Settings) check(net *safehttp.Client) error {
 		return invalid("a client can have at most 30 claims")
 	}
 	for claim, attribute := range s.Claims {
-		if !claimRE.MatchString(claim) || slices.Contains(ownClaims, claim) {
+		if !claimRE.MatchString(claim) || ownClaim(claim) {
 			return invalid("claims: %q is not a name for a claim, or has a meaning already", claim)
 		}
 		if attribute == "" || len(attribute) > 100 {

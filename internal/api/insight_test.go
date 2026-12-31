@@ -239,6 +239,7 @@ func TestSessionsTokensAndAuditExport(t *testing.T) {
 		t.Error("second page:", b.raw)
 	}
 	f.no(sp, o, "GET", "/api/v1/sessions?after=x", nil, 400, "invalid")
+	f.no(sp, o, "GET", "/api/v1/sessions?limit=1&limit=2", nil, 400, "invalid")
 
 	inspect := func(token string) answer {
 		a := f.ok(sp, o, "POST", "/api/v1/tokens/inspect", m{"token": token})

@@ -395,7 +395,7 @@ func TestClaims(t *testing.T) {
 			t.Error(opaque, r.J)
 		}
 	}
-	for claim, attribute := range map[string]string{"sub": "department", "roles": "department", "act": "department", "a b": "department", "ok": ""} {
+	for claim, attribute := range map[string]string{"sub": "department", "roles": "department", "act": "department", "ACR": "department", "Sub": "department", "a b": "department", "ok": ""} {
 		s := f.client.Settings
 		s.Claims = map[string]string{claim: attribute}
 		if s.check(f.Net) == nil {
@@ -403,10 +403,10 @@ func TestClaims(t *testing.T) {
 		}
 	}
 	// A token cannot be given another meaning, whatever is stored.
-	c := Claims{Subject: "a", Expires: time.Now().Unix(), More: map[string]any{"sub": "b", "x": 1}}
+	c := Claims{Subject: "a", Expires: time.Now().Unix(), More: map[string]any{"sub": "b", "ACR": "2", "x": 1}}
 	raw, _ := json.Marshal(c)
 	var back Claims
-	if json.Unmarshal(raw, &back) != nil || back.Subject != "a" || back.More["x"] != 1.0 || back.More["sub"] != nil {
+	if json.Unmarshal(raw, &back) != nil || back.Subject != "a" || back.More["x"] != 1.0 || back.More["sub"] != nil || back.ACR != "" || back.More["ACR"] != nil {
 		t.Errorf("%+v", back)
 	}
 }
