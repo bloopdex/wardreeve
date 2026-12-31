@@ -505,6 +505,44 @@ func TestJobs(t *testing.T) {
 	})
 }
 
+// More than is deleted at a time, and what is still wanted.
+func TestCleanupOfMuch(t *testing.T) {
+	f := setup(t)
+	ten := f.tenant("acme", "")
+	other := f.tenant("other", "")
+	for _, id := range []uuid.UUID{ten.ID, other.ID} {
+		f.in(id, func(tx *db.Tx) error {
+			_, err := tx.Exec(f.ctx, `INSERT INTO decision_log (tenant_id, at, client_id, principal, action, object, result, reason, revision)
+				SELECT $1, now() - make_interval(days => CASE WHEN n % 5 = 0 THEN 1 ELSE 31 END), '', '', '', '', '', '', 1 FROM generate_series(1, $2::int) n`, tx.Tenant, 3*some)
+			return err
+		})
+	}
+	if err := Cleanup(f.ctx, f.d, ten.Tenant); err != nil {
+		t.Fatal(err)
+	}
+	const left = `SELECT count(*) FROM decision_log WHERE tenant_id = $1`
+	if n, all := f.count(ten.ID, left), f.count(other.ID, left); int(n) != 3*some/5 || int(all) != 3*some {
+		t.Error("left:", n, "and of another tenant:", all)
+	}
+}
+
+// A table is read in pieces; one that ends with a piece too.
+func TestExportOfMuch(t *testing.T) {
+	f := setup(t)
+	ten := f.tenant("acme", "")
+	f.in(ten.ID, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `INSERT INTO groups (tenant_id, id, name, name_key) SELECT $1, gen_random_uuid(), 'g' || n, 'g' || n FROM generate_series(1, $2::int) n`, tx.Tenant, 2*some)
+		return err
+	})
+	var out bytes.Buffer
+	if err := Export(f.ctx, f.d, ten.ID, &out, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := bytes.Count(out.Bytes(), []byte(`"table":"groups"`)); n != 2*some {
+		t.Error(n, "groups")
+	}
+}
+
 func TestAddOwner(t *testing.T) {
 	f := setup(t)
 	ten := f.tenant("acme", "")

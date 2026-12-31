@@ -128,7 +128,6 @@ func (w *Worker) suspend(ctx context.Context, t uuid.UUID, why, query string, ar
 // forget erases the personal part of audit records that are older than the tenant wants to keep it. The
 // records themselves stay, and the chain still verifies. IDs of events carry their time.
 func forget(ctx context.Context, d *db.DB, t tenant.Tenant) error {
-	const some = 10000
 	for n := some; t.Settings.Audit.PersonalDays > 0 && n == some; {
 		if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) error {
 			c, err := tx.Exec(ctx, `DELETE FROM audit_personal WHERE tenant_id = $1 AND event_id IN (SELECT event_id FROM audit_personal

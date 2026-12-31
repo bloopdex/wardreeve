@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Codes by mail could be asked for by hand where the tenant does not offer them (1.0.0-beta.1 to beta.4).
 - **People's own change of an address counts when the link sent there is opened**, not before ([ADR-047](docs/adr/047-an-address-counts-when-proven.md)). Until 1.0.0-beta.4 the old address stopped working at once, and the answer told which addresses are taken.
 - Older recovery links end when an account is recovered or its password is changed.
+- **A sign-in that somebody else had begun went on after a new password**, after a recovery and after *end all sessions*, for up to 15 minutes (1.0.0-beta.1 to beta.4). It mattered where a second factor is required and the account had none yet: whoever knew the old password could still set up one of their own. Such sign-ins end now too.
 - An address with a wide @ and the like is refused.
 - **A standby of PostgreSQL is never asked** (1.0.0-beta.1 to beta.4). An address that led to one by mistake, such as a proxy's for reading, made `check` answer with what the standby knew, which can be behind: access that had been taken away was still permitted. Of several addresses the primary is now found without `target_session_attrs`.
 - Two changes of the same object at the same moment could lose one that had been answered with 200, also one that took something away (1.0.0-beta.1 to beta.4). They wait for each other now.
@@ -48,6 +49,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Old decisions, tokens and messages were deleted all at once**, which PostgreSQL stopped after 30 seconds when there were some millions: then nothing was deleted, and there were more an hour later. They are deleted in pieces now, and trouble with one table does not keep the others. A tenant with a table that takes longer than 30 seconds to read can be exported.
 - Lists that ended silently: the members of a group (the console showed 50), requests for access, reviews and versions of a policy now have `next`. **Somebody who approves for a part of the organization could miss requests** when 200 newer ones were waiting that were not for them.
 - Two people of the same name, or one person with two windows, who came from an identity provider for the first time at the same moment: only one got in, the other saw an error.
 - `DELETE /api/v1/applications/{app}/objects/{type}/{id}` and other addresses with an ID that contains a slash, written `%2F`, were not found.

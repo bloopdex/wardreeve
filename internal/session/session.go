@@ -153,6 +153,15 @@ func Tell(ctx context.Context, tx *db.Tx, ids []uuid.UUID) error {
 // EndUser ends all sessions of a user except keep, and with everything also offline grants and
 // API tokens.
 func EndUser(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID, everything bool) error {
+	return EndUserBut(ctx, tx, user, why, keep, everything, nil)
+}
+
+// EndUserBut spares the sign-in in which this is done, by the hash of its token. The others that were begun and in
+// which the user has proven something end too: whoever is in one may know the old password.
+func EndUserBut(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID, everything bool, flow []byte) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM login_flows WHERE tenant_id = $1 AND data->>'user' = $2::text AND hash IS DISTINCT FROM $3`, tx.Tenant, user.String(), flow); err != nil {
+		return err
+	}
 	ids, err := db.Column[uuid.UUID](ctx, tx, `SELECT id FROM sessions WHERE tenant_id = $1 AND user_id = $2 AND id <> $3 AND revoked_at IS NULL`, tx.Tenant, user, keep)
 	if err != nil {
 		return err

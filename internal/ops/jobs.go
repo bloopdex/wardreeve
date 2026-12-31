@@ -180,6 +180,7 @@ func Cleanup(ctx context.Context, d *db.DB, t tenant.Tenant) error {
 	if days == 0 {
 		days = 30
 	}
+	var errs []error // what does not work in one table must not let the others grow
 	for _, q := range []string{
 		`DELETE FROM one_time_tokens WHERE tenant_id = $1 AND expires_at < now() - interval '1 day'`,
 		`DELETE FROM login_flows WHERE tenant_id = $1 AND expires_at < now()`,
@@ -203,17 +204,34 @@ func Cleanup(ctx context.Context, d *db.DB, t tenant.Tenant) error {
 			AND NOT EXISTS (SELECT 1 FROM pushed_requests p WHERE p.tenant_id = $1 AND p.client_id = c.id AND p.expires_at > now())`,
 		`DELETE FROM agents WHERE tenant_id = $1 AND seen_at < now() - interval '1 day'`,
 	} {
-		if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) error { _, err := tx.Exec(ctx, q, tx.Tenant); return err }); err != nil {
+		errs = append(errs, sweep(ctx, d, t.ID, q))
+	}
+	errs = append(errs, sweep(ctx, d, t.ID, `DELETE FROM decision_log WHERE tenant_id = $1 AND at < now() - make_interval(days => $2)`, days), forget(ctx, d, t))
+	return errors.Join(errs...)
+}
+
+// some is how much is deleted at a time. All at once would hold locks for long, and after a pause of the jobs, or
+// with a shorter retention, take more time than a statement may, again and again.
+const some = 10000
+
+// sweep carries out a DELETE bit by bit.
+func sweep(ctx context.Context, d *db.DB, t uuid.UUID, q string, args ...any) error {
+	from := strings.TrimPrefix(q, "DELETE FROM ")
+	table, _, _ := strings.Cut(from, " ")
+	q = `DELETE FROM ` + table + ` WHERE tenant_id = $1 AND ctid = ANY(ARRAY(SELECT ctid FROM ` + from + ` LIMIT ` + strconv.Itoa(some) + `))`
+	for {
+		var n int64
+		if err := d.InTenant(ctx, t, func(tx *db.Tx) error {
+			c, err := tx.Exec(ctx, q, append([]any{tx.Tenant}, args...)...)
+			n = c.RowsAffected()
 			return err
+		}); err != nil {
+			return fmt.Errorf("%s: %w", table, err)
+		}
+		if n < some {
+			return nil
 		}
 	}
-	if err := forget(ctx, d, t); err != nil {
-		return err
-	}
-	return d.InTenant(ctx, t.ID, func(tx *db.Tx) error {
-		_, err := tx.Exec(ctx, `DELETE FROM decision_log WHERE tenant_id = $1 AND at < now() - make_interval(days => $2)`, tx.Tenant, days)
-		return err
-	})
 }
 
 // ---------------------------------------------------------------- delivery

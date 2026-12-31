@@ -629,6 +629,42 @@ func TestRecoveryEndsOtherLinks(t *testing.T) {
 	}
 }
 
+// Whoever ends all sessions means also the sign-ins that somebody else has begun and not finished.
+func TestBegunSignInsEnd(t *testing.T) {
+	f := setup(t, func(s *tenant.Settings) { s.Login.MFA = "all" })
+	u := f.user("ana", goodPassword)
+	begun := func() string { // somebody knows the password and has got as far as setting up a second factor of their own
+		tok := f.begin(Flow{})
+		f.ok(f.Password(f.ctx, f.t, tok, "ana", goodPassword))
+		f.want(tok, "enroll")
+		return tok
+	}
+	other := f.begin(Flow{})
+	for _, c := range []struct {
+		name string
+		end  func()
+	}{
+		{"signed out everywhere", func() { f.do(func(tx *db.Tx) error { return session.EndUser(f.ctx, tx, u.ID, "x", uuid.Nil, true) }) }},
+		{"factors reset", func() { f.do(func(tx *db.Tx) error { return f.ResetFactors(f.ctx, tx, u) }) }},
+		{"recovered", func() {
+			f.ok(f.Recover(f.ctx, f.t, f.site, "ana@example.com", ""))
+			flow, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
+			f.ok(err)
+			if _, err := f.ChangePassword(f.ctx, f.t, flow, "another long pass phrase 42"); err != nil {
+				t.Fatal(err)
+			}
+			f.want(flow, "identify") // this one goes on
+		}},
+	} {
+		tok := begun()
+		c.end()
+		if _, _, err := f.EnrollTOTP(f.ctx, f.t, tok, f.site); err != ErrFlow {
+			t.Errorf("%s: the sign-in goes on: %v", c.name, err)
+		}
+	}
+	f.want(other, "identify") // nobody's yet
+}
+
 func TestRecovery(t *testing.T) {
 	f := setup(t, nil)
 	u := f.user("ana", goodPassword)

@@ -51,6 +51,8 @@ type Flow struct {
 	Signals   []string `json:"signals,omitempty"`
 	Confirmed bool     `json:"confirmed,omitempty"` // email confirmed because of risk
 
+	hash []byte // under which it is stored, inside With
+
 	SignUp []byte `json:"sign_up,omitempty"` // hash of the link that was opened: the account is made when its password is typed
 }
 
@@ -113,6 +115,7 @@ func (s *Service) With(ctx context.Context, t uuid.UUID, token string, fn func(*
 		if err != nil {
 			return err
 		}
+		f.hash = secret.Hash(token)
 		if err := fn(tx, &f); soft(err) {
 			answer = err
 		} else if err != nil {
@@ -729,7 +732,7 @@ func (s *Service) ChangePassword(ctx context.Context, t uuid.UUID, token, passwo
 // ends. Signing in follows as usual, so this alone gives nobody a session.
 func (s *Service) settled(ctx context.Context, tx *db.Tx, f *Flow, user directory.User) error {
 	if f.Kind == "login" {
-		return session.EndUser(ctx, tx, user.ID, "password_changed", f.Session, false)
+		return session.EndUserBut(ctx, tx, user.ID, "password_changed", f.Session, false, f.hash)
 	}
 	if user.Status == "invited" {
 		user.Status, user.EmailVerified = "active", user.Email != nil
@@ -737,7 +740,7 @@ func (s *Service) settled(ctx context.Context, tx *db.Tx, f *Flow, user director
 			return err
 		}
 	}
-	if err := session.EndUser(ctx, tx, user.ID, f.Kind, uuid.Nil, true); err != nil {
+	if err := session.EndUserBut(ctx, tx, user.ID, f.Kind, uuid.Nil, true, f.hash); err != nil {
 		return err
 	}
 	if err := voidLinks(ctx, tx, user.ID, "recover", "invite"); err != nil { // others that were asked for
