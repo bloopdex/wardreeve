@@ -47,7 +47,7 @@ What was asked of the product in Phase 0, and [what became of it](#state). Requi
 | OA-09 | Sign-out started by the application, and back-channel sign-out (S4) | Important 1.0 | SE-01 | Conformance logout profiles pass | - | C |
 | OA-10 | Consent for third-party clients; skipped only for clients the tenant marks as its own (B) | Mandatory 1.0 | OA-01 | The page shows client, tenant and access; cannot be framed | Consent phishing | X |
 | OA-11 | DPoP, then PAR | Future, 1.x | OA-06 | - | Binds tokens to a key | C |
-| OA-12 | Client ID Metadata Documents, for AI agent clients | Future, 1.x | OA-08 | - | Fetches attacker-named URLs | - |
+| OA-12 | Client ID Metadata Documents, for AI agent clients | Built after beta.4 | OA-08 | - | Fetches attacker-named URLs | - |
 | OA-13 | Device authorization grant | Future, 2.0 | - | - | Actively phished; needs a risk assessment first | - |
 | OA-14 | Workload federation: accept a token from a configured outside issuer | Future, 1.x | OA-08 | - | Match permanent IDs, not names | - |
 | OA-15 | General token exchange, mutual TLS, FAPI, ID-JAG | Future, later | - | - | Each widens the token surface | - |
@@ -150,7 +150,7 @@ These are **starting targets**, not measurements. Reference deployment (RD): two
 
 ## State
 
-As of 1.0.0-beta.4. *Met* means that the acceptance above is checked by the named test in the pipeline.
+As of the work after 1.0.0-beta.4. *Met* means that the acceptance above is checked by the named test in the pipeline.
 
 | ID | State | Test |
 |---|---|---|
@@ -182,7 +182,7 @@ As of 1.0.0-beta.4. *Met* means that the acceptance above is checked by the name
 | OA-09 | Met | `TestLogout`, `TestConformance` |
 | OA-10 | Met | `TestLoginAndConsent` |
 | OA-11 | Met | `TestDPoP`, `TestPushedRequests` |
-| OA-12 | Not built; registration with a token exists instead | `TestRegistration` |
+| OA-12 | Met, following a draft: [ADR-043](adr/043-clients-that-nobody-registers.md) | `TestPublishedClient`, `TestMCPClient` |
 | OA-13 | Met | `TestDeviceFlow` |
 | OA-14 | Met | `TestClientAuthentication` |
 | OA-15 | Token exchange and mutual TLS met; FAPI and ID-JAG not built | `TestMutualTLS`, `TestIntrospectionRevocationExchange` |
@@ -210,7 +210,7 @@ As of 1.0.0-beta.4. *Met* means that the acceptance above is checked by the name
 | TN-06 | Met; [integration](integrations/README.md#6-test-it) |  |
 | ST-01 | Met | `TestOpenRefusesPrivilegedRole`; the check of the version itself has no test against an older server |
 | ST-02 | Met | `TestExamples` |
-| ST-03 | Met for one version; there is no earlier release to update from | `TestMigrateTwice` |
+| ST-03 | Met: from each published version | `TestMigrateTwice`, `TestUpgrade` |
 | ST-04 | Kept out |  |
 | KY-01 | Met | `TestLifecycle`, `TestBoxBinding` |
 | KY-02 | Not built |  |

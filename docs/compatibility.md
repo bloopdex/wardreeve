@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-As of 1.0.0-beta.4. An item is called supported only if a test uses it against something real, or against a stand-in written from the
+As of the work after 1.0.0-beta.4. An item is called supported only if a test uses it against something real, or against a stand-in written from the
 standard. The table says which.
 
 | Status | Meaning |

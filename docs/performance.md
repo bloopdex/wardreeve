@@ -103,6 +103,28 @@ over. The most memory of a server was the same with both: 384 to 460 MiB on the 
 
 A share of three quarters of the connections per tenant was measured too, and was neither faster nor slower than seven of eight.
 
+## The work after beta.4 against beta.4
+
+Commit `16865d1` against 1.0.0-beta.4, in turns on the machine [above](#how-it-was-measured), three rounds of 10 seconds each, on 2026-12-31:
+
+| | beta.4 | Now |
+|---|---|---|
+| A check, 1000 per second, 95 % within | 11.6, 13.8, 8.0 ms | 6.1, 20.0, 11.3 ms |
+| Checks, as many as possible, per second | 3113, 3154, 3112 | 2882, 3039, 3100 |
+| Objects that somebody may read, 95 % within | 28.2, 29.2, 28.2 ms | 28.1, 27.9, 28.9 ms |
+| Introspection, 500 per second, 95 % within | 2.4, 2.0, 2.3 ms | 2.1, 2.3, 2.1 ms |
+| Change of one relationship, 100 per second, 95 % within | 9.9, 8.6, 8.8 ms | 9.5, 27.9, **1438** ms |
+| The same alone, four rounds of 75 seconds | 9.6, 8.6, 9.3, 9.1 ms | 8.9, 8.7, 9.2, 8.5 ms |
+| Sign-ins with a password, 32 at a time, per second | 85, 84, 84 | 87, 84, 84 |
+| Token for a program, 95 % within | 3.4, 4.6, 4.4 ms | 4.3, 4.0, 4.3 ms |
+| Overview of the console, half of them within | 664, 548, 549 ms | 519, 505, 506 ms |
+| Most memory of a server | 368, 388, 386 MiB | 358, 379, 383 MiB |
+
+**In ordinary use there is no difference that can be told from chance**; as many checks as possible were 4 % fewer on average here, and equally many in the attempt before. In one round of three, changes stood still for more than a second. That is why they were measured again alone, over
+the work of every minute: it did not come back, with either version. What held them up was not found; everything, also PostgreSQL's disk, is one machine.
+
+The attempt before is not counted otherwise: in three of six rounds, of both versions, the program that asks ran out of threads, which is limited to 10,000 by Go and which Windows needs for each new connection. The limit is higher now.
+
 ## A large tenant
 
 What people who manage one open, with 100,000 people, 500,000 sessions, 3 million audit events of 87 days and a million decisions; PostgreSQL with its default 128 MB of shared buffers, on the machine above:
