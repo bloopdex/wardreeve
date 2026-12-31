@@ -1,6 +1,6 @@
 // Applications: registering them, their clients, relationships, and what was decided about them.
 import { useState, type ReactNode } from 'react';
-import { capital, api, at, can, canAll, change, get, go, kindWord, p, plain, refresh, slug as short, technical, useData, wrong, type Paged } from './lib';
+import { capital, api, at, can, canAll, change, get, go, issuer, kindWord, p, plain, refresh, slug as short, technical, useData, wrong, type Paged } from './lib';
 import type { App, Client, LoggedDecision, NewClient, Settings, Tuple } from './types';
 import { Scopes, Source } from './account';
 import { Connect } from './developers';
@@ -9,8 +9,9 @@ import { Icon } from './icons';
 import { ID, Named, Thing, refOf } from './names';
 import { Relationship, Said } from './relations';
 import { Select, Value, objects, useModels, type Common } from './select';
+import { proof, withProof } from './pure';
 import { Studio, Versions } from './studio';
-import { Ago, Avatar, Button, Copyable, Empty, Facts, Figure, Go, Head, Json, Lead, Link, Menu, Pages, Panel, Radios, Segments, Setting, Sheet, Tag, Technical, Table, Wait, When, act, ask, askThen, inspect, reveal, State, sure, sureThen, type TabList } from './ui';
+import { Ago, Avatar, Button, Copyable, Empty, Facts, Figure, Go, Head, Json, Lead, Link, Menu, Pages, Panel, Radios, Segments, Setting, Sheet, Tag, Technical, Table, Wait, When, act, ask, askThen, attempt, inspect, reveal, State, sure, sureThen, type TabList } from './ui';
 import { comma, tr, trn } from './i18n.ts';
 
 export type May = (x: string) => boolean;
@@ -143,7 +144,7 @@ function Clients({ app, may }: { app: App; may: May }) {
 const clientSections = (s: Settings) => [
   { title: tr`General`, fields: [{ name: 'client_name', label: tr`Name`, value: s.client_name, required: true, max: 100 }, { name: 'client_uri', label: tr`Home page`, type: 'url' as const, value: s.client_uri, help: tr`The account page leads back there.` }, { name: 'trusted', label: tr`First-party: skip the consent page`, type: 'check' as const, value: s.trusted }] },
   { title: tr`Redirect URIs`, note: tr`Exact addresses, one per line. People are sent nowhere else.`, fields: [{ name: 'redirect_uris', label: tr`After signing in`, type: 'lines' as const, value: s.redirect_uris }, { name: 'post_logout_redirect_uris', label: tr`After signing out`, type: 'lines' as const, value: s.post_logout_redirect_uris, rows: 2 }] },
-  { title: tr`Authentication`, note: tr`How the client proves itself, and what it may do.`, fields: [{ name: 'token_endpoint_auth_method', label: tr`Authenticates with`, type: 'select' as const, value: s.token_endpoint_auth_method, options: choices(auths) }, { name: 'grant_types', label: tr`Allowed grants`, type: 'checks' as const, value: s.grant_types, options: choices(grantNames) }, { name: 'scopes', label: tr`Allowed scopes`, type: 'lines' as const, value: s.scopes, rows: 4, help: tr`One per line.` }] },
+  { title: tr`Authentication`, note: tr`How the client proves itself, and what it may do.`, fields: [{ name: 'token_endpoint_auth_method', label: tr`Authenticates with`, type: 'select' as const, value: s.token_endpoint_auth_method, options: choices(Object.fromEntries(Object.entries(auths).filter(([k]) => k === 'none' || k.startsWith('client_secret') || k === s.token_endpoint_auth_method))), help: tr`Better than a secret is a proof of the platform, a key or a certificate: see “Credentials”.` }, { name: 'grant_types', label: tr`Allowed grants`, type: 'checks' as const, value: s.grant_types, options: choices(grantNames) }, { name: 'scopes', label: tr`Allowed scopes`, type: 'lines' as const, value: s.scopes, rows: 4, help: tr`One per line.` }] },
   { title: tr`Tokens and sessions`, fields: [{ name: 'min_aal', label: tr`Two-factor authentication`, type: 'select' as const, value: s.min_aal ?? 0, options: [{ value: 0, label: tr`As the application demands` }, { value: 2, label: tr`Always required` }] }, { name: 'access_token_minutes', label: tr`Access tokens last`, unit: tr`minutes`, placeholder: tr`Default`, type: 'number' as const, value: s.access_token_minutes }, { name: 'refresh_max_days', label: tr`People stay signed in for at most`, unit: tr`days`, placeholder: tr`Default`, type: 'number' as const, value: s.refresh_max_days },
     { name: 'roles_in_tokens', label: tr`Include roles in access tokens`, type: 'check' as const, value: s.roles_in_tokens }, { name: 'claims', label: tr`Attributes in tokens`, type: 'lines' as const, rows: 2, value: Object.entries(s.claims ?? {}).map(([k, v]) => k + ' = ' + v), placeholder: tr`department = department`, help: tr`One per line: the claim, “=”, and the attribute of the person. The application learns them with the scope “profile”.` }, { name: 'claims_in_access_token', label: tr`Also in access tokens`, type: 'check' as const, value: s.claims_in_access_token, help: tr`As they were when the token was made.` }, { name: 'opaque_tokens', label: tr`Opaque access tokens`, type: 'check' as const, value: s.opaque_tokens, help: tr`Only this server can read them.` }, { name: 'require_pushed_authorization_requests', label: tr`Require pushed authorization requests (PAR)`, type: 'check' as const, value: s.require_pushed_authorization_requests }] },
   { title: tr`Own sign-in pages`, note: tr`Only for clients that sign people in on pages of their own, with the scope “login”.`, fields: [{ name: 'login_origins', label: tr`Origins of the sign-in pages`, type: 'lines' as const, value: s.login_origins, rows: 2, help: tr`The beginnings of their addresses, such as https://app.example.com. Passkeys work only there.` }, { name: 'initiate_login_uri', label: tr`Address that begins a sign-in`, type: 'url' as const, value: s.initiate_login_uri, help: tr`People go on there after they registered or recovered their account.` }, { name: 'link_uri', label: tr`Address for links in emails`, type: 'url' as const, value: s.link_uri, help: tr`Where people arrive with a link for a new password or an invitation.` }] },
@@ -154,6 +155,34 @@ function merged(s: Settings, v: Record<string, any>) {
   if (!v.claims.length) delete now.claims;
   for (const k in v) if (!now[k] || Array.isArray(now[k]) && !now[k].length) delete now[k];
   return now;
+}
+
+type Way = { label: string; note: string; ask: { key: string; label: string; placeholder?: string; help?: string; optional?: boolean; long?: boolean }[] };
+/** How a program proves itself without a secret, and what has to be known for that. */
+const ways: Record<string, Way> = {
+  github: { label: 'GitHub Actions', note: tr`Jobs of one repository, on one branch or in one environment.`, ask: [{ key: 'repo', label: tr`Repository`, placeholder: 'acme/shop' }, { key: 'ref', label: tr`Branch or environment`, placeholder: 'main', help: tr`A branch by its name, an environment as “environment:production”.` }, { key: 'ids', label: tr`IDs of owner and repository (optional)`, optional: true, placeholder: '1234/5678', help: tr`Needed for repositories that were made, renamed or moved after 15 July 2026: GitHub writes both into its tokens. They also keep out whoever takes over a name.` }] },
+  gitlab: { label: 'GitLab CI', note: tr`Jobs of one project, on one branch.`, ask: [{ key: 'repo', label: tr`Project`, placeholder: 'acme/shop' }, { key: 'ref', label: tr`Branch`, placeholder: 'main' }, { key: 'ids', label: tr`Project ID (optional)`, optional: true, placeholder: '5678', help: tr`Keeps out whoever takes over the name.` }, { key: 'server', label: tr`Address of GitLab (optional)`, optional: true, placeholder: 'https://gitlab.com' }] },
+  kubernetes: { label: 'Kubernetes', note: tr`Pods with one service account.`, ask: [{ key: 'namespace', label: tr`Namespace`, placeholder: 'shop' }, { key: 'account', label: tr`Service account of the pods`, placeholder: 'api' }, { key: 'issuer', label: tr`Issuer of the cluster`, placeholder: 'https://kubernetes.default.svc', help: tr`This command shows it, and the address of the keys: kubectl get --raw /.well-known/openid-configuration` }, { key: 'keys', label: tr`Address of its keys`, placeholder: 'https://cluster.example.com/openid/v1/jwks', help: tr`Wardreeve has to reach it.` }] },
+  other: { label: tr`Another platform`, note: tr`Whatever signs tokens for its programs, such as SPIFFE.`, ask: [{ key: 'subject', label: tr`Subject`, placeholder: 'spiffe://example.com/api', help: tr`Exactly as “sub” in the token.` }, { key: 'issuer', label: tr`Issuer (empty if the tokens name none)`, optional: true }, { key: 'keys', label: tr`Address of its keys`, placeholder: 'https://example.com/keys' }, { key: 'audience', label: tr`Audience (optional)`, optional: true, placeholder: issuer, help: tr`For whom the tokens are. Best is the address of this organization.` }] },
+  key: { label: tr`A key of its own`, note: tr`The program keeps a private key and signs with it.`, ask: [{ key: 'key', label: tr`Public key`, long: true, help: tr`The address where the program shows its public keys, or the key itself as JSON (JWK). Never the private one.` }] },
+  certificate: { label: tr`A client certificate`, note: tr`From an authority that this server trusts for clients.`, ask: [{ key: 'name', label: tr`Name in the certificate`, placeholder: 'api.example.com', help: tr`A DNS name, an address such as spiffe://example.com/api, or the whole subject, such as CN=api,O=Example.` }] },
+};
+function Without({ name }: Common) {
+  const [way, set] = useState('github'), [all, type] = useState<Record<string, string>>({}), fields = ways[way]!.ask, v = Object.fromEntries(fields.map(f => [f.key, all[way + f.key] ?? ''])), missing = fields.find(f => !f.optional && !v[f.key]!.trim());
+  let value: unknown, problem = missing && tr`“${missing.label}” is required.`;
+  if (!missing) try { value = proof(way, v, issuer); } catch { problem = tr`The key is not valid JSON.`; }
+  if (!problem && v.repo && !/^[^/\s]+\/\S+$/.test(v.repo.trim())) problem = tr`Write owner and name, such as acme/shop.`;
+  if (!problem && way === 'github' && v.ids && !/^\s*\d+\s*\/\s*\d+\s*$/.test(v.ids)) problem = tr`Write both numbers, such as 1234/5678.`;
+  return <><Radios label={tr`Where the program runs`} name={name + '-way'} value={way} set={set} of={Object.entries(ways).map(([value, w]) => ({ value, label: w.label, note: w.note }))} />
+    {fields.map(f => { const id = name + '-' + way + f.key, common = { id, value: v[f.key], onChange: (ev: { target: { value: string } }) => type({ ...all, [way + f.key]: ev.target.value }), placeholder: f.placeholder, spellCheck: false, autoComplete: 'off', 'aria-describedby': f.help && id + 'h' };
+      return <div key={id} className="field spaced"><label htmlFor={id} className={f.optional ? undefined : 'required'}>{f.label}</label>{f.long ? <textarea className="code-text" rows={4} {...common} /> : <input {...common} />}{f.help && <p className="small" id={id + 'h'}>{f.help}</p>}</div>; })}
+    <Value name={name} value={value} problem={problem} /></>;
+}
+/** Everything by which a client that has no secret is recognised, with the settings that remain without it. */
+function trusted(s: Settings): { what: string; who: string; rest: Partial<Settings> }[] {
+  return [...(s.workloads ?? []).map((w, i) => ({ what: w.issuer === 'https://token.actions.githubusercontent.com' ? 'GitHub Actions' : w.issuer || w.jwks_uri, who: w.subject, rest: { workloads: s.workloads!.filter((_, n) => n !== i) } })),
+    ...(s.jwks_uri ? [{ what: ways.key!.label, who: s.jwks_uri, rest: { jwks_uri: '' } }] : []), ...(s.jwks ? [{ what: ways.key!.label, who: tr`Entered here`, rest: { jwks: undefined } }] : []),
+    ...(s.tls_client_auth_san || s.tls_client_auth_subject_dn ? [{ what: ways.certificate!.label, who: (s.tls_client_auth_san || s.tls_client_auth_subject_dn)!, rest: {} }] : [])];
 }
 
 /** What one can do with a client, in its row and on its page. */
@@ -172,13 +201,21 @@ function OneClient({ app, may, id, part = '', up }: { app: App; may: May; id: st
     const v = await ask({ title: tr`Create a new client secret`, text: tr`The old secret keeps working for a while, so that you can change it everywhere.`, submit: tr`Create secret`, form: [{ name: 'overlap_minutes', label: tr`The old one works for`, unit: tr`minutes`, type: 'number', value: 1440, help: tr`A day has 1440. With 0 it stops at once.` }], run: v => api('POST', path + '/secret', v) });
     if (v) { await reveal(tr`Client secret`, tr`Copy it now: it is not shown again.`, v.client_secret); refresh(); }
   };
+  const without = () => askThen({ title: tr`Sign in without a secret`, wide: true, submit: tr`Save`, done: tr`The program can sign in without a secret now.`, text: hidden ? tr`A secret can be copied, and has to be changed. What the platform signs for a program ends by itself. The secrets of this client stop working at once.` : tr`Whoever proves one of these is this client.`,
+    form: [{ name: 'proof', label: tr`Where the program runs`, type: 'own', parts: true, view: (c: Common) => <Without {...c} /> }], run: v => api('PATCH', path, { settings: change(s, withProof(s, v.proof)) }, undefined, c) });
+  const back = async () => {
+    if (!await sure(tr`Use a secret again?`, tr`What is trusted now stops working at once. You see the new secret once.`, tr`Use a secret`, () => api('PATCH', path, { settings: change(s, withProof({ ...s, jwks: undefined, jwks_uri: undefined, workloads: undefined }, { token_endpoint_auth_method: 'client_secret_basic' })) }, undefined, c))) return;
+    const v = await attempt(() => api<{ client_secret: string }>('POST', path + '/secret', { overlap_minutes: 0 }));
+    if (v && v !== true) await reveal(tr`Client secret`, tr`Copy it now: it is not shown again.`, v.client_secret);
+    refresh();
+  };
   const json = () => askThen({ title: tr`All settings of ${s.client_name}`, wide: true, text: tr`Everything a client can be set to, as in the API.`, form: [{ name: 'settings', label: tr`Settings`, type: 'json', rows: 22, value: s }], run: v => api('PATCH', path, { settings: change(s, v.settings) }, undefined, c), done: tr`The settings were saved.` });
   const views: Record<string, () => ReactNode> = {
     '': () => <Connect app={app} client={c} />,
     settings: () => <Sheet key={JSON.stringify(s)} disabled={!write || !!s.document_until} text={tr`Your changes to the client are not saved.`} of={clientSections(s)} run={v => api('PATCH', path, { settings: change(s, merged(s, v)) }, undefined, c)} />,
     credentials: () => <><Panel title={tr`Client ID`} note={tr`Public. It names the client in every request.`}><Copyable label={tr`Client ID`} text={c.client_id} /></Panel>
-      <Panel title={tr`Client secrets`} note={hidden ? tr`Only a fingerprint is kept, so an existing secret cannot be shown again.` : undefined} actions={write && hidden && <Button icon="refresh" onClick={secret}>{tr`New secret`}</Button>}>
-        {hidden ? <Table name={tr`Secrets`} rows={c.secrets} none={tr`There is no secret.`} cols={[[tr`Secret`, x => <code>…{x.hint}</code>], [tr`Created`, x => <When at={x.created_at} />], [tr`Expires`, x => <When at={x.expires_at} />]]} /> : <p className="none">{tr`This client uses no secret. It authenticates with: ${(auths[s.token_endpoint_auth_method] ?? s.token_endpoint_auth_method).toLowerCase()}.`}</p>}</Panel>
+      <Panel title={trusted(s).length && !hidden ? tr`Sign in without a secret` : tr`Client secrets`} note={hidden ? tr`Only a fingerprint is kept, so an existing secret cannot be shown again.` : undefined} actions={write && !s.document_until && (hidden ? <><Button onClick={without}>{tr`Sign in without a secret`}</Button><Button icon="refresh" onClick={secret}>{tr`New secret`}</Button></> : s.token_endpoint_auth_method !== 'none' && <><Button onClick={back}>{tr`Use a secret`}</Button><Button icon="plus" onClick={without}>{tr`Add`}</Button></>)}>
+        {hidden ? <Table name={tr`Secrets`} rows={c.secrets} none={tr`There is no secret.`} cols={[[tr`Secret`, x => <code>…{x.hint}</code>], [tr`Created`, x => <When at={x.created_at} />], [tr`Expires`, x => <When at={x.expires_at} />]]} /> : trusted(s).length ? <Table name={tr`Trusted`} rows={trusted(s)} none="" cols={[[tr`Proves itself with`, x => x.what], [tr`Name`, x => <code>{x.who}</code>]]} menu={x => [write && !s.document_until && trusted(s).length > 1 && { name: tr`Remove`, icon: 'trash', danger: true, run: () => sureThen(tr`Remove this?`, tr`Whoever signs in with it stops working.`, tr`Remove`, () => api('PATCH', path, { settings: change(s, { ...s, ...x.rest }) }, undefined, c), tr`The settings were saved.`) }]} /> : <p className="none">{tr`This client uses no secret. It authenticates with: ${(auths[s.token_endpoint_auth_method] ?? s.token_endpoint_auth_method).toLowerCase()}.`}</p>}</Panel>
       <Panel title={tr`Permissions`}><Facts list={[[tr`Can`, s.grant_types.map(g => grantNames[g] ?? standard(g)).join(comma)], [tr`Scopes`, <Scopes of={s.scopes} />], !!c.service_account_id && [tr`Acts as`, <Named of={{ type: 'user', id: c.service_account_id }} />], [tr`Consent page`, s.document_until ? tr`Shown every time` : s.trusted ? tr`Skipped` : tr`Shown`], s.document_until && [tr`Described at`, c.client_id], s.bound_tokens && [tr`Tokens bound by`, s.bound_tokens]]} /></Panel></>,
   }, now = views[part] ? part : '';
   return <>

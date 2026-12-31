@@ -174,6 +174,27 @@ jobs:
         if: always()
         with: { name: conformance, path: .dev/conformance.log, if-no-files-found: ignore }
 
+  # GitHub is the issuer here: the job signs in to a Wardreeve with its own token. Alone, because only it may ask for one.
+  workload-identity:
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      WARDREEVE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.27.5" }
+      - run: |
+          docker run -d --name pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres \
+            postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc -c max_connections=300 -c fsync=off
+          until docker exec pg pg_isready -h 127.0.0.1; do sleep 1; done
+          go test -count=1 ./cmd/wardreeve -run TestGitHubActions -v -timeout 10m
+
   recovery:
     if: github.event_name != 'push' && github.event_name != 'pull_request' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04

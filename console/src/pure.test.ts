@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brings, ceiling, chain, change, grants, kinds, kindWord, lines, nameless, newcomers, obligation, partsOf, plain, readable, readTuple, settingsOf, slug, suggest, tuple } from './pure.ts';
+import { brings, ceiling, chain, change, grants, kinds, kindWord, lines, nameless, newcomers, obligation, partsOf, plain, proof, readable, readTuple, settingsOf, slug, suggest, tuple, withProof } from './pure.ts';
 
 test('a merge patch turns the old into the new', () => {
   const old = { a: 1, b: { c: 1, d: [1] }, e: 'x' }, now = { a: 1, b: { d: [2] }, f: null };
@@ -94,4 +94,22 @@ test('accounts are read from what other systems write', () => {
   assert.deepEqual(newcomers('{"username":"a"}\n{"username":"b"}\n'), [{ username: 'a' }, { username: 'b' }]);
   assert.deepEqual(newcomers('[{"username":"a"}]'), [{ username: 'a' }]);
   for (const [bad, why] of [['name\nx', /username/], ['username,name\na', /Line 2/], ['username,name\n"a,b', /never closed/], ['username,must_change\na,maybe', /true or false/], ['[{', /not valid JSON/], ['username', /nobody/]] as const) assert.throws(() => newcomers(bad), why);
+});
+
+test('proof writes the subject as each platform does', () => {
+  const subject = (way: string, v: Record<string, string>) => proof(way, v, 'https://id.test').workloads[0].subject;
+  assert.equal(subject('github', { repo: 'acme/shop', ref: 'main', ids: '' }), 'repo:acme/shop:ref:refs/heads/main');
+  assert.equal(subject('github', { repo: ' acme/shop ', ref: 'environment:production', ids: '12 / 345' }), 'repo:acme@12/shop@345:environment:production');
+  assert.deepEqual(proof('gitlab', { repo: 'acme/web/shop', ref: 'main', server: 'https://git.acme.test/', ids: '7' }, 'https://id.test').workloads[0], { audience: 'https://id.test', issuer: 'https://git.acme.test', jwks_uri: 'https://git.acme.test/oauth/discovery/keys', subject: 'project_path:acme/web/shop:ref_type:branch:ref:main', claims: { project_id: '7' } });
+  assert.equal(subject('kubernetes', { issuer: 'https://k', keys: 'https://k/jwks', namespace: 'shop', account: 'api' }), 'system:serviceaccount:shop:api');
+  assert.deepEqual(proof('key', { key: '{"kty":"EC"}' }, '').jwks, { keys: [{ kty: 'EC' }] });
+  assert.equal(proof('certificate', { name: 'CN=api,O=Acme' }, '').tls_client_auth_subject_dn, 'CN=api,O=Acme');
+});
+
+test('another way to prove oneself leaves nothing of the old one', () => {
+  const job = proof('kubernetes', { issuer: 'i', keys: 'k', namespace: 'n', account: 'a' }, 'x'), one = withProof({ client_name: 'Job', token_endpoint_auth_method: 'client_secret_basic', tls_client_auth_san: 'old' }, job);
+  assert.equal(one.tls_client_auth_san, undefined);
+  assert.equal(withProof(one, job).workloads.length, 2);
+  assert.deepEqual(withProof(one, proof('key', { key: 'https://a/keys' }, '')), { ...one, jwks_uri: 'https://a/keys' });
+  assert.deepEqual(withProof(one, proof('certificate', { name: 'a.test' }, '')), { client_name: 'Job', token_endpoint_auth_method: 'tls_client_auth', tls_client_auth_san: 'a.test' });
 });

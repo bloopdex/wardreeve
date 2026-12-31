@@ -35,6 +35,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **People see where they can go**: the account page lists the organization's own applications that let them in (*Applications*; `GET /api/v1/me/applications` for pages of your own).
 - **A key instead of a secret at OpenID providers** (`client_auth: "key"`, `private_key_jwt`): made by Wardreeve for one connection, never shown, never expiring ([how](docs/authentication/providers.md#a-key-instead-of-a-secret)).
 - **Reminders before something ends that others depend on**: the secret of an identity provider, if its last day was entered (`secret_expires_on`), and API tokens, also those of SCIM: by mail, on the overview, and as the events `connection.secret_expiring` and `token.expiring`.
+- **Programs without a secret, set up in the console**: *Credentials*, *Sign in without a secret*, for GitHub Actions, GitLab CI, Kubernetes, other platforms, keys and certificates ([guide](docs/integrations/workloads.md)). Until now that needed the API; choosing a key or a certificate in the console could only fail.
+  GitHub's new subjects with IDs are understood. If a rightly signed token is refused, the audit log says what it said.
 - [How to put a program without any sign-in behind Wardreeve](docs/integrations/proxy.md), with oauth2-proxy, tested.
 - Password managers find the page where a password is changed (`/.well-known/change-password`), for organizations with a host name of their own.
 - **How long the audit log is kept** can be set (`audit.keep_days`, [ADR-051](docs/adr/051-keeping-the-audit-log.md)): never less than a year, by default for ever. The database itself refuses more, and the rest can still be verified.
@@ -64,6 +66,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The event of a changed client names the programs that it trusts (`workloads`).
 - Programs, styles and translations are sent compressed: the console is 182 KB instead of 577.
 - The answer 410 of a webhook's receiver switches the webhook off.
 - `password.blocked` counts at registration too. Where passwords are off, registration does not ask for one and leads to a passkey.

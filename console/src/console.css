@@ -568,8 +568,8 @@ dialog header h2 { margin: 0; font-size: 1.0625rem; overflow-wrap: anywhere; }
 dialog:not(.drawer):has(.offer) .dialog-body { min-height: 24rem; }
 dialog footer { display: flex; justify-content: flex-end; gap: .5rem; padding: .85rem 1.35rem; border-top: 1px solid var(--line); }
 .wide-dialog { width: min(94vw, 46rem); }
-.wide-dialog fieldset.field > div { columns: 2 16rem; }
-.wide-dialog fieldset.field label { break-inside: avoid; margin: 0; padding: .2rem 0; }
+.wide-dialog fieldset.field > div:not([class]) { columns: 2 16rem; }
+.wide-dialog fieldset.field > div:not([class]) label { break-inside: avoid; margin: 0; padding: .2rem 0; }
 .drawer { width: min(100vw, 30rem); max-width: none; height: 100vh; height: 100dvh; max-height: none; margin-block: 0; margin-inline: auto 0; border: 0; border-inline-start: 1px solid var(--line); border-radius: 0; }
 .finder { margin-top: 12vh; padding: 0; overflow: hidden; width: min(94vw, 38rem); }
 .finder input { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: .9rem 1.15rem; font-size: 1rem; outline: none; }

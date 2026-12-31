@@ -46,7 +46,7 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Pushed authorization requests | Supported | RFC 9126 | T | |
 | DPoP | Supported | RFC 9449 | T | No server nonces |
 | Mutual TLS | Supported | RFC 8705 | T | CA or self-signed certificates |
-| Client assertions; workload tokens | Supported | RFC 7523, SPIFFE JWT-SVID | T | |
+| Client assertions; workload tokens | Supported | RFC 7523, SPIFFE JWT-SVID | T | Tokens of GitHub Actions: with GitHub itself, `TestGitHubActions` |
 | Access tokens as JWT | Supported | RFC 9068 | I: `jose`, PyJWT, Nimbus | |
 | Client registration | Limited | RFC 7591 | T | Only with a token; no RFC 7592 |
 | Clients that describe themselves, for MCP | Experimental | Client ID Metadata Documents, draft 03; MCP 2026-07-28 | I: the official TypeScript client of MCP, 2.6.0 | The standard is a draft. Off until an application lets them in ([guide](integrations/mcp.md)) |

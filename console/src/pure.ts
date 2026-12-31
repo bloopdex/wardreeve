@@ -68,7 +68,7 @@ export function newcomers(text: string): Newcomer[] {
 export function change(old: any, now: any): any {
   const plain = (x: any) => x && typeof x === 'object' && !Array.isArray(x), out: any = {};
   for (const k of Object.keys({ ...old, ...now })) {
-    if (!(k in now)) out[k] = null;
+    if (now?.[k] === undefined) out[k] = null;
     else if (plain(old?.[k]) && plain(now[k])) out[k] = change(old[k], now[k]);
     else out[k] = now[k];
   }
@@ -250,6 +250,36 @@ export function settingsOf(offer: Offer, d: Record<string, any>, old: Federation
     if (none) delete out[k]; else out[k] = v;
   }
   return out;
+}
+
+/** What a client has to be set to so that it proves itself without a secret. Each platform writes the subject of its tokens in its own way. */
+export function proof(way: string, v: Record<string, string>, audience: string): Record<string, any> {
+  const x = Object.fromEntries(Object.entries(v).map(([k, t]) => [k, t.trim()])) as Record<string, string>, [group, name] = [x.repo?.split('/')[0], x.repo?.split('/').slice(1).join('/')];
+  const jwt = (w: Record<string, unknown>) => ({ token_endpoint_auth_method: 'private_key_jwt', workloads: [{ audience: x.audience || audience, ...w }] });
+  switch (way) {
+    case 'github': {
+      const [owner, repo] = x.ids ? x.ids.split('/').map(s => '@' + s.trim()) : ['', ''];
+      return jwt({ issuer: 'https://token.actions.githubusercontent.com', jwks_uri: 'https://token.actions.githubusercontent.com/.well-known/jwks', subject: `repo:${group}${owner}/${name}${repo}:` + (x.ref!.includes(':') ? x.ref : 'ref:refs/heads/' + x.ref) });
+    }
+    case 'gitlab': {
+      const at = 'https://' + (x.server || 'gitlab.com').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+      return jwt({ issuer: at, jwks_uri: at + '/oauth/discovery/keys', subject: `project_path:${x.repo}:` + (x.ref!.includes(':') ? x.ref : 'ref_type:branch:ref:' + x.ref), ...(x.ids && { claims: { project_id: x.ids } }) });
+    }
+    case 'kubernetes': return jwt({ issuer: x.issuer, jwks_uri: x.keys, subject: `system:serviceaccount:${x.namespace}:${x.account}` });
+    case 'key': {
+      if (!x.key!.startsWith('{')) return { token_endpoint_auth_method: 'private_key_jwt', jwks_uri: x.key };
+      const k = JSON.parse(x.key!);
+      return { token_endpoint_auth_method: 'private_key_jwt', jwks: k.keys ? k : { keys: [k] } };
+    }
+    case 'certificate': return { token_endpoint_auth_method: 'tls_client_auth', [x.name!.includes('=') ? 'tls_client_auth_subject_dn' : 'tls_client_auth_san']: x.name };
+  }
+  return jwt({ ...(x.issuer && { issuer: x.issuer }), jwks_uri: x.keys, subject: x.subject });
+}
+/** The settings of a client with one more proof. Those of another method go, so that none of them counts again later. */
+export function withProof(s: Record<string, any>, more: Record<string, any>) {
+  const { jwks, jwks_uri, workloads = [], tls_client_auth_subject_dn: _, tls_client_auth_san: __, ...rest } = s;
+  if (more.token_endpoint_auth_method !== 'private_key_jwt') return { ...rest, ...more };
+  return { ...rest, ...(!more.jwks && !more.jwks_uri && { ...(jwks && { jwks }), ...(jwks_uri && { jwks_uri }) }), ...more, ...((workloads.length || more.workloads) && { workloads: [...workloads, ...more.workloads ?? []] }) };
 }
 
 /** Whether what was chosen brings events of a type. The server compares beginnings too. */

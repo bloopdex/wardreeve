@@ -485,7 +485,12 @@ func (s *Server) SaveClient(ctx context.Context, tx *db.Tx, id string, app uuid.
 		}
 		c.UserID = &u.ID
 	}
-	return c, plain, audit.Record(ctx, tx, audit.Event{Type: event, Target: "client:" + id, Data: map[string]any{"name": set.Name, "enabled": enabled, "grants": set.Grants, "auth": set.Auth, "redirect_uris": set.RedirectURIs}})
+	data := map[string]any{"name": set.Name, "enabled": enabled, "grants": set.Grants, "auth": set.Auth, "redirect_uris": set.RedirectURIs}
+	for _, w := range set.Workloads {
+		who, _ := data["workloads"].([]string)
+		data["workloads"] = append(who, w.Subject)
+	}
+	return c, plain, audit.Record(ctx, tx, audit.Event{Type: event, Target: "client:" + id, Data: data})
 }
 
 func newSecret() (string, Secret) {

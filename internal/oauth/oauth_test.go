@@ -407,6 +407,18 @@ func TestClientAuthentication(t *testing.T) {
 	ci("repo:acme/shop:ref:evil", "acme/shop", f.site.Base).want(t, 401, "invalid_client")
 	ci("repo:acme/shop:ref:main", "evil/shop", f.site.Base).want(t, 401, "invalid_client")
 	ci("repo:acme/shop:ref:main", "acme/shop", "https://other.test").want(t, 401, "invalid_client")
+	for i, says := range []string{`for "https://other.test"`, `not with repository "evil/shop"`, `subject "repo:acme/shop:ref:evil"`} {
+		if err := f.DB.InTenant(t.Context(), f.site.Tenant.ID, func(tx *db.Tx) error {
+			var why string
+			err := tx.QueryRow(t.Context(), `SELECT data->>'why' FROM audit_events WHERE tenant_id = $1 AND type = 'client.authentication_failed' ORDER BY id DESC OFFSET $2 LIMIT 1`, tx.Tenant, i).Scan(&why)
+			if !strings.Contains(why, says) {
+				t.Errorf("the log says %q, not %q", why, says)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	// Suspend its service account and its tokens end.
 	ok := use(sign(key, nil))

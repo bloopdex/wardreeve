@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -136,9 +137,11 @@ func (s *Server) authenticate(ctx context.Context, tx *db.Tx, r *http.Request, s
 	return c, nil
 }
 
-func printable(s string) string {
-	if len(s) > 100 {
-		s = s[:100]
+func printable(s string) string { return printableUpTo(100, s) }
+
+func printableUpTo(n int, s string) string {
+	if len(s) > n {
+		s = s[:n]
 	}
 	return strings.Map(func(r rune) rune {
 		if r <= ' ' || r > '~' {
@@ -263,6 +266,7 @@ func (s *Server) checkAssertion(ctx context.Context, tx *db.Tx, c Client, site S
 			return err
 		}
 	}
+	why := "no trusted workload matches"
 	for _, w := range c.Settings.Workloads {
 		raw, err := verify(nil, w.JWKSURI)
 		if err != nil {
@@ -273,12 +277,16 @@ func (s *Server) checkAssertion(ctx context.Context, tx *db.Tx, c Client, site S
 			continue
 		}
 		if claims.Iss != w.Issuer || claims.Sub != w.Subject || !slices.Contains(claims.Aud, w.Audience) {
+			// The signature is right, so this is no invention of a stranger, and names what may have to be entered.
+			why = fmt.Sprintf("a token of %q with the subject %q for %q matches no trusted workload", printableUpTo(300, claims.Iss), printableUpTo(300, claims.Sub), printableUpTo(300, strings.Join(claims.Aud, " ")))
 			continue
 		}
 		matches := true
 		for k, v := range w.Claims {
 			got, _ := all[k].(string)
-			matches = matches && got == v
+			if got != v {
+				matches, why = false, fmt.Sprintf("the subject %q is trusted, but not with %s %q", printableUpTo(300, claims.Sub), k, printableUpTo(300, got))
+			}
 		}
 		if !matches {
 			continue
@@ -286,7 +294,7 @@ func (s *Server) checkAssertion(ctx context.Context, tx *db.Tx, c Client, site S
 		// These tokens may be presented more than once while valid; that is how platforms issue them.
 		return claims.timely(25 * time.Hour)
 	}
-	return errors.New("no trusted workload matches")
+	return errors.New(why)
 }
 
 // once remembers an identifier until it expires and reports whether it was new. Parallel uses

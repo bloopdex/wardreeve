@@ -139,8 +139,8 @@ curl -u "$CLIENT_ID:$CLIENT_SECRET" https://id.example.com/t/acme/oauth/token \
   -d grant_type=client_credentials -d resource=https://api.example.com
 ```
 
-Better than a secret: a private key (`private_key_jwt`), a client certificate, or the token that your platform already gives the program
-(Kubernetes, GitHub Actions, SPIFFE: *Workloads* in the client). Bind tokens to the program with DPoP or mutual TLS where a stolen one would
+Better than a secret: the token that your platform already gives the program (Kubernetes, GitHub Actions, GitLab, SPIFFE), a key of its own,
+or a client certificate: [programs without a secret](../integrations/workloads.md). Bind tokens to the program with DPoP or mutual TLS where a stolen one would
 hurt. An **API token** (`agt_...`) belongs to a person or service account and is for scripts that manage Wardreeve.
 
 ## What can go wrong

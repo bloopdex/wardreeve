@@ -843,6 +843,35 @@ func TestConsoleWizards(t *testing.T) {
 	b.sees("The provider was changed", "often called “JWKS URL”", "/t/acme/login/callback/partner/keys")
 	b.clean("provider by key")
 
+	// A program that needs no secret, because its platform speaks for it.
+	b.js("a program", `if (window.job) return !!window.job.client_id; const post = (path, v) => fetch('/t/acme/api/v1/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(v) });
+		window.job = {}; post('applications', { slug: 'jobs', name: 'Jobs' }).then(() => post('applications/jobs/clients', { client_name: 'Nightly', grant_types: ['client_credentials'], token_endpoint_auth_method: 'client_secret_basic', scopes: ['authz.check'] })).then(r => r.json()).then(c => { window.job = c; });`)
+	b.js("its credentials", `location.hash = '#apps/jobs/clients/' + window.job.client_id + '/credentials'; return true;`)
+	b.click("Sign in without a secret")
+	b.clean("client without a secret")
+	b.click("Save")
+	b.sees("“Repository” is required")
+	b.fill("Repository", "acme/shop")
+	b.fill("Branch or environment", "environment:production")
+	b.fill("IDs of owner and repository (optional)", "12/345")
+	b.click("Save")
+	b.sees("can sign in without a secret now", "GitHub Actions", "repo:acme@12/shop@345:environment:production")
+	b.click("Add")
+	b.js("Kubernetes", `const e = document.querySelector("dialog[open] input[type=radio][value=kubernetes]"); e?.click(); return !!e;`)
+	b.fill("Namespace", "shop")
+	b.fill("Service account of the pods", "api")
+	b.fill("Issuer of the cluster", "https://cluster.example.com")
+	b.fill("Address of its keys", "https://cluster.example.com/openid/v1/jwks")
+	b.click("Save")
+	b.sees("system:serviceaccount:shop:api")
+	b.clean("client that is trusted")
+	b.click("Use a secret")
+	b.sees("Use a secret again?")
+	b.js("yes", `document.querySelector('dialog[open] button.danger, dialog[open] button.primary').click(); return true;`)
+	b.sees("Copy it now", "ags_")
+	b.click("Close")
+	b.sees("New secret")
+
 	// People find the applications of the organization on their own page.
 	b.js("an application", `if (window.made) return window.made.ok; const post = (path, v) => fetch('/t/acme/api/v1/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(v) });
 		window.made = {}; post('applications', { slug: 'docs', name: 'Documents' }).then(() => post('applications/docs/clients', { client_name: 'Team wiki', trusted: true, client_uri: 'https://wiki.example.com/', redirect_uris: ['https://wiki.example.com/cb'], grant_types: ['authorization_code'], scopes: ['openid'] })).then(r => { window.made = r; });`)
