@@ -162,6 +162,12 @@ jobs:
         run: |
           mkdir -p .dev/mcp && npm install --prefix .dev/mcp --no-audit --no-fund --ignore-scripts @modelcontextprotocol/client@2.6.0
           WARDREEVE_TEST_MCP=$PWD/.dev/mcp WARDREEVE_TEST_NODE=node go test -count=1 ./cmd/wardreeve -run TestMCPClient -v -timeout 5m
+      - name: A program behind oauth2-proxy
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o .dev/o2p.tgz https://github.com/oauth2-proxy/oauth2-proxy/releases/download/v7.15.6/oauth2-proxy-v7.15.6.linux-amd64.tar.gz
+          echo "91b3e86d9c2de679a516e6696704e3fd1acf67e8b8f7be77b618f086f72fb1f0  .dev/o2p.tgz" | sha256sum -c -
+          tar xzf .dev/o2p.tgz -C .dev --strip-components 1
+          WARDREEVE_TEST_OAUTH2_PROXY=$PWD/.dev/oauth2-proxy go test -count=1 ./cmd/wardreeve -run TestSignInProxy -v -timeout 5m
       - name: OpenID conformance suite
         run: .github/conformance.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

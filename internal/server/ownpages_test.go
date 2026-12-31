@@ -727,12 +727,18 @@ func TestPasskeysOfOtherDomains(t *testing.T) {
 	if w := get(s.App, base+"/.well-known/webauthn"); w.Code != 404 {
 		t.Error("a shared host speaks for all its tenants:", w.Code)
 	}
+	if w := get(s.App, "http://"+strings.Split(base, "/")[2]+"/.well-known/change-password"); w.Code != 404 {
+		t.Error(w.Code)
+	}
 	s.in(func(tx *db.Tx) error {
 		_, err := tx.Exec(s.ctx, `INSERT INTO tenant_domains (host, tenant_id, token, verified_at) VALUES ('id.shop.test', $1, 'x', now())`, tx.Tenant)
 		return err
 	})
 	if w := get(s.App, "http://id.shop.test/.well-known/webauthn"); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"origins":["`+appPages+`"]}` {
 		t.Error(w.Code, w.Body)
+	}
+	if w := get(s.App, "http://id.shop.test/.well-known/change-password"); w.Code != 302 || w.Header().Get("Location") != "http://id.shop.test/account/#signin" {
+		t.Error(w.Code, w.Header())
 	}
 	var ten tenant.Tenant
 	for host, want := range map[string]string{"id.shop.test": "id.shop.test", "id.shop.test:8080": "id.shop.test"} {

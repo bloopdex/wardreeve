@@ -121,6 +121,7 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Gin, Echo, Quarkus, Micronaut, Ktor, Remix, others | Limited | Through the library's general calls; not tried |
 | Ruby, Rust, Swift, Dart, Elixir | No library | REST and OpenAPI work today ([why](product-evolution/SDK-AND-INTEGRATION-ROADMAP.md)) |
 | Browser and mobile applications | Limited | Public clients, PKCE, DPoP; no library for them |
+| oauth2-proxy 7.15, for programs without a sign-in | Supported | `TestSignInProxy` in the weekly run ([guide](integrations/proxy.md)) |
 
 ## Tenants, integration, operations
 

@@ -16,6 +16,7 @@ skipped, unless `WARDREEVE_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 | `WARDREEVE_TEST_SHOTS` | A directory for a picture of every page that `TestConsole` checks, light and dark |
 | `WARDREEVE_TEST_KEYCLOAK` | A directory with Keycloak, for `TestKeycloak` |
 | `WARDREEVE_TEST_MCP` | A directory where the npm package `@modelcontextprotocol/client` is installed, for `TestMCPClient` |
+| `WARDREEVE_TEST_OAUTH2_PROXY` | The program [oauth2-proxy](https://github.com/oauth2-proxy/oauth2-proxy), for `TestSignInProxy` |
 | `WARDREEVE_TEST_CONFORMANCE` | The address of the OpenID conformance suite, for `TestConformance` ([how](security/conformance.md)) |
 | `WARDREEVE_TEST_STRANGE` | How many rounds `TestStrangeInput` makes, with other values each time. 6 unless set, always the same |
 | `WARDREEVE_TEST_LOAD` | `TestLoad`, about ten minutes ([performance](performance.md)). `WARDREEVE_TEST_LOAD_CHECKS` is how many checks a second, 1000 unless set |

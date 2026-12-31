@@ -280,6 +280,8 @@ func (a *App) tenant(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 		a.OAuth.Metadata(w, r, site)
 	case p == "/.well-known/webauthn" && site.Base == site.Origin:
 		a.OAuth.PasskeyOrigins(w, r, site)
+	case p == "/.well-known/change-password" && site.Base == site.Origin: // where password managers send people
+		http.Redirect(w, r, site.Base+"/account/#signin", http.StatusFound)
 	case strings.HasPrefix(p, "/api/"), strings.HasPrefix(p, "/scim/"), strings.HasPrefix(p, "/access/"), strings.HasPrefix(p, "/.well-known/"):
 		a.api(w, r, site)
 	default:

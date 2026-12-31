@@ -7,7 +7,7 @@ Wardreeve never touches your database. New here? Do [getting started](../getting
 |---|---|
 | Go, TypeScript or JavaScript, Python, Java or Kotlin, C#, PHP | A [client library](../../sdk/README.md) |
 | Another language | An OpenID Connect library for sign-in, and [plain HTTP](#without-a-library) for decisions |
-| A program that you cannot change | A proxy that speaks OpenID Connect in front of it; [the SAML bridge](../deployment/README.md#the-saml-bridge) if it speaks only SAML |
+| A program that you cannot change | [A proxy](proxy.md) in front of it; [the SAML bridge](../deployment/README.md#the-saml-bridge) if it speaks only SAML |
 | An MCP server, or another API for assistants and programs that you do not know | [Clients that nobody registers](mcp.md) |
 | A gateway or service mesh | [Infrastructure](#infrastructure) |
 

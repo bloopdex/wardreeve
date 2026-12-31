@@ -32,6 +32,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Libraries for C# and PHP** ([libraries](sdk/README.md), [ADR-050](docs/adr/050-languages-of-the-libraries.md)): the same calls and the same shared tests as the other four, with ASP.NET Core, Laravel and Symfony. Files of the release; not in NuGet or Packagist.
 - **More [frameworks](docs/integrations/frameworks.md)**, each tested in the framework itself: Fastify, Hono, NestJS, Flask, Django, Starlette, Spring Boot, and a route handler of Next.js. New calls: `admit` in TypeScript, `wardreeve_client.bearer`, `.flask` and `.django` in Python, `Bearer` in Java.
 - **Every library checks the messages of [webhooks](docs/api/webhooks.md#check-the-signature)**: signature, time, and both secrets while one changes.
+- [How to put a program without any sign-in behind Wardreeve](docs/integrations/proxy.md), with oauth2-proxy, tested.
+- Password managers find the page where a password is changed (`/.well-known/change-password`), for organizations with a host name of their own.
 - **How long the audit log is kept** can be set (`audit.keep_days`, [ADR-051](docs/adr/051-keeping-the-audit-log.md)): never less than a year, by default for ever. The database itself refuses more, and the rest can still be verified.
 - `language` of an account, also through import, SCIM and OpenID providers; the claim `locale`; `ui_locales` of an application and `ui_locales_supported`.
 - **Mails in your own words**: an organization can replace the text of each mail and text message (*Settings*, *Mails*; `GET /api/v1/mail-texts`), for everybody or for one language ([how](docs/authentication/README.md#mails)).
