@@ -43,6 +43,9 @@ wardreeve tenant create acme --owner olga --email olga@example.com --name "Acme"
 prints or mails an invitation. A suspended tenant answers nothing; its data stays. `wardreeve tenant export` writes everything of one
 tenant to a file ([moving a tenant](operations.md#moving-a-tenant)).
 
+**Deleting one** takes two steps. In *Settings*, *Tenants* of the system tenant, or with `wardreeve tenant delete acme --confirm acme`, it is suspended at once and erased after 30 days, or as many as you
+say (`--days`). Until then `wardreeve tenant keep acme` keeps it. Afterwards only a backup has it.
+
 Two people should be owners, each with passkeys on two devices.
 
 ## People
@@ -57,7 +60,12 @@ The page of a person has tabs for their profile and sign-in methods, access and 
 | leaves | *Suspend*. All sessions, tokens and rights end in the same moment. Delete later: that erases names and addresses, also from the audit log |
 | lost their devices | Make sure who it is, outside of Wardreeve. *Manage*, *Remove passkeys and second factors*, then *Send a recovery link* |
 | needs something for today | A role with an end: *Assign role*, *Ends on*, or `wardreeve role assign ROLE USER --for 8h` |
+| is here for a while | *Manage*, *Set an end date*, or `wardreeve user until USER 2027-06-30`. From that moment nothing of the account works |
+| wants to know what is stored | On their account page, *Your data*, they download it themselves |
 | has too much | *Overview* and *Governance*, *Insights* list unused and dangerous rights |
+
+*Settings*, *Accounts and records* has rules for everybody: suspend accounts that were not used for some time (their owners get a mail a week before; the last owner and accounts managed by a directory are left alone), let people delete
+their own account, and erase names and addresses from old audit records.
 
 Put people into **groups** and give roles to groups. If SCIM manages a group, the other system decides who is in it, and so who has its roles.
 

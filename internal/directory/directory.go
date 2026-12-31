@@ -35,9 +35,10 @@ type User struct {
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
 	LastLoginAt   *time.Time     `json:"last_login_at,omitempty"`
+	ValidUntil    *time.Time     `json:"valid_until,omitempty"` // the account ends then, by itself
 }
 
-const userColumns = `id, kind, username, email, email_verified, phone, phone_verified, name, status, attributes, external_id, managed_by, created_at, updated_at, last_login_at`
+const userColumns = `id, kind, username, email, email_verified, phone, phone_verified, name, ` + db.Status + ` AS status, attributes, external_id, managed_by, created_at, updated_at, last_login_at, valid_until`
 
 type Directory struct{ Authz *authz.Engine }
 
@@ -113,7 +114,7 @@ func (u *User) check() (username, email *string, err error) {
 
 // changed puts the part of a user that decisions depend on into the change feed.
 func changed(ctx context.Context, tx *db.Tx, u User) error {
-	return tx.Change(ctx, "user", authz.Principal{ID: u.ID.String(), Kind: u.Kind, Username: u.Username, Status: u.Status, Attributes: u.Attributes})
+	return tx.Change(ctx, "user", authz.Principal{ID: u.ID.String(), Kind: u.Kind, Username: u.Username, Status: u.Status, Attributes: u.Attributes, ValidUntil: u.ValidUntil})
 }
 
 // CreateUser adds a user. The ID is always made here (ID-01).
@@ -127,6 +128,9 @@ func (d *Directory) CreateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	if u.Status != "active" && u.Status != "invited" && u.Status != "suspended" {
 		return u, invalid("status is invited, active or suspended")
 	}
+	if u.ended() {
+		return u, invalid("valid_until has passed already")
+	}
 	name, email, err := u.check()
 	if err != nil {
 		return u, err
@@ -134,9 +138,9 @@ func (d *Directory) CreateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	if err := tx.BumpRevision(ctx); err != nil {
 		return u, err
 	}
-	out, err := db.One[User](ctx, tx, `INSERT INTO users (tenant_id, kind, username, username_key, email, email_key, email_verified, phone, phone_verified, name, status, attributes, external_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING `+userColumns,
-		tx.Tenant, u.Kind, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID)
+	out, err := db.One[User](ctx, tx, `INSERT INTO users (tenant_id, kind, username, username_key, email, email_key, email_verified, phone, phone_verified, name, status, attributes, external_id, valid_until)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING `+userColumns,
+		tx.Tenant, u.Kind, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID, u.ValidUntil)
 	if db.Violates(err, "users") {
 		return u, ErrTaken
 	}
@@ -189,7 +193,7 @@ type UserFilter struct {
 func ListUsers(ctx context.Context, tx *db.Tx, f UserFilter) ([]User, error) {
 	like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(f.Search) + "%"
 	return db.All[User](ctx, tx, `SELECT `+userColumns+` FROM users WHERE tenant_id = $1 AND id > $2 AND ($3 = '%%' OR username ILIKE $3 OR name ILIKE $3 OR email ILIKE $3)
-		AND ($4 = '' OR status = $4) AND ($5 = '' OR kind = $5) ORDER BY id LIMIT $6`, tx.Tenant, f.After, like, f.Status, f.Kind, f.Limit)
+		AND ($4 = '' OR `+db.Status+` = $4) AND ($5 = '' OR kind = $5) ORDER BY id LIMIT $6`, tx.Tenant, f.After, like, f.Status, f.Kind, f.Limit)
 }
 
 // UpdateUser stores u. Suspension ends every session and token in the same transaction (ID-02).
@@ -210,13 +214,22 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	if u.Status != old.Status && (u.Status != "active" && u.Status != "suspended" && u.Status != "invited") {
 		return u, invalid("status is invited, active or suspended")
 	}
+	if u.ended() {
+		if u.Status == "active" && old.Status == "suspended" {
+			return u, invalid("the end of this account has passed; move or remove valid_until as well")
+		}
+		if u.Status == "active" {
+			u.Status = "suspended"
+		}
+	}
+	term := !sameTime(old.ValidUntil, u.ValidUntil)
 	moved := !same(old.Email, u.Email) || !same(old.Phone, u.Phone)
 	if moved || old.Username != u.Username || u.EmailVerified && !old.EmailVerified {
 		if err := d.Authz.MayControl(ctx, tx, u.ID); err != nil {
 			return u, err
 		}
 	}
-	if old.Status != u.Status {
+	if old.Status != u.Status || term {
 		if err := d.Authz.MayStop(ctx, tx, u.ID); err != nil {
 			return u, err
 		}
@@ -224,8 +237,8 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	var out User
 	err = d.Authz.Guarded(ctx, tx, func() (err error) {
 		out, err = db.One[User](ctx, tx, `UPDATE users SET username = $3, username_key = $4, email = $5, email_key = $6, email_verified = $7, phone = $8, phone_verified = $9,
-			name = $10, status = $11, attributes = $12, external_id = $13, updated_at = now() WHERE tenant_id = $1 AND id = $2 RETURNING `+userColumns,
-			tx.Tenant, u.ID, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID)
+			name = $10, status = $11, attributes = $12, external_id = $13, valid_until = $14, warned_at = CASE WHEN status = $11 THEN warned_at END, updated_at = now() WHERE tenant_id = $1 AND id = $2 RETURNING `+userColumns,
+			tx.Tenant, u.ID, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID, u.ValidUntil)
 		return err
 	})
 	if db.Violates(err, "users") {
@@ -234,7 +247,7 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	if err != nil {
 		return u, err
 	}
-	if out.Status != "active" && old.Status == "active" {
+	if out.Status != "active" && (old.Status == "active" || old.ended()) { // the job that ends accounts comes here with the second
 		if err := session.EndUser(ctx, tx, u.ID, "suspended", uuid.Nil, true); err != nil {
 			return u, err
 		}
@@ -250,13 +263,18 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	}
 	fields := []string{}
 	for f, differs := range map[string]bool{"username": old.Username != out.Username, "email": !same(old.Email, out.Email), "phone": !same(old.Phone, out.Phone), "name": old.Name != out.Name,
-		"status": old.Status != out.Status, "attributes": !sameJSON(old.Attributes, out.Attributes), "external_id": !same(old.ExternalID, out.ExternalID)} {
+		"status": old.Status != out.Status, "attributes": !sameJSON(old.Attributes, out.Attributes), "external_id": !same(old.ExternalID, out.ExternalID), "valid_until": term} {
 		if differs {
 			fields = append(fields, f)
 		}
 	}
 	return out, audit.Record(ctx, tx, audit.Event{Type: "user.updated", Target: "user:" + u.ID.String(), User: u.ID, Data: map[string]any{"fields": fields, "status": out.Status}})
 }
+
+// ended reports whether the account's own end has passed.
+func (u User) ended() bool { return u.ValidUntil != nil && !time.Now().Before(*u.ValidUntil) }
+
+func sameTime(a, b *time.Time) bool { return a == b || a != nil && b != nil && a.Equal(*b) }
 
 func same(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b }
 

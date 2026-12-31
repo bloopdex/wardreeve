@@ -224,7 +224,7 @@ func (s *Server) fromClient(ctx context.Context, tx *db.Tx, site Site, c Client,
 		return nil, fail("unauthorized_client", "The client has no service account.")
 	}
 	var status string
-	if err := tx.QueryRow(ctx, `SELECT status FROM users WHERE tenant_id = $1 AND id = $2`, tx.Tenant, *c.UserID).Scan(&status); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT `+db.Status+` FROM users WHERE tenant_id = $1 AND id = $2`, tx.Tenant, *c.UserID).Scan(&status); err != nil {
 		return nil, err
 	}
 	if status != "active" {

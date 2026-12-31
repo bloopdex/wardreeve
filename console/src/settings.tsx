@@ -4,7 +4,7 @@ import type { Domain, Info, Tenant, Limits, TenantSettings } from './types';
 import { ID } from './names';
 import { together } from './places';
 import { clients } from './select';
-import { Avatar, Button, Copyable, Empty, Go, Head, Lead, Load, Menu, Panel, Setting, Sheet, State, Table, Tag, Wait, When, act, ask, askThen, attempt, reveal, sureThen, toast, type Field, type Section } from './ui';
+import { Ago, Avatar, Button, Copyable, Empty, Go, Head, Lead, Load, Menu, Panel, Setting, Sheet, State, Table, Tag, Wait, When, act, ask, askThen, attempt, reveal, sureThen, toast, type Field, type Section } from './ui';
 import { Icon } from './icons';
 
 // ------------------------------------------------------------------ settings of the tenant
@@ -17,6 +17,10 @@ const sections = {
     { title: 'Decision log', note: 'Denied decisions are always recorded.', fields: [
       { name: 'decisions.log_permits', label: 'Also record allowed decisions', type: 'check', value: s.decisions?.log_permits }, { name: 'decisions.log_inputs', label: 'Keep the details of each question', type: 'check', help: 'New policies can then be tested against them. They can contain personal data.', value: s.decisions?.log_inputs },
       { name: 'decisions.retention_days', label: 'Keep decisions for', unit: 'days', placeholder: 'Default', type: 'number', value: s.decisions?.retention_days }] },
+    { title: 'Accounts and records', fields: [
+      { name: 'lifecycle.suspend_inactive_days', label: 'Suspend accounts unused for', unit: 'days', placeholder: 'Never', type: 'number', min: 14, value: s.lifecycle?.suspend_inactive_days, help: 'People get an email a week before. Accounts from your directory and the last owner stay.' },
+      { name: 'lifecycle.self_delete', label: 'People may delete their own account', type: 'check', value: s.lifecycle?.self_delete },
+      { name: 'audit.personal_days', label: 'Erase names and addresses from the audit log after', unit: 'days', placeholder: 'Never', type: 'number', min: 30, value: s.audit?.personal_days, help: 'The events themselves stay, and can still be verified.' }] },
     { title: 'Governance', fields: [{ name: 'governance.stale_days', label: 'Access counts as unused after', unit: 'days', placeholder: '90', type: 'number', value: s.governance?.stale_days, help: 'Access insights point it out.' }] },
   ],
   authentication: (s: TenantSettings): Section[] => [
@@ -117,11 +121,16 @@ export function Tenants() {
     return askThen({ title: 'Limits of ' + t.name, text: 'So that one tenant cannot take everything from the others. Empty means no limit. What it has already stays.', submit: 'Save', run: v => api('PUT', p`tenants/${t.id}/limits`, v), done: 'The limits were saved.',
       form: [field('requests_per_minute', 'Requests per minute', 'To each server. More are refused until the minute is over.'), field('users', 'Users'), field('applications', 'Applications'), field('relationships', 'Relationships')] });
   };
+  const remove = (t: Tenant) => askThen({ title: 'Delete ' + t.name + '?', danger: true, submit: 'Delete tenant', text: 'It is suspended now. When the days are over, its people, applications, keys and audit log are erased for good. Until then you can keep it.',
+    form: [{ name: 'days', label: 'Erase after', unit: 'days', type: 'number', min: 1, value: 30, required: true }, { name: 'slug', label: 'Type its short name, ' + t.slug, required: true, autocomplete: 'off' }], run: v => api('PUT', p`tenants/${t.id}/deletion`, v), done: t.name + ' will be deleted.' });
+  const doings = (t: Tenant) => t.delete_at ? [{ name: 'Keep it', icon: 'power' as const, run: () => act(() => api('DELETE', p`tenants/${t.id}/deletion`), t.name + ' stays. Resume it to open it again.') }] : [{ name: 'Limits', icon: 'settings' as const, run: () => limit(t) },
+    t.status === 'active' ? { name: 'Suspend', icon: 'power' as const, danger: true, run: () => sureThen('Suspend ' + t.name + '?', 'Nobody can sign in or be authorized there until you resume it.', 'Suspend', () => set(t, 'suspended'), t.name + ' is suspended.') } : { name: 'Resume', icon: 'power' as const, run: () => act(() => set(t, 'active'), t.name + ' is active.') },
+    { name: 'Delete', icon: 'trash' as const, danger: true, run: () => remove(t) }];
   const button = write && <Button tone="primary" icon="plus" onClick={add}>New tenant</Button>;
   return <>
-    <Head title="Tenants" lead="Each tenant has its own people, applications, policies and keys. You can create and suspend tenants here, but not see into them.">{button}</Head>
+    <Head title="Tenants" lead="Each tenant has its own people, applications, policies and keys. You can create, suspend and delete tenants here, but not see into them.">{button}</Head>
     <Load of={() => get<Paged<Tenant>>('tenants')}>{q => <Table name="Tenants" rows={q.items} text={t => t.name + ' ' + t.slug} called={t => t.name} none={<Empty icon="tenants" title="No tenants yet" action={button} />}
-      menu={t => t.slug !== me().tenant.slug && write ? [{ name: 'Limits', icon: 'settings', run: () => limit(t) }, t.status === 'active' ? { name: 'Suspend', icon: 'power', danger: true, run: () => sureThen('Suspend ' + t.name + '?', 'Nobody can sign in or be authorized there until you resume it.', 'Suspend', () => set(t, 'suspended'), t.name + ' is suspended.') } : { name: 'Resume', icon: 'power', run: () => act(() => set(t, 'active'), t.name + ' is active.') }] : []}
-      cols={[['Tenant', t => <Lead mark={<Avatar name={t.name} kind="app" />} note={t.slug}>{t.name}{t.slug === me().tenant.slug && <> <Tag>This one</Tag></>}</Lead>, t => t.name], ['Status', t => <State of={t.status} />, t => t.status], ['Created', t => <When at={t.created_at} />, t => t.created_at]]} />}</Load>
+      menu={t => t.slug !== me().tenant.slug && write ? doings(t) : []}
+      cols={[['Tenant', t => <Lead mark={<Avatar name={t.name} kind="app" />} note={t.slug}>{t.name}{t.slug === me().tenant.slug && <> <Tag>This one</Tag></>}</Lead>, t => t.name], ['Status', t => t.delete_at ? <Tag tone="bad">Deleted <Ago at={t.delete_at} /></Tag> : <State of={t.status} />, t => t.status], ['Created', t => <When at={t.created_at} />, t => t.created_at]]} />}</Load>
   </>;
 }

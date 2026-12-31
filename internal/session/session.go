@@ -30,7 +30,7 @@ type Session struct {
 const Columns = `s.id, s.user_id, s.amr, s.aal, s.risk, s.auth_time, s.created_at, s.last_seen_at, s.expires_at, s.ip, s.user_agent, s.connection_id AS connection`
 
 // Valid is the condition under which a session counts. Every reader uses it.
-const Valid = current + ` AND u.status = 'active'`
+const Valid = current + ` AND ` + db.Live
 
 const current = `s.revoked_at IS NULL AND ` + Running
 

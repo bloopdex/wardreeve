@@ -276,12 +276,12 @@ func issuer() (string, error) {
 func users(ctx context.Context, args []string) error {
 	var name, email string
 	var asJSON bool
-	a, err := parse(args, 1, 2, func(f *flag.FlagSet) {
+	a, err := parse(args, 1, 3, func(f *flag.FlagSet) {
 		f.StringVar(&name, "name", "", "")
 		f.StringVar(&email, "email", "", "")
 		f.BoolVar(&asJSON, "json", false, "")
 	})
-	if err != nil || a[0] != "list" && len(a) != 2 || !slices.Contains([]string{"list", "show", "create", "invite", "suspend", "activate"}, a[0]) {
+	if err != nil || (a[0] == "until") != (len(a) == 3) || a[0] != "list" && len(a) == 1 || !slices.Contains([]string{"list", "show", "create", "invite", "suspend", "activate", "until"}, a[0]) {
 		return errUsage
 	}
 	r, err := connect(asJSON)
@@ -315,6 +315,17 @@ func users(ctx context.Context, args []string) error {
 			fmt.Println("The invitation goes out by mail.")
 			return nil
 		}
+		return printed(x, err)
+	case "until":
+		var end any
+		if a[2] != "never" {
+			t, err := when(a[2])
+			if err != nil {
+				return err
+			}
+			end = t
+		}
+		x, err := r.call(ctx, http.MethodPatch, path, obj{"valid_until": end})
 		return printed(x, err)
 	case "suspend", "activate":
 		x, err := r.call(ctx, http.MethodPatch, path, obj{"status": map[string]string{"suspend": "suspended", "activate": "active"}[a[0]]})
@@ -615,4 +626,16 @@ func initProject(ctx context.Context, args []string) error {
 	fmt.Printf("Wrote the settings to %s. It holds a secret: keep it out of version control.\n\nNext: a client library and a first question, %s\nChange the policies in %s, then: wardreeve policy push %s %s --activate\n",
 		env, "https://github.com/bloopdex/wardreeve/blob/main/docs/getting-started/README.md#ask-the-first-question", policies, a[0], policies)
 	return nil
+}
+
+// when reads a time, or a day, which begins at midnight here.
+func when(s string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	t, err := time.ParseInLocation(time.DateOnly, s, time.Local)
+	if err != nil {
+		return t, fmt.Errorf("%q is not a time; write 2027-06-30 or 2027-06-30T18:00:00Z", s)
+	}
+	return t, nil
 }

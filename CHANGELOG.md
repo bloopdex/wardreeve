@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Accounts can end by themselves** ([ADR-042](docs/adr/042-ends-of-accounts-and-tenants.md)): a moment after which nothing of an account works (`valid_until`, `wardreeve user until`), and a rule that suspends unused accounts a week after a warning (`lifecycle.suspend_inactive_days`).
+- **Tenants can be deleted**: suspended at once, erased after a time, with a way back until then (`wardreeve tenant delete` and `keep`, `PUT` and `DELETE /api/v1/tenants/{id}/deletion`, *Settings*, *Tenants*).
+- **People can download what is stored about them** (`GET /api/v1/me/export`) and, if the tenant allows it, delete their account (`DELETE /api/v1/me`, `lifecycle.self_delete`).
+- Names, addresses and IPs in audit records can be erased after a time (`audit.personal_days`).
+- Browsers that were remembered and not used for 400 days are forgotten.
+
 ## [1.0.0-beta.4] - 2026-12-30
 
 Applications can have sign-in and account pages of their own, and the console speaks of people and things by their names. Nothing that worked before works differently for applications

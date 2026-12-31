@@ -94,7 +94,7 @@ func (s *Service) Analyze(ctx context.Context, tx *db.Tx, staleDays int) ([]Find
 	if err != nil {
 		return nil, err
 	}
-	people, err := db.All[person](ctx, tx, `SELECT id::text, username, kind, status, last_login_at AS last_login, created_at AS created FROM users WHERE tenant_id = $1`, tx.Tenant)
+	people, err := db.All[person](ctx, tx, `SELECT id::text, username, kind, `+db.Status+` AS status, last_login_at AS last_login, created_at AS created FROM users WHERE tenant_id = $1`, tx.Tenant)
 	if err != nil {
 		return nil, err
 	}

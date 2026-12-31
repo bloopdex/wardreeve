@@ -223,10 +223,10 @@ func (c *Call) overview(days int) (out Overview, err error) {
 	}
 	notices := []string{}
 	if rights["tenant:users.read"] {
-		p, err := db.One[PeopleCount](c, c.Tx, `SELECT count(*) FILTER (WHERE kind = 'human' AND status = 'active')::int AS active,
+		p, err := db.One[PeopleCount](c, c.Tx, `SELECT count(*) FILTER (WHERE kind = 'human' AND `+db.Live+`)::int AS active,
 			count(*) FILTER (WHERE kind = 'human' AND status = 'invited')::int AS invited, count(*) FILTER (WHERE kind = 'human' AND status = 'suspended')::int AS suspended,
 			count(*) FILTER (WHERE kind = 'service')::int AS services, (SELECT count(*) FROM groups WHERE tenant_id = $1)::int AS groups,
-			count(*) FILTER (WHERE kind = 'human' AND status = 'active' AND (EXISTS (SELECT 1 FROM passkeys k WHERE k.tenant_id = u.tenant_id AND k.user_id = u.id)
+			count(*) FILTER (WHERE kind = 'human' AND `+db.Live+` AND (EXISTS (SELECT 1 FROM passkeys k WHERE k.tenant_id = u.tenant_id AND k.user_id = u.id)
 				OR EXISTS (SELECT 1 FROM totps o WHERE o.tenant_id = u.tenant_id AND o.user_id = u.id AND o.confirmed_at IS NOT NULL)))::int AS strong,
 			`+session.Count+`::int AS sessions
 			FROM users u WHERE tenant_id = $1`, t)
@@ -235,7 +235,7 @@ func (c *Call) overview(days int) (out Overview, err error) {
 		}
 		out.People = &p
 		notices = append(notices, `SELECT 'single_owner' AS kind, 1 AS count WHERE (SELECT count(*) FROM tuples x JOIN users u ON u.tenant_id = x.tenant_id AND u.id::text = x.subject_id
-				WHERE x.tenant_id = $1 AND x.object_type = 'tenant' AND x.relation = 'role.owner' AND x.subject_type = 'user' AND u.status = 'active') = 1
+				WHERE x.tenant_id = $1 AND x.object_type = 'tenant' AND x.relation = 'role.owner' AND x.subject_type = 'user' AND u.status = 'active' AND u.valid_until IS NULL) = 1
 				AND NOT EXISTS (SELECT 1 FROM tuples WHERE tenant_id = $1 AND object_type = 'tenant' AND relation = 'role.owner' AND subject_type = 'group')`,
 			`SELECT 'tokens_expiring', count(*)::int FROM api_tokens WHERE tenant_id = $1 AND revoked_at IS NULL AND expires_at BETWEEN now() AND now() + interval '14 days'`)
 	}
@@ -410,7 +410,7 @@ func (s *Server) insight() []Route {
 					Scopes    []string
 					ExpiresAt time.Time
 					Live      bool
-				}](c, c.Tx, `SELECT t.name, t.user_id, t.scopes, t.expires_at, t.revoked_at IS NULL AND t.expires_at > now() AND u.status = 'active' AS live
+				}](c, c.Tx, `SELECT t.name, t.user_id, t.scopes, t.expires_at, t.revoked_at IS NULL AND t.expires_at > now() AND `+db.Live+` AS live
 					FROM api_tokens t JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.user_id WHERE t.tenant_id = $1 AND t.hash = $2`, c.Tx.Tenant, secret.Hash(in.Token))
 				if err != nil || len(ts) == 0 {
 					return TokenReport{Kind: "api_token"}, err

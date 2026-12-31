@@ -156,7 +156,7 @@ func MakeBundle(ctx context.Context, tx *db.Tx, app App, after string, sessions 
 	if err := policy(); err != nil {
 		return b, err
 	}
-	if b.Users, err = db.All[Principal](ctx, tx, `SELECT id::text, kind, username, status, attributes FROM users WHERE tenant_id = $1`, tx.Tenant); err != nil {
+	if b.Users, err = db.All[Principal](ctx, tx, `SELECT id::text, kind, username, status, attributes, valid_until FROM users WHERE tenant_id = $1`, tx.Tenant); err != nil {
 		return b, err
 	}
 	if b.Groups, err = db.All[BundleGroup](ctx, tx, `SELECT id::text, name FROM groups WHERE tenant_id = $1`, tx.Tenant); err != nil {

@@ -93,7 +93,7 @@ const grantColumns = `g.id, g.client_id, g.user_id, g.session_id, g.scopes, g.au
 
 // validGrant is the condition under which a grant counts: nobody revoked it, the user is active,
 // and its session still runs unless it is an offline grant.
-const validGrant = `g.revoked_at IS NULL AND g.expires_at > now() AND EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = g.tenant_id AND u.id = g.user_id AND u.status = 'active')
+const validGrant = `g.revoked_at IS NULL AND g.expires_at > now() AND EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = g.tenant_id AND u.id = g.user_id AND ` + db.Live + `)
 	AND EXISTS (SELECT 1 FROM clients c WHERE c.tenant_id = g.tenant_id AND c.id = g.client_id AND c.enabled)
 	AND (g.offline OR g.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.tenant_id = g.tenant_id AND s.id = g.session_id AND s.revoked_at IS NULL AND ` + session.Running + `))`
 
@@ -321,7 +321,7 @@ func (s *Server) Inspect(ctx context.Context, tx *db.Tx, site Site, token string
 		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM grants g WHERE g.tenant_id = $1 AND g.id = $2::uuid AND `+validGrant+`) AND EXISTS (SELECT 1 FROM clients WHERE tenant_id = $1 AND id = $3 AND enabled)`, tx.Tenant, c.Grant, c.Client).Scan(&ok)
 	} else {
 		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM clients c JOIN users u ON u.tenant_id = c.tenant_id AND u.id = c.user_id
-			WHERE c.tenant_id = $1 AND c.id = $2 AND c.enabled AND u.status = 'active' AND u.id::text = $3)`, tx.Tenant, c.Client, c.Subject).Scan(&ok)
+			WHERE c.tenant_id = $1 AND c.id = $2 AND c.enabled AND `+db.Live+` AND u.id::text = $3)`, tx.Tenant, c.Client, c.Subject).Scan(&ok)
 	}
 	if err != nil {
 		return c, err

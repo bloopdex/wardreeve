@@ -159,4 +159,17 @@ Run `ANALYZE` in the new database after a large import. Sessions, tokens, logs a
 ## Erasing a person
 
 Deleting a user removes names, addresses, devices, credentials and IPs, also from the audit log, whose chain stays valid; events keep
-an ID without a name. Backups still hold the data until they expire. Webhook receivers get `user.deleted`.
+an ID without a name. Backups still hold the data until they expire. Webhook receivers get `user.deleted`. If the tenant allows it (`lifecycle.self_delete`), people do this themselves on the
+account page.
+
+A person's copy of their data comes from the same page, *Your data*: everything kept about them, without secrets. Applications hold data of their own, which Wardreeve does not know.
+
+## Erasing a tenant
+
+`wardreeve tenant delete SLUG --confirm SLUG` suspends it and erases it when the time is over, with people, keys, policies, logs and the audit log. **Export first what you must keep**: `wardreeve tenant export` and the audit log
+([below](#keeping-the-audit-log)). The system tenant records who asked, how many people and events there were, and the last seal of the chain. Backups made before still hold the tenant until they expire, and restoring one brings it back.
+
+## Keeping the audit log
+
+Events are never deleted while the tenant exists; the server's database role cannot. They hold IDs, no names. What is personal in them can be erased after a time: `audit.personal_days`. If the table becomes too large, or
+rules demand a copy elsewhere, send events to a [webhook](../api/webhooks.md) or read them with `GET /api/v1/audit`.

@@ -34,6 +34,9 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `user.created` | An account was created | By an administrator, by registration, by your directory, or at a first sign-in through a provider. |
 | `user.updated` | An account was changed | Its profile, attributes or status. The names of the changed fields are given, not their values. |
 | `user.deleted` | An account was deleted **!** | Its access and personal data were erased. |
+| `user.unused` | An unused account will be suspended | Its owner was told by email, if there is an address. Signing in once keeps the account. |
+| `user.suspended_by_rule` | An account was suspended by itself **!** | Its end has passed, or nobody used it for as long as the settings allow. |
+| `user.data_exported` | A person downloaded their data | From their own account page. |
 | `user.email_verified` | An email address was verified | Somebody opened the link that was sent to it. |
 | `user.invite_link` | An invitation was created | A link with which a new person chooses how to sign in. |
 | `user.recover_link` | A recovery link was created **!** | An administrator made a link to regain an account. |
@@ -126,6 +129,9 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `tenant.active` | The organization was activated | By the operator of the platform. |
 | `tenant.suspended` | The organization was suspended **!** | By the operator of the platform. Nobody can sign in. |
 | `tenant.limits` | Limits were changed | How much the organization may use, by the operator of the platform. |
+| `tenant.deletion_scheduled` | The organization will be deleted **!** | By the operator of the platform. It is suspended, and everything is erased at the given time. |
+| `tenant.kept` | The deletion was cancelled **!** | The organization stays, and is suspended until somebody resumes it. |
+| `tenant.deleted` | An organization was deleted **!** | Recorded in the system tenant, with the end of the audit chain that went with it. |
 | `tenant.exported` | All data was exported **!** | A file with all data except secrets. |
 | `tenant.imported` | The organization was imported **!** | From such a file. |
 | `tenant.restored` | A backup was restored **!** | Changes since the backup are undone. |

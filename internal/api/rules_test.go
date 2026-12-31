@@ -267,6 +267,11 @@ func TestTenantsAreManagedInOnePlace(t *testing.T) {
 			{"POST", "/api/v1/tenants", m{"slug": "third", "name": "Third", "owner": m{"username": "tina"}}},
 			{"PUT", "/api/v1/tenants/" + id + "/status", m{"status": "suspended"}},
 			{"PUT", "/api/v1/tenants/" + id + "/limits", m{"users": 1}},
+			{"PUT", "/api/v1/tenants/" + id + "/deletion", m{"slug": "other"}},
+			{"PUT", "/api/v1/tenants/" + id + "/status", m{"status": "active"}}, // not while it is going to be deleted
+			{"DELETE", "/api/v1/tenants/" + id + "/deletion", nil},
+			{"PUT", "/api/v1/tenants/" + id + "/deletion", m{"slug": "wrong"}},
+			{"PUT", "/api/v1/tenants/" + id + "/deletion", m{"slug": "other", "days": 0}},
 		} {
 			out = append(out, f.call(sp, sp.ownerSID, c[0].(string), c[1].(string), c[2]).status)
 		}
@@ -283,11 +288,11 @@ func TestTenantsAreManagedInOnePlace(t *testing.T) {
 		return s
 	}
 	before := status()
-	if got := calls(&f.acme); !slices.Equal(got, []int{404, 404, 404, 404}) || status() != before {
+	if got := calls(&f.acme); !slices.Equal(got, []int{404, 404, 404, 404, 404, 404, 404, 404, 404}) || status() != before {
 		t.Errorf("the owner of an ordinary tenant: %v, tenants now: %s", got, status())
 	}
 	platform := f.space(tenant.System)
-	if got := calls(&platform); !slices.Equal(got, []int{200, 201, 204, 204}) || !strings.Contains(status(), "other suspended") || !strings.Contains(status(), "third active") {
+	if got := calls(&platform); !slices.Equal(got, []int{200, 201, 204, 204, 200, 400, 200, 400, 400}) || !strings.Contains(status(), "other suspended") || !strings.Contains(status(), "third active") {
 		t.Errorf("the owner of the platform's tenant: %v, tenants now: %s", got, status())
 	}
 }

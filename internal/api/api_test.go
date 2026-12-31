@@ -191,6 +191,8 @@ func (f *fix) sample(rt *Route) any {
 		return m{"client_name": "x", "redirect_uris": []string{"https://x.test/cb"}}
 	case strings.Contains(p, "/roles/"):
 		return m{"description": "", "permissions": []string{"group:read"}, "includes": []string{}, "settings": m{}}
+	case strings.HasSuffix(p, "/deletion"):
+		return m{"slug": "other"}
 	case strings.HasSuffix(p, "/limits"):
 		return m{"users": 1}
 	case strings.HasSuffix(p, "/status"):
@@ -411,4 +413,53 @@ func TestOwnAccount(t *testing.T) {
 	var list []session.Session
 	f.in(sp, func(tx *db.Tx) (err error) { list, err = session.List(f.ctx, tx, sp.owner.ID); return err })
 	f.no(sp, strong, "DELETE", "/api/v1/me/sessions/"+list[0].ID.String(), nil, 404, "") // somebody else's
+}
+
+// People get everything about themselves and can leave, where their organization allows it.
+func TestLeaving(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	strong := f.login(sp, sp.user, 2)
+	if a := f.ok(sp, strong, "GET", "/api/v1/me/export", nil); !strings.Contains(a.raw, `"username": "ulf"`) || strings.Contains(a.raw, sp.owner.ID.String()) {
+		t.Error(a.raw)
+	}
+	f.no(sp, strong, "DELETE", "/api/v1/me", nil, 403, "not_allowed")
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/tenant", m{"settings": m{"lifecycle": m{"self_delete": true}}})
+	sp.site.Tenant.Settings.Lifecycle.SelfDelete = true // the server reads it anew for each request
+	if a := f.ok(sp, strong, "GET", "/api/v1/me", nil); a.body["self_delete"] != true {
+		t.Error(a.raw)
+	}
+	f.no(sp, sp.ownerSID, "DELETE", "/api/v1/me", nil, 409, "last_owner")
+	f.in(sp, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE users SET managed_by = 'scim' WHERE tenant_id = $1 AND id = $2`, tx.Tenant, sp.user.ID)
+		return err
+	})
+	f.no(sp, strong, "DELETE", "/api/v1/me", nil, 403, "not_allowed")
+	f.in(sp, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE users SET managed_by = '' WHERE tenant_id = $1 AND id = $2`, tx.Tenant, sp.user.ID)
+		return err
+	})
+	f.ok(sp, strong, "DELETE", "/api/v1/me", nil)
+	f.no(sp, strong, "GET", "/api/v1/me", nil, 401, "")
+	f.no(sp, sp.ownerSID, "GET", "/api/v1/users/"+sp.user.ID.String(), nil, 404, "")
+}
+
+// An end in a user's record is set and taken away like any other field, by those who may suspend them.
+func TestAccountEndByAPI(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	path := "/api/v1/users/" + sp.user.ID.String()
+	if a := f.ok(sp, sp.ownerSID, "PATCH", path, m{"valid_until": "2099-01-01T00:00:00Z"}); !strings.Contains(a.str("valid_until"), "99-01-01T") || a.body["status"] != "active" {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, sp.ownerSID, "PATCH", path, m{"valid_until": nil}); a.body["valid_until"] != nil {
+		t.Error(a.raw)
+	}
+	f.no(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.owner.ID.String(), m{"valid_until": "2099-01-01T00:00:00Z"}, 409, "last_owner")
+	if a := f.ok(sp, sp.ownerSID, "PATCH", path, m{"valid_until": "2001-01-01T00:00:00Z"}); a.body["status"] != "suspended" {
+		t.Error(a.raw)
+	}
+	f.no(sp, sp.userSID, "GET", "/api/v1/me", nil, 401, "")
+	f.no(sp, sp.ownerSID, "PATCH", path, m{"status": "active"}, 400, "invalid")
+	f.no(sp, sp.ownerSID, "POST", "/api/v1/users", m{"username": "late", "valid_until": "2001-01-01T00:00:00Z"}, 400, "invalid")
 }

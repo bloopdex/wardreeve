@@ -75,7 +75,7 @@ func init() {
 		"genkey":      {"", "Make a master key", func(context.Context, []string) error { fmt.Println(secret.NewKey()); return nil }},
 		"rekey":       {"", "Encrypt all secrets under the first master key", rekey},
 		"restored":    {"[--nothing-lost]", "Must run after restoring a backup with another tool than wardreeve restore: ends sessions, tokens, recovery codes, links and remote copies from before it", restored},
-		"tenant":      {"list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | limits SLUG [--requests N] [--users N] [--applications N] [--relationships N] | export SLUG [--secrets] | import", "Manage tenants on this server. limits changes the limits that are named and shows all; 0 takes one away", tenants},
+		"tenant":      {"list | create SLUG --owner NAME [--email ADDRESS] [--name NAME] | owner SLUG NAME [ADDRESS] | suspend SLUG | resume SLUG | limits SLUG [--requests N] [--users N] [--applications N] [--relationships N] | export SLUG [--secrets] | import | delete SLUG --confirm SLUG [--days N] | keep SLUG", "Manage tenants on this server. limits changes the limits that are named and shows all; 0 takes one away. delete suspends the tenant and erases it after 30 days, or --days; with 0 at once. Until then keep cancels it", tenants},
 		"version":     {"", "Print the version", func(context.Context, []string) error { fmt.Println(versionText()); return nil }},
 
 		"completion": {"bash|zsh|fish|powershell", "Print a script that completes commands in your shell", completion},
@@ -89,7 +89,7 @@ func init() {
 		"init":       {"APPLICATION [DIR] [--name NAME] [--return-to ADDRESS]", "Connect a project: make the application, a client and a first policy, and write the settings to .env", initProject},
 		"app":        {"list [--json] | show APPLICATION | create APPLICATION [--name NAME]", "Manage applications", app},
 		"client":     {"list APPLICATION [--json] | show APPLICATION CLIENT | create APPLICATION NAME [--kind web|own|spa|device|service|agent] [--return-to ADDRESS]... [--env] | secret APPLICATION CLIENT | env APPLICATION CLIENT", "Manage the programs that sign people in or ask for decisions. secret makes one more; env prints settings for your code", clients},
-		"user":       {"list [SEARCH] [--json] | show USER | create USERNAME [--name NAME] [--email ADDRESS] | invite USER | suspend USER | activate USER", "Manage people. USER is an ID, a user name or an address", users},
+		"user":       {"list [SEARCH] [--json] | show USER | create USERNAME [--name NAME] [--email ADDRESS] | invite USER | suspend USER | activate USER | until USER TIME|never", "Manage people. USER is an ID, a user name or an address. until gives an account an end, such as 2027-06-30", users},
 		"role":       {"list [--json] | show ROLE | assign ROLE USER [--on TYPE:ID] [--for DURATION] | unassign ROLE USER [--on TYPE:ID]", "Manage roles. Without --on they apply to the whole organization", roles},
 		"permission": {"list [--json]", "List what roles can contain", permissions},
 		"session":    {"list [USER] [--json] | end USER SESSION|all", "See who is signed in, and end it. all also ends the person's tokens", sessions},
@@ -357,7 +357,7 @@ func invited(name, email, link string) {
 func tenants(ctx context.Context, args []string) error {
 	var in ops.NewTenant
 	limits := map[string]int{}
-	secrets := false
+	secrets, confirm, days := false, "", 30
 	rest, err := parse(args, 1, 4, func(f *flag.FlagSet) {
 		for _, name := range []string{"requests", "users", "applications", "relationships"} {
 			f.Func(name, "", func(s string) error {
@@ -370,15 +370,17 @@ func tenants(ctx context.Context, args []string) error {
 		f.StringVar(&in.Owner.Email, "email", "", "")
 		f.StringVar(&in.Name, "name", "", "")
 		f.BoolVar(&secrets, "secrets", false, "")
+		f.StringVar(&confirm, "confirm", "", "")
+		f.IntVar(&days, "days", days, "")
 	})
 	if err != nil {
 		return err
 	}
-	want := map[string]int{"list": 1, "create": 2, "suspend": 2, "resume": 2, "limits": 2, "export": 2, "import": 1}[rest[0]]
+	want := map[string]int{"list": 1, "create": 2, "suspend": 2, "resume": 2, "limits": 2, "export": 2, "import": 1, "delete": 2, "keep": 2}[rest[0]]
 	if rest[0] == "owner" && (len(rest) == 3 || len(rest) == 4) {
 		want = len(rest)
 	}
-	if want != len(rest) || rest[0] == "create" && in.Owner.Username == "" {
+	if want != len(rest) || rest[0] == "create" && in.Owner.Username == "" || days < 0 || days > 365 {
 		return errUsage
 	}
 	a, err := open(ctx)
@@ -431,6 +433,26 @@ func tenants(ctx context.Context, args []string) error {
 			}
 		}
 		fmt.Printf("%s: %d requests per minute and server, %d users, %d applications, %d relationships. 0 means no limit.\n", t.Slug, l.Requests, l.Users, l.Applications, l.Relationships)
+		return nil
+	case "delete":
+		at := time.Now().Add(-time.Minute).AddDate(0, 0, days) // the clock of the database decides
+		if t, err = tenant.Delete(system(ctx), a.DB, t.ID, confirm, &at); err != nil {
+			return err
+		}
+		if days > 0 {
+			fmt.Printf("%s is suspended, and will be erased after %s. To keep it: wardreeve tenant keep %s\n", t.Slug, at.Format(time.RFC1123), t.Slug)
+			return nil
+		}
+		if err := ops.DeleteTenant(system(ctx), a.DB, t); err != nil {
+			return err
+		}
+		fmt.Printf("%s is erased. Backups made before still hold it.\n", t.Slug)
+		return nil
+	case "keep":
+		if _, err := tenant.Delete(system(ctx), a.DB, t.ID, "", nil); err != nil {
+			return err
+		}
+		fmt.Printf("%s stays. It is suspended; to open it again: wardreeve tenant resume %s\n", t.Slug, t.Slug)
 		return nil
 	case "suspend":
 		return tenant.SetStatus(system(ctx), a.DB, t.ID, "suspended")

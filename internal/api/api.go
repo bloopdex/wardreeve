@@ -268,7 +268,7 @@ func (s *Server) caller(ctx context.Context, tx *db.Tx, r *http.Request, site oa
 			Scopes     []string
 			Stale      bool
 		}](ctx, tx, `SELECT t.id, t.user_id, t.scopes, coalesce(t.last_used_at < now() - interval '1 hour', true) AS stale FROM api_tokens t JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.user_id
-			WHERE t.tenant_id = $1 AND t.hash = $2 AND t.revoked_at IS NULL AND t.expires_at > now() AND u.status = 'active'`, tx.Tenant, secret.Hash(token))
+			WHERE t.tenant_id = $1 AND t.hash = $2 AND t.revoked_at IS NULL AND t.expires_at > now() AND `+db.Live, tx.Tenant, secret.Hash(token))
 		if err != nil {
 			return Caller{}, err
 		}

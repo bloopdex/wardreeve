@@ -29,13 +29,14 @@ import (
 const System = "system"
 
 type Tenant struct {
-	ID        uuid.UUID `json:"id"`
-	Slug      string    `json:"slug"`
-	Name      string    `json:"name"`
-	Status    string    `json:"status"`
-	Settings  Settings  `json:"settings"`
-	Limits    Limits    `json:"limits"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        uuid.UUID  `json:"id"`
+	Slug      string     `json:"slug"`
+	Name      string     `json:"name"`
+	Status    string     `json:"status"`
+	Settings  Settings   `json:"settings"`
+	Limits    Limits     `json:"limits"`
+	CreatedAt time.Time  `json:"created_at"`
+	DeleteAt  *time.Time `json:"delete_at,omitempty"` // the tenant is deleted then; until then it can be kept
 }
 
 // Settings are chosen by the tenant's administrators. Zero values mean the default.
@@ -72,6 +73,13 @@ type Settings struct {
 		LogInputs     bool `json:"log_inputs,omitempty"`
 		RetentionDays int  `json:"retention_days,omitempty"`
 	} `json:"decisions,omitzero"`
+	Lifecycle struct {
+		InactiveDays int  `json:"suspend_inactive_days,omitempty"` // people who do not use their account for so long are warned, then suspended
+		SelfDelete   bool `json:"self_delete,omitempty"`           // people may delete their own account
+	} `json:"lifecycle,omitzero"`
+	Audit struct {
+		PersonalDays int `json:"personal_days,omitempty"` // names, addresses and devices leave the audit log after this time
+	} `json:"audit,omitzero"`
 	Governance struct {
 		StaleDays int `json:"stale_days,omitempty"` // unused access is reported after this time
 	} `json:"governance,omitzero"`
@@ -98,6 +106,7 @@ func (s Settings) Validate() error {
 	for name, r := range map[string][3]int{
 		"session.idle_minutes": {s.Session.IdleMinutes, 5, 60 * 24 * 30}, "session.max_hours": {s.Session.MaxHours, 1, 24 * 90}, "session.max_concurrent": {s.Session.MaxConcurrent, 1, 1000},
 		"password.min_length": {s.Password.MinLength, 8, 64}, "password.max_age_days": {s.Password.MaxAgeDays, 1, 3650}, "decisions.retention_days": {s.Decisions.RetentionDays, 1, 3650}, "governance.stale_days": {s.Governance.StaleDays, 1, 3650},
+		"lifecycle.suspend_inactive_days": {s.Lifecycle.InactiveDays, 14, 3650}, "audit.personal_days": {s.Audit.PersonalDays, 30, 3650},
 	} {
 		if r[0] != 0 && (r[0] < r[1] || r[0] > r[2]) {
 			return authz.Invalid{Msg: fmt.Sprintf("%s must be between %d and %d", name, r[1], r[2])}
@@ -134,7 +143,7 @@ func or(v, def int) int {
 	return v
 }
 
-const columns = `id, slug, name, status, settings, limits, created_at`
+const columns = `id, slug, name, status, settings, limits, created_at, delete_at`
 
 // Create adds a tenant with its keys and built-in roles.
 func Create(ctx context.Context, d *db.DB, k *keys.Service, slug, name string) (Tenant, error) {
@@ -195,7 +204,7 @@ func BySlug(ctx context.Context, d *db.DB, slug string) (t Tenant, err error) {
 
 func ByHost(ctx context.Context, d *db.DB, host string) (t Tenant, err error) {
 	err = d.InPlatform(ctx, func(tx pgx.Tx) (err error) {
-		t, err = db.One[Tenant](ctx, tx, `SELECT t.id, t.slug, t.name, t.status, t.settings, t.limits, t.created_at FROM tenant_domains d JOIN tenants t ON t.id = d.tenant_id
+		t, err = db.One[Tenant](ctx, tx, `SELECT t.id, t.slug, t.name, t.status, t.settings, t.limits, t.created_at, t.delete_at FROM tenant_domains d JOIN tenants t ON t.id = d.tenant_id
 			WHERE d.host = $1 AND d.verified_at IS NOT NULL`, strings.ToLower(host))
 		return err
 	})
@@ -246,6 +255,9 @@ func SetStatus(ctx context.Context, d *db.DB, id uuid.UUID, status string) error
 		if t.Slug == System && status != "active" {
 			return authz.Invalid{Msg: "the system tenant cannot be suspended"}
 		}
+		if t.DeleteAt != nil && status == "active" {
+			return authz.Invalid{Msg: "the tenant is going to be deleted; cancel that first"}
+		}
 		if err := tx.BumpRevision(ctx); err != nil {
 			return err
 		}
@@ -257,6 +269,41 @@ func SetStatus(ctx context.Context, d *db.DB, id uuid.UUID, status string) error
 		}
 		return audit.Record(ctx, tx, audit.Event{Type: "tenant." + status, Target: "tenant:" + id.String()})
 	})
+}
+
+// Delete stops a tenant and sets the time from which it can be deleted for good, or with a nil time keeps
+// it after all. It stays suspended then: whoever keeps it resumes it separately, so that a mistake in one
+// step does not open it. slug must be its short name, which nobody types by accident.
+func Delete(ctx context.Context, d *db.DB, id uuid.UUID, slug string, at *time.Time) (t Tenant, err error) {
+	err = d.InTenant(ctx, id, func(tx *db.Tx) error {
+		if t, err = Get(ctx, tx); err != nil {
+			return err
+		}
+		if t.Slug == System {
+			return authz.Invalid{Msg: "the system tenant cannot be deleted"}
+		}
+		if at != nil && t.Slug != slug {
+			return authz.Invalid{Msg: "the short name of the tenant does not match"}
+		}
+		if at == nil && t.DeleteAt == nil {
+			return nil
+		}
+		if err := tx.BumpRevision(ctx); err != nil {
+			return err
+		}
+		event, data := "tenant.kept", map[string]any(nil)
+		if at != nil {
+			event, data = "tenant.deletion_scheduled", map[string]any{"at": at.UTC()}
+		}
+		if t, err = db.One[Tenant](ctx, tx, `UPDATE tenants SET status = 'suspended', delete_at = $2 WHERE id = $1 RETURNING `+columns, id, at); err != nil {
+			return err
+		}
+		if err := tx.Change(ctx, "tenant", map[string]any{"status": t.Status}); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Type: event, Target: "tenant:" + id.String(), Data: data})
+	})
+	return t, err
 }
 
 // Limits are set by the platform's operator, so that one tenant cannot take everything from the others.

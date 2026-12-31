@@ -869,6 +869,10 @@
       "format": "date-time",
       "type": "string"
      },
+     "delete_at": {
+      "format": "date-time",
+      "type": "string"
+     },
      "id": {
       "format": "uuid",
       "type": "string"
@@ -2138,6 +2142,9 @@
       },
       "type": "array"
      },
+     "self_delete": {
+      "type": "boolean"
+     },
      "session": {
       "$ref": "#/components/schemas/Session"
      },
@@ -2152,7 +2159,8 @@
      "user",
      "tenant",
      "roles",
-     "min_password"
+     "min_password",
+     "self_delete"
     ],
     "type": "object"
    },
@@ -2468,6 +2476,10 @@
       "type": "string"
      },
      "username": {
+      "type": "string"
+     },
+     "valid_until": {
+      "format": "date-time",
       "type": "string"
      }
     },
@@ -3098,6 +3110,10 @@
       "type": "string"
      },
      "username": {
+      "type": "string"
+     },
+     "valid_until": {
+      "format": "date-time",
       "type": "string"
      }
     },
@@ -4589,6 +4605,10 @@
       "format": "date-time",
       "type": "string"
      },
+     "delete_at": {
+      "format": "date-time",
+      "type": "string"
+     },
      "id": {
       "format": "uuid",
       "type": "string"
@@ -4663,6 +4683,14 @@
    },
    "TenantSettings": {
     "properties": {
+     "audit": {
+      "properties": {
+       "personal_days": {
+        "type": "integer"
+       }
+      },
+      "type": "object"
+     },
      "branding": {
       "properties": {
        "color": {
@@ -4694,6 +4722,17 @@
      "governance": {
       "properties": {
        "stale_days": {
+        "type": "integer"
+       }
+      },
+      "type": "object"
+     },
+     "lifecycle": {
+      "properties": {
+       "self_delete": {
+        "type": "boolean"
+       },
+       "suspend_inactive_days": {
         "type": "integer"
        }
       },
@@ -4928,6 +4967,10 @@
       "type": "string"
      },
      "username": {
+      "type": "string"
+     },
+     "valid_until": {
+      "format": "date-time",
       "type": "string"
      }
     },
@@ -10968,6 +11011,38 @@
    }
   },
   "/api/v1/me": {
+   "delete": {
+    "operationId": "delete_me",
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "account.manage"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Delete your account for good, if the organization allows it",
+    "tags": [
+     "me"
+    ]
+   },
    "get": {
     "operationId": "get_me",
     "responses": {
@@ -11574,6 +11649,43 @@
      }
     ],
     "summary": "Send the link again",
+    "tags": [
+     "me"
+    ]
+   }
+  },
+  "/api/v1/me/export": {
+   "get": {
+    "operationId": "get_me_export",
+    "responses": {
+     "200": {
+      "content": {
+       "application/x-ndjson": {}
+      },
+      "description": "One JSON object per line"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "account.manage"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Everything that is kept about you, as one JSON document. Sign-in secrets are not in it",
     "tags": [
      "me"
     ]
@@ -14253,6 +14365,128 @@
     "x-permission": "tenant:settings.write"
    }
   },
+  "/api/v1/tenants/{id}/deletion": {
+   "delete": {
+    "operationId": "delete_tenants_id_deletion",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Tenant"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Keep a tenant that was going to be deleted. It stays suspended until it is resumed",
+    "tags": [
+     "tenants"
+    ],
+    "x-permission": "tenant:settings.write"
+   },
+   "put": {
+    "operationId": "put_tenants_id_deletion",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "days": {
+          "type": "integer"
+         },
+         "slug": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Tenant"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Suspend a tenant now and delete it for good after some days. Send its short name as slug; days is 30 unless given, and at least 1",
+    "tags": [
+     "tenants"
+    ],
+    "x-permission": "tenant:settings.write"
+   }
+  },
   "/api/v1/tenants/{id}/limits": {
    "put": {
     "operationId": "put_tenants_id_limits",
@@ -14581,6 +14815,10 @@
          },
          "username": {
           "type": "string"
+         },
+         "valid_until": {
+          "format": "date-time",
+          "type": "string"
          }
         },
         "type": "object"
@@ -14791,6 +15029,10 @@
           "type": "string"
          },
          "username": {
+          "type": "string"
+         },
+         "valid_until": {
+          "format": "date-time",
           "type": "string"
          }
         },

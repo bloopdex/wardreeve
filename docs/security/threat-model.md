@@ -137,6 +137,10 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T59 | Entries of others pushed out of the decision log | Text the database refuses is replaced before it is stored; what is lost is counted in `wardreeve_decision_log_dropped_total` | `TestLogSurvivesStrangeText` |
 | T55 | A webhook forged or replayed | Signature over ID, time and body | `TestWebhookSignature`, `TestDeliverWebhook` |
 | T56 | A request that crashes the server | Contained to that request; parsers of foreign input are fuzzed | `TestPanicIsOneFailedRequest`, `FuzzCheckURL`, `FuzzHash` |
+| T68 | A temporary account outlives its purpose because a job failed | Every place that accepts an account compares the time itself; the job only cleans up | `TestAccountEnds`, `TestAccountEndByAPI` |
+| T69 | A tenant is erased by mistake, by a defect, or by somebody without the right | Its name must be typed; it is suspended for a time first; the database refuses to delete a tenant that is not due; another tenant's rows are out of reach | `TestDeleteTenant`, `TestTenantsAreManagedInOnePlace` |
+| T70 | Rules lock everybody out | An owner without an end is always required; the last one is never suspended | `TestAccountEndByAPI`, `TestUnusedAccounts` |
+| T71 | A stolen session downloads everything about a person or deletes the account | Deleting needs a fresh sign-in at the account's level; the download has no secrets or hashes in it and is recorded | `TestLeaving`, `TestPersonalData` |
 
 ## What remains
 

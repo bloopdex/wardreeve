@@ -349,6 +349,14 @@ func (t *Tx) Change(ctx context.Context, kind string, data any) error {
 	return err
 }
 
+// Live is the condition under which an account works, for users AS u: nobody suspended it, and it has not
+// come to its end. Every query that lets somebody in uses it.
+const Live = `u.status = 'active' AND coalesce(u.valid_until > now(), true)`
+
+// Status is the status of an account as SQL. One whose end has passed is suspended, even before the job
+// that writes it down.
+const Status = `CASE WHEN status = 'active' AND valid_until <= now() THEN 'suspended' ELSE status END`
+
 // Querier is a pool, connection or transaction.
 type Querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)

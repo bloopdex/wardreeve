@@ -130,6 +130,9 @@ In the console under *Sign-in rules* and *Settings*, or `PATCH /api/v1/tenant`:
 | `decisions.log_permits`, `log_inputs` | `false` | Refusals are always logged. Inputs can hold personal data; they are needed for `impact` |
 | `decisions.retention_days` | 30 | |
 | `governance.stale_days` | 90 | When unused access is reported |
+| `lifecycle.suspend_inactive_days` | 0 (never) | Accounts of people that were not used for so long are suspended, a week after a warning |
+| `lifecycle.self_delete` | `false` | People can delete their own account |
+| `audit.personal_days` | 0 (as long as the person) | After this time names, addresses and IPs are erased from audit records |
 
 Per client: second factor (`min_aal`), bound tokens, opaque tokens, pushed requests, lifetimes. Per role: whether it can be
 requested, by how many approvals, for how long, and as an emergency.

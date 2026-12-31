@@ -1,7 +1,7 @@
 // What people do with their own account.
 import { useState, type ReactNode } from 'react';
 import { ask as passkey, reason } from '../../internal/web/static/passkey.js';
-import { api, base, can, get, kindWord, me, p, plain, refresh, useData, words, wrong, type Paged } from './lib';
+import { api, base, can, download, get, kindWord, me, p, plain, refresh, useData, words, wrong, type Paged } from './lib';
 import { Brand } from './brands';
 import { Events, device } from './events';
 import { Icon, type IconName } from './icons';
@@ -21,10 +21,13 @@ function Profile() {
     title: 'Your email address', text: 'A link to confirm it is sent to the new address, and a notice to the old one.',
     form: [{ name: 'email', label: 'Email', type: 'email', value: u.email, required: true, autocomplete: 'email' }], run: v => api('PUT', 'me/email', v),
   });
+  const leave = async () => { if (await sure('Delete your account?', 'You lose access to everything that you use it for. Nobody can bring it back.', 'Delete my account', () => api('DELETE', 'me'))) location.href = base + '/login'; };
   return <div className="settings">
     <Setting title="Name" note="Shown to colleagues and to applications you sign in to."><Lead mark={<Avatar name={u.name || u.username} big />} note={u.username}>{u.name || 'No name yet'}</Lead><p className="below-it"><Button onClick={name}>Change name</Button></p></Setting>
     <Setting title="Email" note="Used for sign-in links, codes and security notices.">{u.email ? <p>{u.email} <Confirmed u={u} /></p> : <p className="none">No email address</p>}<div className="row"><Button onClick={email}>{u.email ? 'Change email' : 'Add an email address'}</Button>{u.email && !u.email_verified && <Button onClick={() => attempt(() => api('POST', 'me/email/verify'), 'A verification link is on its way.')}>Send the link again</Button>}</div></Setting>
     <Setting title="Organization"><Facts list={[['Organization', me().tenant.name], !!u.phone && ['Phone', u.phone]]} /></Setting>
+    <Setting title="Your data" note="Everything that is kept about you, as one JSON file."><Button icon="download" onClick={() => attempt(() => download('me/export', 'my-data.json'), 'Your data was saved.')}>Download my data</Button></Setting>
+    {me().self_delete && <Setting title="Delete account" note="Your account, your access and your personal data are erased for good."><Button tone="danger" onClick={leave}>Delete my account</Button></Setting>}
   </div>;
 }
 

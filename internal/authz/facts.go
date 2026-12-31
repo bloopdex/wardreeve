@@ -63,6 +63,7 @@ type Principal struct {
 	Username   string         `json:"username"`
 	Status     string         `json:"status"`
 	Attributes map[string]any `json:"attributes,omitempty"`
+	ValidUntil *time.Time     `json:"valid_until,omitempty"` // from then on the account counts as suspended
 }
 
 // facts is the slice of tenant state one decision needs, read from a single snapshot.
@@ -133,7 +134,7 @@ SELECT 'l', x.object_type, x.object_id, x.relation, x.subject_type, x.subject_id
    AND (x.expires_at IS NULL OR x.expires_at > coalesce($13, now()))
   JOIN us ON us.t = x.object_type AND us.r = x.relation`
 
-const principalSQL = `SELECT id::text, kind, username, status, attributes FROM users WHERE tenant_id = $1 AND id = $2`
+const principalSQL = `SELECT id::text, kind, username, status, attributes, valid_until FROM users WHERE tenant_id = $1 AND id = $2`
 
 const approvalSQL = `SELECT action, object_type, object_id, max(c)::int FROM (
     SELECT r.action, r.object_type, r.object_id, count(*) FILTER (WHERE p.approve) AS c FROM access_requests r
@@ -182,7 +183,7 @@ func load(ctx context.Context, tx *db.Tx, ws []want) ([]*facts, error) {
 		b.Queue(principalSQL, tx.Tenant, id).Query(func(rows pgx.Rows) error {
 			for rows.Next() {
 				p := &Principal{}
-				if err := rows.Scan(&p.ID, &p.Kind, &p.Username, &p.Status, &p.Attributes); err != nil {
+				if err := rows.Scan(&p.ID, &p.Kind, &p.Username, &p.Status, &p.Attributes, &p.ValidUntil); err != nil {
 					return err
 				}
 				f.principal = p

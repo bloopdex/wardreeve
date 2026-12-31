@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -15,7 +16,9 @@ import (
 	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/federation"
 	"github.com/bloopdex/wardreeve/internal/governance"
+	"github.com/bloopdex/wardreeve/internal/mail"
 	"github.com/bloopdex/wardreeve/internal/oauth"
+	"github.com/bloopdex/wardreeve/internal/ops"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
@@ -29,6 +32,7 @@ type Me struct {
 	Factors     *authn.Factors   `json:"factors,omitempty"`
 	Roles       []Held           `json:"roles"`
 	MinPassword int              `json:"min_password"`
+	SelfDelete  bool             `json:"self_delete"` // DELETE /api/v1/me is allowed
 }
 
 type TenantInfo struct {
@@ -70,6 +74,7 @@ func (s *Server) me() []Route {
 				return out, err
 			}
 			t := c.Site.Tenant
+			out.SelfDelete = t.Settings.Lifecycle.SelfDelete && out.User.ManagedBy == ""
 			out.Tenant, out.Session = TenantInfo{t.ID, t.Slug, t.Name, c.Site.Base}, c.Caller.Sess
 			f, err := authn.GetFactors(c, c.Tx, c.Caller.User)
 			if err != nil {
@@ -89,6 +94,43 @@ func (s *Server) me() []Route {
 			u.Name = in.Name
 			return c.OAuth.Authn.Dir.UpdateUser(c, c.Tx, u)
 		}, scope(oauth.ScopeAccount)),
+		route("GET", "/api/v1/me/export", "", "Everything that is kept about you, as one JSON document. Sign-in secrets are not in it", func(c *Call, _ none) (stream, error) {
+			if _, err := c.strong(); err != nil {
+				return nil, err
+			}
+			raw, err := ops.PersonalData(c, c.Tx, c.Caller.User)
+			if err != nil {
+				return nil, err
+			}
+			if err := audit.Record(c, c.Tx, audit.Event{Type: "user.data_exported", Target: "user:" + c.Caller.User.String()}); err != nil {
+				return nil, err
+			}
+			return func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Disposition", `attachment; filename="my-data.json"`)
+				w.Header().Set("Cache-Control", "no-store")
+				w.Write(raw)
+			}, nil
+		}, manage, snap),
+		route("DELETE", "/api/v1/me", "", "Delete your account for good, if the organization allows it", func(c *Call, _ none) (none, error) {
+			u, err := c.strong()
+			if err != nil {
+				return none{}, err
+			}
+			if !c.Site.Tenant.Settings.Lifecycle.SelfDelete {
+				return none{}, problem(403, "not_allowed", "Accounts are managed by your organization. Ask an administrator to delete yours.")
+			}
+			if u.ManagedBy != "" {
+				return none{}, problem(403, "not_allowed", "Your account comes from your organization's directory, which would make it again. Ask an administrator.")
+			}
+			if u.Email != nil && u.EmailVerified {
+				if err := mail.Queue(c, c.Tx, c.OAuth.Authn.Box, "email", *u.Email, "deleted", map[string]string{"Tenant": c.Site.Tenant.Name, "Username": u.Username, "Time": time.Now().UTC().Format("2 January 2006 15:04 UTC")}); err != nil {
+					return none{}, err
+				}
+			}
+			// Everybody may give up what they hold, whatever it is. The last owner still cannot.
+			return none{}, c.OAuth.Authn.Dir.DeleteUser(authz.AsSystem(c), c.Tx, u.ID)
+		}, manage, fresh),
 		route("PUT", "/api/v1/me/email", "", "Change your address; a link to confirm it is sent there", func(c *Call, in struct {
 			Email string `json:"email"`
 		}) (directory.User, error) {

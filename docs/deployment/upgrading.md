@@ -13,6 +13,15 @@ To go back, restore the backup with the old version. There is no way back withou
 while it runs, replaces it, and checks that sessions, passkeys, tokens, decisions and the audit log are still right. It also starts the new program on the old tables and the old one on the new, which both must
 refuse; lets something else use the tables during the update; kills the update in the middle; and counts the rows of every table before and after.
 
+## From 1.0.0-beta.4
+
+Nothing has to be done for people and applications.
+
+| What | What to do |
+|---|---|
+| Migration 6 adds columns for the end of accounts and tenants, and lets the server's database login delete tenants that are due | `wardreeve migrate`. It takes moments |
+| Agents of beta.4 do not know the end of an account | Update them when convenient. Until then they hear of it within a minute, when the server suspends the account |
+
 ## From 1.0.0-beta.3
 
 Nothing has to be done for people and applications: they stay signed in and go on as they are.

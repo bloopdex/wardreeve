@@ -435,6 +435,30 @@ func (s *Server) administration() []Route {
 			}
 			return none{}, tenant.SetStatus(c, s.OAuth.DB, in.ID, in.Status)
 		}, noTx, fresh),
+		route("PUT", "/api/v1/tenants/{id}/deletion", "tenant:settings.write", "Suspend a tenant now and delete it for good after some days. Send its short name as slug; days is 30 unless given, and at least 1", func(c *Call, in struct {
+			ID   uuid.UUID `path:"id"`
+			Slug string    `json:"slug"`
+			Days *int      `json:"days,omitempty"`
+		}) (tenant.Tenant, error) {
+			if err := c.systemTenant(); err != nil {
+				return tenant.Tenant{}, err
+			}
+			days := 30
+			if in.Days != nil {
+				days = *in.Days
+			}
+			if days < 1 || days > 365 {
+				return tenant.Tenant{}, bad("days is between 1 and 365")
+			}
+			at := time.Now().AddDate(0, 0, days)
+			return tenant.Delete(c, s.OAuth.DB, in.ID, in.Slug, &at)
+		}, noTx, fresh),
+		route("DELETE", "/api/v1/tenants/{id}/deletion", "tenant:settings.write", "Keep a tenant that was going to be deleted. It stays suspended until it is resumed", func(c *Call, in byID) (tenant.Tenant, error) {
+			if err := c.systemTenant(); err != nil {
+				return tenant.Tenant{}, err
+			}
+			return tenant.Delete(c, s.OAuth.DB, in.ID, "", nil)
+		}, noTx, fresh),
 		route("PUT", "/api/v1/tenants/{id}/limits", "tenant:settings.write", "Limit what a tenant may use; 0 or absent means no limit", func(c *Call, in struct {
 			ID uuid.UUID `path:"id"`
 			tenant.Limits

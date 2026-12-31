@@ -257,6 +257,9 @@ func decide(q want, f *facts, r Request, e env) (d Decision) {
 	if f.principal.Status != "active" {
 		return d.with(Deny, ReasonDisabled, "the principal is "+f.principal.Status)
 	}
+	if u := f.principal.ValidUntil; u != nil && !e.now.Before(*u) {
+		return d.with(Deny, ReasonDisabled, "the principal's account has ended")
+	}
 	st := f.standing(q)
 	if d.Explanation != nil {
 		f.explain(q, st, d.Explanation)
