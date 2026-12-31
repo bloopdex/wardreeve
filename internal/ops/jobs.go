@@ -291,7 +291,7 @@ func Cleanup(ctx context.Context, d *db.DB, t tenant.Tenant) error {
 	} {
 		errs = append(errs, sweep(ctx, d, t.ID, q))
 	}
-	errs = append(errs, sweep(ctx, d, t.ID, `DELETE FROM decision_log WHERE tenant_id = $1 AND at < now() - make_interval(days => $2)`, days), forget(ctx, d, t))
+	errs = append(errs, sweep(ctx, d, t.ID, `DELETE FROM decision_log WHERE tenant_id = $1 AND at < now() - make_interval(days => $2)`, days), forget(ctx, d, t), shorten(ctx, d, t))
 	return errors.Join(errs...)
 }
 

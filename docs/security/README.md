@@ -10,7 +10,7 @@ party has examined this product ([policy](../../SECURITY.md)).
 |---|---|
 | Browser → Wardreeve | Passwords, passkey answers, cookies. TLS ends at your proxy; Wardreeve believes only the proxies you name |
 | Application → Wardreeve | Its own credential, and the tokens of people. It is trusted for the attributes it sends, for its own objects only |
-| Wardreeve → PostgreSQL | Everything, encrypted where it is a secret. The server's role cannot change tables, turn off row-level security or edit the audit log |
+| Wardreeve → PostgreSQL | Everything, encrypted where it is a secret. The server's role cannot change tables, turn off row-level security, edit the audit log or delete from its last year |
 | Agent → Wardreeve | A client of its own with the scope `authz.sync`, for one application. The agent gets relationships and policies, and no secrets |
 | Tenant → outside | Addresses that its administrators chose, through one [guarded client](#outgoing-requests) |
 | Bridge → Wardreeve | An ordinary client, in a [program of its own](../adr/019-saml-in-a-separate-program.md), because XML signatures are the part most often broken |
@@ -109,7 +109,7 @@ everything, so [keep them apart](../administration/operations.md#backup).
 ## Audit
 
 Every security-relevant change writes an event in its own transaction. The server's database role can add events but
-not change or delete them. Events hold IDs; names, addresses and IPs are apart and are erased with the person.
+not change them, nor delete any of the last year; older ones only if the tenant has [said so](../adr/051-keeping-the-audit-log.md). Events hold IDs; names, addresses and IPs are apart and are erased with the person.
 Each minute new events are sealed into a chain of hashes. Someone with full rights on the database could rewrite the chain,
 which a **checkpoint** kept elsewhere reveals: `wardreeve api GET /api/v1/audit/checkpoint`, then `wardreeve audit verify SLUG
 --checkpoint FILE`. Tamper-evident, not immutable.
@@ -137,6 +137,7 @@ In the console under *Sign-in rules* and *Settings*, or `PATCH /api/v1/tenant`:
 | `lifecycle.suspend_inactive_days` | 0 (never) | Accounts of people that were not used for so long are suspended, a week after a warning |
 | `lifecycle.self_delete` | `false` | People can delete their own account |
 | `audit.personal_days` | 0 (as long as the person) | After this time names, addresses and IPs are erased from audit records |
+| `audit.keep_days` | 0 (for ever) | After this time events leave the audit log. At least 365 |
 
 Per client: second factor (`min_aal`), bound tokens, opaque tokens, pushed requests, lifetimes. Per role: whether it can be
 requested, by how many approvals, for how long, and as an emergency.

@@ -145,6 +145,7 @@ var catalog = []struct {
 		{"key.rotated", "Signing keys were rotated", "The next key signs; the earlier one still verifies.", false, "key", m{"alg": "ES256"}},
 		{"key.revoked", "A signing key was revoked", "Tokens that were signed with it stopped working.", true, "key", nil},
 		{"audit.exported", "The audit log was exported", "", true, "tenant", m{"type": "login."}},
+		{"audit.shortened", "Old events left the audit log", "The setting for how long it is kept removed them. The seal says where it was cut, so that the rest can still be verified.", true, "tenant", m{"events": 1200, "seal": 12, "hash": "5f2c"}},
 		{"webhook.created", "A webhook was added", "", true, "webhook", m{"url": "https://hooks.example.com/wardreeve", "events": []string{"user.created"}}},
 		{"webhook.failing", "A webhook does not take its messages", "Nothing has reached it for about two days. The administrators were told by email, at most once a week.", true, "webhook", m{"error": "https://hooks.example.com/wardreeve answered with status 500"}},
 		{"webhook.disabled", "A webhook was switched off", "Its receiver answered 410, which means that it is gone.", true, "webhook", nil},

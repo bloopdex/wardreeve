@@ -1,6 +1,7 @@
 package audit_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"testing"
@@ -105,5 +106,132 @@ func TestChain(t *testing.T) {
 	}
 	if r := verify(&cp); !r.OK {
 		t.Fatalf("after rollback: %+v", r)
+	}
+}
+
+// Old events leave the log only by the tenant's own rule, never within a year, and the rest still verifies.
+func TestShorten(t *testing.T) {
+	url := testkit.Database(t)
+	ctx := context.Background()
+	d, err := db.Open(ctx, url, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Pool.Close()
+	tenant := testkit.Tenant(t, d, "aa")
+	owner, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close(ctx)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := owner.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := func(fn func(*db.Tx) error) error { return d.InTenant(ctx, tenant, fn) }
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`ALTER TABLE audit_events DISABLE TRIGGER USER; ALTER TABLE audit_seals DISABLE TRIGGER USER`)
+	heads := map[int]audit.Checkpoint{}
+	for _, days := range []int{800, 500, 400, 366, 300, 1} { // six seals of two events each
+		must(in(func(tx *db.Tx) error {
+			for range 2 {
+				if err := audit.Record(ctx, tx, audit.Event{Type: "x", Target: "user:2", Personal: map[string]any{"email": "a@example.com"}}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}))
+		exec(`UPDATE audit_events SET at = now() - make_interval(days => $1) WHERE seal IS NULL AND type = 'x'`, days)
+		must(in(func(tx *db.Tx) error {
+			if _, err := audit.Seal(ctx, tx); err != nil {
+				return err
+			}
+			heads[days], err = audit.Head(ctx, tx)
+			return err
+		}))
+		exec(`UPDATE audit_seals SET at = now() - make_interval(days => $1) WHERE hash = $2`, days, heads[days].Hash)
+	}
+	verify := func(cp *audit.Checkpoint) (r audit.Report) {
+		t.Helper()
+		must(in(func(tx *db.Tx) (err error) { r, err = audit.Verify(ctx, tx, cp); return }))
+		return
+	}
+	shorten := func(days int) (n int, err error) {
+		for more := true; more && err == nil; n++ {
+			err = in(func(tx *db.Tx) (err error) { more, err = audit.Shorten(ctx, tx, days); return })
+		}
+		return n - 1, err
+	}
+	remove := func(days int) int64 {
+		var n int64
+		undo := errors.New("undo")
+		if err := in(func(tx *db.Tx) error {
+			c, err := tx.Exec(ctx, `DELETE FROM audit_events WHERE at < now() - make_interval(days => $1)`, days)
+			n = c.RowsAffected()
+			return cmp.Or(err, undo)
+		}); err != undo {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// The database refuses all of it until the tenant has said so, and then what is younger than a year.
+	if n := remove(0); n != 0 {
+		t.Fatalf("the server could delete %d events of a tenant that keeps them", n)
+	}
+	if _, err := shorten(400); err == nil {
+		t.Fatal("it was shortened without the setting")
+	}
+	if r := verify(nil); !r.OK || r.Events != 12 || !r.Begins.IsZero() {
+		t.Fatalf("%+v", r)
+	}
+	exec(`UPDATE tenants SET settings = '{"audit": {"keep_days": 30}}' WHERE id = $1`, tenant) // not by the API
+	if n := remove(0); n != 8 {
+		t.Fatalf("the server could delete %d events, want the 8 that are older than a year", n)
+	}
+	if _, err := shorten(30); err == nil {
+		t.Fatal("events of the last year were deleted")
+	}
+	exec(`UPDATE tenants SET settings = '{"audit": {"keep_days": 450}}' WHERE id = $1`, tenant)
+	if n, err := shorten(450); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if n, err := shorten(450); err != nil || n != 0 { // nothing left to do, and no further event
+		t.Fatal(n, err)
+	}
+	for days, ok := range map[int]bool{800: false, 500: true, 400: true, 1: true} { // 500: the very place of the cut
+		cp := heads[days]
+		if r := verify(&cp); r.OK != ok || r.Begins.IsZero() || ok && (r.Events != 8 || r.Seals != 4 || r.Unsealed != 1) {
+			t.Errorf("checkpoint of %d days ago: %+v", days, r)
+		}
+	}
+	wrong := heads[500]
+	wrong.Hash = heads[400].Hash
+	if r := verify(&wrong); r.OK {
+		t.Error("another chain before the cut was not noticed")
+	}
+	// Once more, after the event about the first cut was sealed.
+	must(in(func(tx *db.Tx) error { _, err := audit.Seal(ctx, tx); return err }))
+	exec(`UPDATE tenants SET settings = '{"audit": {"keep_days": 365}}' WHERE id = $1`, tenant)
+	if n, err := shorten(365); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if r := verify(nil); !r.OK || r.Events != 5 || r.Erased != 0 {
+		t.Fatalf("%+v", r)
+	}
+	var left int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM audit_personal`).Scan(&left); err != nil || left != 4 {
+		t.Fatal("personal parts left: ", left, err)
+	}
+	// Somebody else cuts: not by the rule.
+	exec(`DELETE FROM audit_events WHERE seal = 5; DELETE FROM audit_seals WHERE n = 5`)
+	if r := verify(nil); r.OK {
+		t.Error("a cut by hand was not noticed")
 	}
 }

@@ -6,7 +6,7 @@ import { Events } from './events';
 import { Icon } from './icons';
 import { Party, Thing, refOf } from './names';
 import { Select, Value, applications, clients, connections, events, groups, hooks, people, roles, type Common, type Source } from './select';
-import { Button, Copyable, Empty, Fields, Head, Load, Row, Segments, ask, attempt, read, type Field } from './ui';
+import { Button, Copyable, Empty, Fields, Head, Load, Row, Segments, ask, attempt, read, type Field, When } from './ui';
 import type { ReactNode } from 'react';
 import { locale, tr, trn } from './i18n.ts';
 
@@ -27,7 +27,7 @@ async function verify() {
   const both = await attempt(() => Promise.all([api<Report>('POST', 'audit/verify', {}), get<Checkpoint>('audit/checkpoint')]));
   if (!both || both === true) return;
   const [r, c] = both;
-  await ask({ title: tr`Integrity of the log`, submit: tr`Close`, body: <><div className={'verdict ' + (r.ok ? 'allow' : 'deny')}><Icon name={r.ok ? 'ok' : 'alert'} /><div><strong>{r.ok ? tr`The log is intact` : tr`The log was changed`}</strong><p>{r.ok ? tr`${trn(r.events, '# event', '# events')} under ${trn(r.seals, '# seal', '# seals')} were checked.` : r.problem}</p></div></div>
+  await ask({ title: tr`Integrity of the log`, submit: tr`Close`, body: <><div className={'verdict ' + (r.ok ? 'allow' : 'deny')}><Icon name={r.ok ? 'ok' : 'alert'} /><div><strong>{r.ok ? tr`The log is intact` : tr`The log was changed`}</strong><p>{r.ok ? tr`${trn(r.events, '# event', '# events')} under ${trn(r.seals, '# seal', '# seals')} were checked.` : r.problem}{r.ok && r.begins && <> {tr`It begins on ${<When at={r.begins} />}. Your settings have removed what was older.`}</>}</p></div></div>
     <p>{tr`Keep this checkpoint outside of Wardreeve. Checked against it, not even an administrator of the database can shorten the log unnoticed.`}</p><Copyable text={JSON.stringify(c, null, 2)} label={tr`Checkpoint`} title={tr`Checkpoint`} /></> });
 }
 

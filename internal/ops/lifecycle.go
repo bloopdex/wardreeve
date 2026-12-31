@@ -142,6 +142,19 @@ func forget(ctx context.Context, d *db.DB, t tenant.Tenant) error {
 	return nil
 }
 
+// shorten removes audit records that are older than the tenant wants to keep them.
+func shorten(ctx context.Context, d *db.DB, t tenant.Tenant) error {
+	for more := t.Settings.Audit.KeepDays > 0; more; {
+		if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) (err error) {
+			more, err = audit.Shorten(ctx, tx, t.Settings.Audit.KeepDays)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // DeleteTenant removes everything of a tenant whose time has come. The database refuses it before. The
 // system tenant keeps a record with the end of the deleted audit chain, so that an export or a checkpoint
 // kept elsewhere can still be compared.

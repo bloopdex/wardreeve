@@ -18,6 +18,7 @@ import (
 
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Event describes what happened. Actor and Target are opaque IDs ("user:<id>", "client:<id>").
@@ -264,12 +265,13 @@ func Head(ctx context.Context, tx *db.Tx) (Checkpoint, error) { return head(ctx,
 
 // Report is the result of checking the chain.
 type Report struct {
-	Seals    int64  `json:"seals"`
-	Events   int64  `json:"events"`
-	Unsealed int64  `json:"unsealed"`
-	Erased   int64  `json:"erased"` // events whose personal part was removed on purpose
-	OK       bool   `json:"ok"`
-	Problem  string `json:"problem,omitempty"`
+	Seals    int64     `json:"seals"`
+	Events   int64     `json:"events"`
+	Unsealed int64     `json:"unsealed"`
+	Erased   int64     `json:"erased"` // events whose personal part was removed on purpose
+	OK       bool      `json:"ok"`
+	Problem  string    `json:"problem,omitempty"`
+	Begins   time.Time `json:"begins,omitzero"` // set if the tenant's rule has removed what was older
 }
 
 // Verify recomputes the whole chain and compares it with an optional outside checkpoint.
@@ -277,8 +279,33 @@ func Verify(ctx context.Context, tx *db.Tx, outside *Checkpoint) (Report, error)
 	r := Report{}
 	fail := func(f string, a ...any) (Report, error) { r.Problem = fmt.Sprintf(f, a...); return r, nil }
 	prev := make([]byte, 32)
+	first := Checkpoint{N: 1}
+	if err := tx.QueryRow(ctx, `SELECT n, at FROM audit_seals WHERE tenant_id = $1 ORDER BY n LIMIT 1`, tx.Tenant).Scan(&first.N, &first.At); err != nil && err != pgx.ErrNoRows {
+		return r, err
+	}
 	matched := outside == nil || outside.N == 0
-	for n := int64(1); ; n++ {
+	if first.N > 1 { // only the rule may shorten it, and says where it cut
+		cut, err := lastCut(ctx, tx)
+		if err != nil {
+			return r, err
+		}
+		if cut.Seal != first.N-1 {
+			return fail("seals 1 to %d are missing", first.N-1)
+		}
+		if prev, err = hex.DecodeString(cut.Hash); err != nil {
+			return r, err
+		}
+		if r.Begins = first.At; !matched && outside.N < first.N {
+			if outside.N < cut.Seal {
+				return fail("the outside checkpoint names seal %d, which the tenant's rule has removed since; compare with a newer one", outside.N)
+			}
+			if !bytes.Equal(outside.Hash, prev) {
+				return fail("seal %d differs from the outside checkpoint", outside.N)
+			}
+			matched = true
+		}
+	}
+	for n := first.N; ; n++ {
 		type seal struct {
 			Events int    `db:"events"`
 			Prev   []byte `db:"prev"`
@@ -334,7 +361,7 @@ func Verify(ctx context.Context, tx *db.Tx, outside *Checkpoint) (Report, error)
 			}
 		}
 		prev = sum
-		r.Seals, r.Events = n, r.Events+int64(len(events))
+		r.Seals, r.Events = r.Seals+1, r.Events+int64(len(events))
 		if outside != nil && outside.N == n {
 			if !bytes.Equal(outside.Hash, sum) {
 				return fail("seal %d differs from the outside checkpoint", n)
@@ -343,13 +370,66 @@ func Verify(ctx context.Context, tx *db.Tx, outside *Checkpoint) (Report, error)
 		}
 	}
 	if !matched {
-		return fail("the outside checkpoint names seal %d, but the chain ends at %d", outside.N, r.Seals)
+		return fail("the outside checkpoint names seal %d, but the chain ends at %d", outside.N, first.N+r.Seals-1)
 	}
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND seal IS NULL`, tx.Tenant).Scan(&r.Unsealed); err != nil {
 		return r, err
 	}
 	r.OK = true
 	return r, nil
+}
+
+// cut is what the event audit.shortened says: the last seal that is gone.
+type cut struct {
+	Seal   int64  `json:"seal"`
+	Hash   string `json:"hash"`
+	Events int64  `json:"events"`
+}
+
+func lastCut(ctx context.Context, tx *db.Tx) (c cut, err error) {
+	raw, err := db.One[struct {
+		Data json.RawMessage `db:"data"`
+	}](ctx, tx, `SELECT data FROM audit_events WHERE tenant_id = $1 AND type = 'audit.shortened' ORDER BY id DESC LIMIT 1`, tx.Tenant)
+	if err == db.ErrNotFound {
+		return c, nil
+	} else if err != nil {
+		return c, err
+	}
+	return c, json.Unmarshal(raw.Data, &c)
+}
+
+const atOnce = 20000 // events that one transaction removes
+
+// Shorten removes the oldest seals with their events, at most atOnce events, once a whole day of them is older than
+// days, and records where it cut, so that the rest still verifies. It says whether there is more.
+func Shorten(ctx context.Context, tx *db.Tx, days int) (more bool, err error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('audit' || $1::text, 0))`, tx.Tenant); err != nil {
+		return false, err
+	}
+	var last cut
+	err = tx.QueryRow(ctx, `WITH old AS (SELECT n, hash, sum(events) OVER (ORDER BY n) AS sum, row_number() OVER (ORDER BY n) AS i FROM audit_seals
+			WHERE tenant_id = $1 AND at < now() - make_interval(days => $2) AND n < (SELECT max(n) FROM audit_seals WHERE tenant_id = $1) ORDER BY n LIMIT $3)
+		SELECT n, encode(hash, 'hex'), sum FROM old WHERE (sum <= $3 OR i = 1)
+			AND (SELECT at FROM audit_seals WHERE tenant_id = $1 ORDER BY n LIMIT 1) < now() - make_interval(days => $2 + 1) ORDER BY n DESC LIMIT 1`, tx.Tenant, days, atOnce).Scan(&last.Seal, &last.Hash, &last.Events)
+	if err == pgx.ErrNoRows {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM audit_personal WHERE tenant_id = $1 AND event_id IN (SELECT id FROM audit_events WHERE tenant_id = $1 AND seal <= $2)`, tx.Tenant, last.Seal); err != nil {
+		return false, err
+	}
+	c, err := tx.Exec(ctx, `DELETE FROM audit_events WHERE tenant_id = $1 AND seal <= $2`, tx.Tenant, last.Seal)
+	if err != nil {
+		return false, err
+	}
+	if c.RowsAffected() != last.Events { // the database keeps what is too young, or somebody changed the log
+		return false, fmt.Errorf("the audit log is not shortened: %d of %d events could be removed", c.RowsAffected(), last.Events)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM audit_seals WHERE tenant_id = $1 AND n <= $2`, tx.Tenant, last.Seal); err != nil {
+		return false, err
+	}
+	return true, Record(ctx, tx, Event{Type: "audit.shortened", Target: "tenant:" + tx.Tenant.String(), Data: map[string]any{"events": last.Events, "seal": last.Seal, "hash": last.Hash}})
 }
 
 // Erase removes a person's data from the audit trail. The chain still verifies.

@@ -3675,6 +3675,10 @@
    },
    "Report": {
     "properties": {
+     "begins": {
+      "format": "date-time",
+      "type": "string"
+     },
      "erased": {
       "type": "integer"
      },
@@ -5006,6 +5010,9 @@
      },
      "audit": {
       "properties": {
+       "keep_days": {
+        "type": "integer"
+       },
        "personal_days": {
         "type": "integer"
        }

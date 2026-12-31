@@ -86,6 +86,7 @@ type Settings struct {
 	} `json:"lifecycle,omitzero"`
 	Audit struct {
 		PersonalDays int `json:"personal_days,omitempty"` // names, addresses and devices leave the audit log after this time
+		KeepDays     int `json:"keep_days,omitempty"`     // events leave it; at least a year, default 0: they stay
 	} `json:"audit,omitzero"`
 	Administration struct {
 		Networks []string `json:"networks,omitempty"` // from where people may administer, such as 192.0.2.0/24; empty: anywhere
@@ -124,7 +125,7 @@ func (s Settings) Validate() error {
 	for name, r := range map[string][3]int{
 		"session.idle_minutes": {s.Session.IdleMinutes, 5, 60 * 24 * 30}, "session.max_hours": {s.Session.MaxHours, 1, 24 * 90}, "session.max_concurrent": {s.Session.MaxConcurrent, 1, 1000},
 		"password.min_length": {s.Password.MinLength, 8, 64}, "password.max_age_days": {s.Password.MaxAgeDays, 1, 3650}, "decisions.retention_days": {s.Decisions.RetentionDays, 1, 3650}, "governance.stale_days": {s.Governance.StaleDays, 1, 3650},
-		"lifecycle.suspend_inactive_days": {s.Lifecycle.InactiveDays, 14, 3650}, "audit.personal_days": {s.Audit.PersonalDays, 30, 3650},
+		"lifecycle.suspend_inactive_days": {s.Lifecycle.InactiveDays, 14, 3650}, "audit.personal_days": {s.Audit.PersonalDays, 30, 3650}, "audit.keep_days": {s.Audit.KeepDays, 365, 36500},
 	} {
 		if r[0] != 0 && (r[0] < r[1] || r[0] > r[2]) {
 			return authz.Invalid{Msg: fmt.Sprintf("%s must be between %d and %d", name, r[1], r[2])}
