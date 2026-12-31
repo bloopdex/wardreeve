@@ -12,19 +12,13 @@ The dependencies are plain functions, which FastAPI runs in its thread pool, so 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
-from typing import Any
 
 from fastapi import HTTPException, Request
 
-from . import Client, Decision, Question, Resource, TokenError
+from . import Client, Resource
+from .bearer import Access, Refusal, admit
 
-
-@dataclass(frozen=True)
-class Access:
-    token: str
-    claims: dict[str, Any]
-    decision: Decision | None = None
+__all__ = ["Access", "Authorize", "Bearer"]
 
 
 class Bearer:
@@ -32,19 +26,16 @@ class Bearer:
     application serves what client.describe returns, so that the answer can name it."""
 
     def __init__(self, client: Client, described: bool = False) -> None:
-        self.client = client
-        self.where = f'resource_metadata="{client.describe()[0]}"' if described else ""
+        self.client, self.described = client, described
 
     def __call__(self, request: Request) -> Access:
-        scheme, _, token = request.headers.get("Authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not token.strip():
-            raise HTTPException(401, "An access token is needed.", {"WWW-Authenticate": f"Bearer {self.where}".strip()})
+        return self._admit(request)
+
+    def _admit(self, request: Request, action: str = "", resource: Resource | None = None, supports: Iterable[str] = ()) -> Access:
         try:
-            return Access(token.strip(), self.client.verify(token.strip()))
-        except TokenError:
-            raise HTTPException(401, "The access token is not valid.", {"WWW-Authenticate": 'Bearer error="invalid_token"' + (f", {self.where}" if self.where else "")}) from None
-        except Exception as e:
-            raise HTTPException(503, "Access tokens cannot be checked right now.") from e
+            return admit(self.client, request.headers.get("Authorization"), action, resource, supports, described=self.described)
+        except Refusal as e:
+            raise HTTPException(e.status, e.detail, e.headers) from e
 
 
 class Authorize:
@@ -55,17 +46,4 @@ class Authorize:
         self.bearer, self.action, self.of, self.supports = bearer, action, of, list(supports)
 
     def __call__(self, request: Request) -> Access:
-        a = self.bearer(request)
-        try:
-            d = self.bearer.client.check(Question(self.action, self.of(request), token=a.token, supports=self.supports))
-        except HTTPException:
-            raise
-        except Exception as e:
-            raise HTTPException(503, "Access cannot be decided right now.") from e
-        if d.allowed:
-            return Access(a.token, a.claims, d)
-        for o in d.required:  # RFC 9470: the application can ask the person to sign in again
-            if o.kind == "require_aal" or (o.kind == "reauthenticate" and len(o.args) == 1):
-                how = 'acr_values="aal2"' if o.kind == "require_aal" else f'max_age="{o.args[0]}"'
-                raise HTTPException(401, d.message or "You may not do this.", {"WWW-Authenticate": f'Bearer error="insufficient_user_authentication", {how}'})
-        raise HTTPException(403, d.message or "You may not do this.")
+        return self.bearer._admit(request, self.action, self.of(request), self.supports)

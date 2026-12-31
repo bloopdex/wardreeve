@@ -196,9 +196,11 @@ def _lean(v: Any) -> Any:
 
 
 def _decision(body: Mapping[str, Any]) -> Decision:
-    known = {k: v for k, v in body.items() if k in Decision.__dataclass_fields__ and v is not None}
+    if not isinstance(body, dict) or not isinstance(body.get("allowed"), bool):
+        raise ValueError("wardreeve: the answer has no verdict")
+    known: dict[str, Any] = {"result": "", "reason": ""} | {k: v for k, v in body.items() if k in Decision.__dataclass_fields__ and v is not None}
     for k in ("required", "obligations"):
-        known[k] = [Obligation(**o) for o in known.get(k, [])]
+        known[k] = [Obligation(o["kind"], o.get("args") or []) for o in known.get(k, [])]
     return Decision(**known)
 
 
@@ -271,7 +273,7 @@ class Client:
     def list_objects(self, question: Question) -> Objects:
         """Which objects of a type may somebody act on? The ID in the resource is ignored."""
         o, _ = self._send(True, "POST", "/api/v1/list-objects", _lean(question))
-        refs = {k: [Ref(**r) for r in o.get(k) or []] for k in ("under", "under_conditional", "except")}
+        refs = {k: [Ref(r["type"], r["id"]) for r in o.get(k) or []] for k in ("under", "under_conditional", "except")}
         return Objects(o["all"], o["all_conditional"], o["ids"] or [], o["conditional_ids"] or [], refs["under"], refs["under_conditional"], refs["except"], o["complete"], o["revision"])
 
     def write(self, app: str, add: Iterable[Tuple] = (), remove: Iterable[Tuple] = ()) -> str:
@@ -313,7 +315,7 @@ class Client:
             token = self._access() if by is None else by
             wait = ""
             failure: Exception
-            headers = {**(extra or {}), "Authorization": f"Bearer {token}"}
+            headers = {**(extra or {}), **({"Authorization": f"Bearer {token}"} if token else {})}  # an agent may want none
             if self._request_id and (caller := self._request_id()):
                 headers["X-Request-Id"] = caller
             start = time.monotonic()

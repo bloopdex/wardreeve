@@ -187,6 +187,23 @@ export class TokenError extends Error {
   constructor() { super('wardreeve: the token is not valid'); this.name = 'TokenError'; }
 }
 
+/** Who makes a request, and the permit if admit asked for one. */
+export interface Access { token: string; claims: Claims; decision?: Decision }
+/** What a request wants to do. `supports` names the obligations that the application carries out, from the decision. */
+export interface Ask { action: string; resource: Resource; supports?: string[] }
+/** A request that must not go on, and how to answer it: 401, 403, or 503 if Wardreeve cannot be asked. */
+export class Refusal extends Error {
+  status: number; code: string;
+  /** for the header WWW-Authenticate */
+  challenge: string | undefined;
+  constructor(status: number, code: string, message: string, challenge?: string, cause?: unknown) { super(message, { cause }); this.name = 'Refusal'; this.status = status; this.code = code; this.challenge = challenge; }
+
+  get headers(): Record<string, string> { return { 'content-type': 'application/problem+json', ...(this.challenge && { 'www-authenticate': this.challenge }) }; }
+  get problem() { return { type: 'about:blank', title: ({ 401: 'Unauthorized', 403: 'Forbidden', 503: 'Service Unavailable' } as Record<number, string>)[this.status] ?? 'Error', status: this.status, code: this.code, detail: this.message }; }
+  /** The answer, for frameworks with the Response of the web. */
+  response(): Response { return new Response(JSON.stringify(this.problem), { status: this.status, headers: this.headers }); }
+}
+
 const skew = 30; // seconds that clocks may differ
 const now = () => Math.floor(Date.now() / 1000);
 const base64 = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
@@ -229,6 +246,7 @@ export class Client {
     const { body } = await this.#send(true, 'POST', '/api/v1/check', { requests: questions, min_revision: minRevision }, signal, this.#agent ? { base: this.#agent, token: this.#o.agentToken ?? '' } : undefined);
     const ds = (body as { decisions?: Decision[] } | undefined)?.decisions;
     if (!Array.isArray(ds) || ds.length !== questions.length) throw new Error('wardreeve: the server did not answer every question');
+    if (!ds.every(d => typeof d.allowed === 'boolean')) throw new Error('wardreeve: the answer has no verdict');
     return ds;
   }
 
@@ -432,19 +450,50 @@ export class Client {
       description: { resource: audience, authorization_servers: [this.issuer], bearer_methods_supported: ['header'], ...(scopes.length && { scopes_supported: scopes }) } };
   }
 
-  // ---------------------------------------------------------------- Express, Connect and node:http
+  // ---------------------------------------------------------------- requests with access tokens
 
-  /** Lets requests through that bring a good access token, as `req.wardreeve`, and answers others with 401. */
-  authenticate() {
+  /**
+   * Lets a request through that brings a good access token, and with `ask` only if whoever brings it may do that. Otherwise it throws a Refusal, which says
+   * how to answer. It takes the Request of the web (Hono, Next.js, Remix, SvelteKit, Workers) as well as those of Node.js (Fastify, NestJS):
+   *
+   *     const access = await wardreeve.admit(request, { action: 'read', resource: { type: 'docs.document', id } });
+   */
+  async admit(request: { headers: Headers | Record<string, string | string[] | undefined> }, ask?: Ask): Promise<Access> {
     const where = this.#o.described ? `resource_metadata="${this.describe().address}"` : '';
+    const h = request.headers, header = h instanceof Headers ? h.get('authorization') : h['authorization'];
+    const [, token] = /^Bearer +(\S+)$/i.exec(typeof header === 'string' ? header : '') ?? [];
+    if (!token) throw new Refusal(401, 'invalid_token', 'An access token is needed.', where ? 'Bearer ' + where : 'Bearer');
+    let access: Access;
+    try {
+      access = { token, claims: await this.verify(token) };
+    } catch (e) {
+      if (e instanceof TokenError) throw new Refusal(401, 'invalid_token', 'The access token is not valid.', 'Bearer error="invalid_token"' + (where && ', ' + where), e);
+      throw new Refusal(503, 'unavailable', 'Access tokens cannot be checked right now.', undefined, e);
+    }
+    return ask ? { ...access, decision: await this.#may(access, ask) } : access;
+  }
+
+  async #may(access: Access, ask: Ask): Promise<Decision> {
+    let d: Decision;
+    try {
+      d = await this.check({ token: access.token, supports: [], ...ask });
+    } catch (e) {
+      throw new Refusal(503, 'unavailable', 'Access cannot be decided right now.', undefined, e);
+    }
+    if (d.allowed) return d;
+    // RFC 9470: the application can ask the person to sign in again.
+    const again = d.required?.find(o => o.kind === 'require_aal' || o.kind === 'reauthenticate' && o.args?.length === 1), why = d.message || 'You may not do this.';
+    if (again) throw new Refusal(401, 'step_up_required', why, `Bearer error="insufficient_user_authentication", ${again.kind === 'require_aal' ? 'acr_values="aal2"' : `max_age="${again.args![0]}"`}`);
+    throw new Refusal(403, d.reason || 'forbidden', why);
+  }
+
+  /** For Express, Connect and node:http: lets requests through that bring a good access token, as `req.wardreeve`, and answers others with 401. */
+  authenticate() {
     return async (req: Authenticated, res: ServerResponse, next: (e?: unknown) => void): Promise<void> => {
-      const [, token] = /^Bearer +(\S+)$/i.exec(req.headers.authorization ?? '') ?? [];
       try {
-        if (!token) return void refuse(res, 401, 'An access token is needed.', where ? 'Bearer ' + where : 'Bearer');
-        req.wardreeve = { token, claims: await this.verify(token) };
+        req.wardreeve = await this.admit(req);
       } catch (e) {
-        if (e instanceof TokenError) return void refuse(res, 401, 'The access token is not valid.', 'Bearer error="invalid_token"' + (where && ', ' + where));
-        return void refuse(res, 503, 'Access tokens cannot be checked right now.');
+        return refuse(res, e, 'Access tokens cannot be checked right now.');
       }
       next();
     };
@@ -456,16 +505,10 @@ export class Client {
       try {
         if (!req.wardreeve) throw new Error('wardreeve: authenticate must run before authorize');
         const resource = await of(req);
-        if (!resource) return void refuse(res, 404, 'There is no such object.');
-        const d = await this.check({ token: req.wardreeve.token, action, resource, supports });
-        if (!d.allowed) {
-          // RFC 9470: the application can ask the person to sign in again.
-          const again = d.required?.find(o => o.kind === 'require_aal' || o.kind === 'reauthenticate' && o.args?.length === 1);
-          return void refuse(res, again ? 401 : 403, d.message || 'You may not do this.', again && `Bearer error="insufficient_user_authentication", ${again.kind === 'require_aal' ? 'acr_values="aal2"' : `max_age="${again.args![0]}"`}`);
-        }
-        req.wardreeve.decision = d;
-      } catch {
-        return void refuse(res, 503, 'Access cannot be decided right now.');
+        if (!resource) throw new Refusal(404, 'not_found', 'There is no such object.');
+        req.wardreeve.decision = await this.#may(req.wardreeve, { action, resource, supports });
+      } catch (e) {
+        return refuse(res, e, 'Access cannot be decided right now.');
       }
       next();
     };
@@ -614,11 +657,12 @@ export class Account {
 }
 
 /** A request that authenticate let through. */
-export interface Authenticated extends IncomingMessage { wardreeve?: { token: string; claims: Claims; decision?: Decision } }
+export interface Authenticated extends IncomingMessage { wardreeve?: Access }
 
-function refuse(res: ServerResponse, status: number, text: string, challenge?: string | false): void {
-  res.statusCode = status;
-  if (challenge) res.setHeader('WWW-Authenticate', challenge);
+function refuse(res: ServerResponse, e: unknown, otherwise: string): void {
+  const r = e instanceof Refusal ? e : new Refusal(503, 'unavailable', otherwise);
+  res.statusCode = r.status;
+  if (r.challenge) res.setHeader('WWW-Authenticate', r.challenge);
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.end(text + '\n');
+  res.end(r.message + '\n');
 }

@@ -291,6 +291,9 @@ func New(base string) *Server {
 	call("a token that is never right", "never", "check", Call{Status: 401, Code: "invalid_token", Requests: 2})
 	call("too few answers", "short", "check", Call{Requests: 1})
 	call("an answer that is none", "nonsense", "check", Call{Requests: 1})
+	call("an answer of a later version", "later", "check", Call{OK: true, Requests: 1})
+	call("an answer without a verdict", "silent", "check", Call{Requests: 1})
+	call("a verdict that is none", "odd", "check", Call{Requests: 1})
 	call("a change is not repeated", "away", "post", Call{Status: 503, Code: "unavailable", Requests: 1})
 	call("a removal is repeated", "busy", "delete", Call{OK: true, Requests: 3})
 	call("the name of an object", "busy", "name", Call{OK: true, Requests: 3})
@@ -462,8 +465,15 @@ func New(base string) *Server {
 		for range in.Requests {
 			ds = append(ds, m{"allowed": true, "result": "allow", "reason": "permitted", "revision": "rev-1", "policy_version": 1})
 		}
-		if kind == "short" {
+		switch d := ds[0]; kind {
+		case "short":
 			ds = ds[1:]
+		case "later":
+			d["later"], d["obligations"] = m{"a": 1}, []m{{"kind": "mask", "later": true}}
+		case "silent":
+			delete(d, "allowed")
+		case "odd":
+			d["allowed"] = "yes"
 		}
 		answer(w, 200, m{"decisions": ds})
 	})

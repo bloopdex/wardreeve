@@ -13,6 +13,7 @@ import java.util.Map;
  */
 public record Decision(boolean allowed, String result, String reason, String message, List<Obligation> required, List<Obligation> obligations, String revision, Object explanation) {
 	static Decision of(Map<String, Object> x) {
-		return new Decision(Boolean.TRUE.equals(x.get("allowed")), Json.text(x, "result"), Json.text(x, "reason"), Json.text(x, "message"), Obligation.list(x.get("required")), Obligation.list(x.get("obligations")), Json.text(x, "revision"), x.get("explanation"));
+		if (!(x.get("allowed") instanceof Boolean allowed)) throw new WardreeveException("the answer has no verdict");
+		return new Decision(allowed, Json.text(x, "result"), Json.text(x, "reason"), Json.text(x, "message"), Obligation.list(x.get("required")), Obligation.list(x.get("obligations")), Json.text(x, "revision"), x.get("explanation"));
 	}
 }
