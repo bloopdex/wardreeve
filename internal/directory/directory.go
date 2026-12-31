@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"net/mail"
 	"regexp"
 	"strings"
@@ -474,7 +473,7 @@ func MemberTuple(group uuid.UUID, relation, subjectType, subjectID string) (auth
 		t.Subject.Rel = "member"
 	case "user":
 	default:
-		return t, errors.New("a member is a user or a group")
+		return t, invalid("a member is a user or a group")
 	}
 	return t, nil
 }

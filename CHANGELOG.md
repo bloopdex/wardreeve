@@ -52,6 +52,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Old decisions, tokens and messages were deleted all at once**, which PostgreSQL stopped after 30 seconds when there were some millions: then nothing was deleted, and there were more an hour later. They are deleted in pieces now, and trouble with one table does not keep the others. A tenant with a table that takes longer than 30 seconds to read can be exported.
 - Lists that ended silently: the members of a group (the console showed 50), requests for access, reviews and versions of a policy now have `next`. **Somebody who approves for a part of the organization could miss requests** when 200 newer ones were waiting that were not for them.
 - Two people of the same name, or one person with two windows, who came from an identity provider for the first time at the same moment: only one got in, the other saw an error.
+- A member of a group that is neither a user nor a group is refused with 400, not 503.
 - `DELETE /api/v1/applications/{app}/objects/{type}/{id}` and other addresses with an ID that contains a slash, written `%2F`, were not found.
 
 ## [1.0.0-beta.4] - 2026-12-30

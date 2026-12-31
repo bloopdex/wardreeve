@@ -217,7 +217,8 @@ a delegation was used.
 so a list never shows more than a check allows (`TestDatabaseAgreesWithReference`). The answer works as a filter for
 the application's own query: all objects of the type, or those inside certain containers (`under`), or certain
 `ids`, minus `except`. What depends on attributes that only the application has is listed apart as
-`conditional`: check it again with the attributes. Above 5000 candidates `complete` is `false`.
+`conditional`: check it again with the attributes. Above 5000 candidates `complete` is `false`, and the
+list, also `except`, is only a part: do not show it. Read a page from your own database then, and ask `check` about its objects in one request.
 
 `list-subjects` answers who may do something to one object, and names policies that may let in others.
 
