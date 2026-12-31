@@ -180,6 +180,7 @@ func New(base string) *Server {
 	change("no expiry", false, m{"exp": nil})
 	change("from the future", false, m{"iat": now + 300, "exp": now + 600})
 	change("another audience", false, m{"aud": "https://other.test"})
+	change("another audience by a slash", false, m{"aud": aud + "/"})
 	change("no audience", false, m{"aud": nil})
 	change("another issuer", false, m{"iss": base + "/ok/0"})
 	change("no subject", false, m{"sub": nil})

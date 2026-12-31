@@ -114,7 +114,7 @@ API for programs. It expects an application `docs` whose model has a type `docum
 
 ## Tests
 
-[`internal/contract`](../internal/contract/contract.go) is a stand-in for the server with 95 cases:
+[`internal/contract`](../internal/contract/contract.go) is a stand-in for the server with 96 cases:
 forged, expired and misused tokens, sign-ins that do not fit together, busy and broken servers, false webhooks. Every
 library must pass all of them:
 

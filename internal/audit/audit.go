@@ -305,7 +305,8 @@ func Verify(ctx context.Context, tx *db.Tx, outside *Checkpoint) (Report, error)
 			matched = true
 		}
 	}
-	for n := first.N; ; n++ {
+	n := first.N
+	for ; ; n++ {
 		type seal struct {
 			Events int    `db:"events"`
 			Prev   []byte `db:"prev"`
@@ -371,6 +372,14 @@ func Verify(ctx context.Context, tx *db.Tx, outside *Checkpoint) (Report, error)
 	}
 	if !matched {
 		return fail("the outside checkpoint names seal %d, but the chain ends at %d", outside.N, first.N+r.Seals-1)
+	}
+	// What lies behind a hole was not looked at.
+	var end int64
+	if err := tx.QueryRow(ctx, `SELECT greatest((SELECT max(n) FROM audit_seals WHERE tenant_id = $1), (SELECT max(seal) FROM audit_events WHERE tenant_id = $1 AND seal IS NOT NULL), 0)`, tx.Tenant).Scan(&end); err != nil {
+		return r, err
+	}
+	if end >= n {
+		return fail("seal %d is missing", n)
 	}
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND seal IS NULL`, tx.Tenant).Scan(&r.Unsealed); err != nil {
 		return r, err

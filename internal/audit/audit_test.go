@@ -229,7 +229,15 @@ func TestShorten(t *testing.T) {
 	if err := owner.QueryRow(ctx, `SELECT count(*) FROM audit_personal`).Scan(&left); err != nil || left != 4 {
 		t.Fatal("personal parts left: ", left, err)
 	}
-	// Somebody else cuts: not by the rule.
+	// Somebody else cuts: not by the rule. First in the middle, where the chain before the hole is still good.
+	hole, err := owner.Begin(ctx)
+	must(err)
+	_, err = hole.Exec(ctx, `DELETE FROM audit_events WHERE seal = 6; DELETE FROM audit_seals WHERE n = 6`)
+	must(err)
+	if r, err := audit.Verify(ctx, &db.Tx{Tx: hole, Tenant: tenant}, nil); err != nil || r.OK || r.Problem != "seal 6 is missing" {
+		t.Errorf("a hole was not noticed: %+v %v", r, err)
+	}
+	must(hole.Rollback(ctx))
 	exec(`DELETE FROM audit_events WHERE seal = 5; DELETE FROM audit_seals WHERE n = 5`)
 	if r := verify(nil); r.OK {
 		t.Error("a cut by hand was not noticed")

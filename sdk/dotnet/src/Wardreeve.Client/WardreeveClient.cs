@@ -339,7 +339,8 @@ public sealed class WardreeveClient : IDisposable
         }).ConfigureAwait(false);
         if (!r.IsValid) throw new TokenException(r.Exception);
         var c = JsonElement.Parse(Base64Url.DecodeFromChars(jwt.EncodedPayload));
-        if (jwt.Audiences.Count() != 1 || !(Number(c, "iat") <= DateTimeOffset.UtcNow.ToUnixTimeSeconds() + Skew)) throw new TokenException();
+        if (jwt.Audiences.Count() != 1 || jwt.Audiences.First() != audience || // the validator overlooks a slash at the end
+             !(Number(c, "iat") <= DateTimeOffset.UtcNow.ToUnixTimeSeconds() + Skew)) throw new TokenException();
         return c;
     }
 

@@ -328,6 +328,9 @@ func TestPersonalData(t *testing.T) {
 		if _, _, err := session.Create(f.ctx, tx, session.New{UserID: u.ID, AMR: []string{"pwd"}, AAL: 1, Idle: time.Hour, Max: time.Hour}); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(f.ctx, `INSERT INTO decision_log (tenant_id, client_id, principal, action, object, result, reason, revision) VALUES ($1, 'crm', $2, 'read', 'document:7', 'deny', 'no permit', 1), ($1, 'crm', $3, 'read', 'document:8', 'deny', 'no permit', 1)`, tx.Tenant, u.ID.String(), other.ID.String()); err != nil {
+			return err
+		}
 		raw, err := PersonalData(f.ctx, tx, u.ID)
 		if err != nil {
 			return err
@@ -336,12 +339,12 @@ func TestPersonalData(t *testing.T) {
 		if err := json.Unmarshal(raw, &d); err != nil {
 			return err
 		}
-		for _, no := range []string{"argon2id", `"hash"`, "secret", other.ID.String(), "bob@"} {
+		for _, no := range []string{"argon2id", `"hash"`, "secret", other.ID.String(), "bob@", "document:8"} {
 			if strings.Contains(string(raw), no) {
 				t.Errorf("it holds %s", no)
 			}
 		}
-		for _, yes := range []string{"ada@example.com", `"amr"`, "user.created", "192.0.2.7"} {
+		for _, yes := range []string{"ada@example.com", `"amr"`, "user.created", "192.0.2.7", "document:7"} {
 			if !strings.Contains(string(raw), yes) {
 				t.Errorf("it lacks %s:\n%s", yes, raw)
 			}
@@ -349,7 +352,7 @@ func TestPersonalData(t *testing.T) {
 		// Whoever adds a table that names people decides here whether they get to see it.
 		tables, err := db.Column[string](f.ctx, tx, `SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('user_id', 'requester_id', 'delegator_id', 'principal_id', 'principal')`)
 		for _, name := range tables {
-			if slices.Contains([]string{"clients", "one_time_tokens", "recovery_codes", "audit_personal", "decision_log"}, name) { // machines, secrets, in activity, and not kept long
+			if slices.Contains([]string{"clients", "one_time_tokens", "recovery_codes", "audit_personal"}, name) { // machines, secrets, and in activity
 				continue
 			}
 			if !slices.ContainsFunc(about, func(a struct{ name, sql string }) bool { return strings.Contains(a.sql, " "+name+" ") }) {
