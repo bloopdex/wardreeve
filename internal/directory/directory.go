@@ -3,12 +3,14 @@ package directory
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/mail"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
@@ -64,7 +66,13 @@ func EmailKey(email string) (string, error) {
 	if err != nil || a.Address != email || len(email) > 254 || strings.ContainsAny(email, "\r\n\"") {
 		return "", invalid("the email address is not valid")
 	}
-	return strings.ToLower(norm.NFKC.String(email)), nil
+	// Letters that look alike become the same here, so what comes out has to be looked at again: a wide @ must not
+	// make another address of it.
+	key := strings.ToLower(norm.NFKC.String(email))
+	if a, err := mail.ParseAddress(key); err != nil || a.Address != key || strings.Count(key, "@") != 1 {
+		return "", invalid("the email address is not valid")
+	}
+	return key, nil
 }
 
 func (u *User) check() (username, email *string, err error) {
@@ -435,11 +443,24 @@ type Member struct {
 	Source    string     `json:"source,omitempty"`
 }
 
-func Members(ctx context.Context, tx *db.Tx, id uuid.UUID, limit int) ([]Member, error) {
-	return db.All[Member](ctx, tx, `SELECT t.subject_type AS type, t.subject_id AS id, coalesce(u.username, g.name, '') AS name, t.relation, t.expires_at, t.source FROM tuples t
+// Cursor names a member for Members, which goes on after it.
+func (m Member) Cursor() string {
+	return base64.RawURLEncoding.EncodeToString([]byte(m.Name + "\x00" + m.ID + "\x00" + m.Relation))
+}
+
+// Members lists by name.
+func Members(ctx context.Context, tx *db.Tx, id uuid.UUID, after string, limit int) ([]Member, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(after)
+	last := strings.Split(string(raw), "\x00")
+	if err != nil || len(last) != 3 && after != "" || !utf8.Valid(raw) {
+		return nil, invalid("after is not a value of next")
+	}
+	last = append(last, "", "")
+	return db.All[Member](ctx, tx, `SELECT * FROM (SELECT t.subject_type AS type, t.subject_id AS id, coalesce(u.username, g.name, '') COLLATE "C" AS name, t.relation, t.expires_at, t.source FROM tuples t
 		LEFT JOIN users u ON t.subject_type = 'user' AND u.tenant_id = t.tenant_id AND u.id = t.subject_id::uuid
 		LEFT JOIN groups g ON t.subject_type = 'group' AND g.tenant_id = t.tenant_id AND g.id = t.subject_id::uuid
-		WHERE t.tenant_id = $1 AND t.object_type = 'group' AND t.object_id = $2 ORDER BY name, id LIMIT $3`, tx.Tenant, id.String(), limit)
+		WHERE t.tenant_id = $1 AND t.object_type = 'group' AND t.object_id = $2) m
+		WHERE $3 = '' OR (name, id, relation) > ($4, $5, $6) ORDER BY name, id, relation LIMIT $7`, tx.Tenant, id.String(), after, last[0], last[1], last[2], limit)
 }
 
 // MemberTuple builds the relationship for a direct member.

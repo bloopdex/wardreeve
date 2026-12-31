@@ -502,6 +502,81 @@
     ],
     "type": "object"
    },
+   "Changing": {
+    "properties": {
+     "attributes": {
+      "additionalProperties": {},
+      "type": "object"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "email": {
+      "type": "string"
+     },
+     "email_verified": {
+      "type": "boolean"
+     },
+     "external_id": {
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "last_login_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "managed_by": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "pending_email": {
+      "type": "string"
+     },
+     "phone": {
+      "type": "string"
+     },
+     "phone_verified": {
+      "type": "boolean"
+     },
+     "status": {
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "username": {
+      "type": "string"
+     },
+     "valid_until": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "username",
+     "email_verified",
+     "phone_verified",
+     "name",
+     "status",
+     "attributes",
+     "created_at",
+     "updated_at",
+     "pending_email"
+    ],
+    "type": "object"
+   },
    "Checkpoint": {
     "properties": {
      "at": {
@@ -2244,6 +2319,9 @@
       "type": "integer"
      },
      "passkey_domain": {
+      "type": "string"
+     },
+     "pending_email": {
       "type": "string"
      },
      "roles": {
@@ -7720,6 +7798,22 @@
       "schema": {
        "type": "string"
       }
+     },
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
      }
     ],
     "responses": {
@@ -10209,6 +10303,14 @@
      },
      {
       "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
       "name": "limit",
       "required": false,
       "schema": {
@@ -11801,7 +11903,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/User"
+         "$ref": "#/components/schemas/Changing"
         }
        }
       },
@@ -11828,7 +11930,7 @@
       "session": []
      }
     ],
-    "summary": "Change your address; a link to confirm it is sent there",
+    "summary": "Change your address. It counts once the link that is sent there was opened; until then the old one stays",
     "tags": [
      "me"
     ]
@@ -12373,6 +12475,25 @@
   "/api/v1/me/requests": {
    "get": {
     "operationId": "get_me_requests",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -12405,7 +12526,7 @@
       "session": []
      }
     ],
-    "summary": "Your requests for access",
+    "summary": "Your requests for access, newest first",
     "tags": [
      "me"
     ]
@@ -13153,6 +13274,23 @@
       "schema": {
        "type": "boolean"
       }
+     },
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
      }
     ],
     "responses": {
@@ -13374,6 +13512,25 @@
   "/api/v1/reviews": {
    "get": {
     "operationId": "get_reviews",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -13406,7 +13563,7 @@
       "session": []
      }
     ],
-    "summary": "Access reviews",
+    "summary": "Access reviews, newest first",
     "tags": [
      "reviews"
     ],

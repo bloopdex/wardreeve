@@ -3,6 +3,7 @@ package authn
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -100,7 +101,7 @@ func (s *Service) Recover(ctx context.Context, t uuid.UUID, site Site, login, cl
 	if err := reserve(ctx, s.DB, t, "send:"+network(audit.IP(ctx)), 20); err != nil {
 		return err
 	}
-	if err := reserve(ctx, s.DB, t, "send:"+strings.ToLower(strings.TrimSpace(login)), 3); err != nil {
+	if err := reserve(ctx, s.DB, t, sending(login), 3); err != nil {
 		return err
 	}
 	return s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
@@ -122,16 +123,131 @@ func (s *Service) Recover(ctx context.Context, t uuid.UUID, site Site, login, cl
 	})
 }
 
-// VerifyEmail sends a link that confirms the user's present address. client is the application where they ask for it, if any.
-func (s *Service) VerifyEmail(ctx context.Context, tx *db.Tx, site Site, user directory.User, client string) error {
-	if user.Email == nil || user.EmailVerified {
-		return authz.Invalid{Msg: "There is no address to confirm."}
+// proof is an address that somebody has to show is theirs. For a new one, From is what the account had when they
+// asked for it.
+type proof struct {
+	Email string
+	New   bool
+	From  string
+}
+
+// RoomForMail counts a message that a signed-in person has sent to an address of their choice.
+func (s *Service) RoomForMail(ctx context.Context, t, user uuid.UUID, email string) error {
+	return errors.Join(reserve(ctx, s.DB, t, "send:"+user.String(), 5), reserve(ctx, s.DB, t, sending(email), 3))
+}
+
+// sending counts messages to somebody, however their name is written.
+func sending(login string) string {
+	login = strings.TrimSpace(login)
+	if k, err := directory.EmailKey(login); err == nil {
+		return "send:" + k
 	}
-	token, err := Issue(ctx, tx, "verify", user.ID, map[string]string{"email": *user.Email}, 24*time.Hour)
+	if k, err := directory.Key(login); err == nil {
+		return "send:" + k
+	}
+	return "send:" + strings.ToLower(login)
+}
+
+// VerifyEmail sends a link that confirms the address that the user is changing to, or else the present one.
+// client is the application where they ask for it, if any.
+func (s *Service) VerifyEmail(ctx context.Context, tx *db.Tx, site Site, user directory.User, client string) error {
+	p, err := waiting(ctx, tx, user.ID)
 	if err != nil {
 		return err
 	}
-	return s.link(ctx, tx, site, client, *user.Email, "verify", token, user.Username, "24 hours")
+	if p == nil {
+		if user.Email == nil || user.EmailVerified {
+			return authz.Invalid{Msg: "There is no address to confirm."}
+		}
+		p = &proof{Email: *user.Email}
+	}
+	return s.prove(ctx, tx, site, user, client, *p)
+}
+
+// ChangeEmail gives an account a new address once somebody opened the link that is sent there. Until then the old
+// one stays: a mistake in the new one must not cost the way back in, and nobody can occupy an address of others.
+// Whether somebody else has it is told only to whoever opens the link.
+func (s *Service) ChangeEmail(ctx context.Context, tx *db.Tx, site Site, user directory.User, client, email string) error {
+	key, err := directory.EmailKey(email)
+	if err != nil {
+		return err
+	}
+	p := proof{Email: email, New: true}
+	if user.Email != nil {
+		if p.From = *user.Email; user.EmailVerified {
+			if have, _ := directory.EmailKey(*user.Email); have == key {
+				return authz.Invalid{Msg: "This is already your address."}
+			}
+		}
+	}
+	if err := s.Notify(ctx, tx, user, "The email address of your account is being changed to "+email+"."); err != nil {
+		return err
+	}
+	return s.prove(ctx, tx, site, user, client, p)
+}
+
+func (s *Service) prove(ctx context.Context, tx *db.Tx, site Site, user directory.User, client string, p proof) error {
+	if err := voidLinks(ctx, tx, user.ID, "verify"); err != nil { // the last one counts
+		return err
+	}
+	token, err := Issue(ctx, tx, "verify", user.ID, p, 24*time.Hour)
+	if err != nil {
+		return err
+	}
+	return s.link(ctx, tx, site, client, p.Email, "verify", token, user.Username, "24 hours")
+}
+
+// proved ends what prove began.
+func (s *Service) proved(ctx context.Context, tx *db.Tx, id uuid.UUID, p proof) error {
+	u, err := directory.GetUser(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	have := ""
+	if u.Email != nil {
+		have = *u.Email
+	}
+	if p.New && have != p.From || !p.New && have != p.Email {
+		return authz.Invalid{Msg: "The address of the account has changed since."}
+	}
+	if p.New {
+		if err := s.Notify(ctx, tx, u, "The email address of your account was changed to "+p.Email+"."); err != nil {
+			return err
+		}
+	}
+	u.Email, u.EmailVerified = &p.Email, true
+	if _, err := s.Dir.UpdateUser(authz.AsSystem(audit.WithOrigin(ctx, "user:"+id.String(), audit.IP(ctx), audit.Agent(ctx))), tx, u); err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, audit.Event{Type: "user.email_verified", Actor: "user:" + id.String(), Target: "user:" + id.String()})
+}
+
+// waiting is the new address that somebody has not confirmed yet.
+func waiting(ctx context.Context, tx *db.Tx, user uuid.UUID) (*proof, error) {
+	raw, err := db.Column[json.RawMessage](ctx, tx, `SELECT data FROM one_time_tokens WHERE tenant_id = $1 AND user_id = $2 AND purpose = 'verify' AND consumed_at IS NULL AND expires_at > now() ORDER BY expires_at DESC LIMIT 1`, tx.Tenant, user)
+	if err != nil || len(raw) == 0 {
+		return nil, err
+	}
+	p := new(proof)
+	if err := json.Unmarshal(raw[0], p); err != nil || !p.New {
+		return nil, err
+	}
+	return p, nil
+}
+
+// PendingEmail is the same for others, or empty.
+func PendingEmail(ctx context.Context, tx *db.Tx, user uuid.UUID) (string, error) {
+	p, err := waiting(ctx, tx, user)
+	if err != nil || p == nil {
+		return "", err
+	}
+	return p.Email, nil
+}
+
+// voidLinks makes links of some kinds that were sent to somebody worthless.
+func voidLinks(ctx context.Context, tx *db.Tx, user uuid.UUID, purposes ...string) error {
+	_, err := tx.Exec(ctx, `UPDATE one_time_tokens SET consumed_at = now() WHERE tenant_id = $1 AND user_id = $2 AND purpose = ANY($3) AND consumed_at IS NULL`, tx.Tenant, user, purposes)
+	return err
 }
 
 type signup struct{ Username, Email, Name, Hash, Client string }
@@ -166,7 +282,7 @@ func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, 
 	if err := reserve(ctx, s.DB, t, "send:"+network(audit.IP(ctx)), 20); err != nil {
 		return err
 	}
-	if err := reserve(ctx, s.DB, t, "send:"+strings.ToLower(email), 3); err != nil {
+	if err := reserve(ctx, s.DB, t, sending(email), 3); err != nil {
 		return err
 	}
 	var ten tenant.Tenant
@@ -248,19 +364,12 @@ func (s *Service) OpenLink(ctx context.Context, t uuid.UUID, token string, in Fl
 			flow, err = s.Begin(ctx, tx, f)
 			return err
 		case "verify":
-			var d struct{ Email string }
-			if err := json.Unmarshal(k.Data, &d); err != nil {
+			var p proof
+			if err := json.Unmarshal(k.Data, &p); err != nil {
 				return err
-			}
-			c, err := tx.Exec(ctx, `UPDATE users SET email_verified = true WHERE tenant_id = $1 AND id = $2 AND email = $3`, tx.Tenant, *k.UserID, d.Email)
-			if err != nil {
-				return err
-			}
-			if c.RowsAffected() == 0 {
-				return authz.Invalid{Msg: "The address of the account has changed since."}
 			}
 			done = "Your email address is confirmed."
-			return audit.Record(ctx, tx, audit.Event{Type: "user.email_verified", Actor: "user:" + k.UserID.String(), Target: "user:" + k.UserID.String()})
+			return s.proved(ctx, tx, *k.UserID, p)
 		}
 		return authz.Invalid{Msg: "This link cannot be used here."}
 	})

@@ -190,9 +190,9 @@ function GroupList({ begun = '' }: { begun?: string }) {
 }
 
 function OneGroup({ id }: { id: string }) {
-  const path = p`groups/${id}`, q = useData(() => Promise.all([get<Group>(path), get<Paged<Member>>(path + '/members'), can('tenant:access.read') ? get<Paged<AssignmentRow>>('assignments', { subject_type: 'group', subject_id: id }) : null]), id);
+  const path = p`groups/${id}`, q = useData(() => Promise.all([get<Group>(path), can('tenant:access.read') ? get<Paged<AssignmentRow>>('assignments', { subject_type: 'group', subject_id: id, limit: 500 }) : null]), id);
   if (!q.data) return <><Head title="Group" up={['Groups', 'groups']} /><Wait on={q} /></>;
-  const [g, m, held] = q.data, write = canAll('tenant:groups.write'), members = write || can('group:members.write', 'group:' + id), off = (x: Member) => api('DELETE', path + p`/members/${x.type}/${x.id}` + '?relation=' + encodeURIComponent(x.relation));
+  const [g, held] = q.data, write = canAll('tenant:groups.write'), members = write || can('group:members.write', 'group:' + id), off = (x: Member) => api('DELETE', path + p`/members/${x.type}/${x.id}` + '?relation=' + encodeURIComponent(x.relation));
   const add = (type: 'user' | 'group') => askThen({
     title: type === 'user' ? 'Add members' : 'Add groups as members', text: type === 'group' && 'All their members become members here too.', submit: 'Add',
     form: [{ name: 'ids', label: type === 'user' ? 'People' : 'Groups', type: 'pick', from: type === 'user' ? people() : groups, many: true, required: true, help: 'Type a part of the name. You can choose several.' }, { name: 'expires_at', label: 'Ends on (optional)', type: 'when' }],
@@ -203,8 +203,8 @@ function OneGroup({ id }: { id: string }) {
     <Head name={g.name} mark={<Avatar name={g.name} kind="group" big />} title={g.name} state={<Tag>{plain(g.kind)}</Tag>} lead={g.description} up={['Groups', 'groups']}>
       {edit && <Button onClick={edit.run!}>Edit</Button>}<Menu label="More actions for the group" items={[{ name: 'Show as a graph', icon: 'explorer', to: at('explorer', 'graph', 'group', id) }, ...more]} /></Head>
     {g.managed_by === 'scim' && <p className="notice">Your directory (SCIM) keeps this group up to date.</p>}
-    <Panel title={<>Members <span className="count-of">{m.items.length}</span></>} actions={members && <><Button onClick={() => add('group')}>Add groups</Button>{adding}</>}>
-      <Table name="Members" rows={m.items} none={<Empty icon="users" title="No members yet" action={adding}>Members get everything that is given to the group.</Empty>} text={x => x.name} bulk={[members && { name: 'Remove', danger: true, run: l => sureThen('Remove ' + l.length + ' from ' + g.name + '?', 'They lose what they had through this group.', 'Remove', async () => { for (const x of l) await off(x); }) }]}
+    <Panel title="Members" actions={members && <><Button onClick={() => add('group')}>Add groups</Button>{adding}</>}>
+      <Pages<Member> path={path + '/members'} query={{ limit: 100 }} name="Members" none={<Empty icon="users" title="No members yet" action={adding}>Members get everything that is given to the group.</Empty>} text={x => x.name} bulk={[members && { name: 'Remove', danger: true, run: l => sureThen('Remove ' + l.length + ' from ' + g.name + '?', 'They lose what they had through this group.', 'Remove', async () => { for (const x of l) await off(x); }) }]}
         menu={x => [members && { name: 'Remove from the group', icon: 'trash', danger: true, run: () => act(() => off(x), x.name + ' was removed.') }]} cols={[['Member', x => <Lead mark={<Avatar name={x.name} kind={x.type === 'group' ? 'group' : 'user'} />}><Named of={{ type: x.type, id: x.id }} /></Lead>, x => x.name], ['Kind', x => x.type === 'user' ? 'Person' : 'Group', x => x.type], ['Membership', x => plain(x.relation), x => x.relation],
           ['Expires', x => <When at={x.expires_at} />, x => x.expires_at ?? '9'], ['Source', x => <Source of={x.source} />]]} />
     </Panel>

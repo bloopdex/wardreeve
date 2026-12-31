@@ -141,11 +141,13 @@ func (f *fixture) inbox() (out []mail.Message) {
 func (f *fixture) lastLink() string {
 	f.Helper()
 	all := f.inbox()
-	m := regexp.MustCompile(`token=(\S+)`).FindStringSubmatch(all[len(all)-1].Body)
-	if m == nil {
-		f.Fatal("no link in ", all[len(all)-1])
+	for _, x := range slices.Backward(all) { // a notice may have gone out in the same moment
+		if m := regexp.MustCompile(`token=(\S+)`).FindStringSubmatch(x.Body); m != nil {
+			return m[1]
+		}
 	}
-	return m[1]
+	f.Fatal("no link in ", all)
+	return ""
 }
 
 func (f *fixture) totp(u directory.User) (next func() string) {
@@ -538,6 +540,95 @@ func TestPolicyRequiresSecondFactor(t *testing.T) {
 }
 
 // AN-06: recovery with a second factor needs that factor, ends all sessions and works once.
+// A new address counts once somebody showed that it is theirs, and links that went elsewhere count no longer.
+func TestChangeEmail(t *testing.T) {
+	f := setup(t, nil)
+	u := f.user("ana", goodPassword)
+	f.user("eve", goodPassword)
+	now := func() (n directory.User) {
+		f.do(func(tx *db.Tx) (err error) { n, err = directory.GetUser(f.ctx, tx, u.ID); return err })
+		return n
+	}
+	ask := func(email string) (string, error) {
+		err := f.DB.InTenant(f.ctx, f.t, func(tx *db.Tx) error { return f.ChangeEmail(f.ctx, tx, f.site, now(), "", email) })
+		return f.lastLink(), err
+	}
+	first, err := ask("ana@new.example")
+	f.ok(err)
+	f.do(func(tx *db.Tx) error {
+		p, err := PendingEmail(f.ctx, tx, u.ID)
+		if p != "ana@new.example" {
+			t.Errorf("waiting for %q", p)
+		}
+		return err
+	})
+	if n := now(); *n.Email != "ana@example.com" || !n.EmailVerified {
+		t.Fatalf("changed before it was shown: %+v", n)
+	}
+	second, err := ask("Ana@Newer.example")
+	f.ok(err)
+	f.ok(f.Recover(f.ctx, f.t, f.site, "ana", "")) // goes to the old address
+	recovery := f.lastLink()
+	if _, _, err := f.OpenLink(f.ctx, f.t, first, Flow{}); err == nil {
+		t.Error("the first link still counts")
+	}
+	_, _, err = f.OpenLink(f.ctx, f.t, second, Flow{})
+	f.ok(err)
+	if n := now(); *n.Email != "Ana@Newer.example" || !n.EmailVerified {
+		t.Fatalf("%+v", n)
+	}
+	if _, _, err := f.OpenLink(f.ctx, f.t, recovery, Flow{}); err == nil {
+		t.Error("a link that went to the old address still opens the account")
+	}
+	if _, err := ask("ana@newer.example"); err == nil {
+		t.Error("changed to the same")
+	}
+	// Whoever asks does not learn that eve has it, and cannot take it.
+	taken, err := ask("eve@example.com")
+	f.ok(err)
+	if _, _, err := f.OpenLink(f.ctx, f.t, taken, Flow{}); err != directory.ErrTaken {
+		t.Error(err)
+	}
+	// An address that an administrator set meanwhile stays.
+	late, err := ask("ana@late.example")
+	f.ok(err)
+	f.do(func(tx *db.Tx) error {
+		n, other := now(), "ana@admin.example"
+		n.Email = &other
+		_, err := f.Dir.UpdateUser(f.ctx, tx, n)
+		return err
+	})
+	if _, _, err := f.OpenLink(f.ctx, f.t, late, Flow{}); err == nil {
+		t.Error("the link undid what an administrator did")
+	}
+}
+
+// Of several recovery links the first that is used up ends the others.
+func TestRecoveryEndsOtherLinks(t *testing.T) {
+	f := setup(t, nil)
+	f.user("ana", goodPassword)
+	var links []string
+	for range 2 {
+		f.ok(f.Recover(f.ctx, f.t, f.site, "ana@example.com", ""))
+		links = append(links, f.lastLink())
+	}
+	flow, _, err := f.OpenLink(f.ctx, f.t, links[0], Flow{})
+	f.ok(err)
+	if _, err := f.ChangePassword(f.ctx, f.t, flow, "another long pass phrase 42"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.OpenLink(f.ctx, f.t, links[1], Flow{}); err == nil {
+		t.Error("the other link still works")
+	}
+	// Writing an address differently does not get around the count.
+	for _, s := range []string{"ＡＮＡ@example.com", "ana@EXAMPLE.com", "ａna@example.com"} {
+		err = f.Recover(f.ctx, f.t, f.site, s, "")
+	}
+	if !isThrottled(err) {
+		t.Error("a fifth message:", err)
+	}
+}
+
 func TestRecovery(t *testing.T) {
 	f := setup(t, nil)
 	u := f.user("ana", goodPassword)

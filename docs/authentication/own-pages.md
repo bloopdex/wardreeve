@@ -159,6 +159,7 @@ try { await account.setPassword(password); } catch (e) {
 | | |
 |---|---|
 | Profile | `get`, `rename`, `setEmail`, `verifyEmail` |
+| | `setEmail` sends a link to the new address. `email` stays as it is until the link is opened; `get` shows the other one as `pending_email` meanwhile, and `verifyEmail` sends the link again |
 | Password | `setPassword` (ends all other sessions), `removePassword` |
 | Passkeys | `beginPasskey`, `addPasskey`, `removePasskey` |
 | Authenticator app, recovery codes | `beginTOTP`, `addTOTP`, `removeTOTP`, `newRecoveryCodes` |

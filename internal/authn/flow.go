@@ -171,7 +171,7 @@ func (s *Service) next(ctx context.Context, tx *db.Tx, f Flow) (st Step, err err
 		return st, err
 	}
 	st.MinPassword = MinPassword(set, st.Factors)
-	st.SMSCode = set.Login.SMSCode && s.SMS && st.User.PhoneVerified && len(st.Factors.TOTPs) == 0
+	st.SMSCode = set.Login.SMSCode && s.SMS && st.User.PhoneVerified && !st.Factors.Second() // whoever stole a phone number must not get past something better
 	if len(f.AMR) == 0 {
 		return st, nil // step-up with a fixed user who has not proved anything yet
 	}
@@ -564,7 +564,7 @@ func (s *Service) SendCode(ctx context.Context, t uuid.UUID, token, kind, login 
 	var key string
 	if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		f, _, err := load(ctx, tx, token)
-		if key = "send:" + strings.ToLower(strings.TrimSpace(login)); f.User != uuid.Nil {
+		if key = sending(login); f.User != uuid.Nil {
 			key = "send:" + f.User.String() // what they typed does not matter then, so it must not name the count
 		}
 		return err
@@ -579,13 +579,18 @@ func (s *Service) SendCode(ctx context.Context, t uuid.UUID, token, kind, login 
 		if err != nil {
 			return err
 		}
-		var user directory.User
-		if f.User != uuid.Nil {
-			user, err = directory.GetUser(ctx, tx, f.User)
-		} else if kind == "email" && ten.Settings.Login.EmailCode {
-			user, err = directory.FindLogin(ctx, tx, login)
-		} else {
+		// What the page does not offer is not to be had by asking for it either.
+		st, err := s.next(ctx, tx, *f)
+		if err != nil {
+			return err
+		}
+		first := len(f.AMR) == 0
+		if ok := kind == "email" && (first && st.EmailCode || st.Name == "confirm_email") || kind == "sms" && !first && st.SMSCode; !ok {
 			return authz.Invalid{Msg: "Codes are not available here."}
+		}
+		user := st.User
+		if f.User == uuid.Nil {
+			user, err = directory.FindLogin(ctx, tx, login)
 		}
 		if err != nil && err != db.ErrNotFound {
 			return err
@@ -598,7 +603,7 @@ func (s *Service) SendCode(ctx context.Context, t uuid.UUID, token, kind, login 
 			return nil
 		case kind == "email" && user.Email != nil && user.EmailVerified:
 			return mail.Queue(ctx, tx, s.Box, "email", *user.Email, "code", vars)
-		case kind == "sms" && ten.Settings.Login.SMSCode && s.SMS && user.Phone != nil && user.PhoneVerified && len(f.AMR) > 0:
+		case kind == "sms":
 			return mail.Queue(ctx, tx, s.Box, "sms", *user.Phone, "code", vars)
 		}
 		return nil
@@ -733,6 +738,9 @@ func (s *Service) settled(ctx context.Context, tx *db.Tx, f *Flow, user director
 		}
 	}
 	if err := session.EndUser(ctx, tx, user.ID, f.Kind, uuid.Nil, true); err != nil {
+		return err
+	}
+	if err := voidLinks(ctx, tx, user.ID, "recover", "invite"); err != nil { // others that were asked for
 		return err
 	}
 	if err := clear(ctx, tx, "pw:"+user.ID.String(), "code:"+user.ID.String()); err != nil {

@@ -53,6 +53,7 @@ rewritten when things change: a later one supersedes or amends them, and the ear
 | [044](044-changes-at-the-same-time.md) | Two people cannot undo each other's change unnoticed | Accepted |
 | [045](045-how-accounts-arrive.md) | How accounts arrive: import and registration | Accepted |
 | [046](046-networks-for-administration.md) | Networks bind administration and tokens, not sign-in | Accepted |
+| [047](047-an-address-counts-when-proven.md) | An address counts when somebody has read mail there | Accepted |
 
 The records of Phase 0 (001 to 015) use other headings: *Problem* and *Context* hold the context and requirements,
 *Options* the alternatives, *Why* and *Assessment* the criteria and evidence, *Proposed direction* the decision,

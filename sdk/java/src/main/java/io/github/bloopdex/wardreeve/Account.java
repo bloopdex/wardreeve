@@ -40,7 +40,7 @@ public final class Account {
 
 	public void rename(String name) { me("PATCH", "", Map.of("name", name)); }
 
-	/** A link to confirm the new address goes there. */
+	/** Sends a link to a new address, which counts once the link was opened. Until then the old one stays. */
 	public void setEmail(String email) { me("PUT", "/email", Map.of("email", email)); }
 
 	/** Sends that link again. */

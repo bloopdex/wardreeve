@@ -390,7 +390,7 @@ func TestOwnAccount(t *testing.T) {
 	if a := f.ok(sp, strong, "POST", "/api/v1/me/recovery-codes", nil); len(a.body["recovery_codes"].([]any)) != 10 {
 		t.Error(a.raw)
 	}
-	if a := f.ok(sp, strong, "PUT", "/api/v1/me/email", m{"email": "ulf2@acme.test"}); a.body["email_verified"] != false {
+	if a := f.ok(sp, strong, "PUT", "/api/v1/me/email", m{"email": "ulf2@acme.test"}); a.str("pending_email") != "ulf2@acme.test" || a.str("email") != "ulf@acme.test" || f.ok(sp, strong, "GET", "/api/v1/me", nil).str("pending_email") != "ulf2@acme.test" {
 		t.Error(a.raw)
 	}
 	f.no(sp, strong, "PATCH", "/api/v1/me", m{"name": "x", "status": "active"}, 400, "invalid") // only the name

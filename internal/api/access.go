@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"strings"
 	"time"
 
@@ -229,29 +230,44 @@ func (s *Server) access() []Route {
 		}),
 
 		route("GET", "/api/v1/requests", "", "Requests for access that you may decide about", func(c *Call, in struct {
-			State     string `query:"state"`
-			Unchecked bool   `query:"unchecked"` // emergency access nobody has looked at
+			State     string    `query:"state"`
+			Unchecked bool      `query:"unchecked"` // emergency access nobody has looked at
+			After     uuid.UUID `query:"after"`
+			Limit     int       `query:"limit"`
 		}) (out RequestPage, err error) {
-			rs, err := governance.Requests(c, c.Tx, governance.RequestFilter{State: in.State, Unchecked: in.Unchecked, Limit: 200})
-			if err != nil {
-				return out, err
-			}
 			seeAll, err := c.can("tenant:access.read", c.tenant())
 			if err != nil {
 				return out, err
 			}
 			out.Items = []governance.Request{}
 			var about []authz.Ref
-			for _, r := range rs {
-				ok := seeAll
-				if !ok {
-					if ok, err = s.Gov.MayDecide(c, c.Tx, r, c.Caller.User); err != nil {
-						return out, err
+			// Those that are not for the caller are passed over, and do not take the place of others. One answer looks at
+			// 5000 at most, so it can be short, or empty, and still have a next.
+			n := limited(cmp.Or(in.Limit, 200))
+			for more, seen := true, 0; more && out.Next == ""; {
+				rs, err := governance.Requests(c, c.Tx, governance.RequestFilter{State: in.State, Unchecked: in.Unchecked, Before: in.After, Limit: max(n, 100)})
+				if err != nil {
+					return out, err
+				}
+				more, seen = len(rs) == max(n, 100), seen+len(rs)
+				for _, r := range rs {
+					ok := seeAll
+					if !ok {
+						if ok, err = s.Gov.MayDecide(c, c.Tx, r, c.Caller.User); err != nil {
+							return out, err
+						}
+					}
+					in.After = r.ID
+					if ok {
+						out.Items = append(out.Items, r)
+						about = append(about, authz.Ref{Type: r.ObjectType, ID: r.ObjectID})
+						if len(out.Items) == n {
+							break
+						}
 					}
 				}
-				if ok {
-					out.Items = append(out.Items, r)
-					about = append(about, authz.Ref{Type: r.ObjectType, ID: r.ObjectID})
+				if len(out.Items) == n || more && seen >= 5000 {
+					out.Next = in.After.String()
 				}
 			}
 			out.Names, err = c.names(about, true) // who decides must know about what
@@ -270,8 +286,13 @@ func (s *Server) access() []Route {
 			return none{}, s.Gov.Review(c, c.Tx, in.ID, c.Caller.User, in.Comment)
 		}),
 
-		route("GET", "/api/v1/reviews", "tenant:access.read|tenant:reviews.write", "Access reviews", func(c *Call, _ none) (Page[governance.Review], error) {
-			return all(governance.Reviews(c, c.Tx))
+		route("GET", "/api/v1/reviews", "tenant:access.read|tenant:reviews.write", "Access reviews, newest first", func(c *Call, in struct {
+			After uuid.UUID `query:"after"`
+			Limit int       `query:"limit"`
+		}) (Page[governance.Review], error) {
+			n := limited(cmp.Or(in.Limit, 200))
+			vs, err := governance.Reviews(c, c.Tx, in.After, n)
+			return page(vs, n, func(v governance.Review) string { return v.ID.String() }), err
 		}),
 		route("POST", "/api/v1/reviews", "tenant:reviews.write", "Start a review of existing access", func(c *Call, in struct {
 			Name   string                  `json:"name"`

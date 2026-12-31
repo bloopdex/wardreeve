@@ -99,11 +99,11 @@ wardreeve api PATCH tenant '{"settings": {"login": {"mfa": "all", "no_password":
 | Passwords | Yes; `no_password` turns them off | 1, or 2 with an authenticator app |
 | Authenticator app, recovery codes | Yes | Second factor |
 | Code by mail | No: `email_code` | 1 |
-| Code by SMS | No: `sms_code`, and [a gateway](../extending.md) | Second factor of last resort |
+| Code by SMS | No: `sms_code`, and [a gateway](../extending.md) | Second factor of last resort: only for people without a passkey or an app |
 
 `mfa` says who must have two factors: `admins` (default), `all`, or `optional`. All settings: [what a tenant decides](../security/README.md#what-a-tenant-decides).
 
-**Without a mail server** ([`WARDREEVE_SMTP_URL`](../deployment/configuration.md)) nobody can recover an account alone; administrators get links to pass on.
+**Without a mail server** ([`WARDREEVE_SMTP_URL`](../deployment/configuration.md)) nobody can recover an account alone; administrators get links to pass on. Nor can people change their own address, because it counts only when a link sent there was opened; administrators can.
 
 ## Sign in with another provider
 

@@ -203,6 +203,9 @@ func StoreHash(ctx context.Context, tx *db.Tx, user uuid.UUID, hash string, must
 	if err != nil {
 		return err
 	}
+	if err := voidLinks(ctx, tx, user, "recover"); err != nil { // one that was asked for before must not undo this
+		return err
+	}
 	return audit.Record(ctx, tx, audit.Event{Type: "credential.password_set", Target: "user:" + user.String(), User: user, Data: map[string]any{"temporary": mustChange}})
 }
 

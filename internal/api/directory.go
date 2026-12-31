@@ -248,9 +248,12 @@ func (s *Server) directory() []Route {
 		}, fresh),
 		route("GET", "/api/v1/groups/{group}/members", "tenant:groups.read|group:read", "Direct members of a group", func(c *Call, in struct {
 			Group uuid.UUID `path:"group"`
+			After string    `query:"after"`
 			Limit int       `query:"limit"`
 		}) (Page[directory.Member], error) {
-			return all(directory.Members(c, c.Tx, in.Group, limited(in.Limit)))
+			n := limited(in.Limit)
+			ms, err := directory.Members(c, c.Tx, in.Group, in.After, n)
+			return page(ms, n, directory.Member.Cursor), err
 		}),
 		route("PUT", "/api/v1/groups/{group}/members/{type}/{id}", "tenant:groups.write|group:members.write", "Add a member: a user, or a group whose members join too", func(c *Call, in struct {
 			Group     uuid.UUID  `path:"group"`

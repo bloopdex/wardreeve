@@ -15,16 +15,16 @@ const keep = async (codes?: string[]) => { if (codes?.length) await reveal('Keep
 export const Confirmed = ({ u }: { u: User }) => u.email_verified ? <Tag tone="good">Verified</Tag> : <Tag tone="warn">Not verified</Tag>;
 
 function Profile() {
-  const u = me().user;
+  const u = me().user, next = me().pending_email;
   const name = () => askThen({ title: 'Your name', form: [{ name: 'name', label: 'Name', value: u.name, max: 200, autocomplete: 'name' }], run: v => api('PATCH', 'me', v) });
   const email = () => askThen({
-    title: 'Your email address', text: 'A link to confirm it is sent to the new address, and a notice to the old one.',
+    title: 'Your email address', text: 'A link goes to the new address. Once you open it, the address is changed; until then the old one stays.', done: 'Now open the link in the mail to the new address.',
     form: [{ name: 'email', label: 'Email', type: 'email', value: u.email, required: true, autocomplete: 'email' }], run: v => api('PUT', 'me/email', v),
   });
   const leave = async () => { if (await sure('Delete your account?', 'You lose access to everything that you use it for. Nobody can bring it back.', 'Delete my account', () => api('DELETE', 'me'))) location.href = base + '/login'; };
   return <div className="settings">
     <Setting title="Name" note="Shown to colleagues and to applications you sign in to."><Lead mark={<Avatar name={u.name || u.username} big />} note={u.username}>{u.name || 'No name yet'}</Lead><p className="below-it"><Button onClick={name}>Change name</Button></p></Setting>
-    <Setting title="Email" note="Used for sign-in links, codes and security notices.">{u.email ? <p>{u.email} <Confirmed u={u} /></p> : <p className="none">No email address</p>}<div className="row"><Button onClick={email}>{u.email ? 'Change email' : 'Add an email address'}</Button>{u.email && !u.email_verified && <Button onClick={() => attempt(() => api('POST', 'me/email/verify'), 'A verification link is on its way.')}>Send the link again</Button>}</div></Setting>
+    <Setting title="Email" note="Used for sign-in links, codes and security notices.">{u.email ? <p>{u.email} <Confirmed u={u} /></p> : <p className="none">No email address</p>}{next && <p className="small">Waiting for you to open the link that was sent to {next}.</p>}<div className="row"><Button onClick={email}>{u.email ? 'Change email' : 'Add an email address'}</Button>{(next || u.email && !u.email_verified) && <Button onClick={() => attempt(() => api('POST', 'me/email/verify'), 'A verification link is on its way.')}>Send the link again</Button>}</div></Setting>
     <Setting title="Organization"><Facts list={[['Organization', me().tenant.name], !!u.phone && ['Phone', u.phone]]} /></Setting>
     <Setting title="Your data" note="Everything that is kept about you, as one JSON file."><Button icon="download" onClick={() => attempt(() => download('me/export', 'my-data.json'), 'Your data was saved.')}>Download my data</Button></Setting>
     {me().self_delete && <Setting title="Delete account" note="Your account, your access and your personal data are erased for good."><Button tone="danger" onClick={leave}>Delete my account</Button></Setting>}

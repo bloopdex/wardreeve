@@ -152,6 +152,12 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T80 | People choose a password that is known from a break-in elsewhere | A built-in list; if the operator names one, a list of hundreds of millions, which learns five characters of a hash. Without an answer from it the password is accepted, and the log says so | `TestBreachedPasswords`, `TestBreachedPasswordsAPI` |
 | T81 | A stolen API token or administrator's session is used from elsewhere | Both can be bound to networks; a token from outside is refused and reported. **Whoever is in the network is not stopped by it** | `TestAdministrationNetworks`, `TestTokenNetworks` |
 | T82 | A browser is told to forget a passkey that still counts, or learns who has an account | Only when the account named by the passkey exists in this tenant and no longer has it. Whoever knows the ID of an account can learn that it exists: IDs are random enough not to be guessed, and applications have them anyway | `TestRemovePasskey` |
+| T83 | Somebody with the password and the phone number of an account asks for a code by SMS, although it has a passkey or an app. **Possible until 1.0.0-beta.4** where SMS codes are on | SMS is not offered to accounts with something better, and a code is sent only where the step offers it | `TestTextMessages` |
+| T84 | Codes by mail where the tenant turned them off. **Until 1.0.0-beta.4 they could be asked for by hand** | The same rule for the page and for the request behind it | `TestNoCodesByMail` |
+| T85 | An address that looks like another one becomes it, such as one with a wide @ | What comes out of the normalisation is checked again as an address | `TestAddressesThatLookAlike` |
+| T86 | A stolen session moves the account to another address, or somebody holds an address that is not theirs, or tries which are taken. **Possible until 1.0.0-beta.4** | It needs a fresh sign-in; the new address counts when its link is opened; the old one is told; "taken" is said only to who reads the mail there | `TestChangeEmail`, `TestOwnAccount` |
+| T87 | An older recovery link in a mailbox is used after the account was recovered or got a new password. **Possible until 1.0.0-beta.4**, for as long as the link was valid | They end together | `TestRecoveryEndsOtherLinks` |
+| T88 | A request for access is not seen by the one who has to decide, because many others are newer. **Possible until 1.0.0-beta.4** | Those of others are passed over and do not take its place; lists say when there is more | `TestRequestsBehindOthers`, `TestListsGoOn` |
 
 ## What remains
 

@@ -52,8 +52,8 @@ const reviewSQL = `SELECT v.id, v.name, v.filter, v.due_at, v.created_by, v.crea
 	(SELECT count(*)::int FROM review_items i WHERE i.tenant_id = v.tenant_id AND i.review_id = v.id AND i.keep IS NULL) AS open
 	FROM reviews v WHERE v.tenant_id = $1 `
 
-func Reviews(ctx context.Context, tx *db.Tx) ([]Review, error) {
-	return db.All[Review](ctx, tx, reviewSQL+`ORDER BY v.created_at DESC LIMIT 200`, tx.Tenant)
+func Reviews(ctx context.Context, tx *db.Tx, before uuid.UUID, limit int) ([]Review, error) {
+	return db.All[Review](ctx, tx, reviewSQL+`AND ($2 = '00000000-0000-0000-0000-000000000000'::uuid OR v.id < $2) ORDER BY v.id DESC LIMIT $3`, tx.Tenant, before, limit)
 }
 
 func GetReview(ctx context.Context, tx *db.Tx, id uuid.UUID) (Review, error) {

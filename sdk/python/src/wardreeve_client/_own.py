@@ -198,7 +198,7 @@ class Account:
         self._me("PATCH", "", {"name": name})
 
     def set_email(self, email: str) -> None:
-        """A link to confirm the new address goes there."""
+        """Sends a link to a new address, which counts once the link was opened. Until then the old one stays."""
         self._me("PUT", "/email", {"email": email})
 
     def verify_email(self) -> None:

@@ -74,12 +74,13 @@ type RequestFilter struct {
 	Requester uuid.UUID
 	State     string
 	Unchecked bool // emergency access nobody has reviewed yet
+	Before    uuid.UUID
 	Limit     int
 }
 
 func Requests(ctx context.Context, tx *db.Tx, f RequestFilter) ([]Request, error) {
 	return db.All[Request](ctx, tx, requestSQL+`AND ($2 = '00000000-0000-0000-0000-000000000000'::uuid OR r.requester_id = $2) AND ($3 = '' OR r.state = $3) AND (NOT $4 OR r.kind = 'emergency' AND r.reviewed_at IS NULL)
-		ORDER BY r.created_at DESC LIMIT $5`, tx.Tenant, f.Requester, f.State, f.Unchecked, f.Limit)
+		AND ($6 = '00000000-0000-0000-0000-000000000000'::uuid OR r.id < $6) ORDER BY r.id DESC LIMIT $5`, tx.Tenant, f.Requester, f.State, f.Unchecked, f.Limit, f.Before)
 }
 
 // approveOn is the object on which an approver needs requests.approve.

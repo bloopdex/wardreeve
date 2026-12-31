@@ -610,7 +610,7 @@ func (c *Call) group(g directory.Group, members bool) (obj, error) {
 	if !members {
 		return o, nil
 	}
-	ms, err := directory.Members(c, c.Tx, g.ID, 100000)
+	ms, err := directory.Members(c, c.Tx, g.ID, "", 100000)
 	if err != nil {
 		return nil, err
 	}
@@ -628,7 +628,7 @@ func (c *Call) group(g directory.Group, members bool) (obj, error) {
 // setMembers changes the direct members of a group. Managers are not SCIM's business.
 func (c *Call) setMembers(g directory.Group, op string, v any) error {
 	have := map[string]authz.Tuple{}
-	ms, err := directory.Members(c, c.Tx, g.ID, 100000)
+	ms, err := directory.Members(c, c.Tx, g.ID, "", 100000)
 	if err != nil {
 		return err
 	}

@@ -571,10 +571,10 @@ export class Account {
     return kinds.length ? { strong: kinds.includes('require_aal') } : undefined;
   }
 
-  get(): Promise<{ user: Person; factors: Factors; min_password: number; session?: Session }> { return this.#me('GET'); }
+  get(): Promise<{ user: Person; factors: Factors; min_password: number; session?: Session; /** A new address, until its link was opened. */ pending_email?: string; /** For keepPasskeys. */ passkey_domain?: string }> { return this.#me('GET'); }
   rename(name: string): Promise<Person> { return this.#me('PATCH', '', { name }); }
-  /** A link to confirm the new address goes there. */
-  setEmail(email: string): Promise<Person> { return this.#me('PUT', '/email', { email }); }
+  /** A link goes to the new address, and once it was opened the account has it. Until then the old one stays, and get() names both. */
+  setEmail(email: string): Promise<Person & { pending_email: string }> { return this.#me('PUT', '/email', { email }); }
   verifyEmail(): Promise<void> { return this.#me('POST', '/email/verify', {}); }
   /** Ends all other sessions. */
   setPassword(password: string): Promise<void> { return this.#me('PUT', '/password', { password }); }

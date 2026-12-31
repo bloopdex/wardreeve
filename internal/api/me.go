@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -35,7 +36,14 @@ type Me struct {
 	MinPassword int              `json:"min_password"`
 	SelfDelete  bool             `json:"self_delete"` // DELETE /api/v1/me is allowed
 
-	PasskeyDomain string `json:"passkey_domain"` // to which the passkeys belong, for the signal methods of WebAuthn
+	PendingEmail  string `json:"pending_email,omitempty"` // a new address, until its link was opened
+	PasskeyDomain string `json:"passkey_domain"`          // to which the passkeys belong, for the signal methods of WebAuthn
+}
+
+// Changing is an account whose address is about to change.
+type Changing struct {
+	directory.User
+	Pending string `json:"pending_email"`
 }
 
 type TenantInfo struct {
@@ -81,6 +89,9 @@ func (s *Server) me() []Route {
 			out.Tenant, out.Session = TenantInfo{t.ID, t.Slug, t.Name, c.Site.Base}, c.Caller.Sess
 			f, err := authn.GetFactors(c, c.Tx, c.Caller.User)
 			if err != nil {
+				return out, err
+			}
+			if out.PendingEmail, err = authn.PendingEmail(c, c.Tx, c.Caller.User); err != nil {
 				return out, err
 			}
 			out.PasskeyDomain = c.Site.PasskeyDomain()
@@ -138,29 +149,35 @@ func (s *Server) me() []Route {
 			// Everybody may give up what they hold, whatever it is. The last owner still cannot.
 			return none{}, c.OAuth.Authn.Dir.DeleteUser(authz.AsSystem(c), c.Tx, u.ID)
 		}, manage, fresh),
-		route("PUT", "/api/v1/me/email", "", "Change your address; a link to confirm it is sent there", func(c *Call, in struct {
+		route("PUT", "/api/v1/me/email", "", "Change your address. It counts once the link that is sent there was opened; until then the old one stays", func(c *Call, in struct {
 			Email string `json:"email"`
-		}) (directory.User, error) {
-			u, err := c.strong()
-			if err != nil {
-				return u, err
+		}) (out Changing, err error) {
+			if _, err := directory.EmailKey(in.Email); err != nil {
+				return out, err
 			}
-			if err := c.OAuth.Authn.Notify(c, c.Tx, u, "The email address of your account is being changed to "+in.Email+"."); err != nil {
-				return u, err
+			if err := c.OAuth.Authn.RoomForMail(c, c.Site.Tenant.ID, c.Caller.User, in.Email); err != nil {
+				return out, err
 			}
-			u.Email, u.EmailVerified = &in.Email, false
-			if u, err = c.OAuth.Authn.Dir.UpdateUser(c, c.Tx, u); err != nil {
-				return u, err
-			}
-			return u, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u, c.Caller.Client)
-		}, manage),
+			return out, c.begin(func() (err error) {
+				if out.User, err = c.strong(); err != nil {
+					return err
+				}
+				out.Pending = in.Email
+				return c.OAuth.Authn.ChangeEmail(c, c.Tx, c.Site.Site, out.User, c.Caller.Client, in.Email)
+			})
+		}, manage, noTx),
 		route("POST", "/api/v1/me/email/verify", "", "Send the link again", func(c *Call, _ none) (none, error) {
-			u, err := c.me()
-			if err != nil {
+			if err := c.OAuth.Authn.RoomForMail(c, c.Site.Tenant.ID, c.Caller.User, c.Caller.User.String()); err != nil {
 				return none{}, err
 			}
-			return none{}, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u, c.Caller.Client)
-		}, manage),
+			return none{}, c.begin(func() error {
+				u, err := c.me()
+				if err != nil {
+					return err
+				}
+				return c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u, c.Caller.Client)
+			})
+		}, manage, noTx),
 
 		route("PUT", "/api/v1/me/password", "", "Set a new password and end all other sessions", func(c *Call, in struct {
 			Password string `json:"password"`
@@ -422,8 +439,13 @@ func (s *Server) me() []Route {
 			rs, err := authz.Roles(c, c.Tx)
 			return all(slices.DeleteFunc(rs, func(r authz.Role) bool { return !r.Settings.Requestable && !r.Settings.Emergency }), err)
 		}),
-		route("GET", "/api/v1/me/requests", "", "Your requests for access", func(c *Call, _ none) (Page[governance.Request], error) {
-			return all(governance.Requests(c, c.Tx, governance.RequestFilter{Requester: c.Caller.User, Limit: 200}))
+		route("GET", "/api/v1/me/requests", "", "Your requests for access, newest first", func(c *Call, in struct {
+			After uuid.UUID `query:"after"`
+			Limit int       `query:"limit"`
+		}) (Page[governance.Request], error) {
+			n := limited(cmp.Or(in.Limit, 200))
+			rs, err := governance.Requests(c, c.Tx, governance.RequestFilter{Requester: c.Caller.User, Before: in.After, Limit: n})
+			return page(rs, n, func(r governance.Request) string { return r.ID.String() }), err
 		}),
 		route("POST", "/api/v1/me/requests", "", "Ask for access, or take emergency access", func(c *Call, in Ask) (governance.Request, error) {
 			return c.Gov.Ask(c, c.Tx, governance.Request{Kind: in.Kind, RequesterID: c.Caller.User, Role: in.Role, Action: in.Action, ObjectType: in.Object.Type, ObjectID: in.Object.ID, Reason: in.Reason, Minutes: in.Minutes})

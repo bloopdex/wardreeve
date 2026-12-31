@@ -36,6 +36,7 @@ What this version does not do, does only partly, or does in a way that may surpr
 - Requests for access, delegations and API tokens have no methods of their own in the libraries: use `do`. API tokens can be made only on the hosted account page.
 - Level 2 is the highest level. Attestation of keys is not checked.
 - SMS and mail codes are as weak as phone numbers and mailboxes. They are off by default.
+- Without a mail server people cannot change their own address. Administrators can.
 - Whoever knows an address can use up its three messages, after which codes and recovery links for it wait up to 15 minutes. Passwords and
   passkeys are not affected.
 - Where a tenant uses LDAP, wrong passwords are answered on full seconds. If the directory needs longer than a second, how many seconds it took can still tell a known name from an
