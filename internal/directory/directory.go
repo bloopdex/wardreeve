@@ -268,6 +268,9 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 		if _, err := tx.Exec(ctx, `UPDATE one_time_tokens SET consumed_at = now() WHERE tenant_id = $1 AND user_id = $2 AND consumed_at IS NULL`, tx.Tenant, u.ID); err != nil {
 			return u, err
 		}
+		if err := session.EndBegun(ctx, tx, u.ID, nil); err != nil {
+			return u, err
+		}
 	}
 	if err := changed(ctx, tx, out); err != nil {
 		return u, err

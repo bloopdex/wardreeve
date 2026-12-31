@@ -156,10 +156,16 @@ func EndUser(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uu
 	return EndUserBut(ctx, tx, user, why, keep, everything, nil)
 }
 
+// EndBegun ends the sign-ins in which the user has proven something or was sent a code, except one.
+func EndBegun(ctx context.Context, tx *db.Tx, user uuid.UUID, except []byte) error {
+	_, err := tx.Exec(ctx, `DELETE FROM login_flows WHERE tenant_id = $1 AND $2::text IN (data->>'user', data->'code'->>'user') AND hash IS DISTINCT FROM $3`, tx.Tenant, user.String(), except)
+	return err
+}
+
 // EndUserBut spares the sign-in in which this is done, by the hash of its token. The others that were begun and in
 // which the user has proven something end too: whoever is in one may know the old password.
 func EndUserBut(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID, everything bool, flow []byte) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM login_flows WHERE tenant_id = $1 AND data->>'user' = $2::text AND hash IS DISTINCT FROM $3`, tx.Tenant, user.String(), flow); err != nil {
+	if err := EndBegun(ctx, tx, user, flow); err != nil {
 		return err
 	}
 	ids, err := db.Column[uuid.UUID](ctx, tx, `SELECT id FROM sessions WHERE tenant_id = $1 AND user_id = $2 AND id <> $3 AND revoked_at IS NULL`, tx.Tenant, user, keep)

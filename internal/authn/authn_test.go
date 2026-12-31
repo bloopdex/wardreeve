@@ -663,6 +663,26 @@ func TestBegunSignInsEnd(t *testing.T) {
 		}
 	}
 	f.want(other, "identify") // nobody's yet
+
+	// A code or a link that went to an address which is no longer the account's.
+	f = setup(t, func(s *tenant.Settings) { s.Login.EmailCode = true })
+	u = f.user("ana", goodPassword)
+	tok := f.begin(Flow{})
+	f.ok(f.SendCode(f.ctx, f.t, tok, "email", "ana"))
+	f.ok(f.Recover(f.ctx, f.t, f.site, "ana@example.com", ""))
+	opened, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
+	f.ok(err)
+	f.do(func(tx *db.Tx) error {
+		now, mail := u, "new@example.com"
+		now.Email = &mail
+		_, err := f.Dir.UpdateUser(f.ctx, tx, now)
+		return err
+	})
+	for name, token := range map[string]string{"code": tok, "link": opened} {
+		if err := f.try(func(tx *db.Tx) error { _, err := f.Next(f.ctx, tx, token); return err }); err != ErrFlow {
+			t.Errorf("a %s to the old address still leads in: %v", name, err)
+		}
+	}
 }
 
 func TestRecovery(t *testing.T) {
