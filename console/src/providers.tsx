@@ -8,7 +8,7 @@ import { Icon } from './icons';
 import { Named, Values } from './names';
 import { Pairs, Value, groups, type Common } from './select';
 import { Button, Copyable, Empty, Facts, Go, Head, Lead, Link, Load, Menu, Out, Panel, Segments, Table, Tag, Tags, Technical, Wizard, act, ask, askThen, attempt, sure, toast, type Action, type Field } from './ui';
-import { tr } from './i18n.ts';
+import { locale, tr } from './i18n.ts';
 
 /** How far a provider was tried by this project, in words that promise no more than that. */
 const tried: Record<string, [string, 'good' | 'warn' | undefined]> = { tested: [tr`Tested`, 'good'], untested: [tr`Not verified`, 'warn'], generic: [tr`Standard protocol`, undefined], unavailable: [tr`Not available`, undefined] };
@@ -33,7 +33,7 @@ const Enabled = ({ c }: { c: ConnectionInfo }) => c.enabled ? <Tag tone="good">{
 function doings(c: ConnectionInfo): Action[] {
   const path = p`connections/${c.id}`, dir = c.kind === 'ldap';
   if (!canAll('tenant:connections.write')) return [];
-  return [{ name: dir ? tr`New password` : tr`New client secret`, icon: 'refresh', run: () => askThen({ title: dir ? tr`Replace the password` : tr`Replace the client secret`, submit: tr`Replace`, done: tr`The new one is used from now on.`, text: tr`It replaces the saved one at once. Create the new one at the provider first, and remove the old one there afterwards.`, form: [{ name: 'secret', label: dir ? tr`Password of the search account` : tr`Client secret`, type: 'password', autocomplete: 'new-password', required: true }], run: v => api('PATCH', path, v) }) },
+  return [{ name: dir ? tr`New password` : tr`New client secret`, icon: 'refresh', run: () => askThen({ title: dir ? tr`Replace the password` : tr`Replace the client secret`, submit: tr`Replace`, done: tr`The new one is used from now on.`, text: tr`It replaces the saved one at once. Create the new one at the provider first, and remove the old one there afterwards.`, form: [{ name: 'secret', label: dir ? tr`Password of the search account` : tr`Client secret`, type: 'password', autocomplete: 'new-password', required: true }, ends()], run: ({ secret, secret_expires_on: day }) => api('PATCH', path, { secret, settings: { secret_expires_on: day || null } }) }) },
     c.enabled ? { name: tr`Disable`, icon: 'power', run: async () => { if (await sure(tr`Disable ${c.name}?`, tr`People can no longer sign in through it until you enable it again. Whoever is signed in stays signed in.`, tr`Disable`, () => api('PATCH', path, { enabled: false }), tr`${c.name} is disabled.`)) refresh(); } } : { name: tr`Enable`, icon: 'power', run: () => act(() => api('PATCH', path, { enabled: true }), tr`${c.name} is enabled.`) },
     { name: tr`Remove`, icon: 'trash', danger: true, run: async () => { if (await sure(tr`Remove ${c.name}?`, tr`People can no longer sign in through it. Their accounts stay, and whoever has no other way to sign in needs a recovery link.`, tr`Remove`, () => api('DELETE', path), tr`${c.name} was removed.`)) { go('connections'); refresh(); } } }];
 }
@@ -68,6 +68,9 @@ const input = (f: Offer['fields'][number], value: unknown, keeps: boolean): Fiel
   type: f.type === 'secret' ? 'password' : f.type === 'url' ? 'text' : f.type === 'long' ? 'textarea' : f.type === 'yes' ? 'check' : 'text', autocomplete: f.type === 'secret' ? 'new-password' : 'off', rows: 5,
 });
 
+/** Nobody but the provider knows when its secret ends, so whoever makes it says so. */
+const ends = (value?: string): Field => ({ name: 'secret_expires_on', label: tr`Last day of the secret (optional)`, type: 'date', value, help: tr`If the provider lets it expire, as Microsoft Entra ID does. Administrators are reminded in the month before.` });
+
 /** The short name, with the address that it makes, which goes to the provider. */
 function Slug({ id, name, value, callback, taken }: Common & { value: string; callback: string; taken: string[] }) {
   const [now, set] = useState(value), fine = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(now);
@@ -85,12 +88,14 @@ function Check({ body }: { body: () => unknown }) {
     {found && <><Trials of={found} />{found.some(t => t.result === 'failed') && <p className="warning">{tr`People could not sign in like this. Go back and correct it, or save it disabled.`}</p>}</>}</div>;
 }
 
+const Day = ({ of }: { of: string }) => <time dateTime={of}>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(of))}</time>;
+
 /** The name inside a sentence: the general entry is called “Another provider”. */
 const title = (o: Offer) => o.key === 'oidc' ? tr`another provider` : o.name;
 function Connect({ offer, callback, others, old }: { offer: Offer; callback: string; others: ConnectionInfo[]; old?: ConnectionInfo }) {
   const s = old?.settings ?? {}, parts = partsOf(offer, s.issuer ?? '') ?? {}, taken = others.map(x => x.slug), dir = offer.kind === 'ldap';
   const first = (n = 1): string => { const x = offer.key + (n > 1 ? n : ''); return taken.includes(x) ? first(n + 1) : x; };
-  const start: Record<string, any> = { name: old?.name ?? offer.name, slug: old?.slug ?? first(), enabled: old?.enabled ?? true, scopes: s.scopes ?? offer.scopes, domains: s.domains ?? [], existing_only: s.existing_only, trust_email: s.trust_email, hidden: s.hidden, mfa: s.mfa ?? '', group_claim: s.group_claim, groups: s.groups, attributes: s.attributes };
+  const start: Record<string, any> = { name: old?.name ?? offer.name, slug: old?.slug ?? first(), enabled: old?.enabled ?? true, scopes: s.scopes ?? offer.scopes, domains: s.domains ?? [], existing_only: s.existing_only, trust_email: s.trust_email, hidden: s.hidden, mfa: s.mfa ?? '', group_claim: s.group_claim, groups: s.groups, attributes: s.attributes, secret_expires_on: s.secret_expires_on };
   for (const f of offer.fields) if (f.goes !== 'secret') start['f.' + f.key] = f.goes === 'issuer' ? parts[f.key] ?? (f.key === 'server' && offer.key === 'gitlab' ? 'gitlab.com' : '') : f.goes === 'ldap' ? ((s.ldap ?? offer.ldap) as Record<string, any> | undefined)?.[f.key] : (s as Record<string, any>)[f.key];
   const body = (d: Record<string, any>) => ({ ...(old && { id: old.id }), slug: d.slug, kind: offer.kind, name: d.name, settings: settingsOf(offer, d, old?.settings), ...(d['f.secret'] && { secret: d['f.secret'] }), enabled: d.enabled });
   const list = (advanced: boolean, d: Record<string, any>) => offer.fields.filter(f => f.advanced === advanced).map(f => input(f, d['f.' + f.key], !!old?.has_secret));
@@ -106,7 +111,7 @@ function Connect({ offer, callback, others, old }: { offer: Offer; callback: str
       { title: tr`Prepare`, note: <>{offer.note} {offer.console && <Out href={offer.console}>{tr`Open ${offer.name}`}</Out>}</>, body: <ol className="prepare">{offer.steps.map(x => <li key={x}>{x}</li>)}</ol>, form: [
         { name: 'name', label: dir ? tr`Name` : tr`Button name`, value: d.name, required: true, max: 100, help: dir ? tr`People do not see it: they use the ordinary fields for name and password.` : tr`People read “Continue with …” on the sign-in page.` },
         !old ? { name: 'slug', label: tr`Short name`, type: 'own', view: c => <Slug {...c} value={d.slug} taken={taken} callback={dir ? '' : callback} /> } : !dir && { name: 'slug', label: tr`Redirect URI`, type: 'own', parts: true, view: c => <><Value name={c.name} value={old.slug} /><Copyable label={tr`Redirect URI`} text={callback.replace('{slug}', old.slug)} /></> }] },
-      { title: tr`Credentials`, note: dir ? tr`How Wardreeve reaches the directory.` : tr`What you copied from the provider.`, form: list(false, d), advanced: [...list(true, d), offer.kind === 'oidc' && { name: 'scopes', label: tr`Requested scopes`, type: 'lines', value: d.scopes, help: tr`One per line. “openid” has to be among them.` }],
+      { title: tr`Credentials`, note: dir ? tr`How Wardreeve reaches the directory.` : tr`What you copied from the provider.`, form: [...list(false, d), ends(d.secret_expires_on)], advanced: [...list(true, d), offer.kind === 'oidc' && { name: 'scopes', label: tr`Requested scopes`, type: 'lines', value: d.scopes, help: tr`One per line. “openid” has to be among them.` }],
         check: v => { for (const f of offer.fields) if (f.pattern && !new RegExp('^(' + f.pattern + ')$').test(String(v['f.' + f.key]).replace(/^https?:\/\//, '').replace(/\/+$/, ''))) throw wrong(tr`“${f.label}” does not look right. ${f.help}`); } },
       { title: tr`People`, note: tr`Who may sign in through it, and what they get.`, form: [
         { name: 'domains', label: tr`Trusted email domains (optional)`, type: 'lines', value: d.domains, placeholder: 'example.com', help: tr`One per line. A verified address in one of them joins people to the account they already have here. List only domains that belong to you: whoever controls the provider can sign in as these people.` },
@@ -127,7 +132,7 @@ function Connect({ offer, callback, others, old }: { offer: Offer; callback: str
 const mfa: Record<string, string> = { '': tr`Wardreeve asks, if required`, claim: tr`Accepted if the provider says it asked`, always: tr`The provider always asks` };
 function Summary({ offer, name, s, secret, callback, logout }: { offer: Offer; name: string; s: ConnectionInfo['settings']; secret: boolean; callback?: string; logout?: string }) {
   return <Facts list={[[tr`Provider`, <span className="brand-name"><Brand of={offer.key} size={16} />{offer.name}</span>], [tr`Name`, name], !!s.issuer && [tr`Address`, s.issuer], !!s.client_id && [tr`Client ID`, <code>{s.client_id}</code>], !!s.ldap && [tr`Server`, s.ldap.url], !!s.ldap && [tr`Search account`, s.ldap.bind_dn], !!s.ldap && [tr`Search base`, s.ldap.base_dn],
-    [s.ldap ? tr`Password` : tr`Secret`, secret ? callback ? tr`Saved, and never shown` : tr`Entered. It is stored encrypted and never shown` : <Tag tone="warn">{tr`Missing`}</Tag>], [tr`Trusted email domains`, s.domains?.length ? <Tags of={s.domains} /> : tr`None: nobody is joined to an existing account`], [tr`First sign-in`, s.existing_only ? tr`Needs an existing account` : tr`Creates an account`], [tr`Two-factor authentication`, mfa[s.mfa ?? '']],
+    [s.ldap ? tr`Password` : tr`Secret`, secret ? callback ? tr`Saved, and never shown` : tr`Entered. It is stored encrypted and never shown` : <Tag tone="warn">{tr`Missing`}</Tag>], !!s.secret_expires_on && [tr`Last day of the secret`, <Day of={s.secret_expires_on} />], [tr`Trusted email domains`, s.domains?.length ? <Tags of={s.domains} /> : tr`None: nobody is joined to an existing account`], [tr`First sign-in`, s.existing_only ? tr`Needs an existing account` : tr`Creates an account`], [tr`Two-factor authentication`, mfa[s.mfa ?? '']],
     !!s.groups && Object.keys(s.groups).length > 0 && [tr`Group mapping`, <ul className="bare">{Object.entries(s.groups).map(([a, g]) => <li key={a}>{a} → <Named of={{ type: 'group', id: g }} plain /></li>)}</ul>], !!s.attributes && Object.keys(s.attributes).length > 0 && [tr`Attribute mapping`, <ul className="bare">{Object.entries(s.attributes).map(([a, b]) => <li key={a}>{b} → {a}</li>)}</ul>],
     s.hidden && [tr`Button`, tr`Hidden on the sign-in page`], s.trust_email && [tr`Email addresses`, tr`Treated as verified`], !!callback && [tr`Redirect URI`, <Copyable line label={tr`Redirect URI`} text={callback} />], !!logout && [tr`Back-channel logout URI`, <><Copyable line label={tr`Back-channel logout URI`} text={logout} /><p className="small">{tr`Optional. Register it there too, if the provider has such a field: whoever signs out there, or is signed out, is then signed out here.`}</p></>]]} />;
 }

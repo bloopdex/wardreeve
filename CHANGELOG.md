@@ -32,6 +32,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Libraries for C# and PHP** ([libraries](sdk/README.md), [ADR-050](docs/adr/050-languages-of-the-libraries.md)): the same calls and the same shared tests as the other four, with ASP.NET Core, Laravel and Symfony. Files of the release; not in NuGet or Packagist.
 - **More [frameworks](docs/integrations/frameworks.md)**, each tested in the framework itself: Fastify, Hono, NestJS, Flask, Django, Starlette, Spring Boot, and a route handler of Next.js. New calls: `admit` in TypeScript, `wardreeve_client.bearer`, `.flask` and `.django` in Python, `Bearer` in Java.
 - **Every library checks the messages of [webhooks](docs/api/webhooks.md#check-the-signature)**: signature, time, and both secrets while one changes.
+- **Reminders before something ends that others depend on**: the secret of an identity provider, if its last day was entered (`secret_expires_on`), and API tokens, also those of SCIM: by mail, on the overview, and as the events `connection.secret_expiring` and `token.expiring`.
 - [How to put a program without any sign-in behind Wardreeve](docs/integrations/proxy.md), with oauth2-proxy, tested.
 - Password managers find the page where a password is changed (`/.well-known/change-password`), for organizations with a host name of their own.
 - **How long the audit log is kept** can be set (`audit.keep_days`, [ADR-051](docs/adr/051-keeping-the-audit-log.md)): never less than a year, by default for ever. The database itself refuses more, and the rest can still be verified.
@@ -56,6 +57,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **People can download what is stored about them** (`GET /api/v1/me/export`) and, if the tenant allows it, delete their account (`DELETE /api/v1/me`, `lifecycle.self_delete`).
 - Names, addresses and IPs in audit records can be erased after a time (`audit.personal_days`).
 - The metric `wardreeve_tls_certificate_expires_timestamp_seconds`, to notice a renewal that stopped.
+- What a person downloads about themselves also holds the decisions about them that are in the log.
 - Browsers that were remembered and not used for 400 days are forgotten.
 
 ### Changed

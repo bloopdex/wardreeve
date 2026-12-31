@@ -265,6 +265,9 @@ func (c *Call) overview(days int) (out Overview, err error) {
 			`SELECT 'emergencies_unchecked', count(*)::int FROM access_requests WHERE tenant_id = $1 AND kind = 'emergency' AND reviewed_at IS NULL`,
 			`SELECT 'reviews_overdue', count(*)::int FROM reviews WHERE tenant_id = $1 AND closed_at IS NULL AND due_at < now()`)
 	}
+	if rights["tenant:connections.read"] {
+		notices = append(notices, `SELECT 'secrets_expiring', count(*)::int FROM connections WHERE tenant_id = $1 AND enabled AND secret IS NOT NULL AND (settings->>'secret_expires_on')::date <= current_date + 30`)
+	}
 	if rights["tenant:webhooks.write"] {
 		notices = append(notices, `SELECT 'deliveries_failing', count(*)::int FROM outbox WHERE tenant_id = $1 AND (done_at IS NULL AND attempts > 1 OR done_at > now() - interval '7 days' AND error <> '')`)
 	}

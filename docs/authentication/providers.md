@@ -47,6 +47,9 @@ It is encrypted when you save it, and never shown again, not to you and not over
 provider, and the secret has to be given again, so that nobody can point the connection at a server of their own and collect it. Every change is in the audit log, without the secret, and on the
 page of the provider under *History*.
 
+Some providers let secrets end: Microsoft Entra ID [after two years at most](https://learn.microsoft.com/entra/identity-platform/how-to-add-credentials). Wardreeve cannot ask when. Enter the **last day of the secret** (`secret_expires_on`) together with it: in the month before, whoever may
+change providers gets a mail each week, the overview says it, and webhooks get `connection.secret_expiring`. Without that day the first sign is that nobody can sign in.
+
 ## With a script
 
 The same data drives the console and the API, so nothing is missing in either:

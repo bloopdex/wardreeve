@@ -45,7 +45,7 @@ permission it needs in `x-permission`.
 - **`X-Authz-Revision`** in the answer to a change can be used as `min_revision` in a check.
 - `POST` is not repeated by the libraries. Adding a relationship twice is harmless; creating a user twice fails on the name.
 - **`X-Request-Id`** is in every answer: with it, the logs and the audit log are found. If you send one, the log keeps it as `callers_id`.
-- **Limits:** 4 MiB per body, 200 questions per check, 1000 relationships per change, 200 accounts per import, 1 to 366 days for an API token.
+- **Limits:** 4 MiB per body, 200 questions per check, 1000 relationships per change, 200 accounts per import, 1 to 366 days for an API token. Two weeks before the end of one that was made for more than four, its owner gets a mail (for a service account: those who may change accounts), and webhooks get `token.expiring`.
 
 ## Asking for a decision
 

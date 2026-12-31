@@ -1445,6 +1445,9 @@
       },
       "type": "array"
      },
+     "secret_expires_on": {
+      "type": "string"
+     },
      "trust_email": {
       "type": "boolean"
      }

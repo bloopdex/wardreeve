@@ -48,6 +48,8 @@ type Settings struct {
 	GroupClaim string               `json:"group_claim,omitempty"`   // default groups
 	Attributes map[string]string    `json:"attributes,omitempty"`    // user attribute -> claim or LDAP attribute
 
+	SecretEnds string `json:"secret_expires_on,omitempty"` // day after which the provider no longer takes the secret, such as 2027-06-30: Wardreeve reminds
+
 	// oidc and github
 	Issuer   string   `json:"issuer,omitempty"`
 	ClientID string   `json:"client_id,omitempty"`
@@ -101,6 +103,11 @@ func (s *Service) check(c *Connection) error {
 	}
 	if set.Provider != "" && !offered(set.Provider, c.Kind) {
 		return invalid("there is no provider %q for connections of the kind %q", set.Provider, c.Kind)
+	}
+	if set.SecretEnds != "" {
+		if _, err := time.Parse(time.DateOnly, set.SecretEnds); err != nil {
+			return invalid("secret_expires_on is a day such as 2027-06-30")
+		}
 	}
 	switch c.Kind {
 	case "github":

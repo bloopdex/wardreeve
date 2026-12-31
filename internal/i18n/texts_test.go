@@ -156,10 +156,10 @@ var (
 )
 
 // Those functions make a sentence for people out of their arguments.
-var speaks = map[string]bool{"problem": true, "bad": true, "invalid": true, "refuse": true, "Notify": true, "Problem": true, "Say": true, "with": true, "T": true, "scimBad": false}
+var speaks = map[string]bool{"problem": true, "bad": true, "invalid": true, "refuse": true, "Notify": true, "Problem": true, "Say": true, "with": true, "T": true, "troubled": true, "scimBad": false}
 
 // Those packages have messages that people read. What only operators see stays English.
-var packages = []string{"api", "authn", "authz", "directory", "federation", "governance", "mail", "oauth", "tenant", "web", "db"}
+var packages = []string{"api", "authn", "authz", "directory", "federation", "governance", "mail", "oauth", "tenant", "web", "db", "ops"}
 
 // The protocol's errors are for programs, but these files have some that a person sees in the browser.
 var shown = []string{"authorize.go", "device.go", "logout.go"}
@@ -312,6 +312,9 @@ func server(t *testing.T) found {
 				case *ast.CompositeLit:
 					for i, e := range x.Elts {
 						if kv, ok := e.(*ast.KeyValueExpr); ok {
+							if k, ok := kv.Key.(*ast.BasicLit); ok && k.Value == `"Text"` { // what a letter says
+								take(kv.Value)
+							}
 							if k := nameOf(kv.Key); k == "Msg" || k == "Message" || k == "Detail" || p == "web" && (k == "Title" || k == "Error" || k == "Notice") {
 								take(kv.Value)
 							}

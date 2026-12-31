@@ -30,6 +30,64 @@ func (w *Worker) EndAccounts(ctx context.Context, t uuid.UUID) error {
 	return w.suspend(ctx, t, "ended", `SELECT id FROM users WHERE tenant_id = $1 AND status = 'active' AND valid_until <= now() AND id > $2 ORDER BY id LIMIT $3`)
 }
 
+// Remind says that something is about to expire on which others depend, before it stops them: the secret of an identity
+// provider each week in its last month, and an API token once, two weeks before, if it was made for longer than four.
+func (w *Worker) Remind(ctx context.Context, tx *db.Tx) error {
+	type thing struct {
+		ID    uuid.UUID
+		Name  string
+		User  uuid.UUID `db:"user_id"`
+		Until string
+	}
+	mark := func(t thing) error {
+		_, err := tx.Exec(ctx, `INSERT INTO marks (tenant_id, name) VALUES ($1, 'expiring:' || $2::text) ON CONFLICT (tenant_id, name) DO UPDATE SET at = now()`, tx.Tenant, t.ID.String())
+		return err
+	}
+	secrets, err := db.All[thing](ctx, tx, `SELECT id, name, id AS user_id, settings->>'secret_expires_on' AS until FROM connections c WHERE tenant_id = $1 AND enabled AND secret IS NOT NULL
+		AND (settings->>'secret_expires_on')::date BETWEEN current_date AND current_date + 30
+		AND NOT EXISTS (SELECT 1 FROM marks m WHERE m.tenant_id = $1 AND m.name = 'expiring:' || c.id::text AND m.at > now() - interval '7 days') ORDER BY id LIMIT $2`, tx.Tenant, someAccounts)
+	if err != nil {
+		return err
+	}
+	for _, x := range secrets {
+		if err := errors.Join(mark(x), audit.Record(ctx, tx, audit.Event{Type: "connection.secret_expiring", Target: "connection:" + x.ID.String(), Data: map[string]any{"until": x.Until}}),
+			w.tell(ctx, tx, "connections.write", "expiring", map[string]string{"Until": x.Until, "Text": fmt.Sprintf("The secret of the identity provider %s expires. After that nobody can sign in through it.", x.Name)})); err != nil {
+			return err
+		}
+	}
+	tokens, err := db.All[thing](ctx, tx, `SELECT id, name, user_id, to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS until FROM api_tokens a WHERE tenant_id = $1 AND revoked_at IS NULL
+		AND expires_at BETWEEN now() AND now() + interval '14 days' AND expires_at - created_at > interval '28 days'
+		AND NOT EXISTS (SELECT 1 FROM marks m WHERE m.tenant_id = $1 AND m.name = 'expiring:' || a.id::text) ORDER BY id LIMIT $2`, tx.Tenant, someAccounts)
+	if err != nil {
+		return err
+	}
+	for _, x := range tokens {
+		if err := errors.Join(mark(x), audit.Record(ctx, tx, audit.Event{Type: "token.expiring", Target: "user:" + x.User.String(), Data: map[string]any{"token": x.ID, "name": x.Name, "until": x.Until}})); err != nil {
+			return err
+		}
+		u, err := directory.GetUser(ctx, tx, x.User)
+		if err != nil {
+			return err
+		}
+		vars := map[string]string{"Until": x.Until, "Text": fmt.Sprintf("The API token “%s” of %s expires. Programs that use it stop working then.", x.Name, u.Username)}
+		switch {
+		case u.Status != "active":
+		case u.Kind == "service": // reads no mail
+			err = w.tell(ctx, tx, "users.write", "expiring", vars)
+		case u.Email != nil && u.EmailVerified:
+			var t tenant.Tenant
+			if t, err = tenant.Get(ctx, tx); err == nil {
+				vars["Tenant"] = t.Name
+				err = mail.Queue(ctx, tx, w.Box, "email", *u.Email, u.Language, "expiring", vars)
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // used is when somebody last did something with an account, for users AS u.
 const used = `greatest(u.created_at, u.last_login_at, (SELECT max(s.last_seen_at) FROM sessions s WHERE s.tenant_id = u.tenant_id AND s.user_id = u.id),
 	(SELECT max(a.last_used_at) FROM api_tokens a WHERE a.tenant_id = u.tenant_id AND a.user_id = u.id),

@@ -108,6 +108,7 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `grant.revoked` | Tokens were revoked **!** | Because of a sign-out, a change, or because a token was used twice and may be stolen. |
 | `token.created` | An API token was created **!** | A person or an administrator made a long-lived token. |
 | `token.used_elsewhere` | An API token was refused in a foreign network **!** | It is right, but was used outside of the networks it is limited to. Somebody may have stolen it. Recorded once an hour for each token. |
+| `token.expiring` | An API token is about to expire **!** | Once, two weeks before, if it was made for longer than four weeks. |
 | `token.revoked` | An API token was revoked |  |
 | `token.exchanged` | A token was exchanged | A service got a token to act for a person at another one. |
 
@@ -117,6 +118,7 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 |---|---|---|
 | `connection.created` | An identity provider was added **!** |  |
 | `connection.updated` | An identity provider was changed **!** | Its settings or secret. The secret itself is never told. |
+| `connection.secret_expiring` | The secret of an identity provider is about to expire **!** | Each week in the month before the day that was entered for it. Afterwards nobody can sign in through the provider. |
 | `connection.deleted` | An identity provider was removed **!** | Accounts stay, but nobody signs in through it any more. |
 | `identity.linked` | An external account was linked **!** | To an account here, by the person or at a first sign-in. |
 | `identity.unlinked` | An external account was unlinked **!** |  |

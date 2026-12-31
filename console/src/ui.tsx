@@ -51,7 +51,7 @@ export type Field = {
   /** With pick: what there is to choose from, and whether several can be. */ from?: Source; many?: boolean;
   /** With own: a field of its own that writes its value with <Value>. With parts it has several inputs, and the label is for all. */ view?: (c: Common) => ReactNode; parts?: boolean;
   /** text (default), lines (a list, one per line), checks (several of options), when (a date and time), pick (something by its name) … */
-  type?: 'text' | 'email' | 'url' | 'password' | 'number' | 'textarea' | 'code' | 'lines' | 'json' | 'select' | 'check' | 'checks' | 'when' | 'pick' | 'own';
+  type?: 'text' | 'email' | 'url' | 'password' | 'number' | 'textarea' | 'code' | 'lines' | 'json' | 'select' | 'check' | 'checks' | 'date' | 'when' | 'pick' | 'own';
 };
 const val = (o: Option) => typeof o === 'object' ? o.value : o;
 const lab = (o: Option) => typeof o === 'object' ? o.label : o;
@@ -101,7 +101,7 @@ function FieldView({ f }: { f: Field }) {
     case 'own': input = f.view!(common); break;
     default: input = <input {...common} type={f.type ?? 'text'} defaultValue={f.value ?? ''} />;
   }
-  return <div className={'field' + (f.type === 'number' || f.type === 'when' ? ' short' : '')}><label htmlFor={id} className={f.required ? 'required' : undefined}>{f.label}</label>{f.unit ? <div className="unit">{input}<span aria-hidden="true">{f.unit}</span></div> : input}{problem}{help}</div>;
+  return <div className={'field' + (f.type === 'number' || f.type === 'when' || f.type === 'date' ? ' short' : '')}><label htmlFor={id} className={f.required ? 'required' : undefined}>{f.label}</label>{f.unit ? <div className="unit">{input}<span aria-hidden="true">{f.unit}</span></div> : input}{problem}{help}</div>;
 }
 
 const needed = (f: Field) => tr`“${f.label.replace(/ \(optional\)$/, '')}” is required.`;
