@@ -52,6 +52,7 @@ On the final code, 2026-12-31. The commands are in [testing](../testing.md).
 | Analysis | `go vet`, `staticcheck`, `govulncheck`, `npm audit` | Nothing found |
 | Pipeline | `ci`, all of it: Linux with the race detector, Windows, macOS, containers, Kubernetes, OpenID conformance, Keycloak, failover with Patroni, load, fuzzing | Passed, but for a race in one test, corrected since: [#10](https://github.com/bloopdex/wardreeve/pull/10) |
 | Pipeline | CodeQL | One alarm, a false one: the list of leaked passwords is sorted by SHA-1. Nothing is protected by it, and five characters leave the server. Open for the owner to dismiss |
+| Dependencies | Dependabot on `main`, 31 December 2026 | 14 moderate alarms, all about OpenTelemetry in two old experiments, `experiments/exp01-policy-engines` and `experiments/exp08-oidc-libraries`. They are modules of their own; Wardreeve does not contain OpenTelemetry. Their versions stay as they were measured |
 | Not tested | A real Entra ID, Okta, Google, GitHub, Active Directory; hardware keys and phones; a real full disk; a week under load | Blocked: accounts, devices, a machine |
 | Not tested | Examination by others | Blocked: the owner decides |
 
