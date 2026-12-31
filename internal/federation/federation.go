@@ -524,5 +524,11 @@ func (s *Service) groups(ctx context.Context, tx *db.Tx, c Connection, id Identi
 	if err := audit.Record(ctx, tx, audit.Event{Type: "identity.groups_refused", Actor: source, Target: "user:" + user.String(), Outcome: "refused", Data: map[string]any{"why": err.Error()}}); err != nil {
 		return err
 	}
-	return s.Dir.Authz.Write(ctx, tx, "", nil, remove)
+	for _, t := range remove {
+		// One by one: a group that makes the last owner stays, and does not keep them out, nor the other groups in.
+		if err := tx.Savepoint(ctx, func(tx *db.Tx) error { return s.Dir.Authz.Write(ctx, tx, "", nil, []authz.Tuple{t}) }); err != nil && !errors.Is(err, authz.ErrLastOwner) {
+			return err
+		}
+	}
+	return nil
 }

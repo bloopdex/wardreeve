@@ -326,6 +326,31 @@ func TestLinking(t *testing.T) {
 	})
 }
 
+// The only owner comes without the group that makes them one: they get in, and keep it.
+func TestLastOwnerComesWithoutTheGroup(t *testing.T) {
+	f := setup(t)
+	owners, staff := f.group("Owners"), f.group("Staff")
+	c := f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: "https://corp.test", ClientID: "wardreeve", Groups: map[string]uuid.UUID{"owners": owners.ID, "staff": staff.ID}}}, "x")
+	come := func(groups ...string) error {
+		return f.DB.InTenant(f.ctx, f.t, func(tx *db.Tx) error {
+			_, err := f.resolve(f.ctx, tx, c, Identity{Subject: "s", Username: "sam", Groups: groups}, uuid.Nil)
+			return err
+		})
+	}
+	if err := come("owners", "staff"); err != nil {
+		t.Fatal(err)
+	}
+	f.do(func(tx *db.Tx) error {
+		return f.Dir.Authz.Assign(f.ctx, tx, authz.Assignment{Role: "owner", Scope: authz.Ref{Type: "tenant", ID: f.t.String()}, Subject: authz.Node{Ref: authz.Ref{Type: "group", ID: owners.ID.String()}, Rel: "member"}})
+	})
+	if err := come(); err != nil {
+		t.Error("the last owner is locked out:", err)
+	}
+	if f.members(owners.ID) != 1 || f.members(staff.ID) != 0 {
+		t.Error(f.members(owners.ID), "owners and", f.members(staff.ID), "of the staff")
+	}
+}
+
 // People open several windows, and new people arrive together: each gets one account, and nobody an error.
 func TestArrivingTogether(t *testing.T) {
 	f := setup(t)
@@ -739,6 +764,47 @@ func TestLDAP(t *testing.T) {
 		u, err := directory.GetUser(f.ctx, tx, ann)
 		if u.Status != "suspended" {
 			t.Error("still", u.Status)
+		}
+		return err
+	})
+	// The last owner stays when the directory no longer knows them, and that keeps nobody else here.
+	ben, err := in("ben*", "ben-directory-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zed, err := in("zed", "zed-directory-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.do(func(tx *db.Tx) error {
+		return f.Dir.Authz.Assign(f.ctx, tx, authz.Assignment{Role: "owner", Scope: authz.Ref{Type: "tenant", ID: f.t.String()}, Subject: authz.Node{Ref: authz.Ref{Type: "user", ID: zed.String()}}})
+	})
+	for _, dn := range []string{"uid=zed", `uid=ben\2a`} {
+		if err := conn.Del(&ldap.DelRequest{DN: dn + ",ou=people,dc=corp,dc=test"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.do(func(tx *db.Tx) error { // others are still there
+		_, err := tx.Exec(f.ctx, `DELETE FROM external_identities WHERE tenant_id = $1 AND user_id = $2`, tx.Tenant, ann)
+		return err
+	})
+	comes := func(name string) {
+		if err := conn.Add(&ldap.AddRequest{DN: "uid=" + name + ",ou=people,dc=corp,dc=test", Attributes: []ldap.Attribute{{Type: "objectClass", Vals: []string{"inetOrgPerson"}}, {Type: "cn", Vals: []string{name}}, {Type: "sn", Vals: []string{name}}, {Type: "userPassword", Vals: []string{name + "-password"}}}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in(name, name+"-password"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	comes("kim")
+	if err := f.Sweep(f.ctx, f.t); !errors.Is(err, authz.ErrLastOwner) {
+		t.Error("nobody hears that the last owner is gone:", err)
+	}
+	f.do(func(tx *db.Tx) error {
+		z, _ := directory.GetUser(f.ctx, tx, zed)
+		b, err := directory.GetUser(f.ctx, tx, ben)
+		if z.Status != "active" || b.Status != "suspended" {
+			t.Error("the last owner is", z.Status, "and the other", b.Status)
 		}
 		return err
 	})

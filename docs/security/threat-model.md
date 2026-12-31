@@ -164,6 +164,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T92 | Two arrivals at the same moment make two accounts for one person, or mix two people | First arrivals of a tenant wait for each other and look again; the database allows each outside identity once | `TestArrivingTogether` |
 | T93 | Somebody with the old password has begun to sign in when the owner of the account changes it | Whatever ends the sessions of an account ends the sign-ins that were begun with it, except the one in which it is done | `TestBegunSignInsEnd` |
 | T94 | Records pile up until the disk is full | Deleted in pieces, each table for itself | `TestCleanupOfMuch` |
+| T95 | People who left a directory stay, because something is wrong with one of them | Each account for itself; what went wrong is reported | `TestLDAP`, `TestLastOwnerComesWithoutTheGroup` |
 
 ## What remains
 

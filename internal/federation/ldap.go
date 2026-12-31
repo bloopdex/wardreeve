@@ -371,6 +371,7 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 		return fmt.Errorf("%d of %d people are missing; nothing was changed", len(gone), len(people))
 	}
 	ctx = authz.AsSystem(audit.WithOrigin(ctx, "connection:"+c.ID.String(), "", ""))
+	var errs []error // trouble with one, such as the last owner, must not keep the others here
 	for _, id := range gone {
 		if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 			u, err := directory.GetUser(ctx, tx, id)
@@ -381,7 +382,7 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 			_, err = s.Dir.UpdateUser(ctx, tx, u)
 			return err
 		}); err != nil {
-			return err
+			errs = append(errs, fmt.Errorf("account %s: %w", id, err))
 		}
 	}
 	for user, id := range here {
@@ -395,8 +396,8 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 			}
 			return s.groups(ctx, tx, c, id, user)
 		}); err != nil {
-			return err
+			errs = append(errs, fmt.Errorf("account %s: %w", user, err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
