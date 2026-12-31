@@ -162,7 +162,11 @@ func Match(wanted string, offered []string) string {
 	if !strings.Contains(wanted, ",") {
 		wanted = strings.Join(strings.Fields(wanted), ",")
 	}
-	want, _, err := language.ParseAcceptLanguage(wanted)
+	items := slices.DeleteFunc(strings.Split(wanted, ","), func(one string) bool { // what is wrong or unknown is no reason to ignore the rest
+		_, _, err := language.ParseAcceptLanguage(one)
+		return err != nil
+	})
+	want, _, err := language.ParseAcceptLanguage(strings.Join(items, ","))
 	if err != nil || len(want) == 0 {
 		return ""
 	}
