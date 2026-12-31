@@ -361,7 +361,11 @@ func (c *Client) roundTrip(r *http.Request) (int, http.Header, []byte, error) {
 		return 0, http.Header{}, nil, err
 	}
 	defer a.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(a.Body, 64<<20))
+	const most = 64 << 20
+	raw, err := io.ReadAll(io.LimitReader(a.Body, most+1))
+	if err == nil && len(raw) > most {
+		err = errors.New("wardreeve: the answer is larger than 64 MiB")
+	}
 	return a.StatusCode, a.Header, raw, err
 }
 
