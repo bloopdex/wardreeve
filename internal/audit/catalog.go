@@ -36,6 +36,7 @@ var catalog = []struct {
 		{"login.failed", "A sign-in failed", "A wrong password, code or passkey, a blocked account, or too many attempts.", true, "user", m{"why": "password"}},
 		{"login.renewed", "A person confirmed their identity", "A person who was signed in proved it again, such as before a sensitive change.", false, "session", m{"amr": []string{"hwk", "mfa"}, "aal": 2}},
 		{"login.recovery_requested", "A recovery link was requested", "Somebody asked for a link to regain an account that exists.", true, "user", nil},
+		{"tenant.signed_out", "Everybody was signed out", "All sessions and tokens ended at once, except those of whoever did it. With api_tokens the API tokens too.", true, "tenant", m{"sessions": 1204, "api_tokens": false}},
 		{"session.ended", "A session ended", "Signed out, ended by somebody, or over by its time.", false, "user", m{"session": "0198c0de-0000-7000-8000-000000000002", "why": "signed_out"}},
 	}},
 	{"Sign-in methods", []entry{

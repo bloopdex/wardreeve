@@ -124,12 +124,13 @@ func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
 		steps := map[string]func() error{
 			"expire": func() error { return d.InTenant(ctx, t.ID, func(tx *db.Tx) error { return w.Gov.Expire(ctx, tx) }) },
 			"sessions": func() error {
-				for {
+				for range 50 { // 10,000 a minute: the other tenants wait for this
 					n := 0
 					if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) (err error) { n, err = session.EndOver(ctx, tx); return err }); err != nil || n == 0 {
 						return err
 					}
 				}
+				return nil
 			},
 			"accounts": func() error { return w.EndAccounts(ctx, t.ID) },
 			"mark":     func() error { return Mark(ctx, d, t.ID, "jobs", map[string]any{}) },

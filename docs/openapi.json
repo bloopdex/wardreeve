@@ -14312,6 +14312,49 @@
    }
   },
   "/api/v1/sessions": {
+   "delete": {
+    "operationId": "delete_sessions",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "api_tokens",
+      "required": false,
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Sign out everybody except yourself, here and in applications, and end their tokens",
+    "tags": [
+     "sessions"
+    ],
+    "x-permission": "tenant:settings.write"
+   },
    "get": {
     "operationId": "get_sessions",
     "parameters": [

@@ -25,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **Mails in your own words**: an organization can replace the text of each mail and text message (*Settings*, *Mails*; `GET /api/v1/mail-texts`), in any language ([how](docs/authentication/README.md#mails)).
 - **The setup of an organization in files**: `wardreeve state pull`, `plan` and `apply` compare settings, applications, clients, policies, roles, groups, providers, webhooks and assignments with a file for version control ([how](docs/cli/README.md#common-tasks), [ADR-048](docs/adr/048-setup-in-files.md)).
+- **Sign out everybody** at once, for when something was stolen and nobody knows how much: *Sessions* in the console, `wardreeve session end --everybody`, `DELETE /api/v1/sessions`. API tokens too, if asked ([when](docs/security/incident-response.md)).
 - **Import of users** from CSV or JSON, with their password hashes and a trial run: console, `wardreeve user import`, `POST /api/v1/users/import`. Hashes of scrypt and PBKDF2 are understood too.
 - **`ETag` and `If-Match`**: a change is refused if somebody else was faster ([ADR-044](docs/adr/044-changes-at-the-same-time.md)). The console uses it. New: `GET /api/v1/roles/{name}` and `GET /api/v1/webhooks/{id}`.
 - **Networks** from which an organization can be managed (`administration.networks`), and from which an API token works (`networks`), with an event when a token is used elsewhere ([ADR-046](docs/adr/046-networks-for-administration.md)).

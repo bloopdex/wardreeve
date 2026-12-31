@@ -76,6 +76,7 @@ wardreeve user suspend ada                    # ends all sessions and tokens at 
 ```sh
 wardreeve session list
 wardreeve session end ada all
+wardreeve session end --everybody             # all but yourself; with --api-tokens those of programs too
 wardreeve token inspect < token.txt           # never as an argument: those stay in the history of the shell
 ```
 

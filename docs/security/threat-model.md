@@ -165,6 +165,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T93 | Somebody with the old password has begun to sign in when the owner of the account changes it | Whatever ends the sessions of an account ends the sign-ins that were begun with it, except the one in which it is done | `TestBegunSignInsEnd` |
 | T94 | Records pile up until the disk is full | Deleted in pieces, each table for itself | `TestCleanupOfMuch` |
 | T95 | People who left a directory stay, because something is wrong with one of them | Each account for itself; what went wrong is reported | `TestLDAP`, `TestLastOwnerComesWithoutTheGroup` |
+| T96 | Sessions or tokens were stolen, and nobody knows whose | One request signs out everybody but the one who asks, with a fresh sign-in and the right to change settings; at once, for any number | `TestSignOutEverybody`, `TestManageFromScripts` |
 
 ## What remains
 

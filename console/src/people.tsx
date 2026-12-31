@@ -217,7 +217,10 @@ function OneGroup({ id }: { id: string }) {
 
 /** Everybody's sessions. */
 export const AllSessions = () => <>
-  <Head title="Sessions" lead="Who is signed in now, here and in applications. Ending a session also ends its tokens and signs people out of applications that asked to be told." />
+  <Head title="Sessions" lead="Who is signed in now, here and in applications. Ending a session also ends its tokens and signs people out of applications that asked to be told.">
+    {can('tenant:settings.write') && <Button tone="danger" onClick={() => askThen({ title: 'Sign out everybody?', text: 'For when something was stolen and nobody knows how much. Everybody except you has to sign in again, in applications too.', danger: true,
+      form: [{ name: 'api_tokens', label: 'End all API tokens too', type: 'check', help: 'Programs and service accounts that use one stop working until they get a new one.' }], submit: 'Sign out everybody', run: v => api('DELETE', 'sessions' + (v.api_tokens ? '?api_tokens=true' : '')), done: 'Everybody else is signed out.' })}>Sign out everybody</Button>}
+  </Head>
   <Pages<SessionRow> path="sessions" name="Sessions" none={<Empty icon="sessions" title="Nobody is signed in" />} cols={[['User', s => <Lead mark={<Avatar name={s.username} />} note={s.ip}><Link to={['users', s.user_id]}>{s.username}</Link></Lead>], ['Device', s => <Device of={s} />],
     ['Signed in with', s => <><Methods of={s.amr} />{s.aal > 1 && <> <Tag>Two factors</Tag></>}{s.risk > 0 && <> <Tag tone="warn">Unusual</Tag></>}</>], ['Signed in', s => <When at={s.auth_time} />], ['Last active', s => <Ago at={s.last_seen_at} />],
     ['', s => can('tenant:users.write') && <Button onClick={() => sureThen('End this session?', s.username + ' has to sign in again there.', 'End session', () => api('DELETE', p`users/${s.user_id}/sessions/${s.id}`), 'The session has ended.')}>End</Button>]]} />

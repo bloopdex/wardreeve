@@ -16,7 +16,9 @@ What the maintainers do, in this order. It was [rehearsed](#rehearsal) with a re
 Maven Central: end all tokens and sessions, change the password, look at what was published since, and withdraw false versions there.
 
 **If somebody's installation was attacked:** the [audit log](../administration/README.md#audit-log) and its checkpoints tell what was done; suspend the account, end its sessions, rotate the signing
-keys and client secrets that it could read, and keep a copy of the database before cleaning up.
+keys and client secrets that it could read, and keep a copy of the database before cleaning up. If nobody knows whose sessions or tokens were taken, sign out everybody: *Sessions*, *Sign out everybody*, or `wardreeve session end --everybody --api-tokens`.
+It holds at once here. Applications and agents are told in the background, up to 10,000 sessions a minute, and what checks access tokens by itself believes one until it runs out, after five minutes unless a client was set to more. Passwords, passkeys and
+client secrets stay as they are: change those that were taken as well.
 
 ## Severity, with examples from this product
 

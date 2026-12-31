@@ -225,6 +225,8 @@ func TestManageFromScripts(t *testing.T) {
 	}
 	t.Setenv("WARDREEVE_API_TOKEN", owner)
 	i.must("session", "end", "ulf", "all")
+	i.must("session", "end", "--everybody")
+	i.must("session", "list") // whoever does it stays
 	if ulf.call("acme", "GET", "/api/v1/me", nil, nil) != 401 {
 		t.Error("the session goes on")
 	}
@@ -240,7 +242,7 @@ func TestWrongUse(t *testing.T) {
 		"app", "app nonsense", "app show", "app list x", "app create", "app create a b", "app list --colour",
 		"client list", "client create docs", "client create docs web --kind robot", "client show docs",
 		"user", "user show", "user create", "user delete ulf", "role assign auditor", "role show", "role assign auditor ulf --for never", "role assign auditor ulf --for -1h",
-		"permission", "session end olga", "session", "token", "token inspect agt_x", "audit query --limit 0", "audit query --limit x", "audit read", "audit verify",
+		"permission", "session end olga", "session end", "session end olga all --everybody", "session list --everybody", "session end olga all --api-tokens", "session", "token", "token inspect agt_x", "audit query --limit 0", "audit query --limit x", "audit read", "audit verify",
 		"policy simulate docs x olga read docs.document:1", "policy simulate docs 1 olga read", "init", "init Docs!", "migrate now", "backup", "backup file --record 1", "backup --record -1",
 		"restore", "completion", "completion tcsh", "diagnostics now", "doctor now",
 	} {

@@ -400,6 +400,12 @@ func (s *Server) insight() []Route {
 			}
 			return page(rows, n, func(r SessionRow) string { return r.LastSeenAt.UTC().Format(time.RFC3339Nano) }), err
 		}),
+		route("DELETE", "/api/v1/sessions", "tenant:settings.write", "Sign out everybody except yourself, here and in applications, and end their tokens", func(c *Call, in struct {
+			APITokens bool `query:"api_tokens"` // also every API token, those of service accounts and your own too
+		}) (none, error) {
+			_, err := session.EndEverybody(c, c.Tx, c.keep(), in.APITokens)
+			return none{}, err
+		}, fresh),
 		route("POST", "/api/v1/tokens/inspect", "tenant:users.read", "What a token of this tenant is good for, and whether it still counts. The token is not logged", func(c *Call, in struct {
 			Token string `json:"token"`
 		}) (TokenReport, error) {

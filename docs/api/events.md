@@ -11,6 +11,7 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `login.failed` | A sign-in failed **!** | A wrong password, code or passkey, a blocked account, or too many attempts. |
 | `login.renewed` | A person confirmed their identity | A person who was signed in proved it again, such as before a sensitive change. |
 | `login.recovery_requested` | A recovery link was requested **!** | Somebody asked for a link to regain an account that exists. |
+| `tenant.signed_out` | Everybody was signed out **!** | All sessions and tokens ended at once, except those of whoever did it. With api_tokens the API tokens too. |
 | `session.ended` | A session ended | Signed out, ended by somebody, or over by its time. |
 
 ## Sign-in methods

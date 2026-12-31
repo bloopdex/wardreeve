@@ -423,13 +423,21 @@ func permissions(ctx context.Context, args []string) error {
 }
 
 func sessions(ctx context.Context, args []string) error {
-	var asJSON bool
-	a, err := parse(args, 1, 3, func(f *flag.FlagSet) { f.BoolVar(&asJSON, "json", false, "") })
-	if err != nil || !(a[0] == "list" && len(a) < 3 || a[0] == "end" && len(a) == 3) {
+	var asJSON, everybody, tokens bool
+	a, err := parse(args, 1, 3, func(f *flag.FlagSet) {
+		f.BoolVar(&asJSON, "json", false, "")
+		f.BoolVar(&everybody, "everybody", false, "")
+		f.BoolVar(&tokens, "api-tokens", false, "")
+	})
+	if err != nil || tokens && !everybody || everybody != (a[0] == "end" && len(a) == 1) || !everybody && !(a[0] == "list" && len(a) < 3 || a[0] == "end" && len(a) == 3) {
 		return errUsage
 	}
 	r, err := connect(asJSON)
 	if err != nil {
+		return err
+	}
+	if everybody {
+		_, err = r.call(ctx, http.MethodDelete, "sessions?api_tokens="+strconv.FormatBool(tokens), nil)
 		return err
 	}
 	if len(a) == 1 {

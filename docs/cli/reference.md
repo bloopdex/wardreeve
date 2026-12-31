@@ -90,8 +90,8 @@ Manage roles. Without --on they apply to the whole organization.
 **`wardreeve permission list [--json]`**  
 List what roles can contain.
 
-**`wardreeve session list [USER] [--json] | end USER SESSION|all`**  
-See who is signed in, and end it. all also ends the person's tokens.
+**`wardreeve session list [USER] [--json] | end USER SESSION|all | end --everybody [--api-tokens]`**  
+See who is signed in, and end it. all also ends the person's tokens. --everybody signs out all but yourself.
 
 **`wardreeve token inspect`**  
 Explain a token from standard input.

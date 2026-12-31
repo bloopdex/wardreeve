@@ -150,6 +150,31 @@ func Tell(ctx context.Context, tx *db.Tx, ids []uuid.UUID) error {
 	return err
 }
 
+// EndEverybody signs out everybody in the tenant except keep, and with tokens also ends all API tokens. Nothing of it is
+// accepted from now on. However many there are, it is a few statements: the sessions are over at once, and the background
+// work, which ends those that are over, tells applications and agents within a minute.
+func EndEverybody(ctx context.Context, tx *db.Tx, keep uuid.UUID, tokens bool) (int64, error) {
+	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '55s'`); err != nil { // 300,000 sessions took 9 s, and the answer may take a minute
+		return 0, err
+	}
+	ended, err := tx.Exec(ctx, `UPDATE sessions s SET expires_at = now() WHERE s.tenant_id = $1 AND s.id <> $2 AND `+current, tx.Tenant, keep)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND revoked_at IS NULL AND session_id IS DISTINCT FROM $2`, tx.Tenant, keep); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM login_flows WHERE tenant_id = $1`, tx.Tenant); err != nil {
+		return 0, err
+	}
+	if tokens {
+		if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = now() WHERE tenant_id = $1 AND revoked_at IS NULL`, tx.Tenant); err != nil {
+			return 0, err
+		}
+	}
+	return ended.RowsAffected(), audit.Record(ctx, tx, audit.Event{Type: "tenant.signed_out", Target: tx.Tenant.String(), Data: map[string]any{"sessions": ended.RowsAffected(), "api_tokens": tokens}})
+}
+
 // EndUser ends all sessions of a user except keep, and with everything also offline grants and
 // API tokens.
 func EndUser(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID, everything bool) error {
