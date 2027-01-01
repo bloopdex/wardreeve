@@ -6,9 +6,11 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -33,6 +35,9 @@ func (b *Breached) has(ctx context.Context, password string) (bool, error) {
 	}
 	req.Header.Set("Add-Padding", "true")
 	status, _, body, err := b.Do(req)
+	if e := (*url.Error)(nil); errors.As(err, &e) {
+		err = e.Err // it names the address, and with it a part of the hash, which would be in the log beside the person
+	}
 	if err != nil {
 		return false, err
 	}

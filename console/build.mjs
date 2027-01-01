@@ -26,8 +26,11 @@ await writeFile(new URL('src/schema.ts', import.meta.url), '// Made by build.mjs
 
 // What the developers' pages show: the very programs that cmd/wardreeve/sdk_test.go runs.
 const text = path => readFile(new URL('../' + path, import.meta.url), 'utf8').then(s => s.replaceAll('\r', ''));
-const quickstart = { go: await text('client/example/quickstart/main.go'), typescript: await text('sdk/typescript/example/quickstart.ts'), python: await text('sdk/python/example/quickstart.py'), java: await text('sdk/java/example/Quickstart.java') };
-const define = { 'process.env.NODE_ENV': '"production"', QUICKSTART: JSON.stringify(quickstart), VERSION: JSON.stringify(JSON.parse(await text('sdk/typescript/package.json')).version) };
+const version = JSON.parse(await text('sdk/typescript/package.json')).version;
+const quickstart = { go: await text('client/example/quickstart/main.go'), typescript: await text('sdk/typescript/example/quickstart.ts'), python: await text('sdk/python/example/quickstart.py'), java: await text('sdk/java/example/Quickstart.java'),
+  csharp: (await text('sdk/dotnet/example/quickstart.cs')).replace('#:project ../src/Wardreeve.Client\n', `#:package Wardreeve.Client@${version}\n`),
+  php: (await text('sdk/php/example/quickstart.php')).replace("'/../vendor/", "'/vendor/") };
+const define = { 'process.env.NODE_ENV': '"production"', QUICKSTART: JSON.stringify(quickstart), VERSION: JSON.stringify(version) };
 
 // The licenses of the libraries inside, for scripts/licenses.sh.
 let licenses = '';

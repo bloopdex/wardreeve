@@ -8,7 +8,7 @@ for those who look after the identity system, and nobody else is ever sent there
 |---|---|---|---|
 | **A. Your own pages** | Yours | Your server, for a moment | The application belongs to the same organization as the tenant, and you want one product |
 | **B. Hosted pages** | Wardreeve's, with your name, colour and logo: `/login`, `/signup`, `/recover`, `/account/` | Only Wardreeve | The application belongs to somebody else, has no server, or you want the least work |
-| **C. Libraries** | None. They do the steps of A and the redirects of B in four languages | | Either way |
+| **C. Libraries** | None. They do the steps of A and the redirects of B in six languages | | Either way |
 
 A and B can be mixed: one application with pages of its own, another with the hosted ones, for the same people.
 
@@ -178,11 +178,12 @@ API tokens can be made only on the hosted account page.
 
 - **Talk to Wardreeve from the server only.** The browser never gets the secret, a token, or an attempt that it could read. A request that a page sends to these endpoints is refused with `not_for_browsers`.
 - Give the browser a session cookie of your own: `HttpOnly`, `Secure`, `SameSite=Lax`, and a new value after the sign-in. Protect forms against requests from other sites.
+- When a provider's answer comes back, or a link was made, take the attempt from the cookie of *this* browser, never one that you look up by `state`. Otherwise somebody can begin to connect an account, send the address of the provider to another person, and have that person's account connected to their own.
 - Use HTTPS, do not allow frames around your pages, and load no scripts from others on them.
 - Do not write passwords, codes, `response` or tokens to a log.
 - Pass the browser's true address and user agent. Behind a proxy, take the address from the header that *your* proxy sets. Limits per network, risk rules, mails and the audit log go
-  by it; limits per account do not depend on it.
-- `device` is a random value of at least 20 characters in a long-lived cookie of the browser. With it, a known browser counts as less risky.
+  by it; limits per account do not depend on it. Never leave it out: all people then count as one network, and somebody who keeps guessing makes everybody wait.
+- `device` is a random value of at least 20 characters in a long-lived cookie of the browser. With it, a known browser counts as less risky, and has a limit of its own that strangers who guess cannot use up. Without it no browser is ever known.
 
 Wardreeve checks everything again: the client, the attempt, limits, the password rules, factors, the code with PKCE, and the nonce.
 

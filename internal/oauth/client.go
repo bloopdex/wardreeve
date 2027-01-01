@@ -422,6 +422,13 @@ func (s *Server) mayChange(ctx context.Context, tx *db.Tx, app uuid.UUID, old Cl
 	return nil
 }
 
+func (s Settings) secret() bool { return strings.HasPrefix(s.Auth, "client_secret") }
+
+// Proof is what of the settings decides who can act as the client.
+func (s Settings) Proof() Settings {
+	return Settings{Auth: s.Auth, JWKS: s.JWKS, JWKSURI: s.JWKSURI, TLSSubject: s.TLSSubject, TLSSAN: s.TLSSAN, Workloads: s.Workloads}
+}
+
 // SaveClient creates a client when id is empty, else updates it. A new confidential client gets a
 // secret, returned once. Clients that act on their own get a service account.
 func (s *Server) SaveClient(ctx context.Context, tx *db.Tx, id string, app uuid.UUID, set Settings, enabled bool) (Client, string, error) {
@@ -429,7 +436,7 @@ func (s *Server) SaveClient(ctx context.Context, tx *db.Tx, id string, app uuid.
 		// Its document says what it is. Here it can only be switched off and on.
 		if c, err := GetClient(ctx, tx, id); err != nil {
 			return c, "", err
-		} else if !same(c.Settings, set) {
+		} else if !Same(c.Settings, set) {
 			return c, "", invalid("this client describes itself at its address; here it can only be switched off and on")
 		}
 	} else if err := set.check(s.Net); err != nil {
@@ -449,7 +456,7 @@ func (s *Server) SaveClient(ctx context.Context, tx *db.Tx, id string, app uuid.
 	if id == "" {
 		event, id = "client.created", uuid.NewString()
 		secrets := []Secret{}
-		if strings.HasPrefix(set.Auth, "client_secret") {
+		if set.secret() {
 			var x Secret
 			plain, x = newSecret()
 			secrets = append(secrets, x)
@@ -458,7 +465,9 @@ func (s *Server) SaveClient(ctx context.Context, tx *db.Tx, id string, app uuid.
 			return Client{}, "", err
 		}
 	} else {
-		c, err := tx.Exec(ctx, `UPDATE clients SET settings = $3, enabled = $4 WHERE tenant_id = $1 AND id = $2 AND app_id = $5`, tx.Tenant, id, set, enabled, app)
+		// Secrets that did not count for a while may have leaked and been forgotten: they never count again.
+		keep := set.secret() && old.Settings.secret()
+		c, err := tx.Exec(ctx, `UPDATE clients SET settings = $3, enabled = $4, secrets = CASE WHEN $6 THEN secrets ELSE '[]' END WHERE tenant_id = $1 AND id = $2 AND app_id = $5`, tx.Tenant, id, set, enabled, app, keep)
 		if err != nil {
 			return Client{}, "", err
 		}
@@ -485,7 +494,12 @@ func (s *Server) SaveClient(ctx context.Context, tx *db.Tx, id string, app uuid.
 		}
 		c.UserID = &u.ID
 	}
-	return c, plain, audit.Record(ctx, tx, audit.Event{Type: event, Target: "client:" + id, Data: map[string]any{"name": set.Name, "enabled": enabled, "grants": set.Grants, "auth": set.Auth, "redirect_uris": set.RedirectURIs}})
+	data := map[string]any{"name": set.Name, "enabled": enabled, "grants": set.Grants, "auth": set.Auth, "redirect_uris": set.RedirectURIs}
+	for _, w := range set.Workloads {
+		who, _ := data["workloads"].([]string)
+		data["workloads"] = append(who, w.Subject)
+	}
+	return c, plain, audit.Record(ctx, tx, audit.Event{Type: event, Target: "client:" + id, Data: data})
 }
 
 func newSecret() (string, Secret) {
@@ -499,7 +513,7 @@ func (s *Server) RotateSecret(ctx context.Context, tx *db.Tx, id string, overlap
 	if err != nil {
 		return "", err
 	}
-	if !strings.HasPrefix(c.Settings.Auth, "client_secret") {
+	if !c.Settings.secret() {
 		return "", invalid("this client does not use a secret")
 	}
 	if err := s.mayChange(ctx, tx, c.AppID, c, c.Settings); err != nil {

@@ -1,0 +1,7 @@
+<Project>
+  <!-- As in a project of your own: without the checks and lock files of the library. -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

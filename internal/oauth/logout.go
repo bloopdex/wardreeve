@@ -64,7 +64,9 @@ func (s *Server) Logout(w http.ResponseWriter, r *http.Request, site Site) {
 				}
 				to += sep + url.Values{"state": {v}}.Encode()
 			}
-			out.Next = to
+			if c.Enabled { // one that was switched off, perhaps because its address belongs to somebody else now, gets nobody
+				out.Next = to
+			}
 		}
 		sess, err := s.UI.Session(r, tx)
 		if err != nil || sess == nil {
@@ -102,7 +104,7 @@ func (s *Server) Logout(w http.ResponseWriter, r *http.Request, site Site) {
 // frames lists the front-channel logout addresses of the applications used in a session.
 func frames(ctx context.Context, tx *db.Tx, site Site, sess uuid.UUID) ([]string, error) {
 	uris, err := db.Column[string](ctx, tx, `SELECT DISTINCT c.settings->>'frontchannel_logout_uri' FROM grants g JOIN clients c ON c.tenant_id = g.tenant_id AND c.id = g.client_id
-		WHERE g.tenant_id = $1 AND g.session_id = $2 AND coalesce(c.settings->>'frontchannel_logout_uri', '') <> ''`, tx.Tenant, sess)
+		WHERE g.tenant_id = $1 AND g.session_id = $2 AND c.enabled AND coalesce(c.settings->>'frontchannel_logout_uri', '') <> ''`, tx.Tenant, sess)
 	for i, u := range uris {
 		sep := "?"
 		if strings.Contains(u, "?") {

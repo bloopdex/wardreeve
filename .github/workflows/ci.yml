@@ -33,6 +33,8 @@ jobs:
       WARDREEVE_TEST_BROWSER: /usr/bin/google-chrome
       WARDREEVE_TEST_NODE: node
       WARDREEVE_TEST_JAVA: java
+      WARDREEVE_TEST_DOTNET: dotnet
+      WARDREEVE_TEST_PHP: php
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -42,6 +44,8 @@ jobs:
         with: { node-version: "24", cache: npm, cache-dependency-path: "sdk/typescript/package-lock.json\nconsole/package-lock.json" }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with: { distribution: temurin, java-version: "25", cache: maven, cache-dependency-path: sdk/java/pom.xml }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: "10.0.x" }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: PostgreSQL
         run: |
@@ -76,6 +80,14 @@ jobs:
           go run ./sdk/contract sdk/python uv run python -m unittest discover tests
       - name: Java library
         run: go run ./sdk/contract sdk/java mvn -B -ntp verify
+      - name: C# library
+        run: |
+          go run ./sdk/contract sdk/dotnet dotnet run --project test
+          for x in app quickstart; do dotnet build "sdk/dotnet/example/$x.cs" -o "sdk/dotnet/example/bin/$x"; done
+      - name: PHP library
+        run: |
+          (cd sdk/php && composer validate && composer install --no-interaction --no-progress && composer audit && composer check)
+          go run ./sdk/contract sdk/php php vendor/bin/phpunit
       - name: All tests, with the race detector
         run: |
           docker exec pg pg_isready -h 127.0.0.1
@@ -150,11 +162,38 @@ jobs:
         run: |
           mkdir -p .dev/mcp && npm install --prefix .dev/mcp --no-audit --no-fund --ignore-scripts @modelcontextprotocol/client@2.6.0
           WARDREEVE_TEST_MCP=$PWD/.dev/mcp WARDREEVE_TEST_NODE=node go test -count=1 ./cmd/wardreeve -run TestMCPClient -v -timeout 5m
+      - name: A program behind oauth2-proxy
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o .dev/o2p.tgz https://github.com/oauth2-proxy/oauth2-proxy/releases/download/v7.15.6/oauth2-proxy-v7.15.6.linux-amd64.tar.gz
+          echo "91b3e86d9c2de679a516e6696704e3fd1acf67e8b8f7be77b618f086f72fb1f0  .dev/o2p.tgz" | sha256sum -c -
+          tar xzf .dev/o2p.tgz -C .dev --strip-components 1
+          WARDREEVE_TEST_OAUTH2_PROXY=$PWD/.dev/oauth2-proxy go test -count=1 ./cmd/wardreeve -run TestSignInProxy -v -timeout 5m
       - name: OpenID conformance suite
         run: .github/conformance.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: conformance, path: .dev/conformance.log, if-no-files-found: ignore }
+
+  # GitHub is the issuer here: the job signs in to a Wardreeve with its own token. Alone, because only it may ask for one.
+  workload-identity:
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      WARDREEVE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.27.5" }
+      - run: |
+          docker run -d --name pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres \
+            postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc -c max_connections=300 -c fsync=off
+          until docker exec pg pg_isready -h 127.0.0.1; do sleep 1; done
+          go test -count=1 ./cmd/wardreeve -run TestGitHubActions -v -timeout 10m
 
   recovery:
     if: github.event_name != 'push' && github.event_name != 'pull_request' || startsWith(github.ref, 'refs/tags/')
@@ -200,7 +239,8 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
           sudo apt-get install -y -q postgresql-client-18 >/dev/null
           lscpu | grep -E '^(Model name|CPU\(s\))'; free -h | head -2
-          PATH=/usr/lib/postgresql/18/bin:$PATH go test -count=1 ./cmd/wardreeve -run 'TestLoad$' -v -timeout 40m
+          PATH=/usr/lib/postgresql/18/bin:$PATH go test -count=1 ./cmd/wardreeve -run 'TestLoad$' -v -timeout 35m
+          go test -count=1 ./internal/ops -run TestLargeHousekeeping -v
 
   fuzzing:
     if: github.event_name != 'push' && github.event_name != 'pull_request' || startsWith(github.ref, 'refs/tags/')
@@ -235,4 +275,19 @@ jobs:
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with: { languages: "go,javascript-typescript", queries: security-extended }
       - run: go build ./...
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+
+  code-scanning-libraries:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # CodeQL does not read PHP; phpstan does, above.
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with: { languages: "python,java-kotlin,csharp", build-mode: none, queries: security-extended }
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

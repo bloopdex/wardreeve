@@ -21,6 +21,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/keys"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/google/uuid"
@@ -43,7 +44,11 @@ type Tenant struct {
 
 // Settings are chosen by the tenant's administrators. Zero values mean the default.
 type Settings struct {
-	Timezone string `json:"timezone,omitempty"`
+	Timezone  string `json:"timezone,omitempty"`
+	Languages struct {
+		Default string   `json:"default,omitempty"` // for whoever has not said which, and whose browser asks for none that is offered
+		Offered []string `json:"offered,omitempty"` // empty: all that Wardreeve has
+	} `json:"languages,omitzero"`
 	Branding struct {
 		Color   string `json:"color,omitempty"`   // #rrggbb
 		Logo    string `json:"logo,omitempty"`    // hash of the uploaded picture; SetLogo writes it
@@ -81,6 +86,7 @@ type Settings struct {
 	} `json:"lifecycle,omitzero"`
 	Audit struct {
 		PersonalDays int `json:"personal_days,omitempty"` // names, addresses and devices leave the audit log after this time
+		KeepDays     int `json:"keep_days,omitempty"`     // events leave it; at least a year, default 0: they stay
 	} `json:"audit,omitzero"`
 	Administration struct {
 		Networks []string `json:"networks,omitempty"` // from where people may administer, such as 192.0.2.0/24; empty: anywhere
@@ -102,6 +108,14 @@ func (s Settings) Validate() error {
 	if _, err := time.LoadLocation(s.Timezone); err != nil {
 		return authz.Invalid{Msg: "timezone is not a known IANA zone"}
 	}
+	for _, l := range append(slices.Clone(s.Languages.Offered), s.Languages.Default) {
+		if l != "" && !i18n.Known(l) {
+			return authz.Invalid{Msg: fmt.Sprintf("%q is not a language that Wardreeve has", l)}
+		}
+	}
+	if o, d := s.Languages.Offered, s.Languages.Default; len(o) > 0 && d != "" && !slices.Contains(o, d) {
+		return authz.Invalid{Msg: "languages.default is not among those that are offered"}
+	}
 	if c := s.Branding.Color; c != "" && !colorRE.MatchString(c) {
 		return authz.Invalid{Msg: "branding.color is not of the form #rrggbb"}
 	}
@@ -111,7 +125,7 @@ func (s Settings) Validate() error {
 	for name, r := range map[string][3]int{
 		"session.idle_minutes": {s.Session.IdleMinutes, 5, 60 * 24 * 30}, "session.max_hours": {s.Session.MaxHours, 1, 24 * 90}, "session.max_concurrent": {s.Session.MaxConcurrent, 1, 1000},
 		"password.min_length": {s.Password.MinLength, 8, 64}, "password.max_age_days": {s.Password.MaxAgeDays, 1, 3650}, "decisions.retention_days": {s.Decisions.RetentionDays, 1, 3650}, "governance.stale_days": {s.Governance.StaleDays, 1, 3650},
-		"lifecycle.suspend_inactive_days": {s.Lifecycle.InactiveDays, 14, 3650}, "audit.personal_days": {s.Audit.PersonalDays, 30, 3650},
+		"lifecycle.suspend_inactive_days": {s.Lifecycle.InactiveDays, 14, 3650}, "audit.personal_days": {s.Audit.PersonalDays, 30, 3650}, "audit.keep_days": {s.Audit.KeepDays, 365, 36500},
 	} {
 		if r[0] != 0 && (r[0] < r[1] || r[0] > r[2]) {
 			return authz.Invalid{Msg: fmt.Sprintf("%s must be between %d and %d", name, r[1], r[2])}
@@ -155,6 +169,23 @@ func Inside(networks []string, ip string) bool {
 	a, err := netip.ParseAddr(ip)
 	ps, bad := Networks(networks)
 	return err == nil && bad == nil && slices.ContainsFunc(ps, func(p netip.Prefix) bool { return p.Contains(a.Unmap().WithZone("")) })
+}
+
+// Language is the one to use for somebody who asks for these, the most wanted first. Each is a code, a list of
+// tags or a header Accept-Language.
+func (s Settings) Language(wanted ...string) string {
+	for _, w := range wanted {
+		if w == "" {
+			continue
+		}
+		if l := i18n.Match(w, s.Languages.Offered); l != "" {
+			return l
+		}
+	}
+	if s.Languages.Default != "" {
+		return s.Languages.Default
+	}
+	return i18n.Offered(s.Languages.Offered)[0]
 }
 
 func oneOf(s string, list ...string) bool {

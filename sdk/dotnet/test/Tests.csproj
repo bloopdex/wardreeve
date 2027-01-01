@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <NoWarn>$(NoWarn);CA1707;CA1711;CA1724;CA1515;CA2007;CA1822</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <ProjectReference Include="../src/Wardreeve.Client.AspNetCore/Wardreeve.Client.AspNetCore.csproj" />
+  </ItemGroup>
+</Project>

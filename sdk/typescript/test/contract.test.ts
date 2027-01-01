@@ -1,7 +1,7 @@
 // The cases that every client library must pass. Run: go run ./sdk/contract sdk/typescript npm test
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Account, WardreeveError, Client, OAuthError, TokenError, type Exchange } from '../src/index.ts';
+import { webhook, WebhookError, Account, WardreeveError, Client, OAuthError, TokenError, type Exchange } from '../src/index.ts';
 
 const base = process.env['WARDREEVE_CONTRACT'];
 if (!base) throw new Error('WARDREEVE_CONTRACT is not set; see the first line of this file');
@@ -31,7 +31,7 @@ for (const x of cases.finish) test('finish: ' + x.name, async () => {
 });
 
 for (const x of cases.own) test('own pages: ' + x.name, async () => {
-  const c = connect(x.issuer), browser = { ip: '198.51.100.7', user_agent: 'Test Browser' };
+  const c = connect(x.issuer), browser = { ip: '198.51.100.7', user_agent: 'Test Browser', languages: 'ja' };
   const at = await c.signIn(browser).begin({ strong: x.strong });
   assert.deepEqual([at.step, at.methods, at.providers?.[0]?.provider, at.person], ['identify', ['password', 'provider'], 'okta', undefined]);
   const p = c.signIn(browser).answer(at.attempt!, { method: 'password', login: 'ulf', password: x.password });
@@ -59,6 +59,13 @@ test('a caller who hangs up', async () => {
   await assert.rejects(connect(x.issuer).check({ principal: 'p', action: 'read', resource: { type: 'docs.document', id: '1' } }, AbortSignal.abort()));
 });
 
+for (const x of cases.webhooks) test('webhook: ' + x.name, async () => {
+  for (const [headers, body] of [[x.headers, x.body], [new Headers(x.headers), new TextEncoder().encode(x.body)]]) {
+    if (x.ok) { const e = await webhook(x.secret, headers, body); assert.deepEqual([e.id, e.type, e.data['name']], ['e1', 'user.created', 'Ulf Ü 日本']); }
+    else await assert.rejects(webhook(x.secret, headers, body), (e: Error) => e instanceof WebhookError === (x.secret !== 'whsec_'));
+  }
+});
+
 test('what must be confirmed', () => {
   assert.equal(Account.confirm(new Error()), undefined);
   assert.equal(Account.confirm(new WardreeveError(403, { code: 'forbidden' })), undefined);
@@ -79,6 +86,7 @@ test('begin', async () => {
   assert.ok(login.verifier.length >= 43 && q.get('code_challenge') !== login.verifier);
   const c = connect('https://id.example.com/t/a');
   assert.match((await c.begin({ redirect: 'https://app.test/callback', create: true })).url, /prompt=create/);
+  assert.match((await c.begin({ redirect: 'https://app.test/', language: 'fr' })).url, /&ui_locales=fr$/);
   assert.match(c.signOutURL('https://app.test/', 'x.y'), /&id_token_hint=x\.y$/);
   assert.ok(!c.signOutURL('https://app.test/').includes('hint'));
   assert.match(c.accountURL(), /^https:\/\/id\.example\.com\/t\/a\/account\/\?from=.+$/);

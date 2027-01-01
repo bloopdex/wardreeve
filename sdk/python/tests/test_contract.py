@@ -5,7 +5,7 @@ import unittest
 
 import httpx
 
-from wardreeve_client import Browser, Client, Login, OAuthError, Question, Resource, TokenError, WardreeveError, confirm
+from wardreeve_client import Browser, Client, Login, OAuthError, Question, Resource, TokenError, WardreeveError, WebhookError, confirm, webhook
 
 BASE = os.environ["WARDREEVE_CONTRACT"]
 CASES = httpx.get(BASE + "/cases").json()
@@ -49,7 +49,7 @@ class Contract(unittest.TestCase):
                 self.assertEqual(getattr(e.exception, "code", ""), x["code"])
 
     def test_own_pages(self):
-        browser = Browser("198.51.100.7", "Test Browser")
+        browser = Browser("198.51.100.7", "Test Browser", languages="ja")
         for x in CASES["own"]:
             with self.subTest(x["name"]):
                 c = connect(x["issuer"])
@@ -63,6 +63,16 @@ class Contract(unittest.TestCase):
                 with self.assertRaises((ValueError, WardreeveError)) as e:
                     c.sign_in(browser).answer(at.attempt, "password", login="ulf", password=x["password"])
                 self.assertEqual(getattr(e.exception, "code", ""), x["code"])
+
+    def test_webhooks(self):
+        for x in CASES["webhooks"]:
+            with self.subTest(x["name"]):
+                body, headers = x["body"].encode(), httpx.Headers(x["headers"])
+                if x["ok"]:
+                    e = webhook(x["secret"], headers, body)
+                    self.assertEqual((e["id"], e["type"], e["data"]["name"]), ("e1", "user.created", "Ulf Ü 日本"))
+                else:
+                    self.assertRaises(ValueError if x["secret"] == "whsec_" else WebhookError, webhook, x["secret"], headers, body)
 
     def test_confirm(self):
         self.assertEqual(confirm(ValueError()), (False, False))
@@ -108,6 +118,7 @@ class Contract(unittest.TestCase):
         self.assertNotEqual(u.params["code_challenge"], login.verifier)
         c = connect("https://id.example.com/t/a")
         self.assertIn("prompt=create", c.begin("https://app.test/callback", create=True)[0])
+        self.assertIn("ui_locales=fr", c.begin("https://app.test/", language="fr")[0])
         self.assertIn("id_token_hint=x.y", c.sign_out_url("https://app.test/", "x.y"))
         self.assertRegex(c.account_url(), "^https://id.example.com/t/a/account/[?]from=.+$")
 

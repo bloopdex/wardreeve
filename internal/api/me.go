@@ -102,14 +102,20 @@ func (s *Server) me() []Route {
 			out.Roles, err = held(authz.Grants(c, c.Tx, authz.Node{Ref: authz.Ref{Type: "user", ID: c.Caller.User.String()}}))
 			return out, err
 		}, scope(oauth.ScopeAccount)),
-		route("PATCH", "/api/v1/me", "", "Change your name", func(c *Call, in struct {
-			Name string `json:"name"`
+		route("PATCH", "/api/v1/me", "", "Change your name, or the language you read; empty: that of the browser", func(c *Call, in struct {
+			Name     *string `json:"name,omitempty"`
+			Language *string `json:"language,omitempty"`
 		}) (directory.User, error) {
 			u, err := c.me()
 			if err != nil {
 				return u, err
 			}
-			u.Name = in.Name
+			if in.Name != nil {
+				u.Name = *in.Name
+			}
+			if in.Language != nil {
+				u.Language = *in.Language
+			}
 			return c.OAuth.Authn.Dir.UpdateUser(c, c.Tx, u)
 		}, scope(oauth.ScopeAccount)),
 		route("GET", "/api/v1/me/export", "", "Everything that is kept about you, as one JSON document. Sign-in secrets are not in it", func(c *Call, _ none) (stream, error) {
@@ -142,7 +148,7 @@ func (s *Server) me() []Route {
 				return none{}, problem(403, "not_allowed", "Your account comes from your organization's directory, which would make it again. Ask an administrator.")
 			}
 			if u.Email != nil && u.EmailVerified {
-				if err := mail.Queue(c, c.Tx, c.OAuth.Authn.Box, "email", *u.Email, "deleted", map[string]string{"Tenant": c.Site.Tenant.Name, "Username": u.Username, "Time": time.Now().UTC().Format("2 January 2006 15:04 UTC")}); err != nil {
+				if err := mail.Queue(c, c.Tx, c.OAuth.Authn.Box, "email", *u.Email, u.Reads(c), "deleted", map[string]string{"Tenant": c.Site.Tenant.Name, "Username": u.Username, "Time": time.Now().UTC().Format("2006-01-02 15:04 UTC")}); err != nil {
 					return none{}, err
 				}
 			}
@@ -296,6 +302,9 @@ func (s *Server) me() []Route {
 		route("DELETE", "/api/v1/me/sessions", "", "End all your other sessions and every token", func(c *Call, _ none) (none, error) {
 			return none{}, session.EndUser(c, c.Tx, c.Caller.User, "signed_out_everywhere", c.keep(), true)
 		}, scope(oauth.ScopeAccount)),
+		route("GET", "/api/v1/me/applications", "", "The organization's own applications that you may sign in to, with where to go", func(c *Call, _ none) (Page[MyApplication], error) {
+			return all(c.myApplications(s.OAuth.Authz))
+		}, scope(oauth.ScopeAccount)),
 		route("GET", "/api/v1/me/consents", "", "Applications you have allowed to act for you", func(c *Call, _ none) (Page[oauth.Consented], error) {
 			return all(oauth.Consents(c, c.Tx, c.Caller.User))
 		}, scope(oauth.ScopeAccount)),
@@ -335,7 +344,10 @@ func (s *Server) me() []Route {
 			if _, err := c.strong(); err != nil {
 				return none{}, err
 			}
-			return none{}, federation.Unlink(c, c.Tx, c.Caller.User, in.ID)
+			if err := federation.Unlink(c, c.Tx, c.Caller.User, in.ID); err != nil {
+				return none{}, err
+			}
+			return none{}, c.Notify("An account at another provider was disconnected from your account.")
 		}, manage),
 		route("GET", "/api/v1/me/activity", "", "What happened to your account", func(c *Call, in struct {
 			After uuid.UUID `query:"after"`
@@ -361,7 +373,11 @@ func (s *Server) me() []Route {
 			if _, err := c.strong(); err != nil {
 				return APIToken{}, err
 			}
-			return makeToken(c, c.Caller.User, in)
+			t, err := makeToken(c, c.Caller.User, in)
+			if err != nil {
+				return t, err
+			}
+			return t, c.Notify("The API token “" + t.Name + "” was made for your account.")
 		}, browser, created),
 		route("DELETE", "/api/v1/me/tokens/{id}", "", "Revoke an API token", func(c *Call, in byID) (none, error) {
 			return none{}, revokeToken(c, c.Caller.User, in.ID)
@@ -573,6 +589,49 @@ type Home struct {
 	URI  string `json:"client_uri,omitempty"`
 }
 
+// MyApplication is a place to go for somebody who is signed in.
+type MyApplication struct {
+	Client string `json:"client_id"`
+	Name   string `json:"name"`
+	URI    string `json:"uri"` // where it begins a sign-in, else its home page
+}
+
+// myApplications are the organization's own applications that the caller may sign in to. Others are left out, since
+// whoever registers a client could otherwise put an address of theirs before everybody.
+func (c *Call) myApplications(e *authz.Engine) ([]MyApplication, error) {
+	found, err := db.All[struct {
+		MyApplication
+		App  uuid.UUID
+		Some bool
+	}](c, c.Tx, `SELECT c.id AS client, c.settings->>'client_name' AS name, coalesce(nullif(c.settings->>'initiate_login_uri', ''), c.settings->>'client_uri') AS uri, a.id AS app, coalesce((a.settings->>'require_assignment')::boolean, false) AS some
+		FROM clients c JOIN applications a ON a.tenant_id = c.tenant_id AND a.id = c.app_id
+		WHERE c.tenant_id = $1 AND c.enabled AND (c.settings->>'trusted')::boolean AND coalesce(nullif(c.settings->>'initiate_login_uri', ''), c.settings->>'client_uri', '') <> '' ORDER BY lower(c.settings->>'client_name'), c.id LIMIT 500`, c.Tx.Tenant)
+	if err != nil {
+		return nil, err
+	}
+	var asked []authz.Request
+	for _, x := range found {
+		if x.Some {
+			asked = append(asked, authz.Request{Principal: c.Caller.User.String(), Action: "use", Resource: authz.Resource{Ref: authz.Ref{Type: "application", ID: x.App.String()}}, Session: c.Caller.Auth})
+		}
+	}
+	d, err := e.CheckTx(c, c.Tx, asked, authz.Options{})
+	if err != nil {
+		return nil, err
+	}
+	var out []MyApplication
+	for _, x := range found {
+		if x.Some {
+			ok := d[0].Allowed
+			if d = d[1:]; !ok {
+				continue
+			}
+		}
+		out = append(out, x.MyApplication)
+	}
+	return out, nil
+}
+
 // Provider is an identity provider as everybody may see it.
 type Provider struct {
 	ID   uuid.UUID `json:"id"`
@@ -666,6 +725,15 @@ var tokenScopes = []string{oauth.ScopeAdmin, oauth.ScopeCheck, oauth.ScopeWrite,
 
 func apiTokens(c *Call, user uuid.UUID) ([]APIToken, error) {
 	return db.All[APIToken](c, c.Tx, `SELECT `+tokenColumns+` FROM api_tokens WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at`, c.Tx.Tenant, user)
+}
+
+// Notify sends a mail about the caller's own account to them.
+func (c *Call) Notify(text string) error {
+	u, err := directory.GetUser(c, c.Tx, c.Caller.User)
+	if err != nil {
+		return err
+	}
+	return c.OAuth.Authn.Notify(c, c.Tx, u, text)
 }
 
 func makeToken(c *Call, user uuid.UUID, in NewToken) (APIToken, error) {

@@ -197,6 +197,7 @@ func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
 			}
 			if t.Status == "active" {
 				steps["unused"] = func() error { return w.Unused(ctx, t) }
+				steps["remind"] = func() error { return d.InTenant(ctx, t.ID, func(tx *db.Tx) error { return w.Remind(ctx, tx) }) }
 			}
 		}
 		for name, run := range steps {
@@ -283,6 +284,7 @@ func Cleanup(ctx context.Context, d *db.DB, t tenant.Tenant) error {
 		`DELETE FROM api_tokens WHERE tenant_id = $1 AND expires_at < now() - interval '30 days'`,
 		`DELETE FROM changes WHERE tenant_id = $1 AND at < now() - interval '7 days'`,
 		`DELETE FROM outbox WHERE tenant_id = $1 AND done_at < now() - interval '30 days'`,
+		`DELETE FROM marks WHERE tenant_id = $1 AND name LIKE 'expiring:%' AND at < now() - interval '60 days'`,
 		`DELETE FROM devices WHERE tenant_id = $1 AND last_seen < now() - interval '400 days'`,
 		`DELETE FROM clients c WHERE tenant_id = $1 AND id LIKE 'http%' AND created_at < now() - interval '1 day' AND enabled
 			AND NOT EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = $1 AND k.client_id = c.id) AND NOT EXISTS (SELECT 1 FROM grants g WHERE g.tenant_id = $1 AND g.client_id = c.id)
@@ -291,7 +293,7 @@ func Cleanup(ctx context.Context, d *db.DB, t tenant.Tenant) error {
 	} {
 		errs = append(errs, sweep(ctx, d, t.ID, q))
 	}
-	errs = append(errs, sweep(ctx, d, t.ID, `DELETE FROM decision_log WHERE tenant_id = $1 AND at < now() - make_interval(days => $2)`, days), forget(ctx, d, t))
+	errs = append(errs, sweep(ctx, d, t.ID, `DELETE FROM decision_log WHERE tenant_id = $1 AND at < now() - make_interval(days => $2)`, days), forget(ctx, d, t), shorten(ctx, d, t))
 	return errors.Join(errs...)
 }
 
@@ -496,7 +498,7 @@ func (w *Worker) retire(ctx context.Context, tx *db.Tx, m queued) error {
 	if err := audit.Record(ctx, tx, audit.Event{Type: "webhook.disabled", Target: "webhook:" + m.Target}); err != nil {
 		return err
 	}
-	return w.tell(ctx, tx, m, "It was switched off, because its receiver answered that it is gone (410).")
+	return w.troubled(ctx, tx, m, "It was switched off, because its receiver answered that it is gone (410).")
 }
 
 // unheard tells the administrators that a webhook takes nothing: a message was given up after about two days,
@@ -510,19 +512,29 @@ func (w *Worker) unheard(ctx context.Context, tx *db.Tx, m queued, why string) e
 	if err := audit.Record(ctx, tx, audit.Event{Type: "webhook.failing", Target: "webhook:" + m.Target, Data: map[string]any{"error": why}}); err != nil {
 		return err
 	}
-	return w.tell(ctx, tx, m, "Nothing has reached it for about two days. The last answer: "+why)
+	return w.troubled(ctx, tx, m, "Nothing has reached it for about two days. The last answer: "+why)
 }
 
-// tell writes to at most 20 people who look after webhooks.
-func (w *Worker) tell(ctx context.Context, tx *db.Tx, m queued, text string) error {
-	l, err := w.OAuth.Authz.ListSubjects(ctx, tx, authz.Request{Action: "webhooks.write", Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}, 20)
-	if err != nil {
-		return err
-	}
+// troubled writes about a webhook to those who look after webhooks.
+func (w *Worker) troubled(ctx context.Context, tx *db.Tx, m queued, text string) error {
 	address, err := db.Column[string](ctx, tx, `SELECT url FROM webhooks WHERE tenant_id = $1 AND id = $2::uuid`, tx.Tenant, m.Target)
 	if err != nil || len(address) == 0 {
 		return err
 	}
+	return w.tell(ctx, tx, "webhooks.write", "webhook", map[string]string{"URL": address[0], "Text": text})
+}
+
+// tell writes to at most 20 people who may do something in the tenant.
+func (w *Worker) tell(ctx context.Context, tx *db.Tx, action, letter string, vars map[string]string) error {
+	l, err := w.OAuth.Authz.ListSubjects(ctx, tx, authz.Request{Action: action, Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}, 20)
+	if err != nil {
+		return err
+	}
+	t, err := tenant.Get(ctx, tx)
+	if err != nil {
+		return err
+	}
+	vars["Tenant"] = t.Name
 	for _, x := range l.Users {
 		id, err := uuid.Parse(x.ID)
 		if err != nil {
@@ -535,11 +547,7 @@ func (w *Worker) tell(ctx context.Context, tx *db.Tx, m queued, text string) err
 		if u.Kind != "human" || u.Status != "active" || u.Email == nil || !u.EmailVerified {
 			continue
 		}
-		t, err := tenant.Get(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if err := mail.Queue(ctx, tx, w.Box, "email", *u.Email, "webhook", map[string]string{"Tenant": t.Name, "URL": address[0], "Text": text}); err != nil {
+		if err := mail.Queue(ctx, tx, w.Box, "email", *u.Email, u.Language, letter, vars); err != nil {
 			return err
 		}
 	}

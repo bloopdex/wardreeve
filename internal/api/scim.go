@@ -17,6 +17,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/google/uuid"
 )
 
@@ -311,6 +312,9 @@ func (c *Call) user(u directory.User) obj {
 	if u.Phone != nil {
 		o["phoneNumbers"] = []any{obj{"value": *u.Phone, "primary": true, "type": "work"}}
 	}
+	if u.Language != "" {
+		o["preferredLanguage"] = u.Language
+	}
 	return o
 }
 
@@ -329,7 +333,7 @@ func (c *Call) scimUser(r *http.Request) (directory.User, error) {
 // fillUser takes the attributes that Wardreeve has a place for. Others are ignored, as RFC 7644 §3.3
 // allows; the answer shows what was stored.
 func fillUser(u *directory.User, b obj) error {
-	for _, k := range []string{"userName", "externalId", "name", "displayName", "active", "emails", "phoneNumbers"} { // displayName after name: it wins
+	for _, k := range []string{"userName", "externalId", "name", "displayName", "active", "emails", "phoneNumbers", "locale", "preferredLanguage"} { // displayName after name: it wins
 		if v, ok := b[k]; ok {
 			if err := patchUser(u, "replace", k, v); err != nil {
 				return err
@@ -413,6 +417,11 @@ func patchUser(u *directory.User, op, path string, v any) error {
 			u.Status = "active"
 		} else if !on {
 			u.Status = "suspended"
+		}
+	case "locale", "preferredlanguage": // one that is not spoken here is no reason to refuse somebody
+		s, _ := v.(string)
+		if l := i18n.Match(s, nil); l != "" || s == "" {
+			u.Language = l
 		}
 	case "emails":
 		u.Email = primary(v)

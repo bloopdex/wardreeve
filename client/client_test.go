@@ -65,7 +65,7 @@ func TestContract(t *testing.T) {
 		}
 	}
 	for _, x := range cs.Own {
-		c, browser := connect(x.Issuer, ""), client.Browser{IP: "198.51.100.7", UserAgent: "Test Browser"}
+		c, browser := connect(x.Issuer, ""), client.Browser{IP: "198.51.100.7", UserAgent: "Test Browser", Languages: "ja"}
 		at, err := c.SignIn(browser).Begin(t.Context(), client.Wanted{Strong: x.Strong})
 		if err != nil || at.Step != "identify" || len(at.Methods) != 2 || at.Providers[0] != (client.Provider{ID: "p1", Slug: "corp", Name: "Corp", Provider: "okta"}) || at.Person != nil {
 			t.Fatalf("own pages: %s: %+v %v", x.Name, at, err)
@@ -90,6 +90,15 @@ func TestContract(t *testing.T) {
 	}
 	if _, ok := client.Confirm(errors.New("x")); ok {
 		t.Error("any error asks for a sign-in")
+	}
+	for _, x := range cs.Webhooks {
+		h := http.Header{}
+		for k, v := range x.Headers {
+			h.Set(k, v)
+		}
+		if e, err := client.Webhook(x.Secret, h, []byte(x.Body)); (err == nil) != x.OK || x.OK && (e.ID != "e1" || e.Type != "user.created" || e.Target != "user:2" || !strings.Contains(string(e.Data), "Ü")) || errors.Is(err, client.ErrWebhook) != (!x.OK && x.Secret != "whsec_") {
+			t.Errorf("webhook: %s: %+v %v", x.Name, e, err)
+		}
 	}
 	for _, x := range cs.Calls {
 		var heard []client.Exchange
@@ -139,6 +148,9 @@ func TestContract(t *testing.T) {
 	}
 	if address, _ = connect("https://id.example.com/t/a", "").Begin(client.LoginOptions{Create: true}); !strings.Contains(address, "prompt=create") {
 		t.Error(address)
+	}
+	if a, _ := connect("https://id.example.com/t/a", "").Begin(client.LoginOptions{Redirect: "https://app.test/", Language: "fr"}); !strings.Contains(a, "ui_locales=fr") {
+		t.Error(a)
 	}
 	if a := connect("https://id.example.com/t/a", "").SignOutURL("https://app.test/", "x.y"); !strings.Contains(a, "id_token_hint=x.y") {
 		t.Error(a)

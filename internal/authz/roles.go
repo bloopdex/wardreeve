@@ -45,7 +45,7 @@ var Management = map[string]map[string]string{
 // Role is a named set of permissions "type:action".
 type Role struct {
 	Name        string       `json:"name"`
-	Description string       `json:"description"`
+	Description string       `json:"description" say:"Builtin"`
 	Permissions []string     `json:"permissions"`
 	Includes    []string     `json:"includes"`
 	Effective   []string     `json:"effective"`

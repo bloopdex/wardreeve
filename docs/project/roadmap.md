@@ -19,6 +19,7 @@ Versions follow [ADR-025](../adr/025-beta-until-examined.md): the number says ho
 | 1 | ~~A name~~ | **Done in beta.2:** [searched, chosen](renaming-decision.md), everything renamed, repository public. Not cleared by a lawyer | |
 | – | ~~Limitations that can be solved from inside~~ | **Done in beta.3:** [report](limitation-resolution-report.md) | |
 | – | ~~Whatever a search for what is missing finds~~ | **Done after 1.0.0-beta.4, not released:** [log](../product-completion/DISCOVERY-LOG.md), [assessment](../product-completion/COMPLETION-ASSESSMENT.md) | – |
+| – | ~~Languages, libraries for C# and PHP, another search~~ | **Done after 1.0.0-beta.4, not released:** [plan](../product-evolution/EVOLUTION-PLAN.md), [assessment](../product-evolution/COMPLETION-ASSESSMENT.md) | – |
 | – | ~~Pages of applications, and a console by names~~ | **Done in 1.0.0-beta.4:** [report](application-owned-auth-report.md) | – |
 | 2 | An outside examination of security | Report received; serious findings fixed and tested again | **The owner:** money or a volunteer |
 | 3 | A first real application | Runs for a month; what hurt is written down | **The owner** chooses it |
@@ -30,9 +31,10 @@ Each with tasks and an end that can be checked: the [plan](feature-roadmap.md). 
 
 - Signing keys and the master key in a KMS or HSM.
 - FAPI 2.0 profile, run against the conformance suite; the parts are there.
-- Libraries for C# and Rust; adapters for Next.js and Spring Boot.
+- [Further languages](../product-evolution/SDK-AND-INTEGRATION-ROADMAP.md).
 - Importers for OpenFGA models and Casbin policies that name what they cannot convert.
-- Several stages of approval; other languages for the pages.
+- Several stages of approval.
+- [What was deferred](../product-evolution/DEFERRED-AND-REJECTED.md#deferred), with what would change the answer.
 
 Not planned: a second database, a second engine inside the server, plugins, several writable regions, a disk cache for the agent, spans ([why](../adr/035-what-was-examined-and-left-out.md)). Reasons in the
 [decisions](../adr/INDEX.md).

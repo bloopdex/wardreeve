@@ -1,6 +1,6 @@
 # Plan
 
-What was looked for after beta.4, built, and put off: [product completion](../product-completion/IMPLEMENTATION-ROADMAP.md). What comes after 1.0.0-beta.3, in phases, each with an end that can be checked. The state of the capability groups is in the [roadmap](roadmap.md); why some things
+What was looked for after beta.4, built, and put off: [product completion](../product-completion/IMPLEMENTATION-ROADMAP.md), then [product evolution](../product-evolution/EVOLUTION-PLAN.md). What comes after 1.0.0-beta.3, in phases, each with an end that can be checked. The state of the capability groups is in the [roadmap](roadmap.md); why some things
 are not planned is there too. Order: security, correctness, reliability, ease of use, then features.
 
 An idea gets in when somebody needs it and it fits one graph, one engine, one database. Counting features is not a goal.
@@ -61,7 +61,7 @@ An idea gets in when somebody needs it and it fits one graph, one engine, one da
 
 ## Phase 5: when somebody needs it
 
-Each with its own decision record: signing keys in a KMS or HSM; the FAPI 2.0 profile; libraries for C# and Rust; importers for OpenFGA and
+Each with its own decision record: signing keys in a KMS or HSM; the FAPI 2.0 profile; a library for Rust; importers for OpenFGA and
 Casbin; several stages of approval; other languages for the pages.
 
 - **Objective:** one user's named need. **Needs first:** that user.

@@ -19,6 +19,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
@@ -159,8 +160,8 @@ func (s *Service) trouble(ctx context.Context, t uuid.UUID, c Connection, step s
 }
 
 // Callback handles the provider's answer. For a flow of kind link it connects the identity to the
-// signed-in person and reports linked. slug names the connection that the answer came to; an application that hands
-// the answer over does not know it, and leaves it empty.
+// signed-in person and reports linked. slug names the connection that the answer came to. It is empty if an application
+// hands the answer over: then oauth.ReturnTo compared it before the application got anything.
 func (s *Service) Callback(ctx context.Context, t uuid.UUID, flow, slug string, q url.Values, site authn.Site) (linked bool, err error) {
 	var c Connection
 	var u upstream
@@ -234,11 +235,7 @@ func clip(s string) string {
 
 func (s *Service) exchange(ctx context.Context, c Connection, m metadata, u upstream, password, code, callback string) (Identity, error) {
 	v := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {callback}, "code_verifier": {u.Verifier}, "client_id": {c.Settings.ClientID}}
-	req, err := tokenRequest(ctx, c, m, password, v)
-	if err != nil {
-		return Identity{}, err
-	}
-	status, _, body, err := s.Net.Do(req)
+	status, _, body, err := s.ask(ctx, c, m, password, v)
 	if err != nil {
 		return Identity{}, err
 	}
@@ -366,7 +363,7 @@ func texts(v any) (out []string) {
 
 func fromClaims(c Connection, m map[string]any) Identity {
 	str := func(k string) string { s, _ := m[k].(string); return s }
-	id := Identity{Subject: str("sub"), Session: str("sid"), Username: str("preferred_username"), Email: str("email"), Name: str("name"), Attributes: map[string]any{}}
+	id := Identity{Subject: str("sub"), Session: str("sid"), Username: str("preferred_username"), Email: str("email"), Name: str("name"), Language: i18n.Match(str("locale"), nil), Attributes: map[string]any{}}
 	switch v := m["email_verified"].(type) {
 	case bool:
 		id.EmailVerified = v

@@ -37,8 +37,8 @@ type UserImported struct {
 type ImportedItem struct {
 	Username string     `json:"username"`
 	ID       *uuid.UUID `json:"id,omitempty"`
-	Code     string     `json:"code,omitempty"`  // why not, as in the errors of the API
-	Error    string     `json:"error,omitempty"` // the same for people
+	Code     string     `json:"code,omitempty"`            // why not, as in the errors of the API
+	Error    string     `json:"error,omitempty" say:"yes"` // the same for people
 }
 
 var errDryRun = errors.New("only tried")

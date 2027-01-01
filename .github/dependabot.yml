@@ -23,6 +23,14 @@ updates:
     directory: /sdk/java
     schedule: { interval: weekly }
     groups: { java: { update-types: [minor, patch] } }
+  - package-ecosystem: nuget
+    directory: /sdk/dotnet
+    schedule: { interval: weekly }
+    groups: { dotnet: { update-types: [minor, patch] } }
+  - package-ecosystem: composer
+    directory: /sdk/php
+    schedule: { interval: weekly }
+    groups: { php: { update-types: [minor, patch] } }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }

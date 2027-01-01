@@ -10,6 +10,7 @@ package client
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -173,6 +174,23 @@ type Decision struct {
 	Explanation json.RawMessage `json:"explanation,omitempty"`
 }
 
+// UnmarshalJSON refuses an answer without a verdict: that is an error, not a refusal.
+func (d *Decision) UnmarshalJSON(b []byte) error {
+	type plain Decision
+	x := struct {
+		Allowed *bool `json:"allowed"`
+		*plain
+	}{plain: (*plain)(d)}
+	if err := json.Unmarshal(b, &x); err != nil {
+		return err
+	}
+	if x.Allowed == nil {
+		return errors.New("wardreeve: the answer has no verdict")
+	}
+	d.Allowed = *x.Allowed
+	return nil
+}
+
 // Obligation returns the arguments of an obligation, and whether there is one of this kind.
 func (d Decision) Obligation(kind string) ([]string, bool) {
 	for _, o := range d.Obligations {
@@ -315,6 +333,9 @@ func (c *Client) send(ctx context.Context, again bool, method, path string, in, 
 		}
 		if c.browser.UserAgent != "" {
 			r.Header.Set("X-Browser-Agent", c.browser.UserAgent)
+		}
+		if l, _ := ctx.Value(languages{}).(string); cmp.Or(l, c.browser.Languages) != "" {
+			r.Header.Set("Accept-Language", cmp.Or(l, c.browser.Languages))
 		}
 		start := time.Now()
 		status, head, raw, err := c.roundTrip(r)

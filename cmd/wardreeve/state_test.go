@@ -49,13 +49,13 @@ func TestStateInFiles(t *testing.T) {
 		"groups":      m{"Staff": m{"kind": "department", "attributes": m{"floor": 2}}},
 		"connections": m{"corp": m{"kind": "github", "settings": m{"client_id": "x"}, "secret": m{"env": "CORP_SECRET"}}},
 		"webhooks":    m{"https://hooks.example/a": m{"events": []string{"user."}}},
-		"mail_texts":  m{"invite": m{"subject": "Willkommen bei {organization}", "body": "Hallo {username},\n\n{link}"}},
+		"mail_texts":  m{"invite": m{"subject": "Willkommen bei {organization}", "body": "Hallo {username},\n\n{link}"}, "invite/fr": m{"subject": "Bienvenue chez {organization}", "body": "Bonjour {username},\n\n{link}"}},
 		"sod_rules":   m{"two hats": m{"roles": []string{"writer", "auditor"}}},
 		"assignments": []m{{"role": "writer", "group": "Staff"}, {"role": "auditor", "client": "docs/Worker", "on": "application:docs"}},
 	}
 	put(want)
 	out := state(3, []string{"+ application docs", "~ policy of docs", "+ client docs/Web", "+ role writer", "+ group Staff", "+ connection corp", "+ webhook https://hooks.example/a", "+ separation of duties two hats",
-		"+ role writer to group Staff", "+ role auditor to client docs/Worker on application:docs", "~ settings", "session.idle_minutes: ", "\n14 to do."}, "plan", file)
+		"+ role writer to group Staff", "+ role auditor to client docs/Worker on application:docs", "~ settings", "session.idle_minutes: ", "\n15 to do."}, "plan", file)
 	if strings.Contains(out, "\x1b") {
 		t.Error("the file writes to the terminal as it likes")
 	}
@@ -68,7 +68,7 @@ func TestStateInFiles(t *testing.T) {
 	}
 	state(1, []string{"CORP_SECRET is empty", "run it again"}, "apply", file)
 	t.Setenv("CORP_SECRET", "hunter2")
-	out = state(0, []string{"~ settings", "7 done."}, "apply", file)
+	out = state(0, []string{"~ settings", "8 done."}, "apply", file)
 	if strings.Contains(out, "hunter2") {
 		t.Error("the secret is shown")
 	}
@@ -95,14 +95,18 @@ func TestStateInFiles(t *testing.T) {
 	want["groups"] = m{"Staff": m{"attributes": m{"floor": nil}}}
 	want["sod_rules"] = m{"two hats": m{"roles": []string{"writer", "auditor", "approver"}, "max_held": 2}}
 	delete(want["applications"].(m)["docs"].(m)["clients"].(m), "Web")
+	delete(want["mail_texts"].(m), "invite/fr")
 	want["assignments"] = want["assignments"].([]m)[1:]
 	put(want)
 	write(t, dir, policyFile, docsPolicies+"// more\n")
-	state(3, []string{"attributes.floor: 2 -> null", "policies.cedar is different", "~ separation of duties two hats", "4 to do.", "? client docs/Web", "? role writer to group Staff"}, "plan", file)
-	state(0, []string{"7 done."}, "apply", file, "--delete") // with the group, the client, the assignment, the group by hand
+	state(3, []string{"attributes.floor: 2 -> null", "policies.cedar is different", "~ separation of duties two hats", "4 to do.", "? client docs/Web", "? role writer to group Staff", "? mail text invite/fr"}, "plan", file)
+	state(0, []string{"8 done."}, "apply", file, "--delete") // with the group, the client, the assignment, the group by hand
 	state(0, []string{"0 to do."}, "plan", file)
 	if out := i.must("api", "GET", "sod-rules"); strings.Count(out, "two hats") != 1 {
 		t.Error("the old rule is still there:", out)
+	}
+	if out := i.must("api", "GET", "mail-texts?language=fr"); strings.Contains(out, "Bonjour {username}") || !strings.Contains(out, "Willkommen") {
+		t.Error("the French text did not give way to the one for all languages:", out)
 	}
 	if out := i.must("client", "list", "docs"); strings.Contains(out, "Web") || !strings.Contains(out, "Worker") {
 		t.Error(out)

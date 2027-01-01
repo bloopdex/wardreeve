@@ -407,6 +407,18 @@ func TestClientAuthentication(t *testing.T) {
 	ci("repo:acme/shop:ref:evil", "acme/shop", f.site.Base).want(t, 401, "invalid_client")
 	ci("repo:acme/shop:ref:main", "evil/shop", f.site.Base).want(t, 401, "invalid_client")
 	ci("repo:acme/shop:ref:main", "acme/shop", "https://other.test").want(t, 401, "invalid_client")
+	for i, says := range []string{`for "https://other.test"`, `not with repository "evil/shop"`, `subject "repo:acme/shop:ref:evil"`} {
+		if err := f.DB.InTenant(t.Context(), f.site.Tenant.ID, func(tx *db.Tx) error {
+			var why string
+			err := tx.QueryRow(t.Context(), `SELECT data->>'why' FROM audit_events WHERE tenant_id = $1 AND type = 'client.authentication_failed' ORDER BY id DESC OFFSET $2 LIMIT 1`, tx.Tenant, i).Scan(&why)
+			if !strings.Contains(why, says) {
+				t.Errorf("the log says %q, not %q", why, says)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	// Suspend its service account and its tokens end.
 	ok := use(sign(key, nil))
@@ -748,6 +760,13 @@ func TestLogout(t *testing.T) {
 	}
 	if r := out("post_logout_redirect_uri", "https://shop.test/bye", "client_id", f.client.ID); r.Code != 303 { // nobody is signed in any more
 		t.Error(r.Code, r.Body)
+	}
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE clients SET enabled = false WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.client.ID)
+		return err
+	})
+	if r := out("post_logout_redirect_uri", "https://shop.test/bye", "client_id", f.client.ID); r.Code != 200 || strings.Contains(r.Body.String(), "shop.test") {
+		t.Error("an application that was switched off still gets people", r.Code, r.Body)
 	}
 }
 

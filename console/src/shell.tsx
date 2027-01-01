@@ -2,9 +2,10 @@
 // following the address, and colors.
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Icon, type IconName } from './icons';
-import { base, busy, called, get, me, refresh, rounds, route, tenant, unsaved, whoami } from './lib';
+import { base, busy, called, get, me, refresh, rounds, route, speak, tenant, unsaved, whoami } from './lib';
 import type { Me } from './types';
-import { Avatar, Dialogs, Guard, Menu, Tips, Toasts, type Action } from './ui';
+import { Avatar, Dialogs, Guard, attempt, Menu, Tips, Toasts, type Action } from './ui';
+import { autonym, lang, languages, tr } from './i18n.ts';
 
 export type Shell = { place: string[]; address: string; error?: Error; main: RefObject<HTMLElement | null> };
 /** Where the address leads. The person is loaded anew with every page: their rights and sign-in methods can have changed. */
@@ -47,7 +48,7 @@ export function useShell(): Shell {
 /** Two small choices about looks are kept in the browser, besides the application that sent somebody to their account (hosted.tsx). */
 const kept = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const keep = (k: string, v?: string) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* not kept, then */ } };
-const themes: [string, string, IconName][] = [['system', 'System', 'system'], ['light', 'Light', 'light'], ['dark', 'Dark', 'dark']];
+const themes: [string, string, IconName][] = [['system', tr`System`, 'system'], ['light', tr`Light`, 'light'], ['dark', tr`Dark`, 'dark']];
 const dress = (name: 'theme' | 'side', v?: string | null) => { if (v) document.documentElement.dataset[name] = v; else delete document.documentElement.dataset[name]; };
 dress('theme', kept('theme'));
 dress('side', kept('side'));
@@ -69,15 +70,15 @@ export function Frame({ shell: { address, main }, home, note, logo, nav, find, i
   }, [open]);
   const brand = <a className="home" href="#" data-tip={slim ? tenant : undefined}>{logo}<span><strong>{tenant}</strong><small>{note}</small></span></a>;
   return <>
-    <a className="skip" href="#main" onClick={ev => { ev.preventDefault(); main.current!.focus(); }}>Skip to the content</a>
-    <header id="top"><button ref={menu} id="menu" type="button" className="quiet icon-only" aria-expanded={open} aria-controls="side" onClick={() => unfold(!open)}><Icon name="menu" /><span className="sr">Menu</span></button>{brand}{find && <button type="button" className="quiet icon-only" aria-label="Search" onClick={find}><Icon name="search" /></button>}</header>
-    <aside id="side" ref={side} aria-label="Navigation" className={open ? 'open' : undefined}>
-      <div className="who-for">{brand}<button id="slim" type="button" className="quiet icon-only" aria-label={slim ? 'Widen the sidebar' : 'Narrow the sidebar'} aria-pressed={slim} data-tip={(slim ? 'Widen' : 'Narrow') + ' the sidebar (Ctrl B)'} onClick={fold}><Icon name="sidebar" /></button></div>
-      {find && <button type="button" className="find" data-tip={slim ? 'Search (Ctrl K)' : undefined} onClick={() => { unfold(false); find(); }}><Icon name="search" /><span>Search or go to</span><kbd>Ctrl K</kbd></button>}
+    <a className="skip" href="#main" onClick={ev => { ev.preventDefault(); main.current!.focus(); }}>{tr`Skip to the content`}</a>
+    <header id="top"><button ref={menu} id="menu" type="button" className="quiet icon-only" aria-expanded={open} aria-controls="side" onClick={() => unfold(!open)}><Icon name="menu" /><span className="sr">{tr`Menu`}</span></button>{brand}{find && <button type="button" className="quiet icon-only" aria-label={tr`Search`} onClick={find}><Icon name="search" /></button>}</header>
+    <aside id="side" ref={side} aria-label={tr`Navigation`} className={open ? 'open' : undefined}>
+      <div className="who-for">{brand}<button id="slim" type="button" className="quiet icon-only" aria-label={slim ? tr`Widen the sidebar` : tr`Narrow the sidebar`} aria-pressed={slim} data-tip={slim ? tr`Widen the sidebar (Ctrl B)` : tr`Narrow the sidebar (Ctrl B)`} onClick={fold}><Icon name="sidebar" /></button></div>
+      {find && <button type="button" className="find" data-tip={slim ? tr`Search (Ctrl K)` : undefined} onClick={() => { unfold(false); find(); }}><Icon name="search" /><span>{tr`Search or go to`}</span><kbd>{tr`Ctrl K`}</kbd></button>}
       <nav id="nav" aria-label={home}>{nav.map(([title, list]) => <div key={title}>{title && <h2>{title}</h2>}<ul>{list.map(x => <li key={x.name}><a href={x.to} aria-current={x.now ? 'page' : undefined} data-tip={slim ? x.name : undefined}><Icon name={x.icon} /><span>{x.name}</span></a></li>)}</ul></div>)}</nav>
       <div id="who" className="side-foot">{extra}
-        <Menu label="Your account and settings" className="self" end={false} button={<><Avatar name={u.name || called(u)} /><span><b>{u.name || called(u)}</b>{u.email && u.email !== u.name && <small>{u.email}</small>}</span><Icon name="updown" /></>}
-          items={[...items, ['Theme', themes.map(([k, name, icon]) => ({ name, icon, on: theme === k, run: () => { const v = k === 'system' ? undefined : k; keep('theme', v); dress('theme', v); set(k); } }))], ['Session', [{ name: 'Sign out', icon: 'leave', run: () => { location.href = base + '/oauth/logout'; } }]]]} /></div>
+        <Menu label={tr`Your account and settings`} className="self" end={false} button={<><Avatar name={u.name || called(u)} /><span><b>{u.name || called(u)}</b>{u.email && u.email !== u.name && <small>{u.email}</small>}</span><Icon name="updown" /></>}
+          items={[...items, [tr`Theme`, themes.map(([k, name, icon]) => ({ name, icon, on: theme === k, run: () => { const v = k === 'system' ? undefined : k; keep('theme', v); dress('theme', v); set(k); } }))], languages.length > 1 && [tr`Language`, languages.map(k => ({ name: autonym(k), on: k === lang, run: () => attempt(() => speak(k)) }))], [tr`Session`, [{ name: tr`Sign out`, icon: 'leave', run: () => { location.href = base + '/oauth/logout'; } }]]]} /></div>
     </aside>
     <div id="scrim" onClick={() => unfold(false)} />
     <main id="main" ref={main} tabIndex={-1} inert={open} aria-busy={waiting > 0 || undefined}><Guard key={address}>{children}</Guard></main>

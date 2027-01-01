@@ -1,9 +1,10 @@
 // The parts pages are made of: actions, menus, dialogs, forms, tables, and the words for states.
 // docs/design/README.md says when which is used.
 import { Component, Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { Problem, Store, at, busy, canAll, get, me, p, plain, refresh, signIn, technical, tenant, unsaved, useData, words, wrong, type Loaded, type Paged } from './lib';
+import { Problem, Store, at, busy, canAll, get, lower, me, p, plain, refresh, signIn, technical, tenant, unsaved, useData, wrong, type Loaded, type Paged } from './lib';
 import { Icon, type IconName } from './icons';
 import { Select, type Common, type Source } from './select';
+import { locale, rtl, tr, trn } from './i18n.ts';
 
 type Maybe<T> = T | false | null | undefined | '' | 0;
 const real = <T,>(l?: Maybe<T>[]) => (l ?? []).filter(Boolean) as T[];
@@ -18,7 +19,7 @@ export function toast(text: string, bad?: boolean) {
   toasts.set([...toasts.now.slice(-2), { id, text, bad }]);
   setTimeout(() => drop(id), bad ? 12000 : 5000);
 }
-export const Toasts = () => <div id="toast" role="status" aria-live="polite">{toasts.use().map(x => <div key={x.id} className={x.bad ? 'toast bad' : 'toast good'}><Icon name={x.bad ? 'alert' : 'ok'} /><p>{x.text}</p><button type="button" className="quiet icon-only" aria-label="Dismiss" onClick={() => drop(x.id)}><Icon name="no" /></button></div>)}</div>;
+export const Toasts = () => <div id="toast" role="status" aria-live="polite">{toasts.use().map(x => <div key={x.id} className={x.bad ? 'toast bad' : 'toast good'}><Icon name={x.bad ? 'alert' : 'ok'} /><p>{x.text}</p><button type="button" className="quiet icon-only" aria-label={tr`Dismiss`} onClick={() => drop(x.id)}><Icon name="no" /></button></div>)}</div>;
 
 /** Runs what a button does, and says what went wrong. */
 export async function attempt<T>(fn: () => T | Promise<T>, done?: string): Promise<T | true | undefined> {
@@ -33,11 +34,11 @@ export async function attempt<T>(fn: () => T | Promise<T>, done?: string): Promi
     return undefined;
   }
 }
-/** attempt, and load the page again. */
-export const act = async (fn: () => unknown, done?: string) => { if (await attempt(fn, done)) refresh(); };
+/** attempt, and load the page again: also after a failure, when a part may be done. */
+export const act = async (fn: () => unknown, done?: string) => { await attempt(fn, done); refresh(); };
 
 export const stepUp = (x: { message: string; required?: unknown[] }) => ask({
-  title: 'Confirm it’s you', text: x.message + ' You return to this page afterwards.', submit: 'Sign in again',
+  title: tr`Confirm it’s you`, text: tr`${x.message} You return to this page afterwards.`, submit: tr`Sign in again`,
   run: () => { signIn(x.required?.length ? 2 : 0); return new Promise(() => {}); },
 });
 
@@ -50,7 +51,7 @@ export type Field = {
   /** With pick: what there is to choose from, and whether several can be. */ from?: Source; many?: boolean;
   /** With own: a field of its own that writes its value with <Value>. With parts it has several inputs, and the label is for all. */ view?: (c: Common) => ReactNode; parts?: boolean;
   /** text (default), lines (a list, one per line), checks (several of options), when (a date and time), pick (something by its name) … */
-  type?: 'text' | 'email' | 'url' | 'password' | 'number' | 'textarea' | 'code' | 'lines' | 'json' | 'select' | 'check' | 'checks' | 'when' | 'pick' | 'own';
+  type?: 'text' | 'email' | 'url' | 'password' | 'number' | 'textarea' | 'code' | 'lines' | 'json' | 'select' | 'check' | 'checks' | 'date' | 'when' | 'pick' | 'own';
 };
 const val = (o: Option) => typeof o === 'object' ? o.value : o;
 const lab = (o: Option) => typeof o === 'object' ? o.label : o;
@@ -100,16 +101,16 @@ function FieldView({ f }: { f: Field }) {
     case 'own': input = f.view!(common); break;
     default: input = <input {...common} type={f.type ?? 'text'} defaultValue={f.value ?? ''} />;
   }
-  return <div className={'field' + (f.type === 'number' || f.type === 'when' ? ' short' : '')}><label htmlFor={id} className={f.required ? 'required' : undefined}>{f.label}</label>{f.unit ? <div className="unit">{input}<span aria-hidden="true">{f.unit}</span></div> : input}{problem}{help}</div>;
+  return <div className={'field' + (f.type === 'number' || f.type === 'when' || f.type === 'date' ? ' short' : '')}><label htmlFor={id} className={f.required ? 'required' : undefined}>{f.label}</label>{f.unit ? <div className="unit">{input}<span aria-hidden="true">{f.unit}</span></div> : input}{problem}{help}</div>;
 }
 
-const needed = (f: Field) => '“' + f.label.replace(/ \(optional\)$/, '') + '” is required.';
+const needed = (f: Field) => tr`“${f.label.replace(/ \(optional\)$/, '')}” is required.`;
 /** Reads what has been typed into the fields inside root. Throws what is wrong with all of them at once. */
 export async function read(root: HTMLElement, list: Maybe<Field>[]): Promise<Record<string, any>> {
   const out: Record<string, any> = {}, bad: Record<string, string> = {};
   for (const f of list) if (f) {
     const e = root.querySelector<HTMLInputElement>(`[name="${CSS.escape(f.name)}"]`)!;
-    if (f.type !== 'checks' && !e.validity.valid) { bad[f.name] = e.validity.valueMissing ? needed(f) : f.type === 'url' && e.validity.typeMismatch ? 'Enter a complete address, such as https://example.com.' : e.validationMessage; continue; }
+    if (f.type !== 'checks' && !e.validity.valid) { bad[f.name] = e.validity.valueMissing ? needed(f) : f.type === 'url' && e.validity.typeMismatch ? tr`Enter a complete address, such as https://example.com.` : e.validationMessage; continue; }
     switch (f.type) {
       case 'check': out[f.name] = e.checked; break;
       case 'checks': out[f.name] = [...e.querySelectorAll('input')].filter(x => x.checked).map(x => x.value); break;
@@ -117,7 +118,7 @@ export async function read(root: HTMLElement, list: Maybe<Field>[]): Promise<Rec
       case 'number': out[f.name] = e.value === '' ? 0 : Number(e.value); break;
       case 'when': out[f.name] = e.value ? new Date(e.value).toISOString() : undefined; break;
       case 'json':
-        try { out[f.name] = e.value.trim() ? JSON.parse(e.value) : f.empty; } catch (x) { bad[f.name] = 'This is not valid JSON: ' + (x as Error).message; }
+        try { out[f.name] = e.value.trim() ? JSON.parse(e.value) : f.empty; } catch (x) { bad[f.name] = tr`This is not valid JSON: ${(x as Error).message}`; }
         break;
       case 'pick': case 'own':
         if (e.dataset.problem) bad[f.name] = e.dataset.problem;
@@ -135,7 +136,7 @@ export const Fields = ({ list }: { list: Maybe<Field>[] }) => <>{list.map(f => f
 const Submit = ({ waiting, danger, children }: { waiting: boolean; danger?: boolean; children: ReactNode }) => <button className={danger ? 'danger solid' : 'primary'} disabled={waiting} data-waiting={waiting || undefined}>{children}</button>;
 
 /** A form on a page, in contrast to one in a dialog. */
-export function Form({ list, advanced = [], label = 'More options', submit, run, children, bar, below = [] }: { list: Maybe<Field>[]; /** Fields that are folded away, under a label. */ advanced?: Maybe<Field>[]; label?: string; submit: string; run: (v: Record<string, any>) => unknown; /** Fields side by side, with the button at their end. */ bar?: boolean; /** More of them below, in columns; then the button is at the end of all. */ below?: Maybe<Field>[]; children?: ReactNode }) {
+export function Form({ list, advanced = [], label = tr`More options`, submit, run, children, bar, below = [] }: { list: Maybe<Field>[]; /** Fields that are folded away, under a label. */ advanced?: Maybe<Field>[]; label?: string; submit: string; run: (v: Record<string, any>) => unknown; /** Fields side by side, with the button at their end. */ bar?: boolean; /** More of them below, in columns; then the button is at the end of all. */ below?: Maybe<Field>[]; children?: ReactNode }) {
   const [waiting, wait] = useState(false), { fields, problem, clear, tell } = useProblems(), button = <Submit waiting={waiting}>{submit}</Submit>;
   return <Wrongs value={fields}><form noValidate className={bar ? 'ask' : undefined} onInput={clear} onSubmit={async ev => {
     ev.preventDefault();
@@ -155,7 +156,7 @@ export function useUnsaved(dirty: boolean, text: string) {
   useEffect(() => {
     const warn = (ev: BeforeUnloadEvent) => { if (now.current) ev.preventDefault(); };
     addEventListener('beforeunload', warn);
-    unsaved.ask = async () => !now.current || sure('Leave without saving?', text, 'Leave', () => { now.current = false; });
+    unsaved.ask = async () => !now.current || sure(tr`Leave without saving?`, text, tr`Leave`, () => { now.current = false; });
     return () => { removeEventListener('beforeunload', warn); delete unsaved.ask; };
   }, []);
   return now;
@@ -165,7 +166,7 @@ export type Section = { title: string; note?: ReactNode; fields?: Maybe<Field>[]
 /** A setting that is not a field, in the same two columns. */
 export const Setting = ({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) => <section className="setting"><div><h2>{title}</h2>{note && <p className="small">{note}</p>}</div><div>{children}</div></section>;
 /** Settings: sections with an explanation beside their fields, and a bar that appears once something was changed. */
-export function Sheet({ of, run, disabled, text, done = 'Settings saved.' }: { of: Maybe<Section>[]; run: (v: Record<string, any>) => Promise<unknown>; disabled?: boolean; /** What is lost by leaving. */ text: string; done?: string }) {
+export function Sheet({ of, run, disabled, text, done = tr`Settings saved.` }: { of: Maybe<Section>[]; run: (v: Record<string, any>) => Promise<unknown>; disabled?: boolean; /** What is lost by leaving. */ text: string; done?: string }) {
   const [touched, touch] = useState(false), [waiting, wait] = useState(false), [round, again] = useState(0), { fields, problem, clear, tell } = useProblems(), saved = useUnsaved(touched, text), list = real(of);
   const change = () => { touch(true); clear(); };
   return <Wrongs value={fields}><form noValidate key={round} className="sheet" onInput={change} onClick={ev => { const b = (ev.target as Element).closest('button'); if (b?.type === 'button' && !b.closest('.save-bar')) change(); }} onSubmit={async ev => {
@@ -176,7 +177,7 @@ export function Sheet({ of, run, disabled, text, done = 'Settings saved.' }: { o
     wait(false);
   }}><fieldset className="plain" disabled={disabled}>
       {list.map(x => <Setting key={x.title} title={x.title} note={x.note}><Fields list={x.fields ?? []} />{x.body}</Setting>)}</fieldset>
-      {touched && !disabled && <div className="save-bar" role="group" aria-label="Changes"><p role={problem ? 'alert' : 'status'} className={problem ? 'error-text' : undefined}>{problem || (Object.keys(fields).length ? 'Check the marked fields.' : 'You have unsaved changes.')}</p><button type="button" onClick={() => { touch(false); clear(); again(round + 1); }}>Discard</button><Submit waiting={waiting}>Save</Submit></div>}
+      {touched && !disabled && <div className="save-bar" role="group" aria-label={tr`Changes`}><p role={problem ? 'alert' : 'status'} className={problem ? 'error-text' : undefined}>{problem || (Object.keys(fields).length ? tr`Check the marked fields.` : tr`You have unsaved changes.`)}</p><button type="button" onClick={() => { touch(false); clear(); again(round + 1); }}>{tr`Discard`}</button><Submit waiting={waiting}>{tr`Save`}</Submit></div>}
     </form></Wrongs>;
 }
 
@@ -212,13 +213,13 @@ export function Wizard({ start, steps, submit, run, text, begun }: { start: Reco
   // Whoever signed in long ago has to confirm it when saving, which leaves the page: better before than after.
   const late = !n && !touched && Date.now() - Date.parse(me().session?.auth_time ?? '') > 45 * 60e3;
   return <Wrongs value={wrongs}><form noValidate ref={root} className="wizard" onInput={() => { touch(true); clear(); }} onSubmit={ev => { ev.preventDefault(); move(n + 1); }}>
-    <nav aria-label="Steps"><ol className="steps-nav">{all.map((x, i) => <li key={x.title} className={i < n ? 'past' : undefined} aria-current={i === n ? 'step' : undefined}>{i !== n && i <= far ? <button type="button" className="link" onClick={() => move(i)}>{x.title}</button> : x.title}</li>)}</ol></nav>
+    <nav aria-label={tr`Steps`}><ol className="steps-nav">{all.map((x, i) => <li key={x.title} className={i < n ? 'past' : undefined} aria-current={i === n ? 'step' : undefined}>{i !== n && i <= far ? <button type="button" className="link" onClick={() => move(i)}>{x.title}</button> : x.title}</li>)}</ol></nav>
     <div className="step">
-      {late && <div className="warning with-action"><p>You signed in a while ago, so saving will ask you to confirm it’s you. Do it now, and nothing you enter gets lost.</p><Button onClick={() => signIn(0)}>Confirm now</Button></div>}
-      <section aria-labelledby={id}><h2 id={id} ref={title} tabIndex={-1}><span className="sr">{'Step ' + (n + 1) + ' of ' + all.length + ': '}</span>{step.title}</h2>{step.note && <p className="note">{step.note}</p>}
+      {late && <div className="warning with-action"><p>{tr`You signed in a while ago, so saving will ask you to confirm it’s you. Do it now, and nothing you enter gets lost.`}</p><Button onClick={() => signIn(0)}>{tr`Confirm now`}</Button></div>}
+      <section aria-labelledby={id}><h2 id={id} ref={title} tabIndex={-1}><span className="sr">{tr`Step ${n + 1} of ${all.length}:` + ' '}</span>{step.title}</h2>{step.note && <p className="note">{step.note}</p>}
         {problem && <p className="error" role="alert">{problem}</p>}
-        <div key={n}>{step.body}<Fields list={step.form ?? []} />{step.advanced?.some(Boolean) && <More label="Advanced"><Fields list={step.advanced} /></More>}</div></section>
-      <div className="row wizard-end">{n > 0 && <button type="button" onClick={() => move(n - 1)}>Back</button>}<span className="space" />{begun && !last && <button type="button" disabled={waiting} onClick={() => move(all.length)}>{submit}</button>}<Submit waiting={waiting}>{last ? submit : 'Next'}</Submit></div>
+        <div key={n}>{step.body}<Fields list={step.form ?? []} />{step.advanced?.some(Boolean) && <More label={tr`Advanced`}><Fields list={step.advanced} /></More>}</div></section>
+      <div className="row wizard-end">{n > 0 && <button type="button" onClick={() => move(n - 1)}>{tr`Back`}</button>}<span className="space" />{begun && !last && <button type="button" disabled={waiting} onClick={() => move(all.length)}>{submit}</button>}<Submit waiting={waiting}>{last ? submit : tr`Next`}</Submit></div>
     </div>
   </form></Wrongs>;
 }
@@ -233,23 +234,23 @@ const dialogs = new Store<(Omit<Dialog, 'done'> & { id: number; end: (v: any) =>
  * its result is returned, otherwise the reason is shown inside. Closing it returns undefined.
  */
 export const ask = <T = any,>({ done: said, ...d }: Dialog) => new Promise<T | undefined>(done => dialogs.set([...dialogs.now, { ...d, id: ++ids, end: v => { if (v !== undefined && said) toast(said); done(v); } }]));
-/** ask, and load the page again if it was done. */
-export const askThen = async (d: Dialog) => { if (await ask(d)) refresh(); };
+/** ask, and load the page again if it was tried: one that failed and was then cancelled may have done a part. */
+export const askThen = async (d: Dialog) => { let tried = false; await ask({ ...d, run: v => { tried = true; return d.run?.(v); } }); if (tried) refresh(); };
 /** Asks before something that cannot be undone, and does it. */
 export const sure = (title: string, text: ReactNode, submit: string, run: () => unknown, done?: string) => ask({ title, text, submit, danger: true, run, done });
-export const sureThen = async (title: string, text: ReactNode, submit: string, run: () => unknown, done?: string) => { if (await sure(title, text, submit, run, done)) refresh(); };
+export const sureThen = async (title: string, text: ReactNode, submit: string, run: () => unknown, done?: string) => askThen({ title, text, submit, danger: true, run, done });
 /** Shows one thing of a list beside the page. */
-export const inspect = (title: string, body: ReactNode) => ask({ title, body, submit: 'Close', side: true });
+export const inspect = (title: string, body: ReactNode) => ask({ title, body, submit: tr`Close`, side: true });
 
 /** Shows a secret that is not shown again. */
-export const reveal = (title: string, text: string, secret: string | string[]) => ask({ title, text, submit: 'Close', body: <Copyable text={Array.isArray(secret) ? secret.join('\n') : secret} /> });
+export const reveal = (title: string, text: string, secret: string | string[]) => ask({ title, text, submit: tr`Close`, body: <Copyable text={Array.isArray(secret) ? secret.join('\n') : secret} /> });
 
 export const Dialogs = () => <>{dialogs.use().map(d => <DialogView key={d.id} d={d} />)}</>;
 
 function DialogView({ d }: { d: (typeof dialogs.now)[number] }) {
   const box = useRef<HTMLDialogElement>(null), result = useRef<unknown>(undefined), id = useId();
   const [waiting, wait] = useState(false), { fields, problem, clear, tell } = useProblems();
-  const submit = d.submit ?? 'Save';
+  const submit = d.submit ?? tr`Save`;
   useEffect(() => {
     box.current!.showModal();
     box.current!.querySelector<HTMLElement>('input:not([type=hidden]),select,textarea')?.focus();
@@ -271,13 +272,13 @@ function DialogView({ d }: { d: (typeof dialogs.now)[number] }) {
         if (!(x instanceof Invalid)) root.querySelector('.dialog-body')!.scrollTo(0, 0);
       } finally { wait(false); }
     }}>
-      <header><h2 id={id}>{d.title}</h2>{d.side && <button type="button" className="quiet icon-only" aria-label="Close" onClick={() => box.current!.close()}><Icon name="no" /></button>}</header>
+      <header><h2 id={id}>{d.title}</h2>{d.side && <button type="button" className="quiet icon-only" aria-label={tr`Close`} onClick={() => box.current!.close()}><Icon name="no" /></button>}</header>
       <div className="dialog-body">{d.text && <p>{d.text}</p>}
         {problem && <p className="error" role="alert">{problem}</p>}
         {d.body}
         <Fields list={d.form ?? []} /></div>
       {!d.side && <footer>
-        {submit !== 'Close' && <button type="button" onClick={() => box.current!.close()}>Cancel</button>}
+        {submit !== 'Close' && <button type="button" onClick={() => box.current!.close()}>{tr`Cancel`}</button>}
         <Submit waiting={waiting} danger={d.danger}>{submit}</Submit>
       </footer>}
     </form></Wrongs>
@@ -289,12 +290,13 @@ function DialogView({ d }: { d: (typeof dialogs.now)[number] }) {
 export type Action = { name: string; icon?: IconName; run?: () => unknown; /** An address instead of something to do. */ to?: string; danger?: boolean; /** Why it cannot be done now. */ off?: string | false; /** One of several, of which one is chosen. */ on?: boolean };
 /** Puts what floats below its button, or above it where there is no room. */
 function put(box: HTMLElement, by: HTMLElement, end: boolean) {
+  if (rtl) end = !end;
   const r = by.getBoundingClientRect(), h = box.offsetHeight, w = box.offsetWidth, up = r.bottom + h + 8 > innerHeight && r.top > h + 8;
   box.style.top = (up ? r.top - h - 4 : r.bottom + 4) + 'px';
   box.style.left = Math.max(8, Math.min(innerWidth - w - 8, end ? r.right - w : r.left)) + 'px';
 }
 /** A button that unfolds things to do. Arrows go through them, a letter finds one, Escape closes. */
-export function Menu({ label = 'More actions', button, className, items, end = true, head }: { label?: string; /** What the button shows; three dots without it. */ button?: ReactNode; className?: string; items: Maybe<Action | [title: string, Action[]]>[]; end?: boolean; head?: ReactNode }) {
+export function Menu({ label = tr`More actions`, button, className, items, end = true, head }: { label?: string; /** What the button shows; three dots without it. */ button?: ReactNode; className?: string; items: Maybe<Action | [title: string, Action[]]>[]; end?: boolean; head?: ReactNode }) {
   const id = useId(), by = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null), [open, tell] = useState(false), list = real(items);
   useEffect(() => {
     if (!open) return;
@@ -339,7 +341,7 @@ export function Tips() {
         b.showPopover();
         const r = e.getBoundingClientRect();
         b.style.top = r.top + r.height / 2 - b.offsetHeight / 2 + 'px';
-        b.style.left = r.right + 8 + 'px';
+        b.style.left = (rtl ? r.left - b.offsetWidth - 8 : r.right + 8) + 'px';
       }, ev.type === 'focusin' ? 0 : 350) as unknown as number;
     };
     const key = (ev: Event) => { if ((ev as unknown as KeyboardEvent).key === 'Escape') hide(); };
@@ -354,12 +356,12 @@ export function Tips() {
 /** What stands on a page until its data is there, or why it is not. */
 export function Wait({ on, rows = 6 }: { on: Loaded<unknown>; rows?: number }) {
   if (on.error) return <Failure error={on.error} />;
-  return <div className="skeleton" role="status"><span className="sr">Loading …</span>{Array.from({ length: rows }, (_, i) => <i key={i} />)}</div>;
+  return <div className="skeleton" role="status"><span className="sr">{tr`Loading …`}</span>{Array.from({ length: rows }, (_, i) => <i key={i} />)}</div>;
 }
 export function Failure({ error }: { error: Error }) {
   const level = error instanceof Problem && error.code === 'step_up_required';
   if (error instanceof Problem && error.status === 401) return null; // on the way to the sign-in pages
-  return <div className="failure"><Icon name="alert" /><h2>{level ? 'Confirm it’s you' : 'This could not be loaded'}</h2><p role="alert">{error.message}</p>{level ? <Button tone="primary" onClick={() => signIn(2)}>Sign in again</Button> : <Button onClick={refresh}>Try again</Button>}</div>;
+  return <div className="failure"><Icon name="alert" /><h2>{level ? tr`Confirm it’s you` : tr`This could not be loaded`}</h2><p role="alert">{error.message}</p>{level ? <Button tone="primary" onClick={() => signIn(2)}>{tr`Sign in again`}</Button> : <Button onClick={refresh}>{tr`Try again`}</Button>}</div>;
 }
 /** Loads something and shows it, with the states before and instead. */
 export function Load<T>({ of, on = [], children }: { of: () => Promise<T>; on?: unknown[]; children: (v: T) => ReactNode }) {
@@ -370,32 +372,34 @@ export function Load<T>({ of, on = [], children }: { of: () => Promise<T>; on?: 
 export class Guard extends Component<{ children: ReactNode }, { error?: Error }> {
   state: { error?: Error } = {};
   static getDerivedStateFromError(error: Error) { return { error }; }
-  render() { return this.state.error ? <div className="failure"><Icon name="alert" /><h1>This page stopped working</h1><p role="alert">Nothing was changed. If it happens again, tell whoever runs this server.</p><Button onClick={() => location.reload()}>Reload the page</Button></div> : this.props.children; }
+  render() { return this.state.error ? <div className="failure"><Icon name="alert" /><h1>{tr`This page stopped working`}</h1><p role="alert">{tr`Nothing was changed. If it happens again, tell whoever runs this server.`}</p><Button onClick={() => location.reload()}>{tr`Reload the page`}</Button></div> : this.props.children; }
 }
 
-const short = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-export const When = ({ at: s, none = 'Never' }: { at?: string | null; none?: string }) => s ? <time dateTime={s} title={s}>{short.format(new Date(s))}</time> : <span className="none">{none}</span>;
-const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+const short = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+export const When = ({ at: s, none = tr`Never` }: { at?: string | null; none?: string }) => s ? <time dateTime={s} title={s}>{short.format(new Date(s))}</time> : <span className="none">{none}</span>;
+const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
 export function Ago({ at: s }: { at?: string | null }) {
-  if (!s) return <span className="none">Never</span>;
+  if (!s) return <span className="none">{tr`Never`}</span>;
   const sec = (new Date(s).getTime() - Date.now()) / 1000, abs = Math.abs(sec);
   const [n, unit] = abs < 60 ? [sec, 'second'] : abs < 3600 ? [sec / 60, 'minute'] : abs < 86400 ? [sec / 3600, 'hour'] : [sec / 86400, 'day'];
   return <time dateTime={s} title={short.format(new Date(s))}>{relative.format(Math.round(n as number), unit as 'day')}</time>;
 }
 /** For what is only known by the day, in UTC: an hour would be made up. */
-export const Day = ({ at: s }: { at?: string | null }) => s ? <time dateTime={s.slice(0, 10)}>{((d: string) => d[0]!.toUpperCase() + d.slice(1))(relative.format(Math.floor(Date.parse(s.slice(0, 10)) / 864e5) - Math.floor(Date.now() / 864e5), 'day'))}</time> : <span className="none">Never</span>;
-export const number = new Intl.NumberFormat();
-export const bytes = (n: number) => { for (const u of ['bytes', 'kB', 'MB', 'GB']) { if (n < 1000 || u === 'GB') return (n < 10 && u !== 'bytes' ? n.toFixed(1) : Math.round(n)) + ' ' + u; n /= 1000; } };
-export const many = (n: number, one: string, more = one + 's') => number.format(n) + ' ' + (n === 1 ? one : more);
+export const Day = ({ at: s }: { at?: string | null }) => s ? <time dateTime={s.slice(0, 10)}>{((d: string) => d[0]!.toUpperCase() + d.slice(1))(relative.format(Math.floor(Date.parse(s.slice(0, 10)) / 864e5) - Math.floor(Date.now() / 864e5), 'day'))}</time> : <span className="none">{tr`Never`}</span>;
+export const number = new Intl.NumberFormat(locale), percent = new Intl.NumberFormat(locale, { style: 'percent' }), tenths = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export const bytes = (n: number) => { for (const u of ['bytes', 'kB', 'MB', 'GB']) { if (n < 1000 || u === 'GB') return new Intl.NumberFormat(locale, { maximumFractionDigits: n < 10 && u !== 'bytes' ? 1 : 0 }).format(n) + ' ' + u; n /= 1000; } };
 
 type Tone = 'good' | 'bad' | 'warn' | undefined;
 const tones: Record<string, Tone> = { active: 'good', approved: 'good', allow: 'good', published: 'good', success: 'good', ok: 'good', current: 'good', on: 'good', deny: 'bad', denied: 'bad', failure: 'bad', rejected: 'bad', refused: 'bad', suspended: 'bad', silent: 'bad', critical: 'bad', high: 'bad', invited: 'warn', pending: 'warn', review: 'warn', indeterminate: 'warn', warning: 'warn', behind: 'warn' };
-const says: Record<string, string> = { allow: 'allowed', deny: 'denied', indeterminate: 'no decision', ok: 'success', review: 'in review' };
+const says: Record<string, string> = {
+  active: tr`Active`, approved: tr`Approved`, published: tr`Published`, success: tr`Success`, ok: tr`Success`, current: tr`Current`, on: tr`On`, allow: tr`Allowed`, deny: tr`Denied`, denied: tr`Denied`, indeterminate: tr`No decision`, failure: tr`Failure`, rejected: tr`Rejected`, refused: tr`Refused`,
+  suspended: tr`Suspended`, silent: tr`Silent`, critical: tr`Critical`, high: tr`High`, warning: tr`Warning`, info: tr`Note`, invited: tr`Invited`, pending: tr`Pending`, review: tr`In review`, behind: tr`Behind`, cancelled: tr`Cancelled`, draft: tr`Draft`, expired: tr`Expired`, next: tr`Next`, retired: tr`Retired`, revoked: tr`Revoked`,
+};
 export const tone = (s: string) => tones[s];
 /** A property, or with a tone a state: a mark whose shape tells it too, and the word. */
 export const Tag = ({ children, tone }: { children: ReactNode; tone?: Tone }) => <span className={'tag ' + (tone ?? '')}>{children}</span>;
 /** A state by its name, in its color. */
-export const State = ({ of }: { of: string }) => <Tag tone={tone(of)}>{plain(says[of] ?? words(of))}</Tag>;
+export const State = ({ of }: { of: string }) => <Tag tone={tone(of)}>{says[of] ?? plain(of)}</Tag>;
 export const Tags = ({ of }: { of?: string[] | null }) => <>{of?.map(x => <Tag key={x}>{x}</Tag>)}</>;
 
 // ------------------------------------------------------------------ parts of pages
@@ -429,7 +433,7 @@ export function Head({ title, name, lead, children, up, tabs, mark, state }: { t
   const said = name ?? (typeof title === 'string' ? title : '');
   useEffect(() => { document.title = said + ' – ' + tenant; }, [said]);
   const above = (Array.isArray(up?.[0]) ? up : up ? [up] : []) as Trail[];
-  return <><header className={tabs ? 'head tabbed' : 'head'}>{above.length > 0 && <nav className="up" aria-label="Breadcrumb"><ol>{above.map(x => <li key={x[0]}><a href={at(...x.slice(1))}>{x[0]}</a></li>)}<li aria-current="page">{said || '…'}</li></ol></nav>}
+  return <><header className={tabs ? 'head tabbed' : 'head'}>{above.length > 0 && <nav className="up" aria-label={tr`Breadcrumb`}><ol>{above.map(x => <li key={x[0]}><a href={at(...x.slice(1))}>{x[0]}</a></li>)}<li aria-current="page">{said || '…'}</li></ol></nav>}
     <div className="title">{mark}<div className="what"><div className="line"><h1>{title}</h1>{state}</div>{lead && <p className="lead">{lead}</p>}</div>{children && <div className="row acts">{children}</div>}</div></header>{tabs && <Tabs {...tabs} />}</>;
 }
 /** A part of a page: a heading, what it is about, and what belongs to it. */
@@ -439,14 +443,14 @@ export const Row = ({ children }: { children: ReactNode }) => <div className="ro
 export const Empty = ({ children, action, title, icon }: { children?: ReactNode; action?: ReactNode; title?: ReactNode; icon?: IconName }) => <div className="empty">{icon && <Icon name={icon} />}{title && <p className="empty-title">{title}</p>}{children && <p>{children}</p>}{action && <div className="row">{action}</div>}</div>;
 export function Tabs({ list, now }: TabList) {
   const box = useRef<HTMLElement>(null);
-  useLayoutEffect(() => { const b = box.current, e = b?.querySelector<HTMLElement>('[aria-current]'); if (e && b && b.scrollWidth > b.clientWidth) b.scrollLeft = e.offsetLeft - b.offsetLeft - 24; }, [now]);
-  return <nav ref={box} className="tabs" aria-label="Sections of this page">{real(list).map(x => <a key={x[0]} href={at(...x.slice(1))} aria-current={x.at(-1) === now ? 'page' : undefined}>{x[0]}</a>)}</nav>;
+  useLayoutEffect(() => { const b = box.current, e = b?.querySelector<HTMLElement>('[aria-current]'); if (e && b && b.scrollWidth > b.clientWidth) b.scrollLeft = rtl ? e.offsetLeft + e.offsetWidth - b.offsetLeft - b.clientWidth + 24 : e.offsetLeft - b.offsetLeft - 24; }, [now]);
+  return <nav ref={box} className="tabs" aria-label={tr`Sections of this page`}>{real(list).map(x => <a key={x[0]} href={at(...x.slice(1))} aria-current={x.at(-1) === now ? 'page' : undefined}>{x[0]}</a>)}</nav>;
 }
 /** A few alternatives, of which one is on. As links they are kept in the address. */
 export const Segments = ({ label, list, now, set }: { label: string; list: [key: string, name: string, to?: string][]; now: string; set?: (k: string) => void }) => <div className="segments" role="group" aria-label={label}>{list.map(([k, name, to]) => to !== undefined ? <a key={k} href={to} aria-current={k === now ? 'true' : undefined}>{name}</a> : <button key={k} type="button" aria-pressed={k === now} onClick={() => set!(k)}>{name}</button>)}</div>;
 export const Facts = ({ list }: { list: Maybe<[string, ReactNode]>[] }) => <dl className="facts">{real(list).map(x => <Fragment key={x[0]}><dt>{x[0]}</dt><dd>{x[1] === undefined || x[1] === null || x[1] === '' || x[1] === false ? <span className="none">–</span> : x[1]}</dd></Fragment>)}</dl>;
 /** Raw data and identifiers. They are there for developers who switched them on. */
-export function Technical({ of, children, label = 'Technical details' }: { of?: Record<string, unknown>; children?: ReactNode; label?: string }) {
+export function Technical({ of, children, label = tr`Technical details` }: { of?: Record<string, unknown>; children?: ReactNode; label?: string }) {
   return technical.use() ? <details className="technical"><summary>{label}</summary>{of && <Facts list={Object.entries(of).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, typeof v === 'string' || typeof v === 'number' ? <code>{v}</code> : <Json of={v} />])} />}{children}</details> : null;
 }
 export const Json = ({ of }: { of: unknown }) => <pre tabIndex={0}>{JSON.stringify(of, null, 2)}</pre>;
@@ -455,9 +459,9 @@ export const More = ({ label, children, open }: { label: ReactNode; children: Re
 /** Text to take along, such as an address or an example. In a line it is one value; otherwise a block of code. */
 export function Copyable({ text, label, line, title }: { text: string; label?: string; line?: boolean; /** What the block is, above it. */ title?: string }) {
   const box = useRef<HTMLElement>(null), [done, set] = useState(false);
-  const copy = <button type="button" className="quiet copy" title={line ? 'Copy' : undefined} aria-label={line ? 'Copy ' + (label ?? 'this').toLowerCase() : undefined} onClick={async () => {
+  const copy = <button type="button" className="quiet copy" title={line ? tr`Copy` : undefined} aria-label={line ? tr`Copy ${lower(label ?? tr`this`)}` : undefined} onClick={async () => {
     try { await navigator.clipboard.writeText(text); set(true); setTimeout(() => set(false), 2000); } catch { getSelection()?.selectAllChildren(box.current!); }
-  }}><Icon name={done ? 'ok' : 'copy'} />{!line && (done ? 'Copied' : 'Copy')}</button>;
+  }}><Icon name={done ? 'ok' : 'copy'} />{!line && (done ? tr`Copied` : tr`Copy`)}</button>;
   return line ? <span className="copy-line"><code ref={box}>{text}</code>{copy}</span> : <div className={title ? 'copyable titled' : 'copyable'}>{title && <p>{title}</p>}<pre ref={box as RefObject<HTMLPreElement>} tabIndex={0} aria-label={label ?? title}>{text}</pre>{copy}</div>;
 }
 
@@ -465,16 +469,16 @@ export type Col<T> = [heading: string, cell: (r: T) => ReactNode, /** With it th
 export type Bulk<T> = { name: string; danger?: boolean; run: (rows: T[]) => unknown };
 type TableProps<T> = { /** What can be done with several rows at once. */ bulk?: Maybe<Bulk<T>>[]; cols: Maybe<Col<T>>[]; rows: T[]; name: string; none?: ReactNode; /** What a row is found by; with it long lists get a filter. */ text?: (r: T) => string; more?: ReactNode; /** What can be done with one row, as a menu at its end. */ menu?: (r: T) => Maybe<Action>[]; /** What a row is called for a screen reader. */ called?: (r: T) => string };
 /** Rows with the same facts about each. On a narrow screen every row becomes a small list, with the headings as labels. */
-export function Table<T>({ cols, rows, name, none = 'Nothing here yet.', text, more, bulk, menu, called = text }: TableProps<T>) {
+export function Table<T>({ cols, rows, name, none = tr`Nothing here yet.`, text, more, bulk, menu, called = text }: TableProps<T>) {
   const [q, set] = useState(''), [by, sort] = useState<{ col: number; down: boolean } | null>(null), [ticked, tick] = useState<T[]>([]);
   if (!rows.length) return typeof none === 'string' ? <Empty>{none}</Empty> : <>{none}</>;
   const list = real(cols), shown = q && text ? rows.filter(r => text(r).toLowerCase().includes(q.toLowerCase())) : [...rows], key = by && list[by.col]?.[2];
   if (key) shown.sort((a, b) => { const x = key(a), y = key(b); return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * (by.down ? -1 : 1); });
-  const actions = real(bulk), chosen = ticked.filter(r => rows.includes(r)), whole = shown.length > 0 && shown.every(r => chosen.includes(r)), menus = !!menu && rows.some(r => real(menu(r)).length), say = (r: T, i: number) => called?.(r) ?? 'row ' + (i + 1);
-  return <div className="data">{text && rows.length > 8 && <div className="toolbar"><div className="find-in"><Icon name="search" /><input type="search" aria-label={'Filter ' + name.toLowerCase()} placeholder={'Filter ' + name.toLowerCase()} value={q} onChange={ev => set(ev.target.value)} /></div>{q && <span className="small" role="status">{shown.length} of {rows.length}</span>}</div>}
-    {chosen.length > 0 && <div className="bulk" role="group" aria-label="Actions for the selection"><strong>{chosen.length} selected</strong>{actions.map(b => <Button key={b.name} tone={b.danger ? 'danger' : undefined} onClick={async () => { await b.run(chosen); tick([]); }}>{b.name}</Button>)}<Button tone="quiet" onClick={() => tick([])}>Clear</Button></div>}
-    <div className="scroll" tabIndex={0} role="region" aria-label={name}><table role="table"><thead role="rowgroup"><tr role="row">{actions.length > 0 && <th className="tick" scope="col" role="columnheader"><input type="checkbox" aria-label="Select all" checked={whole} ref={el => { if (el) el.indeterminate = !whole && chosen.length > 0; }} onChange={() => tick(whole ? [] : shown)} /></th>}{list.map(([t, , order], i) => <th key={i} scope="col" role="columnheader" className={t ? undefined : 'end'} aria-sort={by?.col === i ? by.down ? 'descending' : 'ascending' : undefined}>{order ? <button type="button" className="sort" onClick={() => sort(by?.col === i ? by.down ? null : { col: i, down: true } : { col: i, down: false })}>{t}</button> : t || <span className="sr">Actions</span>}</th>)}{menus && <th scope="col" role="columnheader" className="end"><span className="sr">More actions</span></th>}</tr></thead>
-      <tbody role="rowgroup">{shown.map((r, i) => <tr role="row" key={(r as any).id ?? i} className={chosen.includes(r) ? 'chosen-row' : undefined}>{actions.length > 0 && <td role="cell" className="tick"><input type="checkbox" aria-label={'Select ' + say(r, i)} checked={chosen.includes(r)} onChange={ev => tick(ev.target.checked ? [...chosen, r] : chosen.filter(x => x !== r))} /></td>}{list.map(([t, cell], j) => <td role="cell" key={j} data-label={t || undefined} className={t ? undefined : 'end'}>{cell(r)}</td>)}{menus && <td role="cell" className="end menu-cell"><Menu label={'Actions for ' + say(r, i)} items={menu!(r)} /></td>}</tr>)}</tbody></table>{!shown.length && <Empty>Nothing matches “{q}”.</Empty>}</div>{more}</div>;
+  const actions = real(bulk), chosen = ticked.filter(r => rows.includes(r)), whole = shown.length > 0 && shown.every(r => chosen.includes(r)), menus = !!menu && rows.some(r => real(menu(r)).length), say = (r: T, i: number) => called?.(r) ?? tr`row ${i + 1}`;
+  return <div className="data">{text && rows.length > 8 && <div className="toolbar"><div className="find-in"><Icon name="search" /><input type="search" aria-label={tr`Filter ${lower(name)}`} placeholder={tr`Filter ${lower(name)}`} value={q} onChange={ev => set(ev.target.value)} /></div>{q && <span className="small" role="status">{tr`${shown.length} of ${rows.length}`}</span>}</div>}
+    {chosen.length > 0 && <div className="bulk" role="group" aria-label={tr`Actions for the selection`}><strong>{trn(chosen.length, '# selected', '# selected')}</strong>{actions.map(b => <Button key={b.name} tone={b.danger ? 'danger' : undefined} onClick={async () => { await b.run(chosen); tick([]); }}>{b.name}</Button>)}<Button tone="quiet" onClick={() => tick([])}>{tr`Clear`}</Button></div>}
+    <div className="scroll" tabIndex={0} role="region" aria-label={name}><table role="table"><thead role="rowgroup"><tr role="row">{actions.length > 0 && <th className="tick" scope="col" role="columnheader"><input type="checkbox" aria-label={tr`Select all`} checked={whole} ref={el => { if (el) el.indeterminate = !whole && chosen.length > 0; }} onChange={() => tick(whole ? [] : shown)} /></th>}{list.map(([t, , order], i) => <th key={i} scope="col" role="columnheader" className={t ? undefined : 'end'} aria-sort={by?.col === i ? by.down ? 'descending' : 'ascending' : undefined}>{order ? <button type="button" className="sort" onClick={() => sort(by?.col === i ? by.down ? null : { col: i, down: true } : { col: i, down: false })}>{t}</button> : t || <span className="sr">{tr`Actions`}</span>}</th>)}{menus && <th scope="col" role="columnheader" className="end"><span className="sr">{tr`More actions`}</span></th>}</tr></thead>
+      <tbody role="rowgroup">{shown.map((r, i) => <tr role="row" key={(r as any).id ?? i} className={chosen.includes(r) ? 'chosen-row' : undefined}>{actions.length > 0 && <td role="cell" className="tick"><input type="checkbox" aria-label={tr`Select ${say(r, i)}`} checked={chosen.includes(r)} onChange={ev => tick(ev.target.checked ? [...chosen, r] : chosen.filter(x => x !== r))} /></td>}{list.map(([t, cell], j) => <td role="cell" key={j} data-label={t || undefined} className={t ? undefined : 'end'}>{cell(r)}</td>)}{menus && <td role="cell" className="end menu-cell"><Menu label={tr`Actions for ${say(r, i)}`} items={menu!(r)} /></td>}</tr>)}</tbody></table>{!shown.length && <Empty>{tr`Nothing matches “${q}”.`}</Empty>}</div>{more}</div>;
 }
 
 /** A list that loads further rows on demand. The cols may need what came with the rows, such as names. */
@@ -488,8 +492,8 @@ export function Pages<T, P extends Paged<T> = Paged<T>>({ path, query, cols = []
   const button = next && <div className="more"><Button onClick={() => attempt(async () => {
     const r = await get<P>(path, { ...query, after: next });
     set({ key, pages: [...pages.slice(1), r] });
-  })}>Load more</Button></div>;
-  if (list) return rows.length || next ? <>{list(rows)}{button}</> : typeof table.none === 'object' ? <>{table.none}</> : <Empty>{table.none ?? 'Nothing here yet.'}</Empty>;
+  })}>{tr`Load more`}</Button></div>;
+  if (list) return rows.length || next ? <>{list(rows)}{button}</> : typeof table.none === 'object' ? <>{table.none}</> : <Empty>{table.none ?? tr`Nothing here yet.`}</Empty>;
   return <Table {...table} cols={typeof cols === 'function' ? cols(pages) : cols} rows={rows} more={button} />;
 }
 

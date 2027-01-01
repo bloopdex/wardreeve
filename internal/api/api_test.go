@@ -278,6 +278,8 @@ func TestCallers(t *testing.T) {
 	})
 	f.ok(sp, sp.ownerSID, "GET", "/api/v1/users", nil)
 	f.no(sp, sp.ownerSID, "DELETE", "/api/v1/users/"+sp.user.ID.String(), nil, 403, "step_up_required")
+	f.no(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.user.ID.String(), m{"email": "thief@acme.test", "email_verified": true}, 403, "step_up_required")
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.user.ID.String(), m{"name": "Ulf"})
 
 	// The API answers other origins, but never lets their pages use the cookie header.
 	a := f.call(sp, "", "OPTIONS", "/api/v1/users", nil)
@@ -399,6 +401,23 @@ func TestOwnAccount(t *testing.T) {
 	f.no(sp, sp.ownerSID, "POST", "/api/v1/me/passkeys", m{"ceremony": opt.str("ceremony"), "name": "x", "response": m{}}, 400, "invalid")
 	if a := f.ok(sp, strong, "GET", "/api/v1/me/activity", nil); !strings.Contains(a.raw, "credential.password_set") || !strings.Contains(a.raw, "A password was set") {
 		t.Error(a.raw)
+	}
+	// Whatever is a new way in is told to the person, who may not be the one who did it.
+	f.ok(sp, strong, "POST", "/api/v1/me/tokens", m{"name": "backup job", "scopes": []string{"authz.check"}, "days": 3})
+	if got := f.lastMail(sp); got.To != "ulf@acme.test" || !strings.Contains(got.Body, "The API token “backup job” was made for your account.") {
+		t.Error(got)
+	}
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.user.ID.String(), m{"phone": "+4930123456", "phone_verified": true})
+	if got := f.lastMail(sp); got.To != "ulf@acme.test" || !strings.Contains(got.Body, "The phone number of your account was changed to +4930123456.") {
+		t.Error(got)
+	}
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.user.ID.String(), m{"email": "new@acme.test", "email_verified": true})
+	if got := f.lastMail(sp); got.To != "ulf@acme.test" || !strings.Contains(got.Body, "was changed to new@acme.test.") {
+		t.Error("the old address does not hear of it:", got)
+	}
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.user.ID.String(), m{"email": "thief@acme.test", "email_verified": true, "phone": "+4930999999", "phone_verified": true})
+	if got := f.lastMails(sp); len(got) != 2 || got[0].To != "new@acme.test" || got[1].To != "new@acme.test" || !strings.Contains(got[0].Body+got[1].Body, "+4930999999") {
+		t.Error("both at once: the old address does not hear of the phone number:", got)
 	}
 	// The providers one can link: names, never the settings.
 	f.ok(sp, sp.ownerSID, "POST", "/api/v1/connections", m{"slug": "corp", "kind": "github", "name": "Corp", "settings": m{"client_id": "cid"}, "secret": "y", "enabled": true})

@@ -405,6 +405,19 @@ func TestFederation(t *testing.T) {
 		t.Error("the second sign-in made another account")
 	}
 
+	// The same without a secret that somebody could copy: acme signs, and corp reads the key at acme's address.
+	var saved struct{ Items []struct{ ID string } }
+	olga.do("acme", "GET", "/api/v1/connections", nil, &saved)
+	var with struct {
+		Keys string `json:"jwks_uri"`
+	}
+	olga.do("acme", "PATCH", "/api/v1/connections/"+saved.Items[0].ID, m{"settings": m{"client_auth": "key"}}, &with)
+	carl.do("corp", "PATCH", "/api/v1/applications/acme/clients/"+cl.ID, m{"settings": m{"token_endpoint_auth_method": "private_key_jwt", "jwks_uri": with.Keys}}, nil)
+	carl.open("/t/acme/login").submit("Corp Login").lands("/t/acme/account/")
+	if carl.do("acme", "GET", "/api/v1/me", nil, &me); me.User.ID != id {
+		t.Error("the sign-in with a key made another account")
+	}
+
 	// The owner connects an account from the console: only with a fresh sign-in, and by JSON.
 	olga.open("/t/corp/login") // olga has no account there
 	r, _ := http.NewRequest("POST", base+"/t/acme/login/link/corp", nil)

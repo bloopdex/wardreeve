@@ -10,7 +10,9 @@ authors = [{ name = "BloopLab" }]
 keywords = ["authorization", "authentication", "openid-connect", "permissions", "wardreeve"]
 classifiers = [
   "Development Status :: 4 - Beta",
+  "Framework :: Django",
   "Framework :: FastAPI",
+  "Framework :: Flask",
   "Intended Audience :: Developers",
   "Programming Language :: Python :: 3 :: Only",
   "Topic :: Security",
@@ -25,9 +27,11 @@ Issues = "https://github.com/bloopdex/wardreeve/issues"
 
 [project.optional-dependencies]
 fastapi = ["fastapi>=0.115"]
+flask = ["flask>=3.0"]
+django = ["django>=5.2"]
 
 [dependency-groups]
-dev = ["fastapi>=0.115", "uvicorn>=0.34", "python-multipart>=0.0.18", "mypy>=1.14"]
+dev = ["fastapi>=0.115", "flask>=3.1", "django>=5.2", "uvicorn>=0.34", "python-multipart>=0.0.18", "mypy>=1.14"]
 
 [build-system]
 requires = ["hatchling"]
@@ -39,3 +43,7 @@ packages = ["src/wardreeve_client"]
 [tool.mypy]
 strict = true
 files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["django.*"]
+ignore_missing_imports = true

@@ -72,7 +72,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 input:disabled, select:disabled, textarea:disabled { background: var(--sunken); color: var(--muted); border-color: var(--edge); }
 [aria-invalid=true] { border-color: var(--bad); }
 ::placeholder { color: var(--muted); opacity: 1; }
-input[type=checkbox], input[type=radio] { appearance: none; flex: none; width: 1rem; height: 1rem; min-height: 0; padding: 0; margin: 0 .55rem 0 0; border-radius: var(--r1); display: inline-grid; place-content: center; translate: 0 .16rem; }
+input[type=checkbox], input[type=radio] { appearance: none; flex: none; width: 1rem; height: 1rem; min-height: 0; padding: 0; margin: 0; margin-inline-end: .55rem; border-radius: var(--r1); display: inline-grid; place-content: center; translate: 0 .16rem; }
 input[type=radio] { border-radius: 50%; }
 input[type=checkbox]:checked, input[type=checkbox]:indeterminate { background: var(--accent); border-color: var(--accent); }
 input[type=checkbox]:checked::before { content: ""; width: .3rem; height: .55rem; border: solid var(--bg); border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -.06rem; }
@@ -93,8 +93,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .danger.solid:hover { background: color-mix(in oklab, var(--danger) 86%, #000); }
 button.link { border: 0; padding: 0; background: none; color: var(--accent); min-height: 1.5rem; font-weight: 450; text-decoration: underline; text-underline-offset: .2em; text-decoration-color: color-mix(in oklab, currentColor 40%, transparent); }
 
-.error, .notice, .warning { display: flow-root; position: relative; padding: .5rem .8rem .5rem 1.85rem; border-radius: var(--r2); overflow-wrap: anywhere; }
-:where(.error, .notice, .warning)::before { content: ""; position: absolute; left: .75rem; top: .5rem; margin-top: calc(.75em - .25rem); width: .5rem; height: .5rem; background: var(--mark); border-radius: 50%; }
+.error, .notice, .warning { display: flow-root; position: relative; padding-block: .5rem; padding-inline: 1.85rem .8rem; border-radius: var(--r2); overflow-wrap: anywhere; }
+:where(.error, .notice, .warning)::before { content: ""; position: absolute; inset-inline-start: .75rem; top: .5rem; margin-top: calc(.75em - .25rem); width: .5rem; height: .5rem; background: var(--mark); border-radius: 50%; }
 .error::before { border-radius: 1px; }
 .warning::before { border-radius: 1px; rotate: 45deg; }
 .error { --mark: var(--bad-mark); color: var(--bad); background: var(--bad-wash); }
@@ -111,13 +111,27 @@ summary { cursor: pointer; color: var(--accent); min-height: 1.5rem; line-height
 fieldset { border: 0; margin: 1rem 0; padding: 0; min-width: 0; }
 legend { font-weight: 560; padding: 0; margin-bottom: .35rem; }
 
+/* Out of sight, for those who listen. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
+
+/* ---------------------------------------------------------------- languages
+   Distances and sides are logical, so a page that reads from the right mirrors itself. What is written from the left
+   everywhere keeps that: code, addresses, digits to type. Joined scripts and Japanese take no letter spacing. */
+code, pre, samp, kbd { direction: ltr; unicode-bidi: isolate; }
+[dir=rtl] :is(input[type=email], input[type=url], input[type=tel], input[autocomplete=one-time-code], input.code, input.mono, textarea.mono) { direction: ltr; text-align: right; }
+[dir=rtl] input[autocomplete~=username] { unicode-bidi: plaintext; text-align: right; }
+:is(:lang(ar), :lang(ja)) :is(h1, h2, h3) { letter-spacing: 0; }
+:lang(ar) { --sans: "Hanken Grotesk", "Segoe UI", "Noto Sans Arabic", "Geeza Pro", system-ui, sans-serif; }
+:lang(ja) { --sans: "Hanken Grotesk", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+:lang(ja) :is(h1, h2, h3, button, .button, th) { word-break: auto-phrase; }
+
 /* ---------------------------------------------------------------- pages for signing in */
 .card-page { --control: 2.5rem; display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: center; min-height: 100vh; min-height: 100dvh; padding: 2rem 1rem 1.25rem; background: var(--canvas); font-size: .9375rem; }
 .card { width: min(100%, 25rem); background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 2rem 2rem 1.75rem; }
 .card h1 { font-size: 1.4375rem; margin-bottom: .75rem; }
 .card h1 + p { margin-bottom: 1.1rem; }
 .tenant { font-weight: 600; margin-bottom: 1.5rem; color: var(--soft); }
-.tenant:not(:has(img))::before { content: ""; display: inline-block; width: .55rem; height: .55rem; background: var(--brand); border-radius: 2px; margin-right: .55rem; }
+.tenant:not(:has(img))::before { content: ""; display: inline-block; width: .55rem; height: .55rem; background: var(--brand); border-radius: 2px; margin-inline-end: .55rem; }
 .tenant img { display: block; max-width: 100%; }
 .card form { margin: 0; }
 .card form + form { margin-top: .6rem; }
@@ -128,15 +142,18 @@ label + input + .wide, .card form > input + .wide, .card form > .small + .wide {
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .below { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.25rem; margin-top: 1.4rem; font-size: .875rem; }
 .card > .small:last-child { margin: 1.5rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); }
+.languages { display: flex; align-items: center; gap: .5rem; margin-top: 1.25rem; font-size: .8125rem; }
+.languages select { width: auto; }
+.languages select, .languages button { --control: 2rem; background: none; }
 .maker { margin: 1.5rem 0 0; font-size: .75rem; color: var(--muted); }
 .answer { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-top: 1.25rem; }
 .qr { display: block; margin: 0 auto 1rem; background: #fff; padding: 8px; width: 12.5rem; image-rendering: pixelated; border-radius: var(--r2); }
 .key { overflow-wrap: anywhere; user-select: all; }
 .codes { columns: 2; list-style: none; padding: .9rem 1.1rem; background: var(--sunken); border-radius: var(--r2); line-height: 1.9; }
 .scopes { list-style: none; padding: 0; margin: 0 0 1rem; border-block: 1px solid var(--line); }
-.scopes li { padding: .55rem 0 .55rem 1.6rem; position: relative; }
+.scopes li { padding-block: .55rem; padding-inline-start: 1.6rem; position: relative; }
 .scopes li + li { border-top: 1px solid var(--line); }
-.scopes li::before { content: ""; position: absolute; left: .3rem; top: .85rem; width: .32rem; height: .6rem; border: solid var(--good-mark); border-width: 0 2px 2px 0; rotate: 45deg; }
+.scopes li::before { content: ""; position: absolute; inset-inline-start: .3rem; top: .85rem; width: .32rem; height: .6rem; border: solid var(--good-mark); border-width: 0 2px 2px 0; rotate: 45deg; }
 input.code { text-transform: uppercase; letter-spacing: .15em; font-family: var(--mono); }
 input[autocomplete=one-time-code] { font-family: var(--mono); font-size: 1.125rem; letter-spacing: .14em; }
 

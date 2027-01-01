@@ -48,10 +48,14 @@ type Settings struct {
 	GroupClaim string               `json:"group_claim,omitempty"`   // default groups
 	Attributes map[string]string    `json:"attributes,omitempty"`    // user attribute -> claim or LDAP attribute
 
+	SecretEnds string `json:"secret_expires_on,omitempty"` // day after which the provider no longer takes the secret, such as 2027-06-30: Wardreeve reminds
+
 	// oidc and github
 	Issuer   string   `json:"issuer,omitempty"`
 	ClientID string   `json:"client_id,omitempty"`
 	Scopes   []string `json:"scopes,omitempty"`
+
+	Auth string `json:"client_auth,omitempty"` // how Wardreeve proves itself: "" with the secret, "key" with a signature
 
 	LDAP *LDAP `json:"ldap,omitempty"`
 }
@@ -101,6 +105,17 @@ func (s *Service) check(c *Connection) error {
 	}
 	if set.Provider != "" && !offered(set.Provider, c.Kind) {
 		return invalid("there is no provider %q for connections of the kind %q", set.Provider, c.Kind)
+	}
+	if set.Auth != "" && (set.Auth != byKey || c.Kind != "oidc") {
+		return invalid("client_auth is key or empty, and a key is for connections of the kind oidc")
+	}
+	if set.SecretEnds != "" && set.Auth == byKey {
+		return invalid("a key does not expire: secret_expires_on is for secrets")
+	}
+	if set.SecretEnds != "" {
+		if d, err := time.Parse(time.DateOnly, set.SecretEnds); err != nil || d.Year() < 2000 { // PostgreSQL has no year 0
+			return invalid("secret_expires_on is a day such as 2027-06-30")
+		}
 	}
 	switch c.Kind {
 	case "github":
@@ -211,8 +226,9 @@ func (s *Service) Save(ctx context.Context, tx *db.Tx, c Connection, plain *stri
 			return c, err
 		}
 	}
-	if plain == nil && old.HasSecret && c.secretGoes() != old.secretGoes() {
-		return c, errOtherPlace
+	plain, err := credential(old, c, plain)
+	if err != nil {
+		return c, err
 	}
 	var sealed []byte
 	if plain != nil && *plain != "" {
@@ -290,6 +306,7 @@ type Identity struct {
 	Email         string         `json:"email"`
 	EmailVerified bool           `json:"email_verified"`
 	Name          string         `json:"name"`
+	Language      string         `json:"language,omitempty"`
 	Groups        []string       `json:"groups"`
 	Attributes    map[string]any `json:"attributes"`
 	MFA           bool           `json:"mfa"`
@@ -384,6 +401,11 @@ func (s *Service) resolve(ctx context.Context, tx *db.Tx, c Connection, id Ident
 			Personal: map[string]any{"subject": id.Subject}}); err != nil {
 			return none, err
 		}
+		if how != "at first sign-in" { // a new account has nobody to warn
+			if err := s.Authn.Notify(ctx, tx, user, "Your account was connected to "+c.Name+". Whoever signs in there can sign in here."); err != nil {
+				return none, err
+			}
+		}
 	}
 	if user, err = s.attributes(ctx, tx, c, id, user); err != nil {
 		return none, err
@@ -428,7 +450,7 @@ func (s *Service) adopt(ctx context.Context, tx *db.Tx, c Connection, id Identit
 	if c.Settings.Existing {
 		return user, "", errNoAccount
 	}
-	user = directory.User{Kind: "human", Name: id.Name}
+	user = directory.User{Kind: "human", Name: id.Name, Language: id.Language}
 	if email != "" {
 		user.Email, user.EmailVerified = &id.Email, verified
 	}

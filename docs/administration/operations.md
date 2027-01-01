@@ -176,5 +176,6 @@ A person's copy of their data comes from the same page, *Your data*: everything 
 
 ## Keeping the audit log
 
-Events are never deleted while the tenant exists; the server's database role cannot. They hold IDs, no names. What is personal in them can be erased after a time: `audit.personal_days`. If the table becomes too large, or
+Events stay as long as the tenant, unless it says otherwise: `audit.keep_days` in its settings removes them after a time, never less than a year ([why](../adr/051-keeping-the-audit-log.md)). They are gone for good, so decide first what laws and contracts ask of you, and take a new checkpoint afterwards.
+Events hold IDs, no names. What is personal in them can be erased earlier: `audit.personal_days`. If
 rules demand a copy elsewhere, send events to a [webhook](../api/webhooks.md) or read them with `GET /api/v1/audit`.

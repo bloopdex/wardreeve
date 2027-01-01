@@ -96,7 +96,7 @@ func TestDocuments(t *testing.T) {
 
 	tests, documents, linked := map[string]bool{}, map[string]string{}, []string{}
 	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if d.IsDir() && slices.Contains([]string{".git", ".dev", "node_modules", "target", ".venv", "dist"}, d.Name()) {
+		if d.IsDir() && slices.Contains([]string{".git", ".dev", "node_modules", "target", ".venv", "dist", "vendor"}, d.Name()) {
 			return filepath.SkipDir
 		}
 		if strings.HasSuffix(path, ".tsx") { // the console links to documents too

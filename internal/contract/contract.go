@@ -3,8 +3,10 @@
 package contract
 
 import (
+	"cmp"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -36,9 +38,10 @@ type Cases struct {
 	Finish    []Login `json:"finish"`
 	Own       []Own   `json:"own"`
 	Calls     []Call  `json:"calls"`
+	Webhooks  []Hook  `json:"webhooks"`
 }
 
-// Own is a sign-in on the application's own pages, with the browser at 198.51.100.7, "Test Browser":
+// Own is a sign-in on the application's own pages, with the browser at 198.51.100.7, "Test Browser", whose person reads Japanese ("ja"):
 // begin (strong or not), answer the step identify with the username ulf and the password, and read the
 // person's account with their token.
 type Own struct {
@@ -48,6 +51,15 @@ type Own struct {
 	Password string `json:"password"`
 	OK       bool   `json:"ok"`
 	Code     string `json:"code"` // of the server's refusal, if it is one
+}
+
+// Hook is a message to a webhook. A good one gives an event of the type user.created.
+type Hook struct {
+	Name    string            `json:"name"`
+	Secret  string            `json:"secret"`
+	Headers map[string]string `json:"headers"`
+	Body    string            `json:"body"`
+	OK      bool              `json:"ok"`
 }
 
 type Token struct {
@@ -168,6 +180,7 @@ func New(base string) *Server {
 	change("no expiry", false, m{"exp": nil})
 	change("from the future", false, m{"iat": now + 300, "exp": now + 600})
 	change("another audience", false, m{"aud": "https://other.test"})
+	change("another audience by a slash", false, m{"aud": aud + "/"})
 	change("no audience", false, m{"aud": nil})
 	change("another issuer", false, m{"iss": base + "/ok/0"})
 	change("no subject", false, m{"sub": nil})
@@ -291,11 +304,63 @@ func New(base string) *Server {
 	call("a token that is never right", "never", "check", Call{Status: 401, Code: "invalid_token", Requests: 2})
 	call("too few answers", "short", "check", Call{Requests: 1})
 	call("an answer that is none", "nonsense", "check", Call{Requests: 1})
+	call("an answer of a later version", "later", "check", Call{OK: true, Requests: 1})
+	call("an answer without a verdict", "silent", "check", Call{Requests: 1})
+	call("a verdict that is none", "odd", "check", Call{Requests: 1})
 	call("a change is not repeated", "away", "post", Call{Status: 503, Code: "unavailable", Requests: 1})
 	call("a removal is repeated", "busy", "delete", Call{OK: true, Requests: 3})
 	call("the name of an object", "busy", "name", Call{OK: true, Requests: 3})
 	call("an agent", "agent", "check", Call{OK: true, Requests: 0, Events: 1})
 	call("an agent that is away", "agent-away", "check", Call{Status: 503, Code: "unavailable", Requests: 0, Events: 3})
+
+	hook := func(name string, ok bool, change func(h *Hook, sign func(key, id, at, body string) string)) {
+		const good = "0123456789abcdef"
+		sign := func(key, id, at, body string) string {
+			h := hmac.New(sha256.New, []byte(key))
+			h.Write([]byte(id + "." + at + "." + body))
+			return "v1," + base64.StdEncoding.EncodeToString(h.Sum(nil))
+		}
+		at := fmt.Sprint(now + 200) // so that slow tests still find it fresh
+		h := Hook{Name: name, OK: ok, Secret: "whsec_" + base64.StdEncoding.EncodeToString([]byte(good)), Headers: map[string]string{"webhook-id": "e1", "webhook-timestamp": at},
+			Body: `{"id":"e1","type":"user.created","at":"2026-12-29T10:00:00Z","actor":"user:1","target":"user:2","outcome":"ok","data":{"name":"Ulf Ü 日本"}}`}
+		h.Headers["webhook-signature"] = sign(good, "e1", at, h.Body)
+		if change != nil {
+			change(&h, func(key, id, at, body string) string { return sign(cmp.Or(key, good), id, at, body) })
+		}
+		s.Cases.Webhooks = append(s.Cases.Webhooks, h)
+	}
+	type signer = func(key, id, at, body string) string
+	moment := func(h *Hook, sign signer, at string) {
+		h.Headers["webhook-timestamp"], h.Headers["webhook-signature"] = at, sign("", "e1", at, h.Body)
+	}
+	hook("good", true, nil)
+	hook("while the secret changes", true, func(h *Hook, sign signer) {
+		h.Headers["webhook-signature"] = sign("another", "e1", "1", "") + " " + h.Headers["webhook-signature"]
+	})
+	hook("with a signature of a later version", true, func(h *Hook, sign signer) {
+		h.Headers["webhook-signature"] = "v2,AAAA " + h.Headers["webhook-signature"]
+	})
+	hook("another secret", false, func(h *Hook, sign signer) {
+		h.Headers["webhook-signature"] = sign("another", "e1", h.Headers["webhook-timestamp"], h.Body)
+	})
+	hook("another body", false, func(h *Hook, sign signer) { h.Body = strings.Replace(h.Body, "user:2", "user:3", 1) })
+	hook("another ID", false, func(h *Hook, sign signer) { h.Headers["webhook-id"] = "e2" })
+	hook("an old message", false, func(h *Hook, sign signer) { moment(h, sign, fmt.Sprint(now-301)) })
+	hook("a message of the future", false, func(h *Hook, sign signer) { moment(h, sign, fmt.Sprint(now+3600)) })
+	hook("a moment that is none", false, func(h *Hook, sign signer) { moment(h, sign, "soon") })
+	hook("a moment that is not a number", false, func(h *Hook, sign signer) { moment(h, sign, "NaN") })
+	hook("no moment", false, func(h *Hook, sign signer) { delete(h.Headers, "webhook-timestamp") })
+	hook("no signature", false, func(h *Hook, sign signer) { delete(h.Headers, "webhook-signature") })
+	hook("an empty signature", false, func(h *Hook, sign signer) { h.Headers["webhook-signature"] = "v1," })
+	hook("a signature that says another version", false, func(h *Hook, sign signer) { h.Headers["webhook-signature"] = "v2" + h.Headers["webhook-signature"][2:] })
+	hook("a signature without letters of ours", false, func(h *Hook, sign signer) { h.Headers["webhook-signature"] = "v1,%%%" })
+	hook("no secret", false, func(h *Hook, sign signer) {
+		h.Secret = "whsec_"
+		e := hmac.New(sha256.New, nil)
+		e.Write([]byte("e1." + h.Headers["webhook-timestamp"] + "." + h.Body))
+		h.Headers["webhook-signature"] = "v1," + base64.StdEncoding.EncodeToString(e.Sum(nil))
+	})
+	hook("not an event", false, func(h *Hook, sign signer) { h.Body = "[]"; moment(h, sign, h.Headers["webhook-timestamp"]) })
 
 	s.Cases.Audience, s.Cases.ClientID, s.Cases.ClientSecret = aud, id, secret
 
@@ -421,7 +486,7 @@ func New(base string) *Server {
 			}
 			json.NewDecoder(r.Body).Decode(&in)
 			path, _ := strings.CutPrefix(r.URL.Path, "/own/"+n+"/api/v1/")
-			forBrowser := in.Browser.IP == "198.51.100.7" && in.Browser.User_Agent == "Test Browser"
+			forBrowser := in.Browser.IP == "198.51.100.7" && in.Browser.User_Agent == "Test Browser" && r.Header.Get("Accept-Language") == "ja"
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			switch {
@@ -435,7 +500,7 @@ func New(base string) *Server {
 					return
 				}
 				answer(w, 200, m{"step": "done", "methods": []string{}, "user": m{"username": "ulf"}, "code": "own-code"})
-			case path == "me" && r.Method == "GET" && r.Header.Get("X-Browser-IP") == "198.51.100.7" && r.Header.Get("X-Browser-Agent") == "Test Browser":
+			case path == "me" && r.Method == "GET" && r.Header.Get("X-Browser-IP") == "198.51.100.7" && r.Header.Get("X-Browser-Agent") == "Test Browser" && r.Header.Get("Accept-Language") == "ja":
 				answer(w, 200, m{"user": m{"id": sub, "username": "ulf", "name": "Ulf Ü", "email_verified": true}, "factors": m{"password": true, "passkeys": nil, "totps": nil, "recovery_codes_left": 0}, "min_password": 8})
 			default:
 				problem(400, "unexpected")
@@ -462,8 +527,15 @@ func New(base string) *Server {
 		for range in.Requests {
 			ds = append(ds, m{"allowed": true, "result": "allow", "reason": "permitted", "revision": "rev-1", "policy_version": 1})
 		}
-		if kind == "short" {
+		switch d := ds[0]; kind {
+		case "short":
 			ds = ds[1:]
+		case "later":
+			d["later"], d["obligations"] = m{"a": 1}, []m{{"kind": "mask", "later": true}}
+		case "silent":
+			delete(d, "allowed")
+		case "odd":
+			d["allowed"] = "yes"
 		}
 		answer(w, 200, m{"decisions": ds})
 	})

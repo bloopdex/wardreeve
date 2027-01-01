@@ -145,6 +145,9 @@ What people who manage one open, with 100,000 people, 500,000 sessions, 3 millio
 WARDREEVE_TEST_LOAD=1 go test -count=1 ./cmd/wardreeve -run TestLargeTenant -v -timeout 30m
 ```
 
+**The hourly work** for 50,000 people, each with an API token, four sessions and four grants (`TestLargeHousekeeping`): reminders 0.03 s, unused accounts 0.8 s, tidying up 1.6 s.
+Without the indexes of migration 15 the search for unused accounts read all tokens for each person, and never finished.
+
 **Many tenants:** with 1,000 of them the work of each minute takes 0.6 to 1.5 s, and that of each hour 4 to 5 s.
 
 An audit event costs more to write for it: about 0.1 ms instead of 0.02 ms with so many in the table. A sign-in with a password takes 50 ms.

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/input"
@@ -828,6 +829,81 @@ func TestConsoleWizards(t *testing.T) {
 	b.fill("Client secret", "another-one")
 	b.click("Replace")
 	b.sees("The new one is used from now on", "An identity provider was changed")
+
+	// A key instead: no secret is asked for, and the address for the provider is shown.
+	b.click("Edit")
+	b.click("Next")
+	b.fill("Last day of the secret (optional)", "2030-01-31")
+	b.click("Advanced")
+	b.fill("How Wardreeve proves itself", "key")
+	b.click("Save changes")
+	b.sees("A key does not expire")
+	b.fill("Last day of the secret (optional)", "")
+	b.clean("provider with a key")
+	b.click("Save changes")
+	b.sees("The provider was changed", "often called “JWKS URL”", "/t/acme/login/callback/partner/keys")
+	b.clean("provider by key")
+
+	// A program that needs no secret, because its platform speaks for it.
+	b.js("a program", `if (window.job) return !!window.job.client_id; const post = (path, v) => fetch('/t/acme/api/v1/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(v) });
+		window.job = {}; post('applications', { slug: 'jobs', name: 'Jobs' }).then(() => post('applications/jobs/clients', { client_name: 'Nightly', grant_types: ['client_credentials'], token_endpoint_auth_method: 'client_secret_basic', scopes: ['authz.check'] })).then(r => r.json()).then(c => { window.job = c; });`)
+	b.js("its credentials", `location.hash = '#apps/jobs/clients/' + window.job.client_id + '/credentials'; return true;`)
+	b.click("Sign in without a secret")
+	b.clean("client without a secret")
+	b.click("Save")
+	b.sees("“Repository” is required")
+	b.fill("Repository", "acme/shop")
+	b.fill("Branch or environment", "environment:production")
+	b.fill("IDs of owner and repository (optional)", "12/345")
+	b.click("Save")
+	b.sees("can sign in without a secret now", "GitHub Actions", "repo:acme@12/shop@345:environment:production")
+	b.click("Add")
+	b.js("Kubernetes", `const e = document.querySelector("dialog[open] input[type=radio][value=kubernetes]"); e?.click(); return !!e;`)
+	b.fill("Namespace", "shop")
+	b.fill("Service account of the pods", "api")
+	b.fill("Issuer of the cluster", "https://cluster.example.com")
+	b.fill("Address of its keys", "https://cluster.example.com/openid/v1/jwks")
+	b.click("Save")
+	b.sees("system:serviceaccount:shop:api")
+	b.clean("client that is trusted")
+	b.click("Add")
+	b.js("a certificate", `const e = document.querySelector("dialog[open] input[type=radio][value=certificate]"); e?.click(); return !!e;`)
+	b.fill("Name in the certificate", "job.example.com")
+	b.sees("This stops working", "GitHub Actions", "system:serviceaccount:shop:api")
+	b.clean("one way instead of another")
+	b.click("Cancel")
+	b.click("Use a secret")
+	b.sees("Use a secret again?")
+	b.js("yes", `document.querySelector('dialog[open] button.danger, dialog[open] button.primary').click(); return true;`)
+	b.sees("Copy it now", "ags_")
+	b.click("Close")
+	b.sees("New secret")
+
+	// A dialog with many parts, from right to left and in the language with the longest words.
+	speak := func(l string) {
+		b.js("speak "+l, `const l = '`+l+`'; if (document.documentElement.lang === l) return document.readyState === 'complete' && !window.asked;
+			if (!window.asked) { window.asked = 1; fetch('/t/acme/language', { method: 'POST', body: new URLSearchParams({ language: l, back: '/account/' }) }).then(() => location.reload()); }
+			return false;`)
+	}
+	for _, l := range []string{"ar", "de"} {
+		speak(l)
+		var texts map[string]string
+		if data, err := i18n.Console(l); err != nil || json.Unmarshal(data, &texts) != nil {
+			t.Fatal(l, err)
+		}
+		b.click(texts["Sign in without a secret"])
+		b.clean("client without a secret in " + l)
+	}
+	speak("en")
+
+	// People find the applications of the organization on their own page.
+	b.js("an application", `if (window.made) return window.made.ok; const post = (path, v) => fetch('/t/acme/api/v1/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(v) });
+		window.made = {}; post('applications', { slug: 'docs', name: 'Documents' }).then(() => post('applications/docs/clients', { client_name: 'Team wiki', trusted: true, client_uri: 'https://wiki.example.com/', redirect_uris: ['https://wiki.example.com/cb'], grant_types: ['authorization_code'], scopes: ['openid'] })).then(r => { window.made = r; });`)
+	b.do(chromedp.Navigate("http://" + i.host + "/t/acme/account/#applications"))
+	b.sees("Open an application", "Team wiki", "wiki.example.com")
+	b.clean("account with applications")
+	b.do(chromedp.Navigate("http://" + i.host + "/t/acme/console/#connections"))
+	b.sees("Partner Ltd")
 	b.forget() // the address where nobody answered
 
 	// A webhook with a receiver, which refuses at first.
@@ -883,17 +959,17 @@ func TestConsoleWizards(t *testing.T) {
 	// A field that chooses is used with the keyboard alone, and says what is going on.
 	b.open("users")
 	b.click("Add user")
-	b.fill("Username", "ada")
+	b.fill("Username", "ursula") // no hexadecimal digits: service accounts are found by their IDs too
 	b.click("Add user")
 	b.click("Close")
 	b.sees("Sign-in methods")
 	b.open("assignments")
 	b.click("Assign role")
 	b.js("in the field", `const e = document.querySelector('dialog [role=combobox]'); e?.focus(); return document.activeElement === e && e.getAttribute('aria-expanded') === 'false';`)
-	b.do(chromedp.KeyEvent("ad"))
-	b.js("the first match is marked", `const e = document.activeElement, o = document.getElementById(e.getAttribute('aria-activedescendant')); return e.getAttribute('aria-expanded') === 'true' && o?.getAttribute('aria-selected') === 'true' && o.textContent.startsWith('ada');`)
+	b.do(chromedp.KeyEvent("ur"))
+	b.js("the first match is marked", `const e = document.activeElement, o = document.getElementById(e.getAttribute('aria-activedescendant')); return e.getAttribute('aria-expanded') === 'true' && o?.getAttribute('aria-selected') === 'true' && o.textContent.startsWith('ursula');`)
 	b.press("\r")
-	b.js("chosen, and the dialog is still there", `return document.querySelector('dialog[open] .chosen')?.textContent === 'ada' && document.activeElement.getAttribute('aria-expanded') === 'false';`)
+	b.js("chosen, and the dialog is still there", `return document.querySelector('dialog[open] .chosen')?.textContent === 'ursula' && document.activeElement.getAttribute('aria-expanded') === 'false';`)
 	b.do(chromedp.KeyEvent("\b"))
 	b.js("taken back", `return !document.querySelector('dialog[open] .chosen');`)
 	b.click("Cancel")

@@ -16,7 +16,10 @@ type Browser struct {
 	IP        string `json:"ip,omitempty"`
 	UserAgent string `json:"user_agent,omitempty"`
 	Device    string `json:"device,omitempty"` // a random value of at least 20 characters that the application keeps in a cookie of this browser
+	Languages string `json:"-"`                // its header Accept-Language, or the language of the application's pages: reasons and mails come in it
 }
+
+type languages struct{} // key of a context
 
 // Attempt is a sign-in on the application's own pages. Keep it on the server, or in an encrypted
 // cookie, for this one browser.
@@ -96,7 +99,7 @@ func (c *Client) SignIn(b Browser) SignIn { return SignIn{c, b} }
 
 func (s SignIn) post(ctx context.Context, path string, in map[string]any, out any) error {
 	in["browser"] = s.b
-	_, err := s.c.Do(ctx, http.MethodPost, "/api/v1/login"+path, in, out)
+	_, err := s.c.Do(context.WithValue(ctx, languages{}, s.b.Languages), http.MethodPost, "/api/v1/login"+path, in, out)
 	return err
 }
 

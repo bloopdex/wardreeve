@@ -20,6 +20,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/api"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/ops"
 )
@@ -34,7 +35,7 @@ type desired struct {
 	Connections  map[string]obj `json:"connections,omitempty"` // by short name; secret is {"env": "NAME"}
 	Webhooks     map[string]obj `json:"webhooks,omitempty"`    // by address
 	SoDRules     map[string]obj `json:"sod_rules,omitempty"`   // by name
-	MailTexts    map[string]obj `json:"mail_texts,omitempty"`  // by name, with subject and body
+	MailTexts    map[string]obj `json:"mail_texts,omitempty"`  // by name, or name/language; with subject and body
 	Assignments  []assignment   `json:"assignments,omitempty"`
 }
 
@@ -307,6 +308,18 @@ func (r remote) look(ctx context.Context, want *desired) (now present, err error
 			return now, err
 		}
 	}
+	if w.MailTexts != nil {
+		for _, l := range i18n.Languages {
+			list, err := r.all(ctx, "mail-texts?language="+l.Code)
+			if err != nil {
+				return now, err
+			}
+			for _, x := range list {
+				x["own"] = x["own"] == true && field(x, "language") == l.Code // and not only the one for all languages
+				now.texts[field(x, "name")+"/"+l.Code] = x
+			}
+		}
+	}
 	delete(now.apps, ops.CLIClient)
 	now.clients = map[string]map[string]obj{}
 	for slug := range now.apps {
@@ -571,7 +584,7 @@ func (r remote) changes(ctx context.Context, now present, want desired, dir stri
 			return nil, nil, fmt.Errorf("mail_texts: there is no text %q", name)
 		}
 		if d := differences(x, have, ""); len(d) > 0 {
-			add("~", "mail text "+name, d, send(http.MethodPut, "mail-texts/"+url.PathEscape(name), merged(only(have, "subject", "body"), x)))
+			add("~", "mail text "+name, d, send(http.MethodPut, textAt(name), merged(only(have, "subject", "body"), x)))
 		}
 	}
 	for i, a := range want.Assignments {
@@ -617,12 +630,28 @@ func (r remote) changes(ctx context.Context, now present, want desired, dir stri
 	rest(want.SoDRules, now.rules, "separation of duties", "sod-rules", "id", none)
 	rest(want.Webhooks, now.hooks, "webhook", "webhooks", "id", none)
 	rest(want.Connections, now.conns, "connection", "connections", "id", none)
-	rest(want.MailTexts, now.texts, "mail text", "mail-texts", "name", func(x obj) bool { return x["own"] != true })
+	if want.MailTexts != nil {
+		for _, name := range slices.Sorted(maps.Keys(now.texts)) {
+			if want.MailTexts[name] == nil && now.texts[name]["own"] == true {
+				gone("mail text "+name, textAt(name))
+			}
+		}
+	}
 	rest(want.Groups, now.groups, "group", "groups", "id", managed)
 	rest(want.Roles, now.roles, "role", "roles", "name", builtin)
 	extra = append(extra, clients...)
 	rest(want.Applications, now.apps, "application", "applications", "id", none)
 	return todo, extra, nil
+}
+
+// textAt is where the API has a text: "invite" is for all languages, and "invite/fr" for one.
+func textAt(name string) string {
+	name, lang, one := strings.Cut(name, "/")
+	at := "mail-texts/" + url.PathEscape(name)
+	if one {
+		at += "?language=" + url.QueryEscape(lang)
+	}
+	return at
 }
 
 func managed(group obj) bool { return !empty(group["managed_by"]) }
@@ -819,7 +848,7 @@ func (now present) write(ctx context.Context, r remote, name string) error {
 	for k, x := range now.conns {
 		c := full(only(x, "kind", "name", "settings"))
 		c["enabled"] = x["enabled"]
-		if x["has_secret"] == true {
+		if x["has_secret"] == true && field(x, "settings.client_auth") != "key" {
 			c["secret"] = obj{"env": strings.ToUpper(strings.ReplaceAll(k, "-", "_")) + "_SECRET"}
 		}
 		out.Connections[k] = c

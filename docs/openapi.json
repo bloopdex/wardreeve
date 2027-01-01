@@ -528,6 +528,9 @@
      "kind": {
       "type": "string"
      },
+     "language": {
+      "type": "string"
+     },
      "last_login_at": {
       "format": "date-time",
       "type": "string"
@@ -791,6 +794,9 @@
      },
      "id": {
       "format": "uuid",
+      "type": "string"
+     },
+     "jwks_uri": {
       "type": "string"
      },
      "kind": {
@@ -1399,6 +1405,9 @@
       },
       "type": "object"
      },
+     "client_auth": {
+      "type": "string"
+     },
      "client_id": {
       "type": "string"
      },
@@ -1441,6 +1450,9 @@
        "type": "string"
       },
       "type": "array"
+     },
+     "secret_expires_on": {
+      "type": "string"
      },
      "trust_email": {
       "type": "boolean"
@@ -1715,6 +1727,9 @@
       },
       "type": "array"
      },
+     "language": {
+      "type": "string"
+     },
      "mfa": {
       "type": "boolean"
      },
@@ -1842,6 +1857,9 @@
       "type": "string"
      },
      "kind": {
+      "type": "string"
+     },
+     "language": {
       "type": "string"
      },
      "last_login_at": {
@@ -2321,6 +2339,9 @@
      "example": {
       "type": "string"
      },
+     "language": {
+      "type": "string"
+     },
      "name": {
       "type": "string"
      },
@@ -2348,6 +2369,7 @@
     },
     "required": [
      "name",
+     "language",
      "title",
      "subject",
      "body",
@@ -2453,6 +2475,42 @@
      "items": {
       "items": {
        "$ref": "#/components/schemas/Member"
+      },
+      "type": "array"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   },
+   "MyApplication": {
+    "properties": {
+     "client_id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "uri": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "client_id",
+     "name",
+     "uri"
+    ],
+    "type": "object"
+   },
+   "MyApplicationPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MyApplication"
       },
       "type": "array"
      },
@@ -2707,6 +2765,9 @@
       "type": "string"
      },
      "kind": {
+      "type": "string"
+     },
+     "language": {
       "type": "string"
      },
      "last_login_at": {
@@ -3659,6 +3720,10 @@
    },
    "Report": {
     "properties": {
+     "begins": {
+      "format": "date-time",
+      "type": "string"
+     },
      "erased": {
       "type": "integer"
      },
@@ -4990,6 +5055,9 @@
      },
      "audit": {
       "properties": {
+       "keep_days": {
+        "type": "integer"
+       },
        "personal_days": {
         "type": "integer"
        }
@@ -5028,6 +5096,20 @@
       "properties": {
        "stale_days": {
         "type": "integer"
+       }
+      },
+      "type": "object"
+     },
+     "languages": {
+      "properties": {
+       "default": {
+        "type": "string"
+       },
+       "offered": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
        }
       },
       "type": "object"
@@ -5246,6 +5328,9 @@
       "type": "string"
      },
      "kind": {
+      "type": "string"
+     },
+     "language": {
       "type": "string"
      },
      "last_login_at": {
@@ -6970,6 +7055,9 @@
         "properties": {
          "overlap_minutes": {
           "type": "integer"
+         },
+         "token_endpoint_auth_method": {
+          "type": "string"
          }
         },
         "type": "object"
@@ -11394,6 +11482,16 @@
   "/api/v1/mail-texts": {
    "get": {
     "operationId": "get_mail_texts",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "language",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -11426,7 +11524,7 @@
       "session": []
      }
     ],
-    "summary": "What the mails of the organization say, and what can stand in them",
+    "summary": "What the mails of the organization say, and what can stand in them. With language, what somebody who reads it gets",
     "tags": [
      "mail-texts"
     ],
@@ -11441,6 +11539,14 @@
       "in": "path",
       "name": "name",
       "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "language",
+      "required": false,
       "schema": {
        "type": "string"
       }
@@ -11484,6 +11590,14 @@
       "in": "path",
       "name": "name",
       "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "language",
+      "required": false,
       "schema": {
        "type": "string"
       }
@@ -11618,6 +11732,9 @@
       "application/json": {
        "schema": {
         "properties": {
+         "language": {
+          "type": "string"
+         },
          "name": {
           "type": "string"
          }
@@ -11660,7 +11777,7 @@
       "session": []
      }
     ],
-    "summary": "Change your name",
+    "summary": "Change your name, or the language you read; empty: that of the browser",
     "tags": [
      "me"
     ]
@@ -11721,6 +11838,47 @@
      }
     ],
     "summary": "What happened to your account",
+    "tags": [
+     "me"
+    ]
+   }
+  },
+  "/api/v1/me/applications": {
+   "get": {
+    "operationId": "get_me_applications",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MyApplicationPage"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "account"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "The organization's own applications that you may sign in to, with where to go",
     "tags": [
      "me"
     ]
@@ -15473,6 +15631,9 @@
          "kind": {
           "type": "string"
          },
+         "language": {
+          "type": "string"
+         },
          "last_login_at": {
           "format": "date-time",
           "type": "string"
@@ -15749,6 +15910,9 @@
           "type": "string"
          },
          "kind": {
+          "type": "string"
+         },
+         "language": {
           "type": "string"
          },
          "last_login_at": {

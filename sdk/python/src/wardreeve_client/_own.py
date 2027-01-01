@@ -26,9 +26,10 @@ class Browser:
     ip: str = ""
     user_agent: str = ""
     device: str = ""  # a random value of at least 20 characters that the application keeps in a cookie of this browser
+    languages: str = ""  # its header Accept-Language, or the language of the application's pages: reasons and mails come in it
 
     def _json(self) -> dict[str, str]:
-        return {k: v for k, v in vars(self).items() if v}
+        return {k: v for k, v in vars(self).items() if v and k != "languages"}
 
 
 @dataclass(frozen=True)
@@ -101,7 +102,8 @@ class SignIn:
         self._client, self._browser, self._person = client, browser, person
 
     def _post(self, path: str, body: Mapping[str, Any]) -> Any:
-        return self._client.do("POST", "/api/v1/login" + path, {**body, "browser": self._browser._json()})[0]
+        extra = {"Accept-Language": self._browser.languages} if self._browser.languages else None
+        return self._client._send(False, "POST", "/api/v1/login" + path, {**body, "browser": self._browser._json()}, extra=extra)[0]
 
     @staticmethod
     def _wanted(scope: str, strong: bool, resource: str) -> tuple[Attempt, dict[str, Any]]:

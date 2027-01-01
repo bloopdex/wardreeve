@@ -164,6 +164,13 @@ func TestKeycloak(t *testing.T) {
 	}
 	who(olga)
 
+	// The same with a key of Wardreeve's instead of a secret, which Keycloak reads at Wardreeve's address.
+	k.do("POST", "/corp/clients", m{"clientId": "acme-key", "protocol": "openid-connect", "clientAuthenticatorType": "client-jwt", "redirectUris": []string{base + "/login/callback/kckey"}, "attributes": m{"pkce.code.challenge.method": "S256", "use.jwks.url": "true", "jwks.url": base + "/login/callback/kckey/keys", "token.endpoint.auth.signing.alg": "RS256"}})
+	olga.do("acme", "POST", "/api/v1/connections", m{"slug": "kckey", "kind": "oidc", "name": "Keycloak by key", "enabled": true,
+		"settings": m{"issuer": k.url + "/realms/corp", "client_id": "acme-key", "client_auth": "key", "scopes": []string{"openid", "profile", "email"}, "domains": []string{"corp.test"}, "trust_email": true}}, nil)
+	key := i.person()
+	key.open("/t/acme/login").submit("Keycloak by key").submit("password", "username", "kim", "password", "kims-password").lands("/t/acme/account/")
+
 	// Upstream over SAML, through the bridge.
 	exe := build(t, "../wardreeve-saml")
 	sp, pass := newBridge(t, exe), secret.Token()

@@ -328,6 +328,9 @@ func TestPersonalData(t *testing.T) {
 		if _, _, err := session.Create(f.ctx, tx, session.New{UserID: u.ID, AMR: []string{"pwd"}, AAL: 1, Idle: time.Hour, Max: time.Hour}); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(f.ctx, `INSERT INTO decision_log (tenant_id, client_id, principal, action, object, result, reason, revision) VALUES ($1, 'crm', $2, 'read', 'document:7', 'deny', 'no permit', 1), ($1, 'crm', $3, 'read', 'document:8', 'deny', 'no permit', 1)`, tx.Tenant, u.ID.String(), other.ID.String()); err != nil {
+			return err
+		}
 		raw, err := PersonalData(f.ctx, tx, u.ID)
 		if err != nil {
 			return err
@@ -336,12 +339,12 @@ func TestPersonalData(t *testing.T) {
 		if err := json.Unmarshal(raw, &d); err != nil {
 			return err
 		}
-		for _, no := range []string{"argon2id", `"hash"`, "secret", other.ID.String(), "bob@"} {
+		for _, no := range []string{"argon2id", `"hash"`, "secret", other.ID.String(), "bob@", "document:8"} {
 			if strings.Contains(string(raw), no) {
 				t.Errorf("it holds %s", no)
 			}
 		}
-		for _, yes := range []string{"ada@example.com", `"amr"`, "user.created", "192.0.2.7"} {
+		for _, yes := range []string{"ada@example.com", `"amr"`, "user.created", "192.0.2.7", "document:7"} {
 			if !strings.Contains(string(raw), yes) {
 				t.Errorf("it lacks %s:\n%s", yes, raw)
 			}
@@ -349,7 +352,7 @@ func TestPersonalData(t *testing.T) {
 		// Whoever adds a table that names people decides here whether they get to see it.
 		tables, err := db.Column[string](f.ctx, tx, `SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('user_id', 'requester_id', 'delegator_id', 'principal_id', 'principal')`)
 		for _, name := range tables {
-			if slices.Contains([]string{"clients", "one_time_tokens", "recovery_codes", "audit_personal", "decision_log"}, name) { // machines, secrets, in activity, and not kept long
+			if slices.Contains([]string{"clients", "one_time_tokens", "recovery_codes", "audit_personal"}, name) { // machines, secrets, and in activity
 				continue
 			}
 			if !slices.ContainsFunc(about, func(a struct{ name, sql string }) bool { return strings.Contains(a.sql, " "+name+" ") }) {
@@ -358,4 +361,75 @@ func TestPersonalData(t *testing.T) {
 		}
 		return err
 	})
+}
+
+// Whoever depends on a secret or token hears of its end while there is time, and not every hour.
+func TestRemind(t *testing.T) {
+	f := setup(t)
+	acme := f.tenant("acme", "olga@acme.test")
+	day := func(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format(time.DateOnly) }
+	f.in(acme.ID, func(tx *db.Tx) error {
+		if _, err := tx.Exec(f.ctx, `UPDATE users SET status = 'active', email_verified = true WHERE tenant_id = $1`, tx.Tenant); err != nil {
+			return err
+		}
+		for slug, until := range map[string]string{"soon": day(20), "later": day(90), "over": day(-3), "never": ""} {
+			set := map[string]any{"issuer": "https://" + slug + ".test"}
+			if until != "" {
+				set["secret_expires_on"] = until
+			}
+			if _, err := tx.Exec(f.ctx, `INSERT INTO connections (tenant_id, slug, kind, name, settings, secret) VALUES ($1, $2, 'oidc', $2, $3, '\x00')`, tx.Tenant, slug, set); err != nil {
+				return err
+			}
+		}
+		ada, robot := f.person(acme.ID, "ada"), directory.User{Username: "robot", Kind: "service"}
+		robot, err := f.OAuth.Authn.Dir.CreateUser(f.ctx, tx, robot)
+		if err != nil {
+			return err
+		}
+		for _, x := range []struct {
+			user      uuid.UUID
+			name      string
+			made, end int
+		}{{ada.ID, "mine", -80, 10}, {robot.ID, "sync", -300, 13}, {robot.ID, "short", -1, 6}, {robot.ID, "far", -10, 80}} {
+			if _, err := tx.Exec(f.ctx, `INSERT INTO api_tokens (tenant_id, hash, user_id, name, scopes, created_at, expires_at) VALUES ($1, sha256($3::text::bytea), $2, $3::text, '{admin}', now() + make_interval(days => $4), now() + make_interval(days => $5))`, tx.Tenant, x.user, x.name, x.made, x.end); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	for range 2 {
+		_, err := f.Jobs(f.ctx, true)
+		f.ok(err)
+		f.ok(f.Deliver(f.ctx))
+	}
+	letters := func(want ...string) {
+		t.Helper()
+		f.mail.Lock()
+		defer f.mail.Unlock()
+		var got []string
+		for _, m := range f.mail.sent {
+			if strings.Contains(m.Subject, "expires soon") {
+				got = append(got, m.To+": "+strings.SplitN(m.Body, "\n", 2)[0])
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%q", got)
+		}
+	}
+	sync := "olga@acme.test: The API token “sync” of robot expires. Programs that use it stop working then."
+	soon := "olga@acme.test: The secret of the identity provider soon expires. After that nobody can sign in through it."
+	mine := "ada@example.com: The API token “mine” of ada expires. Programs that use it stop working then."
+	letters(mine, sync, soon)
+	if n := f.count(acme.ID, `SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND type IN ('token.expiring', 'connection.secret_expiring')`); n != 3 {
+		t.Error(n, "events")
+	}
+	f.in(acme.ID, func(tx *db.Tx) error { // a week later: the provider again, the tokens not
+		_, err := tx.Exec(f.ctx, `UPDATE marks SET at = now() - interval '8 days' WHERE tenant_id = $1 AND name LIKE 'expiring:%'`, tx.Tenant)
+		return err
+	})
+	_, err := f.Jobs(f.ctx, true)
+	f.ok(err)
+	f.ok(f.Deliver(f.ctx))
+	letters(mine, sync, soon, soon)
 }

@@ -32,6 +32,8 @@ type Flow struct {
 	Create   bool   `json:"create,omitempty"`  // show the registration first (prompt=create)
 	MinAAL   int    `json:"min_aal,omitempty"` // asked for by the client or application
 	Hint     string `json:"hint,omitempty"`
+	// Languages are those that the application says the person reads (ui_locales).
+	Languages string `json:"languages,omitempty"`
 	// Own marks a sign-in on pages of the client. Want is the request that its authorization code answers.
 	Own     bool            `json:"own,omitempty"`
 	Want    json.RawMessage `json:"want,omitempty"`
@@ -72,8 +74,8 @@ const flowLife = 15 * time.Minute
 var ErrFlow = errors.New("This sign-in has expired or continued in another window. Please start again.")
 
 // OwnKey is under which a sign-in on a client's own pages is kept. With the client in it, the token
-// works neither for another client nor on the hosted pages.
-func OwnKey(client, token string) string { return client + ":" + token }
+// works neither for another client nor on the hosted pages: their cookie cannot carry the zero byte.
+func OwnKey(client, token string) string { return client + "\x00" + token }
 
 // Begin stores a new flow.
 func (s *Service) Begin(ctx context.Context, tx *db.Tx, f Flow) (string, error) {
@@ -607,9 +609,9 @@ func (s *Service) SendCode(ctx context.Context, t uuid.UUID, token, kind, login 
 		case err != nil || user.Status != "active":
 			return nil
 		case kind == "email" && user.Email != nil && user.EmailVerified:
-			return mail.Queue(ctx, tx, s.Box, "email", *user.Email, "code", vars)
+			return mail.Queue(ctx, tx, s.Box, "email", *user.Email, user.Reads(ctx), "code", vars)
 		case kind == "sms":
-			return mail.Queue(ctx, tx, s.Box, "sms", *user.Phone, "code", vars)
+			return mail.Queue(ctx, tx, s.Box, "sms", *user.Phone, user.Reads(ctx), "code", vars)
 		}
 		return nil
 	})

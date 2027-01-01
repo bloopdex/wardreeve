@@ -181,14 +181,24 @@ func TestReviewRules(t *testing.T) {
 	if err := decide("dan", true); err == nil || !strings.Contains(err.Error(), "group gives you") {
 		t.Error("dan confirms access through a group in a group:", err)
 	}
-	if err := decide("root", false); err != nil {
-		t.Fatal(err)
-	}
 	shut := func() (n int, err error) {
 		err = f.run(root, func(tx *db.Tx) (err error) { n, err = f.CloseReview(root, tx, v.ID); return err })
 		return n, err
 	}
-	if n, err := shut(); n != 1 || err != nil || f.may("dan", "audit.read") {
+	// Somebody closes the review while the decision is being stored: it counts all the same.
+	closed := make(chan error, 1)
+	n := 0
+	if err := f.run(root, func(tx *db.Tx) error {
+		if err := f.DecideItem(root, tx, v.ID, 1, false); err != nil {
+			return err
+		}
+		go func() { m, err := shut(); n = m; closed <- err }()
+		time.Sleep(300 * time.Millisecond)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-closed; n != 1 || err != nil || f.may("dan", "audit.read") {
 		t.Error("the withdrawn role is still there", n, err)
 	}
 	if _, err := shut(); err == nil {

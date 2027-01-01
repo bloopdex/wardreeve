@@ -181,6 +181,47 @@ print("allowed:", str(decision.allowed).lower(), decision.reason)
 ```
 
 </details>
+<details><summary><b>C#</b></summary>
+
+```csharp sdk/dotnet/example/quickstart.cs
+using Wardreeve;
+
+static string Env(string name) => Environment.GetEnvironmentVariable(name) ?? throw new InvalidOperationException(name + " is not set");
+using var wardreeve = new WardreeveClient(new() { Issuer = Env("WARDREEVE_ISSUER"), ClientId = Env("WARDREEVE_CLIENT_ID"), ClientSecret = Env("WARDREEVE_CLIENT_SECRET") });
+var person = Env("WARDREEVE_PERSON"); // the ID of a user, as in "sub"
+
+await wardreeve.WriteAsync("docs", add: [new(new("docs.document", "1"), "owner", new("user", person))]);
+
+// Throws if there is no answer: an error is never a permit.
+var decision = await wardreeve.CheckAsync(new("read", new("docs.document", "1")) { Principal = person }); // or Token
+Console.WriteLine($"allowed: {decision.Allowed.ToString().ToLowerInvariant()} {decision.Reason}");
+```
+
+</details>
+<details><summary><b>PHP</b></summary>
+
+```php sdk/php/example/quickstart.php
+<?php
+use Wardreeve\Client;
+use Wardreeve\Question;
+use Wardreeve\Ref;
+use Wardreeve\Relationship;
+use Wardreeve\Resource;
+use Wardreeve\Subject;
+
+require __DIR__ . '/../vendor/autoload.php';
+
+$wardreeve = new Client((string) getenv('WARDREEVE_ISSUER'), (string) getenv('WARDREEVE_CLIENT_ID'), (string) getenv('WARDREEVE_CLIENT_SECRET'));
+$person = (string) getenv('WARDREEVE_PERSON'); // the ID of a user, as in "sub"
+
+$wardreeve->write('docs', add: [new Relationship(new Ref('docs.document', '1'), 'owner', new Subject('user', $person))]);
+
+// Throws if there is no answer: an error is never a permit.
+$decision = $wardreeve->check(new Question('read', new Resource('docs.document', '1'), principal: $person)); // or token
+echo 'allowed: ', var_export($decision->allowed, true), ' ', $decision->reason, "\n";
+```
+
+</details>
 
 You should see `allowed: true granted`. The whole programs, with their imports, are the files `example/quickstart` of each library.
 
@@ -213,8 +254,8 @@ app.get('/login', async (_req, res) => {
 ```
 
 A complete small application with sign-in, sign-out, documents that belong to people and an API is in
-[TypeScript](../../sdk/typescript/example/app.ts), [Python](../../sdk/python/example/app.py), [Go](../../client/example/main.go) and
-[Java](../../sdk/java/example/App.java). `wardreeve init` has registered the address `http://localhost:8081/callback` for it. From a clone of
+[TypeScript](../../sdk/typescript/example/app.ts), [Python](../../sdk/python/example/app.py), [Go](../../client/example/main.go),
+[Java](../../sdk/java/example/App.java), [C#](../../sdk/dotnet/example/app.cs) and [PHP](../../sdk/php/example/app.php). `wardreeve init` has registered the address `http://localhost:8081/callback` for it. From a clone of
 this repository, for example:
 
 ```sh

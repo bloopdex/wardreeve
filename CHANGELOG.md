@@ -11,22 +11,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   `check` were not affected: they never looked at the token's age. The same holds for the second factor that an application asks for. Both are now asked for every new token.
 - **A registration could be prepared for somebody else** (1.0.0-beta.1 to beta.4), only where a tenant lets anybody register: with another person's address and a password of one's own. If that person clicked the link in the mail, the account existed, with a password that the stranger knew. Now the password has to be typed where the
   link was opened ([ADR-045](docs/adr/045-how-accounts-arrive.md)).
+- **One identity provider could get the answer of another** (1.0.0-beta.4), only for applications with sign-in pages of their own, in an organization with several providers of which one is dishonest or taken over: it sent the browser on to another provider, and was handed the code that came back. With that it could sign in as the person. An answer is now passed on only if it came to the address of the provider that the sign-in began with.
+- The secret name of a sign-in on an application's own pages also worked on the hosted pages, if somebody got hold of it (1.0.0-beta.4). Now it works only for the application, as documented. A sign-in that has begun when the server is updated starts again.
 - **An imported password hash could demand any amount of memory and time** (1.0.0-beta.1 to beta.4). Only administrators can import. There are limits now.
 - **A code by SMS could stand in for a passkey or an authenticator app** (1.0.0-beta.1 to beta.4), only where a tenant allows SMS codes: whoever had the password and the phone number could ask for one. SMS is now only for accounts with nothing better, as the documentation said.
 - Codes by mail could be asked for by hand where the tenant does not offer them (1.0.0-beta.1 to beta.4).
 - **People's own change of an address counts when the link sent there is opened**, not before ([ADR-047](docs/adr/047-an-address-counts-when-proven.md)). Until 1.0.0-beta.4 the old address stopped working at once, and the answer told which addresses are taken.
 - Older recovery links end when an account is recovered or its password is changed.
 - **A sign-in that somebody else had begun went on after a new password**, after a recovery and after *end all sessions*, for up to 15 minutes (1.0.0-beta.1 to beta.4). It mattered where a second factor is required and the account had none yet: whoever knew the old password could still set up one of their own. Such sign-ins end now too.
+- **Old secrets of a client came back** (1.0.0-beta.1 to beta.4), if it changed to a key, a certificate or no secret at all and later to a secret again: also one that was given up because it had leaked. Secrets end with the change now, and a change back needs a new one.
+- What lets somebody act as a client, such as a key or a trusted platform, and another person's address or phone number can be changed in the console only by somebody who signed in within the last hour, as for a new secret or an invitation (1.0.0-beta.1 to beta.4). API tokens are not affected.
 - An address with a wide @ and the like is refused.
 - **A standby of PostgreSQL is never asked** (1.0.0-beta.1 to beta.4). An address that led to one by mistake, such as a proxy's for reading, made `check` answer with what the standby knew, which can be behind: access that had been taken away was still permitted. Of several addresses the primary is now found without `target_session_attrs`.
 - Two changes of the same object at the same moment could lose one that had been answered with 200, also one that took something away (1.0.0-beta.1 to beta.4). They wait for each other now.
 - **Whoever hung up at the right moment kept the keys of an outside client or provider from being read** (1.0.0-beta.1 to beta.4), for everybody and 30 seconds each time. The Go library had the same for the server's keys.
 - The Go and Python libraries accepted the server's known keys for longer than an hour while it was away. After an hour they refuse now, as they always said.
+- After signing out nobody is sent to an application that was switched off (1.0.0-beta.1 to beta.4). Its address may belong to somebody else by now.
 - Marking somebody's phone number as confirmed needs control over that person, as it does for their address.
 
 ### Added
 
-- **Mails in your own words**: an organization can replace the text of each mail and text message (*Settings*, *Mails*; `GET /api/v1/mail-texts`), in any language ([how](docs/authentication/README.md#mails)).
+- **Arabic, French, German, Japanese, Portuguese and Spanish** besides English: on all pages, in the console, in mails and text messages, and in the reasons that the API gives ([languages](docs/languages.md), [ADR-049](docs/adr/049-languages.md)). Arabic is read from right to left. People choose before, during or after the sign-in; an organization says which
+  languages it offers. Translated by a machine, and not checked yet by anybody who speaks them.
+- **Libraries for C# and PHP** ([libraries](sdk/README.md), [ADR-050](docs/adr/050-languages-of-the-libraries.md)): the same calls and the same shared tests as the other four, with ASP.NET Core, Laravel and Symfony. Files of the release; not in NuGet or Packagist.
+- **More [frameworks](docs/integrations/frameworks.md)**, each tested in the framework itself: Fastify, Hono, NestJS, Flask, Django, Starlette, Spring Boot, and a route handler of Next.js. New calls: `admit` in TypeScript, `wardreeve_client.bearer`, `.flask` and `.django` in Python, `Bearer` in Java.
+- **Every library checks the messages of [webhooks](docs/api/webhooks.md#check-the-signature)**: signature, time, and both secrets while one changes.
+- **People see where they can go**: the account page lists the organization's own applications that let them in (*Applications*; `GET /api/v1/me/applications` for pages of your own).
+- **A key instead of a secret at OpenID providers** (`client_auth: "key"`, `private_key_jwt`): made by Wardreeve for one connection, never shown, never expiring ([how](docs/authentication/providers.md#a-key-instead-of-a-secret)).
+- **Reminders before something ends that others depend on**: the secret of an identity provider, if its last day was entered (`secret_expires_on`), and API tokens, also those of SCIM: by mail, on the overview, and as the events `connection.secret_expiring` and `token.expiring`.
+- **Programs without a secret, set up in the console**: *Credentials*, *Sign in without a secret*, for GitHub Actions, GitLab CI, Kubernetes, other platforms, keys and certificates ([guide](docs/integrations/workloads.md)). Until now that needed the API; choosing a key or a certificate in the console could only fail.
+  GitHub's new subjects with IDs are understood. If a rightly signed token is refused, the audit log says what it said.
+- [How to put a program without any sign-in behind Wardreeve](docs/integrations/proxy.md), with oauth2-proxy, tested.
+- Password managers find the page where a password is changed (`/.well-known/change-password`), for organizations with a host name of their own.
+- **How long the audit log is kept** can be set (`audit.keep_days`, [ADR-051](docs/adr/051-keeping-the-audit-log.md)): never less than a year, by default for ever. The database itself refuses more, and the rest can still be verified.
+- `language` of an account, also through import, SCIM and OpenID providers; the claim `locale`; `ui_locales` of an application and `ui_locales_supported`.
+- **Mails in your own words**: an organization can replace the text of each mail and text message (*Settings*, *Mails*; `GET /api/v1/mail-texts`), for everybody or for one language ([how](docs/authentication/README.md#mails)).
 - **The setup of an organization in files**: `wardreeve state pull`, `plan` and `apply` compare settings, applications, clients, policies, roles, groups, providers, webhooks and assignments with a file for version control ([how](docs/cli/README.md#common-tasks), [ADR-048](docs/adr/048-setup-in-files.md)).
 - **Sign out everybody** at once, for when something was stolen and nobody knows how much: *Sessions* in the console, `wardreeve session end --everybody`, `DELETE /api/v1/sessions`. API tokens too, if asked ([when](docs/security/incident-response.md)).
 - **Whoever signs out at an OpenID provider, or is signed out there, is signed out here**, if the provider sends back-channel logout messages, as Keycloak, authentik and Auth0 do. The address to register is on the page of the connection (`logout_url`).
@@ -46,10 +65,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **People can download what is stored about them** (`GET /api/v1/me/export`) and, if the tenant allows it, delete their account (`DELETE /api/v1/me`, `lifecycle.self_delete`).
 - Names, addresses and IPs in audit records can be erased after a time (`audit.personal_days`).
 - The metric `wardreeve_tls_certificate_expires_timestamp_seconds`, to notice a renewal that stopped.
+- What a person downloads about themselves also holds the decisions about them that are in the log.
 - Browsers that were remembered and not used for 400 days are forgotten.
 
 ### Changed
 
+- **People get a mail when somebody connects their account to a provider or disconnects it, makes an API token for it, or an administrator changes their address or phone number.** The old address hears of a new one. Until now that was only in the audit log. Changes by SCIM or a directory send nothing: they come in large numbers from where the accounts are kept.
+- Each decision in an access review is in the audit log (`review.decided`), and the console shows who decided and when. Until now only the last one was kept, outside the log.
+- The event of a changed client names the programs that it trusts (`workloads`).
+- Programs, styles and translations are sent compressed: the console is 182 KB instead of 577.
 - The answer 410 of a webhook's receiver switches the webhook off.
 - `password.blocked` counts at registration too. Where passwords are off, registration does not ask for one and leads to a passkey.
 - The consent page names the application that access is for, and the attributes that the client learns.

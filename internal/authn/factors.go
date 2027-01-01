@@ -140,7 +140,11 @@ func (s *Service) Notify(ctx context.Context, tx *db.Tx, user directory.User, te
 	if err != nil {
 		return err
 	}
-	return mail.Queue(ctx, tx, s.Box, "email", *user.Email, "notice", map[string]string{"Tenant": t.Name, "Text": text, "Username": user.Username,
+	lang := user.Language
+	if by := audit.Actor(ctx); by == "" || by == "user:"+user.ID.String() {
+		lang = user.Reads(ctx) // and not that of an administrator who did it
+	}
+	return mail.Queue(ctx, tx, s.Box, "email", *user.Email, lang, "notice", map[string]string{"Tenant": t.Name, "Text": text, "Username": user.Username,
 		"Time": time.Now().UTC().Format("2006-01-02 15:04 UTC"), "IP": audit.IP(ctx)})
 }
 
@@ -565,5 +569,9 @@ func (s *Service) RemoveFactor(ctx context.Context, tx *db.Tx, user directory.Us
 	if err := audit.Record(ctx, tx, audit.Event{Type: "credential." + kind + "_removed", Target: "user:" + user.ID.String()}); err != nil {
 		return err
 	}
-	return s.Notify(ctx, tx, user, "A sign-in method ("+map[string]string{"passkey": "passkey", "totp": "authenticator app"}[kind]+") was removed from your account.")
+	text := "A passkey was removed from your account."
+	if kind == "totp" {
+		text = "An authenticator app was removed from your account."
+	}
+	return s.Notify(ctx, tx, user, text)
 }

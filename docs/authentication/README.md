@@ -107,7 +107,7 @@ wardreeve api PATCH tenant '{"settings": {"login": {"mfa": "all", "no_password":
 
 ## Mails
 
-Under *Settings*, *Mails*, or with `PUT /api/v1/mail-texts/{name}`, an organization writes invitations, codes, notices and the rest in its own words and language. `{organization}`, `{username}`, `{link}` and
+Under *Settings*, *Mails*, or with `PUT /api/v1/mail-texts/{name}`, an organization writes invitations, codes, notices and the rest in its own words: for everybody, or with `?language=fr` for those who read French. Without that, everybody gets ours [in their language](../languages.md). `{organization}`, `{username}`, `{link}` and
 others stand for values; the console says which each text can have and needs. Mails are plain text. Addresses of web pages are refused, so that nobody can use the server to lead people to a page of their own.
 
 ## Sign in with another provider
@@ -119,6 +119,8 @@ were tried with the real service.
 To create and remove accounts automatically, connect [SCIM](../api/README.md#scim).
 
 ## Sessions
+
+The account page also lists, under *Applications*, where people can go: clients that are marked as *First-party* and have a *home page* or an address where a sign-in begins. An application only for people with a role is shown only to them. The address is opened as it was registered.
 
 People see and end their own sessions on their [account page](own-pages.md#hosted-pages), or on yours. Administrators:
 
@@ -137,8 +139,8 @@ curl -u "$CLIENT_ID:$CLIENT_SECRET" https://id.example.com/t/acme/oauth/token \
   -d grant_type=client_credentials -d resource=https://api.example.com
 ```
 
-Better than a secret: a private key (`private_key_jwt`), a client certificate, or the token that your platform already gives the program
-(Kubernetes, GitHub Actions, SPIFFE: *Workloads* in the client). Bind tokens to the program with DPoP or mutual TLS where a stolen one would
+Better than a secret: the token that your platform already gives the program (Kubernetes, GitHub Actions, GitLab, SPIFFE), a key of its own,
+or a client certificate: [programs without a secret](../integrations/workloads.md). Bind tokens to the program with DPoP or mutual TLS where a stolen one would
 hurt. An **API token** (`agt_...`) belongs to a person or service account and is for scripts that manage Wardreeve.
 
 ## What can go wrong
@@ -156,5 +158,5 @@ hurt. An **API token** (`agt_...`) belongs to a person or service account and is
 
 ## Limits of the beta
 
-No implicit or hybrid flow, no password grant, no request objects, no pairwise IDs, no attestation of keys, English only, and no hardware key,
+No implicit or hybrid flow, no password grant, no request objects, no pairwise IDs, no attestation of keys, and no hardware key,
 phone or commercial identity provider was tried with a real account. The [list](../limitations.md#signing-in) is complete.

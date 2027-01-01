@@ -30,6 +30,65 @@ func (w *Worker) EndAccounts(ctx context.Context, t uuid.UUID) error {
 	return w.suspend(ctx, t, "ended", `SELECT id FROM users WHERE tenant_id = $1 AND status = 'active' AND valid_until <= now() AND id > $2 ORDER BY id LIMIT $3`)
 }
 
+// Remind says that something is about to expire on which others depend, before it stops them: the secret of an identity
+// provider each week in its last month, and an API token once, two weeks before, if it was made for longer than four.
+func (w *Worker) Remind(ctx context.Context, tx *db.Tx) error {
+	type thing struct {
+		ID    uuid.UUID
+		Name  string
+		User  uuid.UUID `db:"user_id"`
+		Until string
+	}
+	mark := func(t thing) error {
+		_, err := tx.Exec(ctx, `INSERT INTO marks (tenant_id, name) VALUES ($1, 'expiring:' || $2::text) ON CONFLICT (tenant_id, name) DO UPDATE SET at = now()`, tx.Tenant, t.ID.String())
+		return err
+	}
+	secrets, err := db.All[thing](ctx, tx, `SELECT id, name, id AS user_id, settings->>'secret_expires_on' AS until FROM connections c WHERE tenant_id = $1 AND enabled AND secret IS NOT NULL
+		AND (settings->>'secret_expires_on')::date BETWEEN current_date AND current_date + 30
+		AND NOT EXISTS (SELECT 1 FROM marks m WHERE m.tenant_id = $1 AND m.name = 'expiring:' || c.id::text AND m.at > now() - interval '7 days') ORDER BY id LIMIT $2`, tx.Tenant, someAccounts)
+	if err != nil {
+		return err
+	}
+	for _, x := range secrets {
+		if err := errors.Join(mark(x), audit.Record(ctx, tx, audit.Event{Type: "connection.secret_expiring", Target: "connection:" + x.ID.String(), Data: map[string]any{"until": x.Until}}),
+			w.tell(ctx, tx, "connections.write", "expiring", map[string]string{"Until": x.Until, "Text": fmt.Sprintf("The secret of the identity provider %s expires. After that nobody can sign in through it.", x.Name)})); err != nil {
+			return err
+		}
+	}
+	// NOT IN, since it reads the marks once: with many tokens NOT EXISTS can read them for each, for minutes.
+	tokens, err := db.All[thing](ctx, tx, `SELECT id, name, user_id, to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS until FROM api_tokens a WHERE tenant_id = $1 AND revoked_at IS NULL
+		AND expires_at BETWEEN now() AND now() + interval '14 days' AND expires_at - created_at > interval '28 days'
+		AND id::text NOT IN (SELECT substr(name, 10) FROM marks WHERE tenant_id = $1 AND name LIKE 'expiring:%') ORDER BY id LIMIT $2`, tx.Tenant, someAccounts)
+	if err != nil {
+		return err
+	}
+	for _, x := range tokens {
+		if err := errors.Join(mark(x), audit.Record(ctx, tx, audit.Event{Type: "token.expiring", Target: "user:" + x.User.String(), Data: map[string]any{"token": x.ID, "name": x.Name, "until": x.Until}})); err != nil {
+			return err
+		}
+		u, err := directory.GetUser(ctx, tx, x.User)
+		if err != nil {
+			return err
+		}
+		vars := map[string]string{"Until": x.Until, "Text": fmt.Sprintf("The API token “%s” of %s expires. Programs that use it stop working then.", x.Name, u.Username)}
+		switch {
+		case u.Status != "active":
+		case u.Kind == "service": // reads no mail
+			err = w.tell(ctx, tx, "users.write", "expiring", vars)
+		case u.Email != nil && u.EmailVerified:
+			var t tenant.Tenant
+			if t, err = tenant.Get(ctx, tx); err == nil {
+				vars["Tenant"] = t.Name
+				err = mail.Queue(ctx, tx, w.Box, "email", *u.Email, u.Language, "expiring", vars)
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // used is when somebody last did something with an account, for users AS u.
 const used = `greatest(u.created_at, u.last_login_at, (SELECT max(s.last_seen_at) FROM sessions s WHERE s.tenant_id = u.tenant_id AND s.user_id = u.id),
 	(SELECT max(a.last_used_at) FROM api_tokens a WHERE a.tenant_id = u.tenant_id AND a.user_id = u.id),
@@ -47,13 +106,14 @@ func (w *Worker) Unused(ctx context.Context, t tenant.Tenant) error {
 		ID       uuid.UUID
 		Username string
 		Email    *string
+		Language string
 		Until    time.Time
 	}
 	const who = ` FROM users u WHERE u.tenant_id = $1 AND u.kind = 'human' AND u.managed_by = '' AND ` + db.Live + ` AND u.id > $2`
 	for after := uuid.Nil; ; {
 		var people []person
 		if err := w.OAuth.DB.InTenant(ctx, t.ID, func(tx *db.Tx) (err error) {
-			people, err = db.All[person](ctx, tx, `SELECT u.id, u.username, CASE WHEN u.email_verified THEN u.email END AS email, greatest(now(), `+used+` + make_interval(days => $4) - interval '7 days') + interval '7 days' AS until`+who+`
+			people, err = db.All[person](ctx, tx, `SELECT u.id, u.username, u.language, CASE WHEN u.email_verified THEN u.email END AS email, greatest(now(), `+used+` + make_interval(days => $4) - interval '7 days') + interval '7 days' AS until`+who+`
 				AND `+used+` < now() - make_interval(days => $4) + interval '7 days' AND (u.warned_at IS NULL OR u.warned_at < `+used+`) ORDER BY u.id LIMIT $3`, tx.Tenant, after, someAccounts, days)
 			if err != nil {
 				return err
@@ -68,7 +128,7 @@ func (w *Worker) Unused(ctx context.Context, t tenant.Tenant) error {
 				if p.Email == nil {
 					continue
 				}
-				if err := mail.Queue(ctx, tx, w.Box, "email", *p.Email, "unused", map[string]string{"Tenant": t.Name, "Username": p.Username, "Until": p.Until.UTC().Format("2 January 2006")}); err != nil {
+				if err := mail.Queue(ctx, tx, w.Box, "email", *p.Email, p.Language, "unused", map[string]string{"Tenant": t.Name, "Username": p.Username, "Until": p.Until.UTC().Format("2006-01-02")}); err != nil {
 					return err
 				}
 			}
@@ -133,6 +193,19 @@ func forget(ctx context.Context, d *db.DB, t tenant.Tenant) error {
 			c, err := tx.Exec(ctx, `DELETE FROM audit_personal WHERE tenant_id = $1 AND event_id IN (SELECT event_id FROM audit_personal
 				WHERE tenant_id = $1 AND event_id < uuidv7(make_interval(days => - $2::int)) ORDER BY event_id LIMIT $3)`, tx.Tenant, t.Settings.Audit.PersonalDays, some)
 			n = int(c.RowsAffected())
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// shorten removes audit records that are older than the tenant wants to keep them.
+func shorten(ctx context.Context, d *db.DB, t tenant.Tenant) error {
+	for more := t.Settings.Audit.KeepDays > 0; more; {
+		if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) (err error) {
+			more, err = audit.Shorten(ctx, tx, t.Settings.Audit.KeepDays)
 			return err
 		}); err != nil {
 			return err
@@ -212,6 +285,7 @@ var about = []struct{ name, sql string }{
 	{"delegations", `SELECT to_jsonb(t) - '{tenant_id,token_hash}'::text[] FROM delegations t WHERE tenant_id = $1 AND $2 IN (delegator_id, delegatee_id)`},
 	{"access_requests", `SELECT to_jsonb(t) - 'tenant_id' FROM access_requests t WHERE tenant_id = $1 AND requester_id = $2`},
 	{"permission_usage", `SELECT to_jsonb(t) - '{tenant_id,principal_id}'::text[] FROM permission_usage t WHERE tenant_id = $1 AND principal_id = $2`},
+	{"decisions", `SELECT jsonb_build_object('at', at, 'client', client_id, 'action', action, 'object', object, 'result', result, 'request', request) FROM decision_log WHERE tenant_id = $1 AND principal = $2::text ORDER BY id DESC LIMIT 100000`},
 	{"activity", `SELECT jsonb_build_object('at', e.at, 'type', e.type, 'outcome', e.outcome, 'details', CASE WHEN p.user_id = $2 THEN p.data END)
 		FROM audit_events e LEFT JOIN audit_personal p ON p.tenant_id = e.tenant_id AND p.event_id = e.id
 		WHERE e.tenant_id = $1 AND (e.target = 'user:' || $2::text OR e.actor = 'user:' || $2::text) ORDER BY e.id DESC LIMIT 100000`},

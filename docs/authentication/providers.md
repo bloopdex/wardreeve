@@ -47,6 +47,16 @@ It is encrypted when you save it, and never shown again, not to you and not over
 provider, and the secret has to be given again, so that nobody can point the connection at a server of their own and collect it. Every change is in the audit log, without the secret, and on the
 page of the provider under *History*.
 
+Some providers let secrets end: Microsoft Entra ID [after two years at most](https://learn.microsoft.com/entra/identity-platform/how-to-add-credentials). Wardreeve cannot ask when. Enter the **last day of the secret** (`secret_expires_on`) together with it: in the month before, whoever may
+change providers gets a mail each week, the overview says it, and webhooks get `connection.secret_expiring`. Without that day the first sign is that nobody can sign in.
+
+### A key instead of a secret
+
+Many OpenID providers, Keycloak and Okta among them, also take a signature (`private_key_jwt`). Then there is no secret that could be copied or run out. Choose *How Wardreeve proves itself*, *With a key of its own* under *Advanced* (`client_auth: "key"`). Wardreeve makes a key for this connection
+alone, never shows the private half, and gives the public one at the address `jwks_uri` on the page of the connection. Register that address at the provider, or what it shows. *New key*, or `PATCH` with an empty `secret`, replaces it.
+
+The signature is RS256, lasts a minute and names the provider's issuer ([RFC 10070](https://www.rfc-editor.org/rfc/rfc10070)); if an older provider refuses that, its token endpoint. Tried with Keycloak and with Wardreeve as the provider. Microsoft Entra ID wants a certificate or a federated credential instead, which this is not.
+
 ## With a script
 
 The same data drives the console and the API, so nothing is missing in either:

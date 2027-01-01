@@ -9,19 +9,32 @@ import (
 )
 
 // lastMail reads what waits for the mail server.
-func (f *fix) lastMail(sp *space) (out mail.Message) {
+func (f *fix) lastMail(sp *space) mail.Message {
+	f.Helper()
+	return f.lastMails(sp)[0]
+}
+
+// lastMails reads all that the newest change with a mail wanted to send.
+func (f *fix) lastMails(sp *space) (out []mail.Message) {
 	f.Helper()
 	f.in(sp, func(tx *db.Tx) error {
 		type row struct {
 			ID      [16]byte
 			Payload []byte
 		}
-		rows, err := db.All[row](f.ctx, tx, `SELECT id, payload FROM outbox WHERE tenant_id = $1 AND kind IN ('email', 'sms') ORDER BY created_at DESC LIMIT 1`, tx.Tenant)
-		if err == nil && len(rows) == 1 {
-			out, err = mail.Unseal(f.ctx, f.Box, tx.Tenant, rows[0].ID, rows[0].Payload)
+		rows, err := db.All[row](f.ctx, tx, `SELECT id, payload FROM outbox WHERE tenant_id = $1 AND kind IN ('email', 'sms') ORDER BY created_at DESC FETCH FIRST ROW WITH TIES`, tx.Tenant)
+		for _, r := range rows {
+			var m mail.Message
+			if m, err = mail.Unseal(f.ctx, f.Box, tx.Tenant, r.ID, r.Payload); err != nil {
+				break
+			}
+			out = append(out, m)
 		}
 		return err
 	})
+	if len(out) == 0 {
+		return []mail.Message{{}}
+	}
 	return out
 }
 

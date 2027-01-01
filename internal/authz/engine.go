@@ -90,7 +90,7 @@ type Decision struct {
 
 // Explanation says why. It can reveal data, so it needs its own permission (AZ-08).
 type Explanation struct {
-	Detail     string            `json:"detail,omitempty"`
+	Detail     string            `json:"detail,omitempty" say:"yes"`
 	Policies   []PolicyInfo      `json:"policies,omitempty"` // those that decided
 	Errors     map[string]string `json:"errors,omitempty"`   // policies that failed to evaluate
 	Relations  []Path            `json:"relations,omitempty"`

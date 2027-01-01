@@ -20,6 +20,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
@@ -38,6 +39,7 @@ type request struct {
 	Prompt    []string  `json:"prompt,omitempty"`
 	MaxAge    *int      `json:"max_age,omitempty"`
 	Hint      string    `json:"login_hint,omitempty"`
+	Languages string    `json:"ui_locales,omitempty"`
 	Subject   string    `json:"subject,omitempty"` // from id_token_hint
 	AAL       int       `json:"aal,omitempty"`
 	JKT       string    `json:"dpop_jkt,omitempty"`
@@ -83,7 +85,7 @@ func target(ctx context.Context, tx *db.Tx, q url.Values) (Client, string, error
 
 // parse checks the other parameters.
 func (s *Server) parse(ctx context.Context, tx *db.Tx, site Site, c Client, to string, q url.Values) (request, error) {
-	r := request{Redirect: to, State: q.Get("state"), Nonce: q.Get("nonce"), Hint: q.Get("login_hint")}
+	r := request{Redirect: to, State: q.Get("state"), Nonce: q.Get("nonce"), Hint: q.Get("login_hint"), Languages: i18n.Match(q.Get("ui_locales"), site.Tenant.Settings.Languages.Offered)}
 	switch r.Mode = q.Get("response_mode"); r.Mode {
 	case "", "query":
 		r.Mode = ""
@@ -378,7 +380,7 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 		if err := wait(); err != nil {
 			return outcome{}, err
 		}
-		f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/oauth/authorize?rid=" + id, App: c.AppName, Client: c.ID, MinAAL: req.AAL, Hint: req.Hint, Create: slices.Contains(req.Prompt, "create")}
+		f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/oauth/authorize?rid=" + id, App: c.AppName, Client: c.ID, MinAAL: req.AAL, Hint: req.Hint, Languages: req.Languages, Create: slices.Contains(req.Prompt, "create")}
 		if sess != nil {
 			f.Session = sess.ID
 			if !again && !other { // only the level is missing
@@ -464,23 +466,24 @@ func (s *Server) Want(ctx context.Context, tx *db.Tx, site Site, c Client, q url
 // OwnState begins the state of a provider's answer that belongs to a sign-in on a client's own pages.
 const OwnState = "app."
 
-// Away remembers where a provider's answer goes, and returns the state for it.
-func Away(ctx context.Context, tx *db.Tx, c Client, to string) (string, error) {
+// Away remembers where the answer of a provider goes, by its short name, and returns the state for it.
+func Away(ctx context.Context, tx *db.Tx, c Client, provider, to string) (string, error) {
 	if !redirectAllowed(c.Settings.RedirectURIs, to) {
 		return "", fail("invalid_request", "return_to is not a redirect address of the client.")
 	}
-	token, err := authn.Issue(ctx, tx, "provider", uuid.Nil, map[string]string{"to": to}, 15*time.Minute)
+	token, err := authn.Issue(ctx, tx, "provider", uuid.Nil, map[string]string{"to": to, "provider": provider}, 15*time.Minute)
 	return OwnState + token, err
 }
 
-// ReturnTo gives the address back, once.
-func ReturnTo(ctx context.Context, tx *db.Tx, state string) (string, error) {
+// ReturnTo gives the address back, once. An answer that came to the address of another provider is not passed on: the
+// first one could have sent the browser there, to be given a code that is not for it (RFC 9700 §4.4).
+func ReturnTo(ctx context.Context, tx *db.Tx, state, provider string) (string, error) {
 	t, err := authn.Redeem(ctx, tx, state)
 	if err != nil {
 		return "", err
 	}
-	var d struct{ To string }
-	if t.Purpose != "provider" || json.Unmarshal(t.Data, &d) != nil {
+	var d struct{ To, Provider string }
+	if t.Purpose != "provider" || json.Unmarshal(t.Data, &d) != nil || d.Provider != provider {
 		return "", fail("invalid_request", "This sign-in has expired.")
 	}
 	return d.To, nil

@@ -47,6 +47,7 @@ type ConnectionInfo struct {
 	federation.Connection
 	Callback string `json:"callback_url,omitempty"` // to register at the provider
 	Logout   string `json:"logout_url,omitempty"`   // to register for messages that somebody signed out there (back-channel logout)
+	Keys     string `json:"jwks_uri,omitempty"`     // to register at the provider if Wardreeve proves itself with a key
 	Provider string `json:"provider"`               // its entry in the catalog
 }
 
@@ -63,6 +64,9 @@ func (c *Call) connection(x federation.Connection) ConnectionInfo {
 	}
 	if x.Kind == "oidc" {
 		out.Logout = federation.LogoutURL(c.Site.Site, x.Slug)
+		if x.Settings.Auth != "" {
+			out.Keys = federation.KeysURL(c.Site.Site, x.Slug)
+		}
 	}
 	return out
 }
@@ -161,23 +165,27 @@ func (s *Server) administration() []Route {
 		route("DELETE", "/api/v1/tenant/logo", "tenant:settings.write", "Remove the logo", func(c *Call, _ none) (none, error) {
 			return none{}, tenant.SetLogo(c, c.Tx, nil)
 		}, fresh),
-		route("GET", "/api/v1/mail-texts", "tenant:settings.write", "What the mails of the organization say, and what can stand in them", func(c *Call, _ none) (Page[mail.MailText], error) {
-			return all(mail.Texts(c, c.Tx))
+		route("GET", "/api/v1/mail-texts", "tenant:settings.write", "What the mails of the organization say, and what can stand in them. With language, what somebody who reads it gets", func(c *Call, in struct {
+			Language string `query:"language"`
+		}) (Page[mail.MailText], error) {
+			return all(mail.Texts(c, c.Tx, in.Language))
 		}),
 		route("PUT", "/api/v1/mail-texts/{name}", "tenant:settings.write", "Write a mail in your own words", func(c *Call, in struct {
-			Name    string `path:"name"`
-			Subject string `json:"subject"`
-			Body    string `json:"body"`
+			Name     string `path:"name"`
+			Language string `query:"language"`
+			Subject  string `json:"subject"`
+			Body     string `json:"body"`
 		}) (none, error) {
 			if in.Body == "" {
 				return none{}, bad("body is missing; DELETE brings the usual text back")
 			}
-			return none{}, mail.SetText(c, c.Tx, in.Name, in.Subject, in.Body)
+			return none{}, mail.SetText(c, c.Tx, in.Name, in.Language, in.Subject, in.Body)
 		}, fresh),
 		route("DELETE", "/api/v1/mail-texts/{name}", "tenant:settings.write", "Go back to the usual text of a mail", func(c *Call, in struct {
-			Name string `path:"name"`
+			Name     string `path:"name"`
+			Language string `query:"language"`
 		}) (none, error) {
-			return none{}, mail.SetText(c, c.Tx, in.Name, "", "")
+			return none{}, mail.SetText(c, c.Tx, in.Name, in.Language, "", "")
 		}, fresh),
 		route("GET", "/api/v1/domains", "tenant:read", "Host names of the tenant", func(c *Call, _ none) (Page[tenant.Domain], error) {
 			return all(tenant.Domains(c, c.Tx))

@@ -44,7 +44,7 @@ What this version does not do, does only partly, or does in a way that may surpr
 - A provider that gives an address away again gives the account to the next person only if you use the address as the SAML name: use a lasting ID.
 - Signing out of Wardreeve does not sign out of the provider that somebody came from. The other way round works where an OpenID provider sends back-channel logout messages, not through the SAML bridge.
   Without them a session here goes on until it ends by itself, also of somebody who was locked out there: use SCIM or short sessions for that.
-- The pages are in English only. What mails say can be [written anew](authentication/README.md#mails) by each organization, but one text serves everybody, and short descriptions of events in notices stay English.
+- [Six of the seven languages](languages.md) were translated by a machine and checked by nobody who speaks them. The command line, the logs, the errors of OAuth and SCIM, and this documentation are in English.
 - Whoever delegates must know the other person's exact username or address. There is no search, on purpose; whoever is signed in
   can still try one name after the other.
 
@@ -76,6 +76,9 @@ What this version does not do, does only partly, or does in a way that may surpr
 
 ## Client libraries
 
+- The libraries for C# and PHP are in no registry; install the files of the release. Two builds of the C# packages have the same content, but not the same bytes: `dotnet pack` writes the time into the archive.
+- The PHP library fetches keys and a token for every request unless it is given a cache.
+- No library for browsers and mobile applications, except for the passkey dialog in the browser: they use a certified OpenID Connect library, or the application's own server.
 - The TypeScript library is not in npm; install the file of the [release](https://github.com/bloopdex/wardreeve/releases).
 - An error while renewing a token is not the end of the session. Only `invalid_grant` is; with any other, such as `server_error`, keep the session and try again.
 

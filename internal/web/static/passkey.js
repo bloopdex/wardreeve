@@ -17,11 +17,11 @@ export async function ask(kind, options, more = {}) {
   return { id: c.id, rawId: text(c.rawId), type: c.type, authenticatorAttachment: c.authenticatorAttachment ?? undefined, clientExtensionResults: c.getClientExtensionResults(), response };
 }
 
-/** Says what went wrong, or nothing if the person only closed the window. */
-export function reason(e) {
-  if (e.name === 'NotAllowedError' || e.name === 'AbortError') return 'That was cancelled or took too long. Try again.';
-  if (e.name === 'InvalidStateError') return 'This device already has a passkey for the account.';
-  return e.message || 'The passkey did not work.';
+/** Says what went wrong, in the words of the page. */
+export function reason(e, say = document.querySelector('script[data-cancelled]')?.dataset) {
+  if (e.name === 'NotAllowedError' || e.name === 'AbortError') return say.cancelled;
+  if (e.name === 'InvalidStateError') return say.known;
+  return e.message || say.failed;
 }
 
 /** Tells the browser which passkeys an account has, so that it stops offering others. Not every browser listens. */

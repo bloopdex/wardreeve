@@ -14,6 +14,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/keys"
 	"github.com/bloopdex/wardreeve/internal/safehttp"
 	"github.com/bloopdex/wardreeve/internal/session"
@@ -193,8 +194,8 @@ func (s *Server) Metadata(w http.ResponseWriter, r *http.Request, site Site) {
 		"introspection_endpoint_auth_methods_supported": auth, "revocation_endpoint_auth_methods_supported": auth,
 		"code_challenge_methods_supported": []string{"S256"}, "authorization_response_iss_parameter_supported": true, "dpop_signing_alg_values_supported": algs,
 		"tls_client_certificate_bound_access_tokens": true, "scopes_supported": []string{"openid", "profile", "email", "phone", "groups", "roles", "offline_access"},
-		"claims_supported":     []string{"sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "sid", "name", "preferred_username", "updated_at", "email", "email_verified", "phone_number", "phone_number_verified", "groups", "roles"},
-		"acr_values_supported": []string{"aal1", "aal2"}, "prompt_values_supported": []string{"none", "login", "consent", "select_account", "create"},
+		"claims_supported":     []string{"sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "sid", "name", "preferred_username", "locale", "updated_at", "email", "email_verified", "phone_number", "phone_number_verified", "groups", "roles"},
+		"ui_locales_supported": i18n.Offered(site.Tenant.Settings.Languages.Offered), "acr_values_supported": []string{"aal1", "aal2"}, "prompt_values_supported": []string{"none", "login", "consent", "select_account", "create"},
 		"client_id_metadata_document_supported": takes, "claims_parameter_supported": false, "request_parameter_supported": false, "request_uri_parameter_supported": false,
 		"backchannel_logout_supported": true, "backchannel_logout_session_supported": true, "frontchannel_logout_supported": true, "frontchannel_logout_session_supported": true,
 	}

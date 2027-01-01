@@ -29,9 +29,24 @@ wardreeve api POST webhooks '{"url": "https://hooks.example.com/wardreeve", "eve
 
 The signature follows [Standard Webhooks](https://www.standardwebhooks.com/) (`webhook-id`, `webhook-timestamp`, `webhook-signature`), so its libraries can check it.
 
-- **Check the signature**, and refuse timestamps older than five minutes.
+- **[Check the signature](#check-the-signature)**, and refuse timestamps older than five minutes.
 - **Ignore an ID that you have seen.** Delivery is *at least once*, and not in order. A repeated message has the same ID.
 - **Answer 2xx within 10 seconds**, and do the work afterwards.
+
+## Check the signature
+
+After 1.0.0-beta.4 every [client library](../../sdk/README.md) does it: signature, time, and both secrets while [one changes](#a-new-secret). Give it the body as it came: a framework that has parsed it and writes it again changes bytes. In TypeScript:
+
+```ts
+app.post('/wardreeve', async c => {
+  const event = await webhook(process.env.WEBHOOK_SECRET!, c.req.raw.headers, await c.req.text());    // throws a WebhookError: answer 400
+  if (await isNew(event.id)) await later(event);
+  return c.body(null, 204);
+});
+```
+
+An ID that was seen has to be remembered for the days in which a message can be repeated. Without a library: HMAC-SHA256 of `webhook-id`, `.`, `webhook-timestamp`, `.` and the body, with the bytes after `whsec_` (Base64) as key; one of the values in `webhook-signature`, which are separated by spaces, must be `v1,` and
+the result in Base64. Compare in constant time.
 
 ## When it does not arrive
 

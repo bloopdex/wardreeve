@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 )
@@ -103,6 +104,17 @@ func TestPublishedClient(t *testing.T) {
 	if !strings.HasPrefix(r.Body.String(), "CONSENT") || !strings.HasSuffix(strings.TrimSpace(r.Body.String()), "openid,tools.use") {
 		t.Fatal(r.Code, r.Body, r.Q)
 	}
+	// Its home page may be shown, but Wardreeve leads nobody there by itself, such as after a new password.
+	f.do(func(tx *db.Tx) error {
+		if _, err := tx.Exec(f.ctx, `UPDATE clients SET settings = settings || '{"client_uri": "https://assistant.example/"}' WHERE id = $1`, p.id()); err != nil {
+			return err
+		}
+		to, err := authn.Home(f.ctx, tx, p.id())
+		if to != "" {
+			t.Error("people are sent to", to)
+		}
+		return err
+	})
 	redeem := func(code string, kv ...string) reply {
 		return f.post("/oauth/token", vals(append([]string{"client_id", p.id(), "grant_type", grantCode, "code", code, "redirect_uri", anyPort, "code_verifier", verifier}, kv...)...))
 	}
@@ -368,6 +380,7 @@ func TestClaims(t *testing.T) {
 	f := setup(t)
 	f.do(func(tx *db.Tx) (err error) {
 		f.user.Attributes = map[string]any{"department": "sales", "sites": []any{"rome", "oslo"}, "salary": 9}
+		f.user.Language = "ja"
 		f.user, err = f.Authn.Dir.UpdateUser(f.ctx, tx, f.user)
 		return err
 	})
@@ -376,13 +389,13 @@ func TestClaims(t *testing.T) {
 	})
 	tok := f.redeem(f.code(f.client, "scope", "openid profile"))
 	id := claimsOf(t, str(tok.J, "id_token"))
-	if id["https://shop.test/dept"] != "sales" || len(id["sites"].([]any)) != 2 || id["none"] != nil || id["salary"] != nil {
+	if id["locale"] != "ja" || id["https://shop.test/dept"] != "sales" || len(id["sites"].([]any)) != 2 || id["none"] != nil || id["salary"] != nil {
 		t.Error(id)
 	}
 	if c := claimsOf(t, str(tok.J, "access_token")); c["sites"] != nil {
 		t.Error("in the access token unasked", c)
 	}
-	if id := claimsOf(t, str(f.redeem(f.code(f.client, "scope", "openid")).J, "id_token")); id["sites"] != nil {
+	if id := claimsOf(t, str(f.redeem(f.code(f.client, "scope", "openid")).J, "id_token")); id["sites"] != nil || id["locale"] != nil {
 		t.Error("without the scope", id)
 	}
 	for _, opaque := range []bool{false, true} {

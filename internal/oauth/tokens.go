@@ -77,7 +77,7 @@ func ownClaim(claim string) bool {
 
 // ownClaims have a meaning for whoever reads a token of Wardreeve. A client cannot give them another.
 var ownClaims = []string{"iss", "sub", "aud", "exp", "iat", "nbf", "jti", "client_id", "scope", "gid", "sid", "auth_time", "acr", "amr", "azp", "nonce", "at_hash", "c_hash", "s_hash", "cnf", "act", "may_act", "events", "active", "token_type",
-	"username", "name", "preferred_username", "updated_at", "email", "email_verified", "phone_number", "phone_number_verified", "groups", "roles", "toe", "txn"}
+	"username", "name", "preferred_username", "locale", "updated_at", "email", "email_verified", "phone_number", "phone_number_verified", "groups", "roles", "toe", "txn"}
 
 // AAL is the assurance level of the sign-in behind the token.
 func (c Claims) AAL() int {
@@ -312,6 +312,9 @@ func (s *Server) userClaims(ctx context.Context, tx *db.Tx, id uuid.UUID, scopes
 		out["name"] = u.Name
 		if u.Name == "" {
 			out["name"] = u.Username
+		}
+		if u.Language != "" {
+			out["locale"] = u.Language
 		}
 		c.attributes(u, out)
 	}

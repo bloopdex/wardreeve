@@ -251,6 +251,12 @@ func (s *Server) applications() []Route {
 			if err != nil {
 				return old, err
 			}
+			// Another key or platform is another way in, just as a new secret is.
+			if c.Caller.Sess != nil && !oauth.Same(old.Settings.Proof(), n.Settings.Proof()) {
+				if err := c.recent(); err != nil {
+					return old, err
+				}
+			}
 			if _, _, err := s.OAuth.SaveClient(c, c.Tx, in.ID, c.App.ID, n.Settings, n.Enabled); err != nil {
 				return old, err
 			}
@@ -266,14 +272,28 @@ func (s *Server) applications() []Route {
 			App     string `path:"app"`
 			ID      string `path:"client"`
 			Overlap int    `json:"overlap_minutes"`
+			Method  string `json:"token_endpoint_auth_method,omitempty"` // for a client that proves itself otherwise: from now on with the secret, and nothing else
 		}) (out struct {
 			Secret string `json:"client_secret"`
 		}, err error) {
 			if in.Overlap < 0 || in.Overlap > 7*24*60 {
 				return out, bad("overlap_minutes is at most a week")
 			}
-			if _, err := c.client(in.ID); err != nil {
+			if err := c.lock("/api/v1/applications/" + c.App.ID.String() + "/clients/" + in.ID); err != nil { // a change of the client may be under way
 				return out, err
+			}
+			old, err := c.client(in.ID)
+			if err != nil {
+				return out, err
+			}
+			if in.Method != "" {
+				set := old.Settings
+				if set.Auth, set.JWKS, set.JWKSURI, set.TLSSubject, set.TLSSAN, set.Workloads = in.Method, nil, "", "", "", nil; !strings.HasPrefix(in.Method, "client_secret") {
+					return out, bad("token_endpoint_auth_method is client_secret_basic or client_secret_post here")
+				}
+				if _, _, err := s.OAuth.SaveClient(c, c.Tx, in.ID, c.App.ID, set, old.Enabled); err != nil {
+					return out, err
+				}
 			}
 			out.Secret, err = s.OAuth.RotateSecret(c, c.Tx, in.ID, time.Duration(in.Overlap)*time.Minute)
 			return out, err

@@ -229,6 +229,60 @@ func TestApplicationAdminCannotEscalate(t *testing.T) {
 	}
 }
 
+// A client has a secret or something better. Changing between them leaves nothing behind, and no way is half gone.
+func TestSecretOrProof(t *testing.T) {
+	f := setup(t)
+	sp, cs := &f.acme, "/api/v1/applications/docs/clients"
+	id := f.ok(sp, sp.ownerSID, "POST", cs, m{"client_name": "Job", "grant_types": []string{"client_credentials"}, "token_endpoint_auth_method": "client_secret_basic"}).str("client_id")
+	job := m{"settings": m{"token_endpoint_auth_method": "private_key_jwt", "workloads": []m{{"issuer": "https://ci.test", "jwks_uri": "https://ci.test/keys", "audience": "https://id.test", "subject": "job"}}}}
+	secrets := func() int {
+		t.Helper()
+		list, _ := f.ok(sp, sp.ownerSID, "GET", cs+"/"+id, nil).body["secrets"].([]any)
+		return len(list)
+	}
+	later := func(ago string) {
+		f.in(sp, func(tx *db.Tx) error {
+			_, err := tx.Exec(f.ctx, `UPDATE sessions SET auth_time = now() - $2::interval WHERE tenant_id = $1`, tx.Tenant, ago)
+			return err
+		})
+	}
+	// What lets somebody act as the client is changed only by somebody who has just signed in.
+	later("2 hours")
+	f.no(sp, sp.ownerSID, "PATCH", cs+"/"+id, job, 403, "step_up_required")
+	f.ok(sp, sp.ownerSID, "PATCH", cs+"/"+id, m{"settings": m{"client_name": "Nightly"}})
+	later("0 hours")
+	f.ok(sp, sp.ownerSID, "PATCH", cs+"/"+id, job)
+	if n := secrets(); n != 0 {
+		t.Error("secrets outlive the change to something better:", n)
+	}
+	// Old versions kept them: they do not come back either.
+	f.in(sp, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE clients SET secrets = '[{"hash": "", "hint": "left", "created_at": "2026-01-01T00:00:00Z"}]' WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id)
+		return err
+	})
+	f.ok(sp, sp.ownerSID, "PATCH", cs+"/"+id, m{"settings": m{"token_endpoint_auth_method": "client_secret_post", "workloads": nil}})
+	if n := secrets(); n != 0 {
+		t.Error("a forgotten secret counts again:", n)
+	}
+	f.ok(sp, sp.ownerSID, "PATCH", cs+"/"+id, job)
+	// Back in one step: all of it or nothing.
+	back := m{"overlap_minutes": 0, "token_endpoint_auth_method": "client_secret_basic"}
+	f.no(sp, sp.ownerSID, "POST", cs+"/"+id+"/secret", m{"overlap_minutes": 0}, 400, "invalid")
+	f.no(sp, sp.ownerSID, "POST", cs+"/"+id+"/secret", m{"token_endpoint_auth_method": "none"}, 400, "invalid")
+	later("2 hours")
+	f.no(sp, sp.ownerSID, "POST", cs+"/"+id+"/secret", back, 403, "step_up_required")
+	later("0 hours")
+	if a := f.ok(sp, sp.ownerSID, "GET", cs+"/"+id, nil); !strings.Contains(a.raw, "ci.test/keys") {
+		t.Error("a refused change took the trust away:", a.raw)
+	}
+	if a := f.ok(sp, sp.ownerSID, "POST", cs+"/"+id+"/secret", back); !strings.HasPrefix(a.str("client_secret"), "ags_") || secrets() != 1 {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, sp.ownerSID, "GET", cs+"/"+id, nil); strings.Contains(a.raw, "ci.test") || !strings.Contains(a.raw, "client_secret_basic") {
+		t.Error("what was trusted is still there:", a.raw)
+	}
+}
+
 func TestRegistration(t *testing.T) {
 	f := setup(t)
 	sp := &f.acme

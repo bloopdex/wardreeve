@@ -117,7 +117,34 @@ func (s *Server) directory() []Route {
 			if !in.has("phone_verified") && value(u.Phone) != value(old.Phone) {
 				u.PhoneVerified = false
 			}
-			return d.UpdateUser(c, c.Tx, u)
+			// Links and codes lead into the account, as an invitation does.
+			if c.Caller.Sess != nil && (value(u.Email) != value(old.Email) || value(u.Phone) != value(old.Phone) || u.EmailVerified && !old.EmailVerified || u.PhoneVerified && !old.PhoneVerified) {
+				if err := c.recent(); err != nil {
+					return u, err
+				}
+			}
+			if u, err = d.UpdateUser(c, c.Tx, u); err != nil {
+				return u, err
+			}
+			// Links and codes go there from now on. The old address hears of it, in case it was not the person who asked for it.
+			if value(u.Email) != value(old.Email) {
+				if u.Email == nil {
+					err = c.OAuth.Authn.Notify(c, c.Tx, old, "The email address of your account was removed.")
+				} else {
+					err = c.OAuth.Authn.Notify(c, c.Tx, old, "The email address of your account was changed to "+*u.Email+".")
+				}
+				if err != nil {
+					return u, err
+				}
+			}
+			if u.PhoneVerified && (!old.PhoneVerified || value(u.Phone) != value(old.Phone)) {
+				to := old
+				if !old.EmailVerified {
+					to = u
+				}
+				return u, c.OAuth.Authn.Notify(c, c.Tx, to, "The phone number of your account was changed to "+value(u.Phone)+".")
+			}
+			return u, nil
 		}),
 		route("DELETE", "/api/v1/users/{user}", "tenant:users.write", "Delete a user and erase their personal data", func(c *Call, in userID) (none, error) {
 			return none{}, d.DeleteUser(c, c.Tx, in.User)

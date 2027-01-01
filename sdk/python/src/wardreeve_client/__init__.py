@@ -12,6 +12,7 @@ asyncio.to_thread.
 from __future__ import annotations
 
 import base64
+import binascii
 import hmac
 import json
 import random
@@ -64,6 +65,40 @@ class OAuthError(Exception):
     def __init__(self, code: str, detail: str = "") -> None:
         self.code = code
         super().__init__(f"wardreeve: {detail} ({code})")
+
+
+class WebhookError(Exception):
+    """A message that is not from Wardreeve, or not of these minutes. Answer it with 400."""
+
+    def __init__(self) -> None:
+        super().__init__("wardreeve: the message of the webhook is not genuine")
+
+
+def webhook(secret: str, headers: Mapping[str, str], body: bytes) -> dict[str, Any]:
+    """Reads a message of a webhook: id, type (such as user.created), at, actor, target, outcome and data. secret is the
+    one that was shown when the webhook was made (whsec_...); headers those of the request, whose mapping must not care
+    about capitals, as in every framework; body the bytes as they came. Delivery is at least once: ignore an ID that you
+    have seen."""
+    try:
+        key = base64.b64decode(secret.removeprefix("whsec_"), validate=True)
+    except binascii.Error:
+        key = b""
+    if not key:
+        raise ValueError("wardreeve: this is no secret of a webhook")
+    at = headers.get("webhook-timestamp") or ""
+    if not (at.isascii() and at.isdigit() and len(at) <= 12) or abs(time.time() - int(at)) > 300:
+        raise WebhookError
+    mark = hmac.digest(key, f"{headers.get('webhook-id') or ''}.{at}.".encode() + body, "sha256")
+    want = b"v1," + base64.b64encode(mark)
+    if not any(hmac.compare_digest(s.encode(), want) for s in (headers.get("webhook-signature") or "").split()):  # two while a secret changes
+        raise WebhookError
+    try:
+        event = json.loads(body)
+    except ValueError:
+        event = None
+    if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+        raise WebhookError
+    return event
 
 
 class TokenError(Exception):
@@ -196,9 +231,11 @@ def _lean(v: Any) -> Any:
 
 
 def _decision(body: Mapping[str, Any]) -> Decision:
-    known = {k: v for k, v in body.items() if k in Decision.__dataclass_fields__ and v is not None}
+    if not isinstance(body, dict) or not isinstance(body.get("allowed"), bool):
+        raise ValueError("wardreeve: the answer has no verdict")
+    known: dict[str, Any] = {"result": "", "reason": ""} | {k: v for k, v in body.items() if k in Decision.__dataclass_fields__ and v is not None}
     for k in ("required", "obligations"):
-        known[k] = [Obligation(**o) for o in known.get(k, [])]
+        known[k] = [Obligation(o["kind"], o.get("args") or []) for o in known.get(k, [])]
     return Decision(**known)
 
 
@@ -271,7 +308,7 @@ class Client:
     def list_objects(self, question: Question) -> Objects:
         """Which objects of a type may somebody act on? The ID in the resource is ignored."""
         o, _ = self._send(True, "POST", "/api/v1/list-objects", _lean(question))
-        refs = {k: [Ref(**r) for r in o.get(k) or []] for k in ("under", "under_conditional", "except")}
+        refs = {k: [Ref(r["type"], r["id"]) for r in o.get(k) or []] for k in ("under", "under_conditional", "except")}
         return Objects(o["all"], o["all_conditional"], o["ids"] or [], o["conditional_ids"] or [], refs["under"], refs["under_conditional"], refs["except"], o["complete"], o["revision"])
 
     def write(self, app: str, add: Iterable[Tuple] = (), remove: Iterable[Tuple] = ()) -> str:
@@ -301,7 +338,7 @@ class Client:
     def account(self, token: str, browser: Browser | None = None) -> Account:
         """The account of the person whose access token this is, for the application's own account pages."""
         browser = browser or Browser()
-        extra = {k: v for k, v in (("X-Browser-IP", browser.ip), ("X-Browser-Agent", browser.user_agent)) if v}
+        extra = {k: v for k, v in (("X-Browser-IP", browser.ip), ("X-Browser-Agent", browser.user_agent), ("Accept-Language", browser.languages)) if v}
         return Account(browser, lambda method, path, body: self._send(method not in ("POST", "PATCH"), method, path, body, by=token, extra=extra)[0])
 
     # ---------------------------------------------------------------- transport
@@ -313,7 +350,7 @@ class Client:
             token = self._access() if by is None else by
             wait = ""
             failure: Exception
-            headers = {**(extra or {}), "Authorization": f"Bearer {token}"}
+            headers = {**(extra or {}), **({"Authorization": f"Bearer {token}"} if token else {})}  # an agent may want none
             if self._request_id and (caller := self._request_id()):
                 headers["X-Request-Id"] = caller
             start = time.monotonic()
@@ -423,12 +460,13 @@ class Client:
 
     # ---------------------------------------------------------------- sign-in
 
-    def begin(self, redirect: str, *, scope: str = "openid profile email", strong: bool = False, fresh: bool = False, max_age: int = 0, silent: bool = False, hint: str = "", create: bool = False) -> tuple[str, Login]:
+    def begin(self, redirect: str, *, scope: str = "openid profile email", strong: bool = False, fresh: bool = False, max_age: int = 0, silent: bool = False, hint: str = "", create: bool = False, language: str = "") -> tuple[str, Login]:
         """Returns the address to send the browser to, and what to keep until it comes back. redirect is
         the application's address for the answer, as registered. strong asks for two factors, fresh for a
         new sign-in, max_age for one within so many seconds; silent fails with login_required instead of
         showing a page; hint fills in a username or email address; create shows the registration
-        first, if the tenant allows it."""
+        first, if the tenant allows it; language is that of the pages, such as "fr", unless the person
+        chose one themselves."""
         after = int(time.time()) if fresh else int(time.time()) - max_age if max_age else 0
         login = Login(secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(32), redirect, strong, after)
         q = {"response_type": "code", "client_id": self._id, "redirect_uri": redirect, "scope": scope, "state": login.state, "nonce": login.nonce, "code_challenge": challenge(login.verifier), "code_challenge_method": "S256"}
@@ -436,6 +474,7 @@ class Client:
         q |= {"prompt": "none"} if silent else {"prompt": "create"} if create else {"prompt": "login"} if fresh else {}
         q |= {"max_age": str(max_age)} if max_age and not fresh else {}
         q |= {"login_hint": hint} if hint else {}
+        q |= {"ui_locales": language} if language else {}
         return f"{self.issuer}/oauth/authorize?{urlencode(q)}", login
 
     def finish(self, login: Login, query: str | Mapping[str, str]) -> tuple[Identity, dict[str, Any]]:

@@ -192,7 +192,7 @@ func TestAppendOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, sql := range []string{`UPDATE audit_events SET type = 'y'`, `DELETE FROM audit_events`, `UPDATE audit_events SET seal = 1, pos = 0; UPDATE audit_events SET seal = 2`} {
+	for _, sql := range []string{`UPDATE audit_events SET type = 'y'`, `TRUNCATE audit_events`, `UPDATE audit_events SET seal = 1, pos = 0; UPDATE audit_events SET seal = 2`} {
 		if err := d.InTenant(ctx, a, func(tx *db.Tx) error {
 			for _, s := range strings.Split(sql, ";") {
 				if _, err := tx.Exec(ctx, s); err != nil {
@@ -203,5 +203,15 @@ func TestAppendOnly(t *testing.T) {
 		}); err == nil {
 			t.Errorf("%s was allowed", sql)
 		}
+	}
+	// Row-level security leaves out what may not be deleted, here everything; audit.TestShorten has the rest.
+	if err := d.InTenant(ctx, a, func(tx *db.Tx) error {
+		c, err := tx.Exec(ctx, `DELETE FROM audit_events`)
+		if c.RowsAffected() != 0 {
+			t.Error("an event was deleted")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

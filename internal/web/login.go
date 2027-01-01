@@ -9,12 +9,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/federation"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/go-jose/go-jose/v4"
 )
 
 // SignIn stores a flow and sends the browser to its first step.
@@ -22,6 +26,11 @@ func (p *Pages) SignIn(w http.ResponseWriter, r *http.Request, site oauth.Site, 
 	if _, err := p.begin(w, r, site, f); err != nil {
 		p.fail(w, r, site, err)
 		return
+	}
+	if f.Languages != "" {
+		setCookie(w, site, "uilang", f.Languages, time.Hour)
+	} else if cookie(r, site, "uilang") != "" { // of an application before
+		dropCookie(w, site, "uilang")
 	}
 	to := "/login"
 	if f.Create && site.Tenant.Settings.Login.SignUp {
@@ -118,6 +127,9 @@ func (p *Pages) step(w http.ResponseWriter, r *http.Request, site oauth.Site, to
 	if st.Name == "identify" && st.Flow.Fixed {
 		v.Login = st.User.Username
 	}
+	if asked := r.URL.Query().Get("asked"); asked == "email" || asked == "sms" { // the same page in another language
+		v.Asked = true
+	}
 	if r.URL.Query().Has("done") {
 		v.Notice = "That is set. Now sign in with it."
 	} else if r.URL.Query().Has("ready") {
@@ -131,13 +143,30 @@ func (p *Pages) step(w http.ResponseWriter, r *http.Request, site oauth.Site, to
 }
 
 func (p *Pages) finish(w http.ResponseWriter, r *http.Request, site oauth.Site, token string) {
-	_, sid, to, err := p.OAuth.Authn.Finish(r.Context(), site.Tenant.ID, token)
+	var reads string
+	_, sid, to, err := p.OAuth.Authn.FinishThen(r.Context(), site.Tenant.ID, token, func(tx *db.Tx, f authn.Flow, _ session.Session) (err error) {
+		// Whoever chose a language on the way in gets mails in it from now on, unless their account names another.
+		var status string
+		if err = tx.QueryRow(r.Context(), `SELECT language, status FROM users WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.User).Scan(&reads, &status); err != nil || reads != "" {
+			return err
+		}
+		if reads = i18n.Match(cookie(r, site, "lang"), site.Tenant.Settings.Languages.Offered); reads == "" {
+			return nil
+		}
+		if _, err = tx.Exec(r.Context(), `UPDATE users SET language = $3, updated_at = now() WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.User, reads); err != nil {
+			return err
+		}
+		return audit.Record(r.Context(), tx, audit.Event{Type: "user.updated", Actor: "user:" + f.User.String(), Target: "user:" + f.User.String(), User: f.User, Data: map[string]any{"fields": []string{"language"}, "status": status}})
+	})
 	if err != nil {
 		p.fail(w, r, site, err)
 		return
 	}
 	dropCookie(w, site, "flow")
 	setCookie(w, site, "sid", sid, 0)
+	if reads != "" {
+		setCookie(w, site, "mylang", reads, 0)
+	}
 	if to == "" {
 		to = site.Base + "/console/"
 	}
@@ -188,7 +217,7 @@ func (p *Pages) passkeyOptions(w http.ResponseWriter, r *http.Request, site oaut
 func reply(w http.ResponseWriter, r *http.Request, v any, err error) {
 	if err != nil {
 		status, text := explain(r, err)
-		answerJSON(w, status, map[string]string{"detail": text})
+		answerJSON(w, status, map[string]string{"detail": i18n.Say(langOf(r, siteOf(r)), text)})
 		return
 	}
 	answerJSON(w, http.StatusOK, v)
@@ -264,6 +293,23 @@ func (p *Pages) endedElsewhere(w http.ResponseWriter, r *http.Request) {
 	answerJSON(w, status, map[string]string{"error": code, "error_description": said})
 }
 
+// keysForProvider shows a provider the key with which Wardreeve signs its requests there.
+func (p *Pages) keysForProvider(w http.ResponseWriter, r *http.Request) {
+	var set jose.JSONWebKeySet
+	err := p.OAuth.DB.InTenant(r.Context(), siteOf(r).Tenant.ID, func(tx *db.Tx) (err error) {
+		set, err = p.Fed.PublicKeys(r.Context(), tx, r.PathValue("slug"))
+		return err
+	})
+	switch {
+	case err == db.ErrNotFound:
+		answerJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+	case err != nil:
+		answerJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "temporarily_unavailable"})
+	default:
+		answerJSON(w, http.StatusOK, set)
+	}
+}
+
 func (p *Pages) callback(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	if state, ok := strings.CutPrefix(r.URL.Query().Get("state"), oauth.OwnState); ok {
 		p.forward(w, r, site, state)
@@ -286,7 +332,10 @@ func (p *Pages) callback(w http.ResponseWriter, r *http.Request, site oauth.Site
 // nothing there without the rest of that sign-in, which the application keeps for the browser.
 func (p *Pages) forward(w http.ResponseWriter, r *http.Request, site oauth.Site, state string) {
 	var to string
-	if err := p.in(r, site, func(tx *db.Tx) (err error) { to, err = oauth.ReturnTo(r.Context(), tx, state); return err }); err != nil {
+	if err := p.in(r, site, func(tx *db.Tx) (err error) {
+		to, err = oauth.ReturnTo(r.Context(), tx, state, r.PathValue("slug"))
+		return err
+	}); err != nil {
 		p.fail(w, r, site, err)
 		return
 	}
@@ -324,7 +373,7 @@ func (p *Pages) link(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 		return err
 	})
 	if err == nil && stale {
-		answerJSON(w, http.StatusForbidden, map[string]string{"code": "step_up_required", "detail": "Sign in again to do this."})
+		answerJSON(w, http.StatusForbidden, map[string]string{"code": "step_up_required", "detail": i18n.T(langOf(r, site), "Sign in again to do this.")})
 		return
 	}
 	var token, to string
@@ -416,7 +465,7 @@ func (p *Pages) restart(w http.ResponseWriter, r *http.Request, site oauth.Site)
 	}
 	var f authn.Flow
 	err := p.OAuth.Authn.With(r.Context(), site.Tenant.ID, token, func(_ *db.Tx, old *authn.Flow) error {
-		f = authn.Flow{Kind: "login", ReturnTo: old.ReturnTo, App: old.App, Client: old.Client, MinAAL: old.MinAAL}
+		f = authn.Flow{Kind: "login", ReturnTo: old.ReturnTo, App: old.App, Client: old.Client, MinAAL: old.MinAAL, Languages: old.Languages}
 		return nil
 	})
 	if err != nil {

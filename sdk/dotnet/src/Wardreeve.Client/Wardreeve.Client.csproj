@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Wardreeve.Client</PackageId>
+    <RootNamespace>Wardreeve</RootNamespace>
+    <Description>Client for Wardreeve: tokens, decisions, relationships and sign-in.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.26.0" />
+    <None Include="../../README.md" Pack="true" PackagePath="" />
+    <None Include="../../../../LICENSE" Pack="true" PackagePath="" />
+    <None Include="../../../../NOTICE" Pack="true" PackagePath="" />
+  </ItemGroup>
+</Project>

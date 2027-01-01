@@ -37,6 +37,7 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Implicit and hybrid flow, password grant | Not supported | | | RFC 9700 advises against them |
 | PKCE | Supported | RFC 7636 | S | `S256` only; required unless a confidential client is exempted |
 | Logout: by the application, back and front channel | Supported | OpenID Connect logout specifications | S | Wardreeve does not sign out of upstream providers |
+| Wardreeve proves itself to an upstream provider with a key | Supported | `private_key_jwt`, OpenID Connect Core §9, RFC 7523 | K, S | RS256; no certificate for Entra ID |
 | Back-channel logout from an upstream OpenID provider | Supported | OpenID Connect Back-Channel Logout 1.0 | K | Not from SAML providers; no front channel |
 | Refresh, client credentials | Supported | RFC 6749, 9700 | S, T | |
 | Device flow | Supported | RFC 8628 | T | |
@@ -45,7 +46,7 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Pushed authorization requests | Supported | RFC 9126 | T | |
 | DPoP | Supported | RFC 9449 | T | No server nonces |
 | Mutual TLS | Supported | RFC 8705 | T | CA or self-signed certificates |
-| Client assertions; workload tokens | Supported | RFC 7523, SPIFFE JWT-SVID | T | |
+| Client assertions; workload tokens | Supported | RFC 7523, SPIFFE JWT-SVID | T | Tokens of GitHub Actions: with GitHub itself, `TestGitHubActions` |
 | Access tokens as JWT | Supported | RFC 9068 | I: `jose`, PyJWT, Nimbus | |
 | Client registration | Limited | RFC 7591 | T | Only with a token; no RFC 7592 |
 | Clients that describe themselves, for MCP | Experimental | Client ID Metadata Documents, draft 03; MCP 2026-07-28 | I: the official TypeScript client of MCP, 2.6.0 | The standard is a draft. Off until an application lets them in ([guide](integrations/mcp.md)) |
@@ -114,11 +115,14 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 
 | Item | Status | Evidence |
 |---|---|---|
-| Go, TypeScript, Python, Java libraries | Supported | 70 shared cases, and an example against a real server each |
-| `net/http`, Express, FastAPI | Supported | same |
-| Next.js, NestJS, Django, Spring Boot, others | Limited | By standard OpenID Connect; no adapter, not tried |
-| C#, Rust, PHP, Ruby | Planned | REST and OpenAPI work today |
+| Go, TypeScript, Python, Java libraries | Supported | 95 shared cases, and an example against a real server each |
+| C# (.NET 10), PHP 8.3 libraries | Supported, after 1.0.0-beta.4 | same |
+| `net/http`, Express, FastAPI; after 1.0.0-beta.4 also Flask, Django, Starlette, Fastify, Hono, NestJS, Spring Boot, ASP.NET Core, Laravel, Symfony | Supported | The same requests in each [framework](integrations/frameworks.md) itself |
+| Next.js | Limited | Its route handler is tested as a function, without Next.js |
+| Gin, Echo, Quarkus, Micronaut, Ktor, Remix, others | Limited | Through the library's general calls; not tried |
+| Ruby, Rust, Swift, Dart, Elixir | No library | REST and OpenAPI work today ([why](product-evolution/SDK-AND-INTEGRATION-ROADMAP.md)) |
 | Browser and mobile applications | Limited | Public clients, PKCE, DPoP; no library for them |
+| oauth2-proxy 7.15, for programs without a sign-in | Supported | `TestSignInProxy` in the weekly run ([guide](integrations/proxy.md)) |
 
 ## Tenants, integration, operations
 
@@ -139,4 +143,4 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Encrypted backup, restore, export and import of a tenant | Supported | Every run |
 | Recovery to a moment | Supported | Weekly, `TestPointInTime`, with tools of PostgreSQL |
 | Keys in a KMS or HSM | Planned | |
-| Languages | English only | Texts of mails can be replaced by each organization: `TestMailTexts` |
+| Languages: English, Arabic, French, German, Japanese, Portuguese, Spanish | Supported | `TestTexts`, `TestLanguages`, `TestConsoleLanguages`. All but English were translated by a machine and checked by nobody who speaks them ([what that means](languages.md)) |

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"mime"
 	"mime/quotedprintable"
 	"net"
@@ -26,7 +27,9 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -41,14 +44,15 @@ type Message struct {
 
 // MailText is what a message says. {link} and the like stand for values. An organization can write its own.
 type MailText struct {
-	Name    string   `json:"name"`
-	Title   string   `json:"title"`   // when it is sent, in a few words
-	Subject string   `json:"subject"` // empty for a text message
-	Body    string   `json:"body"`
-	Own     bool     `json:"own"`     // written by the organization
-	Values  []string `json:"values"`  // that can stand in it
-	Needs   []string `json:"needs"`   // that have to
-	Example string   `json:"example"` // the body with values filled in
+	Name     string   `json:"name"`
+	Language string   `json:"language"`        // of the text; empty for one of the organization's that is for all
+	Title    string   `json:"title" say:"yes"` // when it is sent, in a few words
+	Subject  string   `json:"subject"`         // empty for a text message
+	Body     string   `json:"body"`
+	Own      bool     `json:"own"`     // written by the organization
+	Values   []string `json:"values"`  // that can stand in it
+	Needs    []string `json:"needs"`   // that have to
+	Example  string   `json:"example"` // the body with values filled in
 }
 
 var texts = []MailText{
@@ -83,6 +87,9 @@ var texts = []MailText{
 	{Name: "webhook", Title: "Webhook that does not work", Values: []string{"organization", "webhook", "text"}, Needs: []string{"webhook", "text"},
 		Subject: "A webhook of {organization} does not work",
 		Body:    "The webhook {webhook} of {organization} needs attention.\n\n{text}\n\nLook at its deliveries in the console, under Webhooks. What it missed can be sent again from there for 30 days."},
+	{Name: "expiring", Title: "Something is about to expire", Values: []string{"organization", "text", "until"}, Needs: []string{"text", "until"},
+		Subject: "Something at {organization} expires soon",
+		Body:    "{text}\n\nLast day: {until}\n\nReplace it before then, so that nothing stops."},
 	{Name: "approval", Title: "Access request", Values: []string{"organization", "text", "link"}, Needs: []string{"text"},
 		Subject: "Access request at {organization}",
 		Body:    "{text}\n\nReview it on the console:\n\n    {link}"},
@@ -96,6 +103,9 @@ var values = map[string]struct{ key, example string }{
 }
 
 var placeholder = regexp.MustCompile(`\{[^{}\s]*\}`)
+
+// Usual are the texts that come with Wardreeve, in English.
+func Usual() []MailText { return slices.Clone(texts) }
 
 func known(name string) (MailText, bool) {
 	i := slices.IndexFunc(texts, func(t MailText) bool { return t.Name == name })
@@ -142,8 +152,12 @@ func Render(kind, to string, t MailText, vars map[string]string) (Message, error
 }
 
 // Texts lists what the organization's messages say.
-func Texts(ctx context.Context, tx *db.Tx) ([]MailText, error) {
-	own, err := db.All[struct{ Name, Subject, Body string }](ctx, tx, `SELECT name, subject, body FROM mail_texts WHERE tenant_id = $1`, tx.Tenant)
+// With a language, it lists what somebody who reads it gets, and otherwise the texts for all languages.
+func Texts(ctx context.Context, tx *db.Tx, lang string) ([]MailText, error) {
+	if lang != "" && !i18n.Known(lang) {
+		return nil, authz.Invalid{Msg: "the language is not one that Wardreeve has"}
+	}
+	own, err := db.All[struct{ Name, Subject, Body, Language string }](ctx, tx, `SELECT name, subject, body, language FROM mail_texts WHERE tenant_id = $1 AND language IN ('', $2) ORDER BY language`, tx.Tenant, lang)
 	if err != nil {
 		return nil, err
 	}
@@ -154,9 +168,10 @@ func Texts(ctx context.Context, tx *db.Tx) ([]MailText, error) {
 	out := slices.Clone(texts)
 	for i := range out {
 		t := &out[i]
-		for _, o := range own {
+		*t = t.in(lang)
+		for _, o := range own { // the one for this language comes last
 			if o.Name == t.Name {
-				t.Subject, t.Body, t.Own = o.Subject, o.Body, true
+				t.Subject, t.Body, t.Own, t.Language = o.Subject, o.Body, true, o.Language
 			}
 		}
 		if t.Example, err = fill(t.Body, examples); err != nil {
@@ -166,17 +181,37 @@ func Texts(ctx context.Context, tx *db.Tx) ([]MailText, error) {
 	return out, nil
 }
 
-// SetText stores what an organization writes. Without subject and body the text that comes with Wardreeve is back.
-func SetText(ctx context.Context, tx *db.Tx, name, subject, body string) error {
+// in is the text in a language.
+func (t MailText) in(lang string) MailText {
+	t.Language = "en"
+	if lang != "" {
+		t.Language = lang
+	}
+	if t.Subject != "" {
+		t.Subject = i18n.T(lang, t.Subject)
+	}
+	t.Body = i18n.T(lang, t.Body)
+	return t
+}
+
+// SetText stores what an organization writes, for one language or for all. Without subject and body the text that
+// comes with Wardreeve is back.
+func SetText(ctx context.Context, tx *db.Tx, name, lang, subject, body string) error {
 	t, ok := known(name)
 	if !ok {
 		return db.ErrNotFound
 	}
 	bad := func(format string, args ...any) error { return authz.Invalid{Msg: fmt.Sprintf(format, args...)} }
 	subject, body = strings.TrimSpace(subject), strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+	if lang != "" && !i18n.Known(lang) {
+		return bad("the language is not one that Wardreeve has")
+	}
 	target, data := "tenant:"+tx.Tenant.String(), map[string]any{"name": name}
+	if lang != "" {
+		data["language"] = lang
+	}
 	if subject == "" && body == "" {
-		if _, err := tx.Exec(ctx, `DELETE FROM mail_texts WHERE tenant_id = $1 AND name = $2`, tx.Tenant, name); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM mail_texts WHERE tenant_id = $1 AND name = $2 AND language = $3`, tx.Tenant, name, lang); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, audit.Event{Type: "mail_text.removed", Target: target, Data: data})
@@ -203,15 +238,16 @@ func SetText(ctx context.Context, tx *db.Tx, name, subject, body string) error {
 			return bad("the body must contain {%s}", n)
 		}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mail_texts (tenant_id, name, subject, body) VALUES ($1,$2,$3,$4)
-		ON CONFLICT (tenant_id, name) DO UPDATE SET subject = $3, body = $4, updated_at = now()`, tx.Tenant, name, subject, body); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO mail_texts (tenant_id, name, subject, body, language) VALUES ($1,$2,$3,$4,$5)
+		ON CONFLICT (tenant_id, name, language) DO UPDATE SET subject = $3, body = $4, updated_at = now()`, tx.Tenant, name, subject, body, lang); err != nil {
 		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{Type: "mail_text.changed", Target: target, Data: data})
 }
 
-// Queue stores a message in the caller's transaction. A background job delivers it.
-func Queue(ctx context.Context, tx *db.Tx, box *secret.Box, kind, to, name string, vars map[string]string) error {
+// Queue stores a message in the caller's transaction. A background job delivers it. lang is the language of whoever
+// reads it, or empty if nobody knows: then it is that of the organization.
+func Queue(ctx context.Context, tx *db.Tx, box *secret.Box, kind, to, lang, name string, vars map[string]string) error {
 	if kind == "sms" {
 		name = "sms_" + name
 	}
@@ -219,9 +255,28 @@ func Queue(ctx context.Context, tx *db.Tx, box *secret.Box, kind, to, name strin
 	if !ok {
 		return fmt.Errorf("no text %q", name)
 	}
-	usual := t
-	if err := tx.QueryRow(ctx, `SELECT subject, body FROM mail_texts WHERE tenant_id = $1 AND name = $2`, tx.Tenant, name).Scan(&t.Subject, &t.Body); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	var set tenant.Settings
+	if err := tx.QueryRow(ctx, `SELECT settings FROM tenants WHERE id = $1`, tx.Tenant).Scan(&set); err != nil {
 		return err
+	}
+	lang = set.Language(lang)
+	t = t.in(lang)
+	usual := t
+	if err := tx.QueryRow(ctx, `SELECT subject, body FROM mail_texts WHERE tenant_id = $1 AND name = $2 AND language IN ('', $3) ORDER BY language DESC LIMIT 1`, tx.Tenant, name, lang).Scan(&t.Subject, &t.Body); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	vars = maps.Clone(vars)
+	for _, k := range []string{"Text", "Valid"} { // these are sentences of ours
+		if vars[k] != "" {
+			vars[k] = i18n.Say(lang, vars[k])
+		}
+	}
+	if i18n.Of(lang).Dir == "rtl" {
+		for _, k := range []string{"Tenant", "Username", "Time", "IP", "Until"} { // not what has to be copied or opened
+			if vars[k] != "" {
+				vars[k] = "\u2068" + vars[k] + "\u2069"
+			}
+		}
 	}
 	m, err := Render(kind, to, t, vars)
 	if err != nil && t.Body != usual.Body { // written for another version: a sign-in must not fail for it
