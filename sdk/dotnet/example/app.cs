@@ -27,7 +27,7 @@ var sessions = new Sessions();
 builder.Services.AddAuthentication(Cookies).AddCookie(Cookies, o =>
 {
     o.SessionStore = sessions;
-    o.Cookie.SecurePolicy = secure ? CookieSecurePolicy.Always : CookieSecurePolicy.None;
+    o.Cookie.SecurePolicy = secure ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
     o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; }; // or lead them to /login
     o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = 403; return Task.CompletedTask; };
 });

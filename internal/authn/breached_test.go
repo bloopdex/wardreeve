@@ -69,6 +69,11 @@ func TestBreachedPasswords(t *testing.T) {
 	if _, err := f.ChangePassword(f.ctx, f.t, "x", leaked); !known(err) {
 		t.Error("change:", err)
 	}
+	// What is logged when the list is away says nothing about the password.
+	away := Breached{URL: "http://127.0.0.1:1/range/", Do: f.Breached.Do}
+	if _, err := away.has(f.ctx, leaked); err == nil || strings.Contains(err.Error(), digest(leaked)[:5]) {
+		t.Error("a part of the hash is in the log:", err)
+	}
 	// A list that is down keeps nobody from changing a password.
 	for _, fault = range []string{"status", "slow"} {
 		begun := time.Now()

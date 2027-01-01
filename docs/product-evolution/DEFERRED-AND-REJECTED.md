@@ -33,6 +33,6 @@ What was weighed in this cycle and not built. "Deferred" has something that woul
 
 | Concern | Finding |
 |---|---|
-| CodeQL alert 15: SHA-1 in `internal/authn/breached.go` | The list of leaked passwords is sorted by SHA-1; nothing is protected by it and five characters leave the server. A false alarm by our reading. **Still open: dismissing it is the owner's decision** |
+| CodeQL alert 15: SHA-1 in `internal/authn/breached.go` | Examined again from the password to the end: the hash is made because the list is sorted by it, is compared in memory and never stored; five characters of it leave the server, by TLS, without a redirect; passwords are kept with Argon2id. The alert is a false one and was dismissed with this reason. **The path beside it was not clean:** if the list did not answer, the error in the log named the address, and with it these five characters, beside the request of the person. Corrected, `TestBreachedPasswords` |
 | 14 alerts of Dependabot on `main` | OpenTelemetry in two experiments of phase 0 that no release contains |
 | `access_token` in `POST /api/v1/login` is taken without the proof that DPoP or mTLS would ask for | The caller has proven itself as the client that the token was issued to. Whoever only stole the token is not that client |

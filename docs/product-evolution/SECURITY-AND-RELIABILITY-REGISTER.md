@@ -28,6 +28,7 @@ Weight as in [incident response](../security/incident-response.md). None of it i
 | A key for providers named the token endpoint as its audience, which [RFC 10070](https://www.rfc-editor.org/rfc/rfc10070) warns of; now the issuer comes first | Low | `2f6558b` | `TestKeyInsteadOfSecret`, `TestKeycloak` |
 | The hourly look for unused accounts never finished with 50,000 people who have tokens; the reminders neither, if statistics were missing | Medium | `c3ba94f` | `TestLargeHousekeeping` |
 | *Use a secret* in the console took the trust away first and made the secret second. If the second was refused, the program was locked out | Medium | `1ef75b1` | `TestSecretOrProof` |
+| If the list of leaked passwords did not answer, the log held five characters of the SHA-1 of the password that somebody had just chosen | Low | with this page | `TestBreachedPasswords` |
 | The notice about a new phone number went to the new address, if both changed together | Low | `1ef75b1` | `TestOwnAccount` |
 
 ## Reviewed and left
@@ -38,7 +39,7 @@ Weight as in [incident response](../security/incident-response.md). None of it i
 | The limit of requests for each address on hosted pages does not hold for `/api/v1/login` | The caller there is one server for many people. Limits for each account, for guesses from one network and for the rate of a tenant hold |
 | A token bound with DPoP or mTLS is taken in `POST /api/v1/login` without its proof | Only from the client it was issued to, which has proven itself |
 | Members of a group can be changed without a recent sign-in, although a group can hold a role | Daily work of many who only keep one group. Nobody can add somebody to a group that holds more than they hold themselves, and the audit log has it |
-| CodeQL alert 15 | A false alarm by our reading; [open for the owner](DEFERRED-AND-REJECTED.md#checked-and-left-as-it-is) |
+| CodeQL alert 15 | A false one, [and why](DEFERRED-AND-REJECTED.md#checked-and-left-as-it-is); dismissed on 1 January 2027 |
 
 ## Reliability
 

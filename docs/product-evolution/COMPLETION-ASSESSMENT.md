@@ -32,7 +32,7 @@ Where Wardreeve stands after this cycle, as of 2027-01-01, on the branch `produc
 1. Merge pull request 10, then 11, and release 1.0.0-beta.5. **It should not wait long:** the published versions have gaps that are corrected here and in the cycle before.
 2. Whether [advisories](../security/incident-response.md) are published for them, with the release.
 3. Accounts at NuGet, Packagist (which wants a repository of its own for PHP) and npm.
-4. Dismissing CodeQL alert 15, which we [take for a false one](DEFERRED-AND-REJECTED.md#checked-and-left-as-it-is).
+4. ~~Dismissing CodeQL alert 15~~: [done, with reasons](DEFERRED-AND-REJECTED.md#checked-and-left-as-it-is), and a leak beside it corrected.
 5. Merging Fieldnote's pull request 1, after the release.
 6. Who reads the translations, and who examines the security.
 
