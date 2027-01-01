@@ -120,7 +120,7 @@ func TestRequestsFollowTheRules(t *testing.T) {
 				}
 				err = f.run(f.sys, func(tx *db.Tx) error { return f.End(f.sys, tx, r.id, f.who[who]) })
 			case step < 14:
-				what, want = "use "+r.id.String(), counts(r) && r.amount != ""
+				what, want = "use "+r.id.String(), counts(r) && r.amount != "" && standing(r) && !suspended[r.who]
 				if want {
 					r.state = "used"
 				}

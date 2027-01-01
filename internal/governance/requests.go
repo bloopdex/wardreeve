@@ -526,12 +526,15 @@ func (s *Service) End(ctx context.Context, tx *db.Tx, id, who uuid.UUID) error {
 // ErrUsed: the approval cannot be used any more, or not yet.
 var ErrUsed = errors.New("there is no approval here that can still be used")
 
-// Use ends the approval of an operation because the application carries it out now. Of several calls at once only one succeeds.
+// Use ends the approval of an operation because the application carries it out now. Of several calls at once only one
+// succeeds, and none when the requester, or too many of those who approved, have been suspended since.
 func (s *Service) Use(ctx context.Context, tx *db.Tx, id uuid.UUID) error {
 	if err := tx.BumpRevision(ctx); err != nil {
 		return err
 	}
-	c, err := tx.Exec(ctx, `UPDATE access_requests SET state = 'used' WHERE tenant_id = $1 AND id = $2 AND kind = 'operation' AND state = 'approved' AND expires_at > now()`, tx.Tenant, id)
+	c, err := tx.Exec(ctx, `UPDATE access_requests r SET state = 'used' WHERE tenant_id = $1 AND id = $2 AND kind = 'operation' AND state = 'approved' AND expires_at > now()
+		AND EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = $1 AND u.id = r.requester_id AND `+db.Live+`)
+		AND needed <= (SELECT count(*) FROM approvals p JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.approver_id AND `+db.Live+` WHERE p.tenant_id = $1 AND p.request_id = r.id AND p.approve)`, tx.Tenant, id)
 	if err != nil {
 		return err
 	}

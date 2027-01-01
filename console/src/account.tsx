@@ -164,7 +164,7 @@ function OwnThing({ name, of }: { name: string; of: OwnObject[] }) {
 
 /** ask names a role, and perhaps the type and ID of a place: an application or a colleague can send such a link. */
 function Access({ ask: [verb, wantedRole, type, id] = [] }: { ask?: string[] }) {
-  const q = useData(() => Promise.all([get<Paged<Role>>('me/roles'), get<Paged<Request>>('me/requests'), get<MyDelegations>('me/delegations'), get<Places>('me/places'), get<Paged<Request>>('requests', { state: 'pending' })]));
+  const q = useData(() => Promise.all([get<Paged<Role>>('me/roles'), get<Paged<Request>>('me/requests'), get<MyDelegations>('me/delegations'), get<Places>('me/places'), get<Paged<Request>>('requests', { state: 'pending', mine: true })]));
   if (!q.data) return <Wait on={q} />;
   const [roles, requests, delegations, places, waiting] = q.data;
   const demand = (emergency: boolean) => askThen({

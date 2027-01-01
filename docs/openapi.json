@@ -13930,6 +13930,14 @@
      },
      {
       "in": "query",
+      "name": "mine",
+      "required": false,
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
       "name": "unchecked",
       "required": false,
       "schema": {
@@ -13986,7 +13994,7 @@
       "session": []
      }
     ],
-    "summary": "Requests for access that you may decide about",
+    "summary": "Requests for access that you may decide about, or all if you may see who has what",
     "tags": [
      "requests"
     ]

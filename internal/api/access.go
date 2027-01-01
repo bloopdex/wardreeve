@@ -229,8 +229,9 @@ func (s *Server) access() []Route {
 			return all(s.Gov.Analyze(c, c.Tx, days))
 		}),
 
-		route("GET", "/api/v1/requests", "", "Requests for access that you may decide about", func(c *Call, in struct {
+		route("GET", "/api/v1/requests", "", "Requests for access that you may decide about, or all if you may see who has what", func(c *Call, in struct {
 			State     string    `query:"state"`
+			Mine      bool      `query:"mine"`      // only those that you may decide about
 			Unchecked bool      `query:"unchecked"` // emergency access nobody has looked at
 			After     uuid.UUID `query:"after"`
 			Limit     int       `query:"limit"`
@@ -239,6 +240,7 @@ func (s *Server) access() []Route {
 			if err != nil {
 				return out, err
 			}
+			seeAll = seeAll && !in.Mine
 			out.Items = []governance.Request{}
 			var about []authz.Ref
 			// Those that are not for the caller are passed over, and do not take the place of others. One answer looks at

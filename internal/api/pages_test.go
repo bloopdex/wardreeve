@@ -97,6 +97,14 @@ func TestRequestsBehindOthers(t *testing.T) {
 	if slices.Sort(got); len(slices.Compact(got)) != 252 {
 		t.Error("a request came twice")
 	}
+	f.assign(sp, sp.user, "auditor", authz.Ref{Type: "tenant", ID: sp.site.Tenant.ID.String()}) // who may see all is still asked about one
+	both := f.login(sp, sp.user, 2)
+	if got := f.walk(sp, both, "/api/v1/requests?state=pending&mine=true&limit=5", "id"); !slices.Equal(got, []string{mine}) {
+		t.Errorf("the approver who sees everything is asked about %q, want %s", got, mine)
+	}
+	if n := len(f.walk(sp, both, "/api/v1/requests?state=pending&limit=50", "id")); n != 252 {
+		t.Errorf("the auditor sees %d requests, want 252", n)
+	}
 	if n := len(f.walk(sp, sid, "/api/v1/me/requests?limit=100", "id")); n != 252 {
 		t.Errorf("mia sees %d of their own requests", n)
 	}
