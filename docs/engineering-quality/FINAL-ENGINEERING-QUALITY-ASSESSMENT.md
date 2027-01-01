@@ -52,7 +52,7 @@ Both states under the same load, in turns (before, after, after, before, before,
 | The console's analysis | 1604, 1566, 1701 ms | 1450, 1451, 1515 ms |
 | As many checks as possible, a second | 615, 598, 598 | 623, 619, 580 |
 
-**No difference** but for the analysis, which is a tenth faster. The single runs of the pipeline cannot be compared with each other: they met four kinds of processors, and the same code made 881 checks a second on one and 1,230 on another.
+**No difference** but for the analysis, which is a tenth faster. The single runs of the pipeline cannot be compared with each other: they met three kinds of processors, and the same code made 881 checks a second on one and 1,230 on another.
 
 On one machine, before and after: who owns something among half a million relationships, 30 ms and 0.1 ms (DB-2); a list with a delegation takes half the time (AZ-10).
 
