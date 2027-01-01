@@ -611,7 +611,7 @@ func (s *Service) RemoveFactor(ctx context.Context, tx *db.Tx, user directory.Us
 		}
 		return err
 	}
-	err := error(nil)
+	var err error
 	if kind == "passkey" {
 		err = Remove(ctx, tx, user.ID, take)
 	} else { // nobody signs in with an app alone

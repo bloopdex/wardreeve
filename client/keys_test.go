@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -42,10 +43,10 @@ func TestKeysOfTheServer(t *testing.T) {
 	find(t.Context(), "one", false, true, 3) // between two tries too
 }
 
-type silent struct{ asked int }
+type silent struct{ asked atomic.Int32 }
 
 func (s *silent) RoundTrip(r *http.Request) (*http.Response, error) {
-	s.asked++
+	s.asked.Add(1)
 	<-r.Context().Done()
 	return nil, r.Context().Err()
 }
@@ -84,8 +85,8 @@ func TestSilentServer(t *testing.T) {
 		_, err = c.Do(soon, http.MethodGet, "/api/v1/me", nil, nil)
 		took("token for somebody in a hurry", time.Second, true, err)
 		all.Wait()
-		if server.asked != 2 {
-			t.Errorf("asked %d times", server.asked)
+		if n := server.asked.Load(); n != 2 {
+			t.Errorf("asked %d times", n)
 		}
 	})
 }
