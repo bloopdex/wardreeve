@@ -153,7 +153,7 @@ func (p *Pages) finish(w http.ResponseWriter, r *http.Request, site oauth.Site, 
 		if reads = i18n.Match(cookie(r, site, "lang"), site.Tenant.Settings.Languages.Offered); reads == "" {
 			return nil
 		}
-		if _, err = tx.Exec(r.Context(), `UPDATE users SET language = $3, updated_at = now() WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.User, reads); err != nil {
+		if _, err = tx.Exec(r.Context(), `UPDATE users SET language = $3, updated_at = greatest(now(), updated_at + interval '1 microsecond') WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.User, reads); err != nil {
 			return err
 		}
 		return audit.Record(r.Context(), tx, audit.Event{Type: "user.updated", Actor: "user:" + f.User.String(), Target: "user:" + f.User.String(), User: f.User, Data: map[string]any{"fields": []string{"language"}, "status": status}})

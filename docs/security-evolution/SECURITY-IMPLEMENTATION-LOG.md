@@ -52,3 +52,4 @@ Each looks from another side. "Material" means of high or medium weight, in a pu
 | 24 | Reader 12: programs at the edges, such as SCIM, webhooks, backups, mails | – | Six |
 | 25 | Guards in sign-in, clients, providers and sessions switched off one after the other | – | Two without a test |
 | 26 | Reader 13, against our newest corrections: what is wrong with them? | In new code only: the request of an administrator who is deleted meanwhile; changes that waited for each other | Five |
+| 27 | A test that failed once in many runs, followed to its cause | The time does not tell two changes apart: on this machine, in half of all rounds with six requests at once two transactions began in the same microsecond | Two places that compared it |

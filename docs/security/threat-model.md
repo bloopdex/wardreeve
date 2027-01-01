@@ -227,6 +227,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T155 | A prohibition asks for the groups of `resource.owner`, never applies, and nobody notices. **Possible until 1.0.0-beta.5** | Such a policy is not published | `TestPoliciesSeeOnlyPrincipal` |
 | T156 | Whoever can write where the backups are puts a file of their own there, which the next restore runs as the owner of the database. **Possible until 1.0.0-beta.5** if the operator overlooked a line | What is not encrypted needs `--plain` | `TestBackupAndRestore` |
 | T157 | The name of an organization or person carries a link into mails to strangers. **Possible until 1.0.0-beta.5** for the organization | Refused or left out | `TestLeaving`, `TestChangeEmail` |
+| T158 | Two requests begin in the same microsecond, and one is taken for the other: an old state overwrites a suspension that nobody saw, or a token that was just taken back makes one more change. **Possible in 1.0.0-beta.5** for the first, by accident and very rarely | The time of a change always grows, and who ended something is told by the transaction | `TestChangesOfOneMoment`, `TestChangesAtTheSameTime` |
 
 ## What remains
 

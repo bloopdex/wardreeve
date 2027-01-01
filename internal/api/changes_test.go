@@ -5,6 +5,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
 )
 
 // callIf is call with If-Match.
@@ -79,6 +86,53 @@ func TestChangeWhatYouSaw(t *testing.T) {
 	if a := f.callIf(sp, me, "PUT", "/api/v1/webhooks/"+hook, "*", m{"url": "http://127.0.0.1:1/y", "events": []string{"*"}}); a.status != 404 {
 		t.Errorf("gone: %d", a.status)
 	}
+}
+
+// Transactions often begin in the same microsecond, so that their times do not tell one from the other.
+func TestChangesOfOneMoment(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	token := uuid.MustParse(f.ok(sp, sp.ownerSID, "POST", "/api/v1/me/tokens", m{"name": "x", "scopes": []string{"admin"}, "days": 1}).str("id"))
+	f.in(sp, func(tx *db.Tx) error { // all that happens in here has the same time
+		ctx := authz.AsSystem(f.ctx)
+		var seen directory.User
+		for _, name := range []string{"one", "two"} {
+			var err error
+			if seen, err = directory.GetUser(ctx, tx, sp.user.ID); err != nil {
+				return err
+			}
+			now := seen
+			now.Name = name
+			if _, err := f.OAuth.Authn.Dir.UpdateUser(ctx, tx, now); err != nil {
+				return err
+			}
+		}
+		if _, err := f.OAuth.Authn.Dir.UpdateUser(ctx, tx, seen); err != db.ErrStale {
+			t.Errorf("a change that nobody saw was overwritten: %v", err)
+		}
+		return nil
+	})
+	f.in(sp, func(tx *db.Tx) error { // somebody else takes the token back in the moment in which its request began
+		c := &Call{Context: f.ctx, Tx: tx, Caller: Caller{Token: token}}
+		if err := c.hold(); err != nil {
+			t.Error("a token that is good:", err)
+		}
+		return nil
+	})
+	f.in(sp, func(tx *db.Tx) error {
+		var now time.Time
+		if err := tx.QueryRow(f.ctx, `SELECT now()`).Scan(&now); err != nil {
+			return err
+		}
+		f.in(sp, func(other *db.Tx) error {
+			_, err := other.Exec(f.ctx, `UPDATE api_tokens SET revoked_at = $3 WHERE tenant_id = $1 AND id = $2`, other.Tenant, token, now)
+			return err
+		})
+		if err := (&Call{Context: f.ctx, Tx: tx, Caller: Caller{Token: token}}).hold(); err == nil {
+			t.Error("a token that was taken back still changes something")
+		}
+		return nil
+	})
 }
 
 // Changes of different fields at the same time are all there afterwards, whichever way they come.

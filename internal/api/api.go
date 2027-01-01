@@ -385,7 +385,8 @@ func (c *Call) recent() error {
 // hold makes sure, when a change is made, that what the caller came with has not been ended meanwhile, and keeps it until the
 // change is there. Otherwise somebody whose access is just being taken away could leave something behind that nobody sees, such
 // as an API token. It comes last: whoever takes access away has the tenant's row before these. What the change itself ended
-// does not count, but what is not there any more does: then somebody else deleted the account.
+// does not count, but what is not there any more does: then somebody else deleted the account. The time alone does not say who
+// ended it, because transactions can begin in the same microsecond.
 func (c *Call) hold() error {
 	var table string
 	var id uuid.UUID
@@ -399,7 +400,7 @@ func (c *Call) hold() error {
 	default:
 		return nil
 	}
-	over, err := db.Column[bool](c, c.Tx, `SELECT coalesce(revoked_at <> now(), false) OR expires_at <= clock_timestamp() AND revoked_at IS NULL FROM `+table+` WHERE tenant_id = $1 AND id = $2 FOR SHARE`, c.Tx.Tenant, id)
+	over, err := db.Column[bool](c, c.Tx, `SELECT revoked_at IS NOT NULL AND (revoked_at <> now() OR xmin IS DISTINCT FROM pg_current_xact_id_if_assigned()::xid) OR expires_at <= clock_timestamp() AND revoked_at IS NULL FROM `+table+` WHERE tenant_id = $1 AND id = $2 FOR SHARE`, c.Tx.Tenant, id)
 	if err == nil && (len(over) == 0 && !c.gone || len(over) == 1 && over[0]) {
 		err = problem(401, "invalid_token", "Sign in, or send a valid access token.")
 	}

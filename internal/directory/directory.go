@@ -258,9 +258,9 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 		}
 	}
 	var out User
-	err = d.Authz.Guarded(ctx, tx, func() (err error) {
+	err = d.Authz.Guarded(ctx, tx, func() (err error) { // updated_at always grows: transactions can begin in the same microsecond
 		out, err = db.One[User](ctx, tx, `UPDATE users SET username = $3, username_key = $4, email = $5, email_key = $6, email_verified = $7, phone = $8, phone_verified = $9,
-			name = $10, status = $11, attributes = $12, external_id = $13, valid_until = $14, language = $15, warned_at = CASE WHEN status = $11 THEN warned_at END, updated_at = now() WHERE tenant_id = $1 AND id = $2 RETURNING `+userColumns,
+			name = $10, status = $11, attributes = $12, external_id = $13, valid_until = $14, language = $15, warned_at = CASE WHEN status = $11 THEN warned_at END, updated_at = greatest(now(), updated_at + interval '1 microsecond') WHERE tenant_id = $1 AND id = $2 RETURNING `+userColumns,
 			tx.Tenant, u.ID, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID, u.ValidUntil, u.Language)
 		return err
 	})

@@ -12,7 +12,7 @@ is not *now it is complete*, but *an outside examination will find something*. I
 | Authorization looked at anew, compared with others | [Review](AUTHORIZATION-ARCHITECTURE-REVIEW.md), [what can be expressed](AUTHORIZATION-CAPABILITY-MATRIX.md) |
 | What was missing is built | Amounts, times and addresses in policies; approvals for exact values, used once; whoever is in charge of an object decides about it; lists that name their exceptions |
 | Gaps corrected, each with a test that fails without the correction | [45 in authorization](AUTHORIZATION-GAP-REGISTER.md), [41 in authentication](AUTHENTICATION-SECURITY-GAP-REGISTER.md), a few of them only put down with a reason |
-| Threats and attacks written down | T108 to T157 in the [threat model](../security/threat-model.md), [scenarios](ATTACK-SCENARIO-CATALOG.md) |
+| Threats and attacks written down | T108 to T158 in the [threat model](../security/threat-model.md), [scenarios](ATTACK-SCENARIO-CATALOG.md) |
 | Governance, machine identity, decisions away from the server | In the same registers; agents refuse what they cannot know |
 | Nothing breaks unannounced | [What behaves otherwise](../deployment/upgrading.md#from-100-beta5), `TestUpgrade` from all five versions. Nothing was removed from the API |
 | At least three different passes after the last large change without a gap of high weight | Met: [22 to 26](SECURITY-IMPLEMENTATION-LOG.md#passes), five of them, two about authorization and security by readers of their own. They found two gaps of medium weight in published versions, and faults in our newest corrections |
