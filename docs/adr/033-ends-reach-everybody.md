@@ -36,4 +36,6 @@ How long something can go on, exactly:
 
 **Security.** A signed token remains valid for whoever only verifies its signature. That is said wherever tokens are explained, and is why their life is short.
 
+**Later (after 1.0.0-beta.5).** Agents also learn when what an application was given is taken back while the session goes on: a withdrawn consent, a refresh token that was used twice, a new password. Ending a session from a list takes its offline access along.
+
 **Reconsider when** an application needs immediate ends without asking the server.

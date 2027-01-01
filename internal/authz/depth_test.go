@@ -45,8 +45,8 @@ func TestNestedConditions(t *testing.T) {
 			}
 		}
 	}
-	for _, text := range []string{`permit(principal, action, resource) when { ` + r("!", 400000), `"` + r("!", 400000), r("(", 400000)} { // that never end
-		if _, ps := Compile("app", 1, m, text); len(ps) != 1 {
+	for i, text := range []string{`permit(principal, action, resource) when { ` + r("!", 400000), r("(", 400000), `"` + r("!", 400000)} { // that never end
+		if _, ps := Compile("app", 1, m, text); len(ps) != 1 || i < 2 && ps[0].Message != "the last policy does not end" {
 			t.Errorf("without an end: %+v", ps)
 		}
 	}

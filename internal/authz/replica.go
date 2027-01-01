@@ -166,8 +166,10 @@ func MakeBundle(ctx context.Context, tx *db.Tx, app App, after string, sessions 
 		return b, err
 	}
 	if sessions {
-		if b.Ended, err = db.All[BundleEnd](ctx, tx, `SELECT array_agg(id::text) AS ids, date_trunc('hour', revoked_at) + interval '1 hour' AS at FROM sessions s
-			WHERE tenant_id = $1 AND revoked_at > now() - make_interval(secs => $2) AND EXISTS (SELECT 1 FROM grants g WHERE g.tenant_id = $1 AND g.session_id = s.id) GROUP BY 2`, tx.Tenant, tokenLife.Seconds()); err != nil {
+		if b.Ended, err = db.All[BundleEnd](ctx, tx, `SELECT array_agg(DISTINCT id::text) AS ids, date_trunc('hour', at) + interval '1 hour' AS at FROM (
+				SELECT id, revoked_at AS at FROM sessions s WHERE tenant_id = $1 AND EXISTS (SELECT 1 FROM grants g WHERE g.tenant_id = $1 AND g.session_id = s.id)
+				UNION ALL SELECT session_id, revoked_at FROM grants WHERE tenant_id = $1 AND session_id IS NOT NULL) x
+			WHERE at > now() - make_interval(secs => $2) GROUP BY 2`, tx.Tenant, tokenLife.Seconds()); err != nil {
 			return b, err
 		}
 	}

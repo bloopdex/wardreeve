@@ -348,7 +348,7 @@ func (s *Server) login() []Route {
 					return err
 				}
 				// Access while the person is away ends here as well: they are leaving this application.
-				if _, err := tx.Exec(c, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND session_id = $2 AND client_id = $3 AND revoked_at IS NULL`, tx.Tenant, in.Session, cl.ID); err != nil {
+				if _, err := session.TakeBack(c, tx, "g.session_id = $2 AND g.client_id = $3", in.Session, cl.ID); err != nil {
 					return err
 				}
 				return session.End(c, tx, "signed_out", ids...)

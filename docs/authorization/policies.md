@@ -76,7 +76,7 @@ What an application does, with the person's access token and its own client (sco
 | Step | Call | Notes |
 |---|---|---|
 | 1. Ask | `check` with the amount | `approval_required`: go on with 2 |
-| 2. Request it | `POST /api/v1/applications/bank/requests` with `token`, `action`, `resource`, `details: {"attributes": {"amount": "500.00"}}`, `reason`, `minutes` | The person has to be there: nobody asks in the name of somebody else. The approvers get a mail |
+| 2. Request it | `POST /api/v1/applications/bank/requests` with `token`, `action`, `resource`, `details: {"attributes": {"amount": "500.00"}}`, `reason` (5 letters or more), `minutes` | The person has to be there: nobody asks in the name of somebody else. The approvers get a mail |
 | 3. Wait | `GET …/requests/{id}`, or the webhook event `access.granted` | `state` becomes `approved`, `rejected` or `expired` |
 | 4. Ask again | `check` with the amount | Another amount is refused, whatever was approved. So is everything once the time is over, or when somebody who approved was suspended |
 | 5. Use it up | `POST …/requests/{id}/use` with the same question as in 4: `token`, `action`, `resource`, `context` | Works once, and only for what was approved. **409: do not do it.** Of two calls at the same moment one gets 409 |
@@ -89,6 +89,7 @@ repeat them by itself. If the answer to step 5 is lost, `GET` says `used`, and y
 
 ```json
 "payment": {
+  "attributes": {"amount": "decimal"},
   "relations": {"parent": {"subjects": ["team"]}, "clerk": {"subjects": ["user"]}, "head": {"subjects": ["user"], "inherit": ["head"]}},
   "actions": {"release": ["clerk"], "sign": ["head"]},
   "approve": "sign"

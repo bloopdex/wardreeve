@@ -20,6 +20,8 @@ Found, understood, and not solved in this cycle. With the reason, and with what 
 | An approval that an application does not use up counts again | Applications that leave the step out | Wardreeve does not see what is done | – |
 | Tokens of platforms can be shown again while they are valid | Who uses workload identity | The platforms issue them so | They add an ID for one use |
 | Certificates are not checked for revocation | Who uses them for clients | An authority of one's own rarely offers it; taking it from the client works at once | A request |
+| An agent answers for access tokens of a client that was switched off until they run out | Who uses an agent and gives clients long tokens | Telling it about each of perhaps a hundred thousand sessions is no small message; the time is 5 minutes | A list of clients in the signed copy, with the next change of its format |
+| Removing a passkey or disconnecting an account elsewhere ends no session | Who believes one of them is stolen | Most people do it to tidy up. *End all other sessions* is beside it | A question in the same dialog |
 
 ## Wishes that wait
 

@@ -642,7 +642,7 @@ func WithdrawConsent(ctx context.Context, tx *db.Tx, user uuid.UUID, client stri
 	if _, err := tx.Exec(ctx, `DELETE FROM consents WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3`, tx.Tenant, user, client); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3 AND revoked_at IS NULL`, tx.Tenant, user, client); err != nil {
+	if _, err := session.TakeBack(ctx, tx, "g.user_id = $2 AND g.client_id = $3", user, client); err != nil {
 		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{Type: "consent.withdrawn", Target: "client:" + client})

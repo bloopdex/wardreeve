@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -632,4 +633,68 @@ func TestApplicationAsksForApproval(t *testing.T) {
 	other := f.ok(sp, f.login(sp, f.person(sp, "nora"), 2), "POST", "/api/v1/me/requests", m{"kind": "role", "role": "handy", "object": sp.tenant(), "reason": "the audit"})
 	f.no(sp, svc, "GET", docs+"/requests/"+other.str("id"), nil, 404, "not_found")
 	f.no(sp, svc, "POST", docs+"/requests/"+other.str("id")+"/use", does, 404, "not_found")
+}
+
+// The guide for approvals, done as it says: docs/authorization/policies.md.
+func TestGuideForApprovals(t *testing.T) {
+	raw, err := os.ReadFile("../../docs/authorization/policies.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, guide, _ := strings.Cut(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n## Approvals\n")
+	block := func(kind string) string {
+		_, s, _ := strings.Cut(guide, "```"+kind+"\n")
+		s, _, _ = strings.Cut(s, "```")
+		return s
+	}
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	const bank = "/api/v1/applications/bank"
+	f.ok(sp, o, "POST", "/api/v1/applications", m{"slug": "bank", "name": "Bank", "audience": "https://bank.test"})
+	n := f.ok(sp, o, "POST", bank+"/versions", m{"model": json.RawMessage(`{"types": {"team": {"relations": {"head": {"subjects": ["user"]}}, "actions": {"see": ["head"]}}, ` + block("json") + `}}`),
+		"policies": block("cedar") + `@id("large") forbid (principal, action == Action::"sign", resource is payment) when { resource.amount.greaterThan(decimal("1000.0")) };`}).body["version"].(float64)
+	f.ok(sp, o, "POST", fmt.Sprintf("%s/versions/%v/submit", bank, n), nil)
+	f.ok(sp, o, "POST", fmt.Sprintf("%s/versions/%v/activate", bank, n), nil)
+	clara, hana, hugo := f.person(sp, "clara"), f.person(sp, "hana"), f.person(sp, "hugo")
+	tuple := func(typ, id, rel, subject string, who any) m {
+		return m{"object": m{"type": "bank." + typ, "id": id}, "relation": rel, "subject": m{"type": subject, "id": who}}
+	}
+	f.ok(sp, o, "POST", bank+"/relations", m{"add": []m{tuple("team", "a", "head", "user", hana.ID), tuple("team", "a", "head", "user", hugo.ID),
+		tuple("payment", "1", "clerk", "user", clara.ID), tuple("payment", "1", "parent", "bank.team", "a")}})
+	svc := f.service(sp, "bank", "authz.check")
+	about := func(amount string) m {
+		return m{"principal": clara.ID, "action": "release", "resource": m{"type": "bank.payment", "id": "1", "attributes": m{"amount": amount}}}
+	}
+	may := func(amount string) string {
+		d := f.ok(sp, svc, "POST", "/api/v1/check", m{"requests": []any{about(amount)}}).body["decisions"].([]any)[0].(m)
+		return fmt.Sprint(d["allowed"], " ", d["reason"])
+	}
+	if s := may("500.00"); s != "false approval_required" {
+		t.Fatal(s)
+	}
+	token := ""
+	f.in(sp, func(tx *db.Tx) (err error) {
+		now := time.Now().Unix()
+		token, err = f.OAuth.Keys.Sign(f.ctx, tx, "ES256", "at+jwt", oauth.Claims{Issuer: sp.site.Issuer(), Subject: clara.ID.String(), Audience: "https://bank.test", Client: uuid.NewString(), Issued: now, Expires: now + 60, ID: uuid.NewString()})
+		return err
+	})
+	ask := func(amount string) string {
+		return f.ok(sp, svc, "POST", bank+"/requests", m{"token": token, "action": "release", "resource": m{"type": "bank.payment", "id": "1"}, "details": m{"attributes": m{"amount": amount}}, "reason": "rent for May", "minutes": 60}).str("id")
+	}
+	id := ask("500.00")
+	for _, head := range []directory.User{hana, hugo} {
+		if s := may("500.00"); s != "false approval_required" {
+			t.Error(s)
+		}
+		f.ok(sp, f.login(sp, head, 2), "POST", "/api/v1/requests/"+id+"/decide", m{"approve": true})
+	}
+	if a, b := may("500.00"), may("50000.00"); !strings.HasPrefix(a, "true") || b != "false approval_required" {
+		t.Error(a, b)
+	}
+	f.no(sp, svc, "POST", bank+"/requests/"+id+"/use", about("50000.00"), 409, "")
+	f.ok(sp, svc, "POST", bank+"/requests/"+id+"/use", about("500.00"))
+	if s := may("500.00"); s != "false approval_required" {
+		t.Error(s)
+	}
+	f.no(sp, f.login(sp, hana, 2), "POST", "/api/v1/requests/"+ask("5000.00")+"/decide", m{"approve": true}, 403, "")
 }

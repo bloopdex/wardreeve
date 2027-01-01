@@ -44,8 +44,7 @@ func (s *Server) Token(w http.ResponseWriter, r *http.Request, site Site) {
 
 // revokeGrant ends a grant with everything issued from it.
 func revokeGrant(ctx context.Context, tx *db.Tx, id uuid.UUID, why string) error {
-	c, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL`, tx.Tenant, id)
-	if err != nil || c.RowsAffected() == 0 {
+	if n, err := session.TakeBack(ctx, tx, "g.id = $2", id); err != nil || n == 0 {
 		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{Type: "grant.revoked", Target: "grant:" + id.String(), Data: map[string]any{"why": why}})

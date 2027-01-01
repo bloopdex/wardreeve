@@ -83,10 +83,7 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 		}
 		for _, ds := range chains {
 			for _, d := range ds {
-				who = append(who, d.Delegator.String())
-				if d.Delegatee != nil {
-					who = append(who, d.Delegatee.String())
-				}
+				who = append(who, d.Delegator.String()) // the others are the next one's delegator, or the principal
 			}
 			if ds[0].ObjectID != "*" {
 				named = append(named, Ref{ds[0].ObjectType, ds[0].ObjectID})

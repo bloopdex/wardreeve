@@ -1,6 +1,6 @@
 # Threat model expansion
 
-What this cycle added to the [threat model](../security/threat-model.md), T108 to T131, with what an examiner asks for besides. The threat model itself is the lasting document; this is the record of 2027-01-01.
+What this cycle added to the [threat model](../security/threat-model.md), T108 to T132, with what an examiner asks for besides. The threat model itself is the lasting document; this is the record of 2027-01-01.
 
 Severity is what it *would be* or *was* without the mitigation, after the [examples](../security/incident-response.md) that the project uses. "Was possible" means: in every published version to 1.0.0-beta.5.
 
@@ -30,6 +30,7 @@ Severity is what it *would be* or *was* without the mitigation, after the [examp
 | T129 | Approvals | An account, and an application that takes the number of the request from the browser | Has a small payment approved, and names its number for a large one | The large one is refused by `check`. But one approval could be used up in place of another | Low | Was possible in what was not published. **Fixed** |
 | T130 | Accounts after a leak | The old password, before its owner replaced it at the sign-in that asked for it | Get offline access or an API token, and wait | Access for up to months, although the password was replaced because of it | Medium | Was possible. **Fixed**: everything of a person ends in one way |
 | T131 | The same | A session that the owner then finds in the list and ends | Get offline access in it | The owner believes it is over | Medium | Was possible. **Fixed**. A session that was over before is not in the list any more; *End all other sessions* ends its offline access |
+| T132 | Objects behind an agent | A stolen refresh token | Use it, and go on with the access token after the theft was noticed | The agent answers until the token runs out | Low: 5 minutes, unless the client was set to more | Was possible. **Fixed**: agents learn of it. For a client that is switched off it stays, and is [written down](../deployment/agent.md#what-it-can-and-cannot-guarantee) |
 
 The mitigation and the test of each are in the [threat model](../security/threat-model.md).
 

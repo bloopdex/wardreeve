@@ -3,6 +3,8 @@ package session
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
@@ -129,10 +131,8 @@ func End(ctx context.Context, tx *db.Tx, why string, ids ...uuid.UUID) error {
 	for i, s := range ended {
 		gone[i] = s.ID
 	}
-	if len(gone) > 0 { // agents stop believing the access tokens of these
-		if err := tx.Change(ctx, "sessions-", map[string]any{"ids": gone, "at": time.Now()}); err != nil {
-			return err
-		}
+	if err := doubt(ctx, tx, gone); err != nil {
+		return err
 	}
 	if err := Tell(ctx, tx, ids); err != nil {
 		return err
@@ -148,13 +148,40 @@ func End(ctx context.Context, tx *db.Tx, why string, ids ...uuid.UUID) error {
 	return nil
 }
 
+// doubt makes agents leave the access tokens from these sessions to the server, which knows which of them still count.
+func doubt(ctx context.Context, tx *db.Tx, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return tx.Change(ctx, "sessions-", map[string]any{"ids": ids, "at": time.Now()})
+}
+
+// TakeBack ends what applications were given, also for when nobody is there: the grants g for which where holds. Agents
+// learn of it. It returns how many it was.
+func TakeBack(ctx context.Context, tx *db.Tx, where string, args ...any) (int, error) {
+	if err := tx.BumpRevision(ctx); err != nil {
+		return 0, err
+	}
+	from, err := db.Column[*uuid.UUID](ctx, tx, `UPDATE grants g SET revoked_at = now() WHERE g.tenant_id = $1 AND g.revoked_at IS NULL AND `+where+` RETURNING g.session_id`, append([]any{tx.Tenant}, args...)...)
+	if err != nil {
+		return 0, err
+	}
+	ids := map[uuid.UUID]bool{}
+	for _, id := range from {
+		if id != nil {
+			ids[*id] = true
+		}
+	}
+	return len(from), doubt(ctx, tx, slices.Collect(maps.Keys(ids)))
+}
+
 // Expel ends a session that somebody picked from a list, because they do not know it or do not want it any more. Unlike a
 // sign-out it takes back offline access as well: it may be the intruder's.
 func Expel(ctx context.Context, tx *db.Tx, why string, id uuid.UUID) error {
 	if err := End(ctx, tx, why, id); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND session_id = $2 AND revoked_at IS NULL`, tx.Tenant, id)
+	_, err := TakeBack(ctx, tx, "g.session_id = $2", id)
 	return err
 }
 
@@ -229,7 +256,7 @@ func EndUserBut(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep
 	if err := End(ctx, tx, why, ids...); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND session_id IS DISTINCT FROM $3`, tx.Tenant, user, keep); err != nil {
+	if _, err := TakeBack(ctx, tx, "g.user_id = $2 AND g.session_id IS DISTINCT FROM $3", user, keep); err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL`, tx.Tenant, user)

@@ -201,6 +201,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T129 | An approval is used up for something else than it was given for | The application repeats its question; person, action, object and approved values are compared | `TestApplicationAsksForApproval`, `TestRequestsFollowTheRules` |
 | T130 | Somebody got access with an old password, and it outlives the change of the password. **Possible until 1.0.0-beta.5** when the change was asked for at the sign-in, because the password had leaked, was temporary or too old: offline access and API tokens stayed. On the account page and with a recovery link they ended | One way ends everything of a person: sessions, tokens, offline access, API tokens | `TestOldPasswordsEnd`, `TestTokensFollowTheRules` |
 | T131 | An owner sees a session that they do not know and ends it, and the application in it keeps its offline access. **Possible until 1.0.0-beta.5** | Ending a session from a list takes everything from it back. Signing out does not, as the standard says | `TestOwnAccount`, `TestTokensFollowTheRules` |
+| T132 | A stolen refresh token is noticed and its access ends, and an agent goes on answering for the access token that the thief got last. **Possible until 1.0.0-beta.5** for as long as that token lasts, 5 minutes by default and a day at most | Agents learn of everything that is taken back from a person's applications, and leave such tokens to the server | `TestTokensFollowTheRules` |
 
 ## What remains
 

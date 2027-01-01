@@ -1,10 +1,12 @@
 package oauth
 
 import (
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"testing"
 
+	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/session"
@@ -23,6 +25,7 @@ func TestTokensFollowTheRules(t *testing.T) {
 		id     uuid.UUID
 		cookie string
 		over   bool
+		quiet  bool // over because of the time; agents hear of it from a job
 	}
 	type app struct {
 		c    Client
@@ -33,6 +36,7 @@ func TestTokensFollowTheRules(t *testing.T) {
 		visit         *visit
 		app           *app
 		offline, gone bool
+		quiet         bool // gone with its client; agents believe its tokens until they run out
 	}
 	type token struct {
 		grant      *grant
@@ -53,6 +57,29 @@ func TestTokensFollowTheRules(t *testing.T) {
 	apps := []*app{{c: f.client, auth: f.auth()}, {c: opaque, auth: basic(opaque.ID, opaqueSecret)}}
 	service := &app{c: back, auth: basic(back.ID, backSecret)}
 	answers := map[bool]int{}
+	// An agent that follows, and one that starts just now. What they do not doubt they answer for without the server.
+	agent := func(r *authz.Replica, after string) {
+		t.Helper()
+		if err := f.DB.Consistent(f.ctx, f.site.Tenant.ID, func(tx *db.Tx) error {
+			a, err := authz.GetApp(f.ctx, tx, f.app.ID)
+			if err != nil {
+				return err
+			}
+			b, err := authz.MakeBundle(f.ctx, tx, a, after, true)
+			if err != nil {
+				return err
+			}
+			raw, err := json.Marshal(b)
+			if err == nil {
+				err = r.Apply(raw)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	follows := &authz.Replica{}
+	agent(follows, "")
 	steps := 250
 	if testing.Short() {
 		steps = 60
@@ -90,7 +117,7 @@ func TestTokensFollowTheRules(t *testing.T) {
 			return of[len(of)-1-rng.IntN(min(6, len(of)))]
 		}
 		var done []string
-		for range steps {
+		for i := range steps {
 			what, want, got := "", true, true
 			who, a := people[rng.IntN(2)], apps[rng.IntN(2)]
 			var v *visit
@@ -191,7 +218,7 @@ func TestTokensFollowTheRules(t *testing.T) {
 					ends(func(g *grant) bool { return g.visit == v })
 				}
 			case step < 59: // nobody was there for too long; no job has run
-				what, v.over = "runs out", true
+				what, v.quiet, v.over = "runs out", !v.over, true
 				f.do(func(tx *db.Tx) error {
 					_, err := tx.Exec(f.ctx, `UPDATE sessions SET last_seen_at = now() - interval '2 hours' WHERE tenant_id = $1 AND id = $2`, tx.Tenant, v.id)
 					return err
@@ -236,15 +263,29 @@ func TestTokensFollowTheRules(t *testing.T) {
 					return err
 				})
 				if a.off {
-					ends(func(g *grant) bool { return g.app == a })
+					ends(func(g *grant) bool {
+						g.quiet = g.quiet || g.app == a && !g.gone
+						return g.app == a
+					})
 				}
 			}
 			if done = append(done, what); got != want {
 				t.Fatalf("seed %d: %v, want %v, after %q", seed, got, want, done)
 			}
+			agent(follows, follows.Revision)
+			starts := follows
+			if i%8 == 0 {
+				starts = &authz.Replica{}
+				agent(starts, "")
+			}
 			for _, x := range all {
 				if x.kind == "code" {
 					continue
+				}
+				if g := x.grant; g.gone && !g.quiet || !g.offline && g.visit.over && !g.visit.quiet {
+					if sid := g.visit.id.String(); !follows.Ended(sid) || !starts.Ended(sid) {
+						t.Fatalf("seed %d: an agent believes a token of %s: one that follows %v, a new one %v, after %q", seed, x.by.c.Settings.Name, !follows.Ended(sid), !starts.Ended(sid), done)
+					}
 				}
 				look := service // somebody else of the same application, who sees access tokens only
 				if x.kind == "refresh" {

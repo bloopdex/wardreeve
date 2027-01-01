@@ -22,6 +22,7 @@ The comparison with NIST SP 800-63B-4, OAuth and WebAuthn, point by point, is in
 | AUG-16 | The regular comparison with a directory kept what it says about everybody until the end | beta.1 | Medium: 4 MiB for each person, if the directory wants | One at a time | Measured by the reader, and no test of its own |
 | AUG-17 | **A change of the password that the sign-in asks for left offline access and API tokens**: after a leak, a temporary password, or its age | beta.1 | Medium: this is the change after a leak | The same as on the account page: everything ends | `TestOldPasswordsEnd` |
 | AUG-18 | **Ending a session from the list left the offline access that an application got in it.** The page says *End any you don’t recognize* | beta.1 | Medium | Everything from that session ends | `TestOwnAccount` |
+| AUG-19 | Agents heard when a session ended, and not when only what an application had was taken back: a withdrawn consent, a refresh token used twice, a new password | beta.3 | Low: until the access token runs out | They hear of both. One function takes back, instead of five places | `TestTokensFollowTheRules` |
 
 AUG-09 to AUG-14, AUG-16 and the rest of AUG-04 were found by a reader without our assumptions, in code that is older than this cycle and that our own passes had gone through more than once.
 
