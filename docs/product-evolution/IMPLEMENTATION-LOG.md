@@ -20,7 +20,7 @@ All on the branch `product-evolution`, from `7787a63`.
 | `2f6558b` | Mix-up between providers, own pages apart from hosted ones, home pages of unknown clients, who decided in a review |
 | `c3ba94f` | Hourly work with many people; strange input reaches the sign-in API |
 | `a0e1544` | Mails about every new way into an account |
-| `COMMIT` | Old secrets do not come back; back to a secret in one step; a recent sign-in for whatever proves a client; lists that stopped in the middle |
+| `1ef75b1` | Old secrets do not come back; back to a secret in one step; a recent sign-in for whatever proves a client; lists that stopped in the middle |
 
 ## Passes
 
@@ -51,6 +51,6 @@ Each looks from another side. "Material" means of high or medium weight. All by 
 | 21 | Everything in the console that takes more than one request | None | After a failure in the middle of a list, trying again failed at the first one for ever, and the page showed the old state |
 | 22 | Every change that can be made without a recent sign-in, one by one | None | Keys and platforms of a client, and addresses of others, did not ask for one, while secrets and invitations did |
 | 23 | Everything that reads and then writes, for two people at the same moment: requests, approvals, reviews, policies | None | A decision stored while the review was being closed was lost |
-| 24 | All tests again, on every system, with the sample application | None | – |
+| 24 | All tests again on the final code, on every system; the sample application on `a0e1544`, the commit before | None | – |
 
 Passes 21 to 24 came after the last finding of weight, each from another side.

@@ -4,12 +4,12 @@ What was run on the branch `product-evolution`, against what, and what came out,
 
 ## On the final code
 
-Commit `COMMIT`, unless another is named.
+Commit `1ef75b1`; after it only one test and documents changed. Another commit is named where it was used.
 
 | Kind | What | Against | Result |
 |---|---|---|---|
 | Unit, integration | `go test -p 1 ./...` on Windows | A real PostgreSQL 18 | Passed |
-| Pipeline | `ci`, all parts: Linux with the race detector, Windows, macOS, container and Kubernetes, interoperability, recovery, load, fuzzing, CodeQL | GitHub's machines | RUN |
+| Pipeline | `ci`, all parts: Linux with the race detector, Windows, macOS, container and Kubernetes, interoperability, recovery, load, fuzzing, CodeQL | GitHub's machines | Passed: [run](https://github.com/bloopdex/wardreeve/actions/runs/53060768006) but for one test, [explained below](#what-failed-on-the-way) |
 | Libraries | The shared cases, and a real server: Go, TypeScript (108), Python (12), Java, C# (118), PHP (121 tests) | This server | Passed on `a0e1544`, and again in the pipeline |
 | Frameworks | One small application each: Express, Fastify, Hono, NestJS, Next.js, FastAPI, Flask, Django, Starlette, Spring Boot, ASP.NET Core, Laravel, Symfony | The framework itself | Passed |
 | Console | Types, 15 tests of its rules; every page in every language, two widths, with axe-core; the long dialogs also in Arabic and German | Chromium | Passed |
@@ -52,3 +52,4 @@ On the pipeline's machine, with 50,000 people, 100,000 API tokens: reminders 28 
 
 Kept here so that nobody thinks it was smooth. The pipeline was red on `062875c` and `a0e1544` in the three jobs that run all tests, each time only because documents linked to this page, which was not written yet.
 The sample application failed at first when it ran from a folder whose name begins with a dot, which its web framework does not serve; from another folder it passed. Hourly work never finished with 50,000 people, which no earlier test had tried.
+On `1ef75b1` one console test failed in the pipeline, once: it searched for "ad", and the random ID of a service account contained these letters. The test was at fault, and now searches for letters that no ID has.

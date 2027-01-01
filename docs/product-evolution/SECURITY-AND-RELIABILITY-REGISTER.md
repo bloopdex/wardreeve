@@ -13,9 +13,9 @@ Weight as in [incident response](../security/incident-response.md). None of it i
 | The secret name of a sign-in on own pages also opened it on the hosted pages, against [ADR-037](../adr/037-application-owned-sign-in.md) | beta.4 | Whoever already has that name. No more than the application itself could do | Low | `2f6558b` | `TestOwnPagesPassword` |
 | After signing out, people were sent to an application that had been switched off | beta.1 to beta.4 | Whoever took over its address | Low | `15c63af` | `TestLogout` |
 | No mail when a provider was connected, an API token made, or an administrator changed address or phone number | beta.1 to beta.4 | Whoever was in an account once stays in unnoticed | Medium | `a0e1544` | `TestOwnAccount`, `TestLinking` |
-| **Old secrets of a client counted again** after it changed to a key and later back to a secret, also one given up because it had leaked | beta.1 to beta.4 | Whoever has an old secret, if somebody changes back | Medium | `COMMIT` | `TestSecretOrProof` |
-| A key or a trusted platform of a client, and another person's address, could be changed without a recent sign-in, unlike a secret or an invitation | beta.1 to beta.4 | Whoever finds an administrator's browser open | Low | `COMMIT` | `TestSecretOrProof`, `TestCallers` |
-| What was decided in a review while somebody closed it was stored and not carried out | beta.1 to beta.4 | Nobody on purpose | Low | `COMMIT` | `TestReviewRules` |
+| **Old secrets of a client counted again** after it changed to a key and later back to a secret, also one given up because it had leaked | beta.1 to beta.4 | Whoever has an old secret, if somebody changes back | Medium | `1ef75b1` | `TestSecretOrProof` |
+| A key or a trusted platform of a client, and another person's address, could be changed without a recent sign-in, unlike a secret or an invitation | beta.1 to beta.4 | Whoever finds an administrator's browser open | Low | `1ef75b1` | `TestSecretOrProof`, `TestCallers` |
+| What was decided in a review while somebody closed it was stored and not carried out | beta.1 to beta.4 | Nobody on purpose | Low | `1ef75b1` | `TestReviewRules` |
 | What a person downloads about themselves lacked the decisions about them | not published | – (duty to inform) | Low | `b57dc77` | `TestPersonalData` |
 
 ## Corrected before it was ever published
@@ -27,8 +27,8 @@ Weight as in [incident response](../security/incident-response.md). None of it i
 | After a new password or a registration, people were led to the home page that a client had written about itself: a place for a false page | Medium | `2f6558b` | `TestPublishedClient` |
 | A key for providers named the token endpoint as its audience, which [RFC 10070](https://www.rfc-editor.org/rfc/rfc10070) warns of; now the issuer comes first | Low | `2f6558b` | `TestKeyInsteadOfSecret`, `TestKeycloak` |
 | The hourly look for unused accounts never finished with 50,000 people who have tokens; the reminders neither, if statistics were missing | Medium | `c3ba94f` | `TestLargeHousekeeping` |
-| *Use a secret* in the console took the trust away first and made the secret second. If the second was refused, the program was locked out | Medium | `COMMIT` | `TestSecretOrProof` |
-| The notice about a new phone number went to the new address, if both changed together | Low | `COMMIT` | `TestOwnAccount` |
+| *Use a secret* in the console took the trust away first and made the secret second. If the second was refused, the program was locked out | Medium | `1ef75b1` | `TestSecretOrProof` |
+| The notice about a new phone number went to the new address, if both changed together | Low | `1ef75b1` | `TestOwnAccount` |
 
 ## Reviewed and left
 
