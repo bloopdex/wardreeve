@@ -756,7 +756,8 @@ func (s *Service) ChangePassword(ctx context.Context, t uuid.UUID, token, passwo
 // ends. Signing in follows as usual, so this alone gives nobody a session.
 func (s *Service) settled(ctx context.Context, tx *db.Tx, f *Flow, user directory.User) error {
 	if f.Kind == "login" {
-		return session.EndUserBut(ctx, tx, user.ID, "password_changed", f.Session, false, f.hash)
+		// Also what was given for when nobody is there: whoever knew the old password may have got it.
+		return session.EndUserBut(ctx, tx, user.ID, "password_changed", f.Session, f.hash)
 	}
 	if user.Status == "invited" {
 		user.Status, user.EmailVerified = "active", user.Email != nil
@@ -764,7 +765,7 @@ func (s *Service) settled(ctx context.Context, tx *db.Tx, f *Flow, user director
 			return err
 		}
 	}
-	if err := session.EndUserBut(ctx, tx, user.ID, f.Kind, uuid.Nil, true, f.hash); err != nil {
+	if err := session.EndUserBut(ctx, tx, user.ID, f.Kind, uuid.Nil, f.hash); err != nil {
 		return err
 	}
 	if err := voidLinks(ctx, tx, user.ID, "recover", "invite"); err != nil { // others that were asked for

@@ -62,7 +62,7 @@ party has examined this product ([policy](../../SECURITY.md)).
 - A session is a row in the database; the cookie holds a random value, `__Host-`, `HttpOnly`, `Secure`,
   `SameSite=Lax`. Each sign-in and step-up makes a new one. It ends after 12 hours without use and 7 days at most, by default.
 - Ending a session ends the tokens that came from it, and tells the applications by back-channel logout; so does its end for lack of use. [Who learns of it when](../adr/033-ends-reach-everybody.md). Suspending a person
-  ends everything of theirs in the same transaction.
+  ends everything of theirs in the same transaction. Access for when nobody is there survives signing out, and nothing else: not the end of a session from a list, not a new password.
 - **Authorization codes** live 60 seconds, once, bound to client, redirect address, PKCE challenge and tenant. A second
   use revokes what the first one got.
 - **Access tokens** live 5 minutes by default, for one audience; signed (`at+jwt`) or opaque. `check`, introspection and Wardreeve itself refuse them in the next

@@ -20,6 +20,8 @@ The comparison with NIST SP 800-63B-4, OAuth and WebAuthn, point by point, is in
 | AUG-14 | The first limit for directories began anew whenever *we* wrote, and with TLS 1.3 the other side can make us write | Not published | Medium: 600 MiB in 2.7 seconds | Counted above the encryption, for each question | `TestLDAPEncrypted` |
 | AUG-15 | The same limit, before that, counted for a connection. The regular comparison asks about everybody over one connection, and would have ended after some thousand people | Never published | High for who has so many: people who left would have kept their access | For each question | `TestTalkativeDirectory` |
 | AUG-16 | The regular comparison with a directory kept what it says about everybody until the end | beta.1 | Medium: 4 MiB for each person, if the directory wants | One at a time | Measured by the reader, and no test of its own |
+| AUG-17 | **A change of the password that the sign-in asks for left offline access and API tokens**: after a leak, a temporary password, or its age | beta.1 | Medium: this is the change after a leak | The same as on the account page: everything ends | `TestOldPasswordsEnd` |
+| AUG-18 | **Ending a session from the list left the offline access that an application got in it.** The page says *End any you don’t recognize* | beta.1 | Medium | Everything from that session ends | `TestOwnAccount` |
 
 AUG-09 to AUG-14, AUG-16 and the rest of AUG-04 were found by a reader without our assumptions, in code that is older than this cycle and that our own passes had gone through more than once.
 

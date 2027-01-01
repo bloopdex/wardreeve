@@ -7,6 +7,7 @@ How security is tested, and what each way can find. Commands: [testing](../testi
 | **Comparison with a naive twin** on random worlds | A wrong decision that nobody thought of | `TestDatabaseAgreesWithReference`, `TestEngineAgreesWithReference`, `TestReplicaFollows` |
 | **Random policies**, asked in three ways | A list, an agent and a check that do not say the same | `TestListsKeepToPolicies` |
 | **Random lives** of an object against a model | An order of steps that lets somebody through | `TestRequestsFollowTheRules` |
+| **Random lives** of sign-ins, codes and tokens against a model | A token that outlives what it came from | `TestTokensFollowTheRules` |
 | **Cut at every query** | Half a change; an answer before the commit; a guess that does not count | `testkit.Cut`, three tests `TestEveryQuery…` |
 | **Parallel** calls of what may happen once | Races | `TestApprovalRaces`, `TestParallelRedemption`, `TestLinksWorkOnceInParallel`, `TestChangesAtTheSameTime`; the race detector in every build |
 | **Strange input** for every route | Panics, endless work, 500 | `TestStrangeInput`, `TestNestedConditions`, `TestHostileDirectory`, seven fuzzers |

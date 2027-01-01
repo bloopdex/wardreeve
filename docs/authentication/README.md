@@ -132,6 +132,8 @@ wardreeve session end ada all          # and all tokens
 wardreeve user suspend ada             # and no new ones
 ```
 
+Signing out leaves access that an application was given for when nobody is there (`offline_access`). Ending a session from a list, a new password, and *End all other sessions* take it back, too.
+
 A session ends after 12 hours without use and after 7 days at most, unless the tenant decides otherwise.
 
 ## Programs without people

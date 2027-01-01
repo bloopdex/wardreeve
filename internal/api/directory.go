@@ -172,7 +172,7 @@ func (s *Server) directory() []Route {
 				if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, true); err != nil {
 					return err
 				}
-				if err := session.EndUser(c, c.Tx, u.ID, "password_reset", uuid.Nil, true); err != nil {
+				if err := session.EndUser(c, c.Tx, u.ID, "password_reset", uuid.Nil); err != nil {
 					return err
 				}
 				return c.OAuth.Authn.Notify(c, c.Tx, u, "An administrator set a temporary password for your account.")
@@ -198,7 +198,7 @@ func (s *Server) directory() []Route {
 			if _, err := directory.GetUser(c, c.Tx, in.User); err != nil {
 				return none{}, err
 			}
-			return none{}, session.EndUser(c, c.Tx, in.User, "ended_by_administrator", uuid.Nil, true)
+			return none{}, session.EndUser(c, c.Tx, in.User, "ended_by_administrator", uuid.Nil)
 		}),
 		route("DELETE", "/api/v1/users/{user}/sessions/{id}", "tenant:users.write", "End one session", func(c *Call, in userItem) (none, error) {
 			return none{}, c.endSession(in.User, in.ID)

@@ -58,6 +58,9 @@ What was tried against authorization and sign-in, what stops it, and which test 
 | An agent is cut off | No contact for a minute | After the maximum age it refuses everything | `TestAgent` |
 | A standby of the database | Address of the wrong machine | Never asked | `TestReadOnlyDatabase` |
 | A provider is switched off | In the middle of a sign-in through it | No session | `TestSwitchedOff` |
+| The password leaked, and its owner gets a new one | Get offline access and an API token before | Both end with the password, wherever it is changed | `TestOldPasswordsEnd` |
+| The owner ends a session that they do not know | Get offline access in it before | It ends, too | `TestOwnAccount` |
+| 750 random steps with sign-ins and tokens | Use codes twice, refresh with old tokens, exchange, give back, sign out, be suspended, come back, in any order | After each step every token there ever was counts only if a plain model says so | `TestTokensFollowTheRules` |
 
 **Not stopped:** acting on an old answer. Whoever asks, waits ten minutes and then acts, acts on what was true ten minutes ago. That is the application's ([guarantees](AUTHORIZATION-ARCHITECTURE-REVIEW.md#guarantees-precisely)).
 

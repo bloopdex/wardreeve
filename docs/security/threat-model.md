@@ -199,6 +199,8 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T127 | A list used as a filter shows objects that a policy refuses by name: somebody may read everything, a policy excludes one folder, and the list said *all* without an exception. Opening them was refused. **Possible until 1.0.0-beta.5** | Objects and containers that policies name, and what lies in them, are checked as well. The libraries read the answer for the application | `TestListsKeepToPolicies`, `TestContract` |
 | T128 | A member makes the delegations of a colleague useless with many others. **Possible until 1.0.0-beta.5** | Only delegations for this action that lead to the named person are looked at | `TestEveryDelegationCounts` |
 | T129 | An approval is used up for something else than it was given for | The application repeats its question; person, action, object and approved values are compared | `TestApplicationAsksForApproval`, `TestRequestsFollowTheRules` |
+| T130 | Somebody got access with an old password, and it outlives the change of the password. **Possible until 1.0.0-beta.5** when the change was asked for at the sign-in, because the password had leaked, was temporary or too old: offline access and API tokens stayed. On the account page and with a recovery link they ended | One way ends everything of a person: sessions, tokens, offline access, API tokens | `TestOldPasswordsEnd`, `TestTokensFollowTheRules` |
+| T131 | An owner sees a session that they do not know and ends it, and the application in it keeps its offline access. **Possible until 1.0.0-beta.5** | Ending a session from a list takes everything from it back. Signing out does not, as the standard says | `TestOwnAccount`, `TestTokensFollowTheRules` |
 
 ## What remains
 

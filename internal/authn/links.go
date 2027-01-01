@@ -479,7 +479,7 @@ func (s *Service) ResetFactors(ctx context.Context, tx *db.Tx, user directory.Us
 			return err
 		}
 	}
-	if err := session.EndUser(ctx, tx, user.ID, "factors_reset", uuid.Nil, true); err != nil {
+	if err := session.EndUser(ctx, tx, user.ID, "factors_reset", uuid.Nil); err != nil {
 		return err
 	}
 	if err := audit.Record(ctx, tx, audit.Event{Type: "credential.factors_reset", Target: "user:" + user.ID.String()}); err != nil {

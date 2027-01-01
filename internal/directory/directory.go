@@ -271,7 +271,7 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 		return u, err
 	}
 	if out.Status != "active" && (old.Status == "active" || old.ended()) { // the job that ends accounts comes here with the second
-		if err := session.EndUser(ctx, tx, u.ID, "suspended", uuid.Nil, true); err != nil {
+		if err := session.EndUser(ctx, tx, u.ID, "suspended", uuid.Nil); err != nil {
 			return u, err
 		}
 	}
@@ -322,7 +322,7 @@ func (d *Directory) DeleteUser(ctx context.Context, tx *db.Tx, id uuid.UUID) err
 	if err := d.Authz.MayStop(ctx, tx, id); err != nil {
 		return err
 	}
-	if err := session.EndUser(ctx, tx, id, "deleted", uuid.Nil, true); err != nil {
+	if err := session.EndUser(ctx, tx, id, "deleted", uuid.Nil); err != nil {
 		return err
 	}
 	if err := d.Authz.RemoveObject(ctx, tx, authz.Ref{Type: "user", ID: id.String()}); err != nil {

@@ -204,6 +204,10 @@ func TestOldPasswordsEnd(t *testing.T) {
 		_, cookie, err = session.Create(f.ctx, tx, session.New{UserID: u.ID, AMR: []string{"pwd"}, AAL: 1, Idle: time.Hour, Max: time.Hour})
 		return err
 	})
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `INSERT INTO api_tokens (tenant_id, hash, user_id, name, scopes, expires_at) VALUES ($1, 'x', $2, 'x', '{}', now() + interval '1 day')`, tx.Tenant, u.ID)
+		return err
+	})
 	tok := f.begin(Flow{})
 	f.ok(f.Password(f.ctx, f.t, tok, "bob", "chosen by an administrator"))
 	f.want(tok, "password")
@@ -213,6 +217,13 @@ func TestOldPasswordsEnd(t *testing.T) {
 	if err := f.try(func(tx *db.Tx) error { _, err := session.Get(f.ctx, tx, cookie); return err }); err != db.ErrNotFound {
 		t.Error("another session outlives the password:", err)
 	}
+	f.do(func(tx *db.Tx) error { // whoever knew the old password may have made it
+		left, err := db.Column[string](f.ctx, tx, `SELECT name FROM api_tokens WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL`, tx.Tenant, u.ID)
+		if len(left) > 0 {
+			t.Error("an API token outlives the password")
+		}
+		return err
+	})
 	f.want(tok, "done")
 }
 

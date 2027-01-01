@@ -720,7 +720,7 @@ func TestBegunSignInsEnd(t *testing.T) {
 		name string
 		end  func()
 	}{
-		{"signed out everywhere", func() { f.do(func(tx *db.Tx) error { return session.EndUser(f.ctx, tx, u.ID, "x", uuid.Nil, true) }) }},
+		{"signed out everywhere", func() { f.do(func(tx *db.Tx) error { return session.EndUser(f.ctx, tx, u.ID, "x", uuid.Nil) }) }},
 		{"factors reset", func() { f.do(func(tx *db.Tx) error { return f.ResetFactors(f.ctx, tx, u) }) }},
 		{"recovered", func() {
 			f.ok(f.Recover(f.ctx, f.t, f.site, "ana@example.com", ""))

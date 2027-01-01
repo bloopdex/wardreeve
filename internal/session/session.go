@@ -148,6 +148,16 @@ func End(ctx context.Context, tx *db.Tx, why string, ids ...uuid.UUID) error {
 	return nil
 }
 
+// Expel ends a session that somebody picked from a list, because they do not know it or do not want it any more. Unlike a
+// sign-out it takes back offline access as well: it may be the intruder's.
+func Expel(ctx context.Context, tx *db.Tx, why string, id uuid.UUID) error {
+	if err := End(ctx, tx, why, id); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND session_id = $2 AND revoked_at IS NULL`, tx.Tenant, id)
+	return err
+}
+
 // Tell queues a back-channel sign-out message for every application that took part in the sessions and wants one.
 func Tell(ctx context.Context, tx *db.Tx, ids []uuid.UUID) error {
 	_, err := tx.Exec(ctx, `INSERT INTO outbox (tenant_id, kind, target, payload)
@@ -195,10 +205,9 @@ func EndThrough(ctx context.Context, tx *db.Tx, connection, keep uuid.UUID) (int
 	return ended.RowsAffected(), audit.Record(ctx, tx, audit.Event{Type: "connection.signed_out", Target: "connection:" + connection.String(), Data: map[string]any{"sessions": ended.RowsAffected()}})
 }
 
-// EndUser ends all sessions of a user except keep, and with everything also offline grants and
-// API tokens.
-func EndUser(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID, everything bool) error {
-	return EndUserBut(ctx, tx, user, why, keep, everything, nil)
+// EndUser ends all sessions of a user except keep, and what was given for when nobody is there: offline grants and API tokens.
+func EndUser(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID) error {
+	return EndUserBut(ctx, tx, user, why, keep, nil)
 }
 
 // EndBegun ends the sign-ins in which the user has proven something or was sent a code, except one.
@@ -209,7 +218,7 @@ func EndBegun(ctx context.Context, tx *db.Tx, user uuid.UUID, except []byte) err
 
 // EndUserBut spares the sign-in in which this is done, by the hash of its token. The others that were begun and in
 // which the user has proven something end too: whoever is in one may know the old password.
-func EndUserBut(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID, everything bool, flow []byte) error {
+func EndUserBut(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID, flow []byte) error {
 	if err := EndBegun(ctx, tx, user, flow); err != nil {
 		return err
 	}
@@ -217,7 +226,7 @@ func EndUserBut(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep
 	if err != nil {
 		return err
 	}
-	if err := End(ctx, tx, why, ids...); err != nil || !everything {
+	if err := End(ctx, tx, why, ids...); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND session_id IS DISTINCT FROM $3`, tx.Tenant, user, keep); err != nil {

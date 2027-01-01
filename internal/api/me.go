@@ -199,7 +199,7 @@ func (s *Server) me() []Route {
 				if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, false); err != nil {
 					return err
 				}
-				if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.keep(), true); err != nil {
+				if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.keep()); err != nil {
 					return err
 				}
 				return c.OAuth.Authn.Notify(c, c.Tx, u, "The password of your account was changed.")
@@ -303,7 +303,7 @@ func (s *Server) me() []Route {
 			return none{}, c.endSession(c.Caller.User, in.ID)
 		}, scope(oauth.ScopeAccount)),
 		route("DELETE", "/api/v1/me/sessions", "", "End all your other sessions and every token", func(c *Call, _ none) (none, error) {
-			return none{}, session.EndUser(c, c.Tx, c.Caller.User, "signed_out_everywhere", c.keep(), true)
+			return none{}, session.EndUser(c, c.Tx, c.Caller.User, "signed_out_everywhere", c.keep())
 		}, scope(oauth.ScopeAccount)),
 		route("GET", "/api/v1/me/applications", "", "The organization's own applications that you may sign in to, with where to go", func(c *Call, _ none) (Page[MyApplication], error) {
 			return all(c.myApplications(s.OAuth.Authz))
@@ -697,7 +697,7 @@ func (c *Call) endSession(user, id uuid.UUID) error {
 	if len(n) == 0 {
 		return db.ErrNotFound
 	}
-	return session.End(c, c.Tx, "ended", id)
+	return session.Expel(c, c.Tx, "ended", id)
 }
 
 // ---------------------------------------------------------------- API tokens
