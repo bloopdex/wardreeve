@@ -119,6 +119,10 @@ All of it in every version to 1.0.0-beta.5.
 - Library for Java: the time for a request includes the body of the answer. Libraries for TypeScript and Python: a change is not repeated if its method is written in small letters. Library for Python: obligations may have fields of later versions.
 - `GET /api/v1/deliveries` has pages (`after`, `limit`) instead of ending after 200 messages in silence. 429 says with `Retry-After` how long to wait in every case, and what the server refuses before it knows the operation is a problem in JSON, too.
 - *Findings* names the managers of a group inside a group with an administrative role, not only those of the group itself.
+- **Console: what somebody entered is not lost.** A new logo no longer takes unsaved settings along; a step of a wizard that is not finished is kept when one goes back; something chosen from a list without typing counts as a change that has to be saved; if a part of an import fails, the page says who was imported before; and who closes a dialog while it still works hears how it ended, with the secret if there was one.
+- Console: a new version of policies that could not be submitted was saved again with each try. Pressing Enter before the search has answered no longer takes what belonged to the word before. A simulation no longer counts a role or person that is not on the screen any more.
+- Console: what was decided in a review stays so when the list is filtered, and the progress counts it. If names cannot be loaded, nobody is called deleted. *Clear filters* empties the search field. The result of comparing a draft goes when the draft is saved. After something was deleted, the keyboard stays at the page.
+- Where there are no passwords, the sign-in page no longer asks for one, and says when the browser cannot use passkeys.
 
 ## [1.0.0-beta.5] - 2027-01-01
 

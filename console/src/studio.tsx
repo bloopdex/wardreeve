@@ -167,8 +167,9 @@ function Desk({ app, may, path, fresh, all, v, up }: { up: Trail; app: App; may:
   };
   const saveThen = async (then?: (n: number) => Promise<unknown>) => {
     const version = await save();
-    if (!version || then && !await attempt(() => then(version))) return;
-    if (fresh) go('apps', app.slug, 'policies', version); else refresh();
+    if (!version) return;
+    const done = !then || await attempt(() => then(version));
+    if (fresh) go('apps', app.slug, 'policies', version); else if (done) refresh(); // what is saved has its own page, also if it could not be submitted
   };
   const step = (name: string, done: string) => act(() => api('POST', path + '/' + n + '/' + name), done);
   const publish = () => sureThen(v.state === 'published' ? tr`Return to version ${n}?` : tr`Publish version ${n}?`, tr`From now on it decides every request about ${app.name}. You can return to an older version at any time.`, tr`Publish`, () => api('POST', path + '/' + n + '/activate'), tr`Version ${n} is active.`);
@@ -195,7 +196,7 @@ function Desk({ app, may, path, fresh, all, v, up }: { up: Trail; app: App; may:
       </div>
       <section aria-label={tr`Result of the check`} aria-busy={undefined}><h2>{tr`Check`}{' '}{checking && <span className="small">{tr`running …`}</span>}</h2><div aria-live="polite">{found && <Result found={found} />}</div></section>
     </div>
-    {!fresh && <Before app={app} path={path} v={v} others={all.filter(x => x.version !== n)} may={may} dirty={dirty} />}
+    {!fresh && <Before key={saved.policies + saved.model + saved.scenarios} app={app} path={path} v={v} others={all.filter(x => x.version !== n)} may={may} dirty={dirty} />}
   </>;
 }
 

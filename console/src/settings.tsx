@@ -71,7 +71,7 @@ export function Organization() {
   const [t, domains] = q.data, write = canAll('tenant:settings.write'), s = t.settings as TenantSettings;
   const add = () => askThen({ title: tr`Add a domain`, text: tr`People can then reach this organization under your own host name.`, form: [{ name: 'host', label: tr`Host name`, required: true, placeholder: 'login.example.com' }], submit: tr`Add domain`, run: v => api('POST', 'domains', v), done: tr`Now publish the DNS record that is shown beside it.` });
   return <>{head}
-    <SettingsForm key={JSON.stringify(t)} was={t} of={sections.organization(s, t.name)} />
+    <SettingsForm key={JSON.stringify({ ...t, settings: { ...s, branding: { ...s.branding, logo: undefined } } }) /* a new logo leaves what was typed */} was={t} of={sections.organization(s, t.name)} />
     <div className="after-sheet">
       <Logo hash={s.branding?.logo} />
       {write && <Mails />}

@@ -205,6 +205,9 @@ func (p *Pages) password(w http.ResponseWriter, r *http.Request, site oauth.Site
 	}
 	if err == nil {
 		v.Error = "Enter your password, or use another way to sign in."
+		if site.Tenant.Settings.Login.NoPassword {
+			v.Error = "Use a passkey or another way to sign in."
+		}
 	}
 	p.step(w, r, site, token, err, v)
 }

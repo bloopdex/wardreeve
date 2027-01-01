@@ -68,6 +68,14 @@ export function Frame({ shell: { address, main }, home, note, logo, nav, find, i
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, [open]);
+  // Where the focus was can be gone after something was deleted: then it is at the page, and not at the very top.
+  const last = useRef<Element>(null);
+  useEffect(() => {
+    const note = (ev: FocusEvent) => { last.current = ev.target as Element; };
+    addEventListener('focusin', note);
+    return () => removeEventListener('focusin', note);
+  }, []);
+  useEffect(() => { if (!waiting && document.activeElement === document.body && last.current && !last.current.isConnected) main.current!.focus({ preventScroll: true }); }, [waiting]);
   const brand = <a className="home" href="#" data-tip={slim ? tenant : undefined}>{logo}<span><strong>{tenant}</strong><small>{note}</small></span></a>;
   return <>
     <a className="skip" href="#main" onClick={ev => { ev.preventDefault(); main.current!.focus(); }}>{tr`Skip to the content`}</a>

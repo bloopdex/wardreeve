@@ -29,8 +29,8 @@ export type Place = { icon: IconName; name: string; /** The first that one may s
 export const nav: [string, Place[]][] = [
   ['', [{ icon: 'overview', name: tr`Overview`, keys: ['overview'] }, { icon: 'apps', name: tr`Applications`, keys: ['apps'] }]],
   [tr`Directory`, [{ icon: 'users', name: tr`Users`, keys: ['users'] }, { icon: 'groups', name: tr`Groups`, keys: ['groups'] }, { icon: 'services', name: tr`Service accounts`, keys: ['services'] }, { icon: 'sessions', name: tr`Sessions`, keys: ['sessions'] }]],
-  [tr`Access`, [{ icon: 'explorer', name: tr`Access explorer`, keys: ['explorer'] }, { icon: 'roles', name: tr`Roles`, keys: ['roles', tr`assignments`] }, { icon: 'governance', name: tr`Governance`, keys: ['requests', 'reviews', 'analysis'] }]],
-  [tr`Authentication`, [{ icon: 'authentication', name: tr`Sign-in rules`, keys: ['authentication', tr`keys`] }, { icon: 'connections', name: tr`Identity providers`, keys: ['connections'] }]],
+  [tr`Access`, [{ icon: 'explorer', name: tr`Access explorer`, keys: ['explorer'] }, { icon: 'roles', name: tr`Roles`, keys: ['roles', 'assignments'] }, { icon: 'governance', name: tr`Governance`, keys: ['requests', 'reviews', 'analysis'] }]],
+  [tr`Authentication`, [{ icon: 'authentication', name: tr`Sign-in rules`, keys: ['authentication', 'keys'] }, { icon: 'connections', name: tr`Identity providers`, keys: ['connections'] }]],
   [tr`Build`, [{ icon: 'developers', name: tr`Developers`, keys: ['developers'] }, { icon: 'webhooks', name: tr`Webhooks`, keys: ['webhooks'] }]],
   [tr`Operate`, [{ icon: 'audit', name: tr`Audit log`, keys: ['audit'] }, { icon: 'status', name: tr`System status`, keys: ['status'] }, { icon: 'organization', name: tr`Settings`, keys: ['organization'] }, { icon: 'tenants', name: tr`Tenants`, keys: ['tenants'] }]],
 ];

@@ -21,13 +21,13 @@ const whole = <T,>(one: string, type: string, load: () => Promise<T[]>, item: (x
 
 export const people = (kind?: 'human' | 'service'): Source => ({ one: kind === 'service' ? tr`service account` : tr`person`, type: 'user', find: async (search, after) => { const r = await get<Paged<User>>('users', { search, kind, limit: page, after }); return { items: r.items.map(person), next: r.next }; } });
 export const groups: Source = { one: tr`group`, type: 'group', find: async (search, after) => { const r = await get<Paged<Group>>('groups', { search, limit: page, after }); return { items: r.items.map(group), next: r.next }; } };
-export const roles = (fit: (r: RoleRow) => boolean = () => true): Source => whole('role', 'role', async () => (await get<Paged<RoleRow>>('roles')).items.filter(fit), r => ({ id: r.name, name: r.settings.title || word(r.name), note: r.description, icon: 'roles' }));
-export const applications: Source = whole('application', 'application', async () => (await get<Paged<App>>('applications')).items, a => ({ id: a.id, name: a.name, note: a.slug, icon: 'apps' }));
+export const roles = (fit: (r: RoleRow) => boolean = () => true): Source => whole(tr`role`, 'role', async () => (await get<Paged<RoleRow>>('roles')).items.filter(fit), r => ({ id: r.name, name: r.settings.title || word(r.name), note: r.description, icon: 'roles' }));
+export const applications: Source = whole(tr`application`, 'application', async () => (await get<Paged<App>>('applications')).items, a => ({ id: a.id, name: a.name, note: a.slug, icon: 'apps' }));
 /** Clients of every application. */
-export const clients = (fit: (c: Client) => boolean = () => true): Source => whole('client', 'client', async () => (await Promise.all((await get<Paged<App>>('applications')).items.map(a => get<Paged<Client>>(p`applications/${a.id}/clients`)))).flatMap(x => x.items).filter(fit), c => ({ id: c.client_id, name: c.settings.client_name, note: c.app_name, icon: 'apps' }));
+export const clients = (fit: (c: Client) => boolean = () => true): Source => whole(tr`client`, 'client', async () => (await Promise.all((await get<Paged<App>>('applications')).items.map(a => get<Paged<Client>>(p`applications/${a.id}/clients`)))).flatMap(x => x.items).filter(fit), c => ({ id: c.client_id, name: c.settings.client_name, note: c.app_name, icon: 'apps' }));
 export const connections: Source = whole(tr`identity provider`, 'connection', async () => (await get<Paged<ConnectionInfo>>('connections')).items, c => ({ id: c.id, name: c.name, icon: 'connections' }));
-export const hooks: Source = whole('webhook', 'webhook', async () => (await get<Paged<Webhook>>('webhooks')).items, w => ({ id: w.id, name: w.url, icon: 'webhooks' }));
-export const events: Source = whole('event', 'event', async () => (await get<Paged<Kind>>('events')).items, k => ({ id: k.type, name: k.name, note: k.category, icon: 'audit' }));
+export const hooks: Source = whole(tr`webhook`, 'webhook', async () => (await get<Paged<Webhook>>('webhooks')).items, w => ({ id: w.id, name: w.url, icon: 'webhooks' }));
+export const events: Source = whole(tr`event`, 'event', async () => (await get<Paged<Kind>>('events')).items, k => ({ id: k.type, name: k.name, note: k.category, icon: 'audit' }));
 /** Objects of an application's type, such as docs.document. Those without a name are found by the beginning of their ID. */
 export const objects = (type: string, free?: boolean): Source => {
   const [app, own] = type.split('.') as [string, string], item = (id: string, name?: string): Item => ({ id, name: name || nameless({ type, id }), icon: 'apps' });
@@ -44,7 +44,12 @@ export const subjects: Source = { one: tr`person or group`, find: async (q, afte
 // ------------------------------------------------------------------ the field
 
 /** What a composed field gives to the form: read() finds it by its name. */
-export const Value = ({ name, value, problem }: { name: string; value: unknown; problem?: string }) => <input type="hidden" name={name} value={value === undefined || value === null ? '' : JSON.stringify(value)} data-problem={problem} />;
+export function Value({ name, value, problem }: { name: string; value: unknown; problem?: string }) {
+  const box = useRef<HTMLInputElement>(null), now = value === undefined || value === null ? '' : JSON.stringify(value), was = useRef(now);
+  // A hidden field says nothing when it changes, and the form around it has to know that there is something to save.
+  useEffect(() => { if (was.current !== now) { was.current = now; box.current!.dispatchEvent(new Event('input', { bubbles: true })); } }, [now]);
+  return <input ref={box} type="hidden" name={name} value={now} data-problem={problem} />;
+}
 export type Common = { id: string; name: string; required?: boolean; 'aria-describedby'?: string; placeholder?: string };
 
 const given = (x: Given): Item | undefined => typeof x === 'string' ? x ? { id: x, name: '' } : undefined : x ?? undefined;
@@ -91,6 +96,7 @@ export function Select({ from, many, value, change, label, name, required, ...co
     if (ev.nativeEvent.isComposing) return;
     const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
     if (step) { ev.preventDefault(); if (!open) look(one ? '' : typed, 0); else if (options.length) point((pick + step + options.length + (pick < 0 && step < 0 ? 1 : 0)) % options.length); }
+    else if (ev.key === 'Enter' && open && state === 'busy') ev.preventDefault(); // what is shown still belongs to what was typed before
     else if (ev.key === 'Enter' && open && options[pick]) { ev.preventDefault(); act(options[pick]); }
     else if (ev.key === 'Escape' && open) { ev.preventDefault(); ev.stopPropagation(); unfold(false); }
     else if (ev.key === 'Backspace' && many && !text && chosen.length) give(chosen.slice(0, -1));

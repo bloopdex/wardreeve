@@ -780,6 +780,71 @@ func TestConsoleTogether(t *testing.T) {
 	b.forget()
 }
 
+// What somebody entered is not lost, and what is chosen counts like what is typed.
+func TestConsoleKeeps(t *testing.T) {
+	i := install(t)
+	b := i.screen()
+	invitations := slices.DeleteFunc(links.FindAllString(i.must("setup", "--owner", "olga", "--tenant", "acme", "--name", "Acme"), -1), func(s string) bool { return !strings.Contains(s, "token=") })
+	b.join(invitations[1])
+
+	// A wizard keeps what is right of a step that is not finished, and asks again on the way forward.
+	b.open("connections")
+	b.click("Connect provider")
+	b.js("choose the general one", `const e = [...document.querySelectorAll('.offers a')].find(e => e.textContent.includes('Another provider')); e?.click(); return !!e;`)
+	b.sees("Redirect URI")
+	b.fill("Button name", "Partner")
+	b.click("Next")
+	b.fill("Client ID", "acme-at-partner") // and no address
+	b.click("Back")
+	b.sees("Redirect URI")
+	b.click("Next")
+	b.js("the client is still there", `return [...document.querySelectorAll('.wizard input')].some(e => e.value === 'acme-at-partner');`)
+	b.js("only the steps that are finished can be opened", `return document.querySelectorAll('.steps-nav button').length === 1;`)
+	b.do(chromedp.Evaluate[chromedp.Void](`location.hash = 'apps'`))
+	b.click("Leave")
+
+	// A version that cannot be submitted is saved once, and one goes on with that.
+	b.click("New application")
+	b.fill("Short name (optional)", "docs")
+	b.fill("Name", "Documents")
+	b.click("Create application")
+	b.sees("Finish setting up")
+	b.open("apps/docs/policies/new")
+	b.sees("No problems found")
+	b.js("break the policy", typing+`const e = document.querySelector('.editor textarea'); write(e, e.value + '\n@id("closed") forbid (principal, action, resource);'); return true;`)
+	b.sees("cannot be submitted yet")
+	b.click("Submit for review")
+	b.js("at the page of the draft", `return /^#apps\/docs\/policies\/\d+$/.test(location.hash);`)
+	b.sees("Draft")
+	b.forget() // the refusal
+
+	// Something chosen from a list has to be saved as well.
+	b.js("a client with a page of its own", `if (!window.sent) { window.sent = 1; fetch(document.body.dataset.base + '/api/v1/applications/docs/clients', { method: 'POST', headers: { 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+		body: JSON.stringify({ client_name: 'Website', redirect_uris: ['https://docs.example.com/callback'], client_uri: 'https://docs.example.com' }) }).then(async r => { window.sent = r.ok ? 2 : await r.text(); }); }
+		if (typeof window.sent === 'string') throw Error(window.sent);
+		return window.sent === 2;`)
+	b.open("authentication")
+	b.js("nothing to save yet", `return !!document.querySelector('.sheet') && !document.querySelector('.save-bar');`)
+	b.js("choose without typing", `const e = [...document.querySelectorAll('.sheet .field')].find(e => e.querySelector('label')?.textContent === 'Application (optional)'), o = e?.querySelector('[role=option]'); if (!o) { e?.querySelector('input[role=combobox]')?.click(); return false; } o.click(); return true;`)
+	b.sees("You have unsaved changes")
+	b.click("Discard")
+
+	b.open("users/search/nobody-has-this-name")
+	b.sees("Nothing matches")
+	b.click("Clear filters")
+	b.js("the word is gone too", `return document.querySelector('.find-in input').value === '' && document.querySelector('main table')?.innerText.includes('olga');`)
+	b.clean("filters cleared")
+
+	// Whoever has no passkeys here is told so, and nobody is asked for a password that does not exist.
+	b.js("without passwords", `if (!window.off) { window.off = 1; fetch(document.body.dataset.base + '/api/v1/tenant', { method: 'PATCH', headers: { 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+		body: '{"settings":{"login":{"no_password":true}}}' }).then(async r => { window.off = r.ok ? 2 : await r.text(); }); }
+		if (typeof window.off === 'string') throw Error(window.off);
+		return window.off === 2;`)
+	p := i.person()
+	p.open(i.origin+"/t/acme/login").sees("Passkeys need JavaScript", "This browser cannot use passkeys")
+	p.submit("login", "login", "olga").sees("Use a passkey or another way to sign in.")
+}
+
 // Providers, webhooks and roles are set up by choosing and never by writing JSON; each of them is tried against
 // something that really answers.
 func TestConsoleWizards(t *testing.T) {

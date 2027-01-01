@@ -1,6 +1,6 @@
 // How things are shown: by their name, and never by their ID. Whoever develops can have IDs shown beside them.
 import type { ReactNode } from 'react';
-import { word, capital, at, can, canAll, hosted, isID, kindWord, me, nameless, plain, readable, technical, useName, words } from './lib';
+import { word, capital, at, can, canAll, hosted, isID, kindWord, me, nameless, plain, readable, technical, unnamed, useName, words } from './lib';
 import type { Node, Ref } from './schema';
 import { locale, tr, trn } from './i18n.ts';
 
@@ -12,7 +12,7 @@ const sees: Record<string, string> = { user: 'tenant:users.read', group: 'tenant
 /** Something by its name, as a link to its page if it has one. */
 export function Named({ of: r, plain: bare }: { of: Ref | Node; /** Without a link. */ plain?: boolean }) {
   const name = useName(r.type === 'tenant' ? null : r), relation = 'relation' in r && r.relation, page = pages[r.type];
-  const text = r.type === 'role' && (!name || name === r.id) && !isID(r.id) ? word(r.id) : name ?? nameless(r, name === null && can(sees[r.type] ?? 'tenant:read'));
+  const text = r.type === 'role' && (!name || name === r.id) && !isID(r.id) ? word(r.id) : name ?? nameless(r, unnamed(r) && can(sees[r.type] ?? 'tenant:read'));
   const to = bare || hosted || r.id === '*' || r.type === 'tenant' ? undefined : page ? name && at(page, r.id) : r.type.includes('.') && canAll('tenant:access.read') ? at('explorer', 'graph', r.type, r.id) : undefined;
   const shown = <>{to ? <a href={to}>{text}</a> : name || r.id === '*' || r.type === 'tenant' ? text : <span className="nameless">{text}</span>}<ID of={r.id} /></>;
   return relation ? <>{relation === 'member' ? tr`members of ${shown}` : relation === 'manager' ? tr`managers of ${shown}` : tr`${plain(relation).toLowerCase()} of ${shown}`}</> : shown;

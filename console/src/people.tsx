@@ -55,7 +55,11 @@ async function bring() {
   if (!list) return;
   const send = async (dry_run: boolean) => {
     const out: ImportedItem[] = [];
-    for (let i = 0; i < list.length; i += 100) out.push(...(await api<UserImported>('POST', 'users/import', { users: list.slice(i, i + 100), dry_run })).items);
+    for (let i = 0; i < list.length; i += 100) try { out.push(...(await api<UserImported>('POST', 'users/import', { users: list.slice(i, i + 100), dry_run })).items); } catch (x) {
+      if (dry_run || !i) throw x;
+      out.push(...list.slice(i).map(u => ({ username: String(u.username ?? ''), error: (x as Error).message }))); // those before are there already, and one has to know which
+      break;
+    }
     return out;
   };
   const refused = (l: ImportedItem[]) => <Table name={tr`Refused`} rows={l.filter(x => x.error)} none={null} cols={[[tr`User`, x => <span className="name">{x.username || tr`No name`}</span>], [tr`Why not`, x => x.error]]} />;
@@ -91,7 +95,7 @@ function doings(u: User): Action[] {
     u.status === 'suspended' ? { name: tr`Activate`, icon: 'power', run: () => act(() => api('PATCH', path, { status: 'active' }), tr`The account is active.`) }
       : { name: tr`Suspend`, icon: 'power', run: () => sureThen(tr`Suspend ${name}?`, <>{tr`All sessions and tokens end at once. The account and its access stay until you activate it again.`} {lasting}</>, tr`Suspend`, () => api('PATCH', path, { status: 'suspended' }), tr`${name} is suspended.`) },
     { name: u.valid_until ? tr`Change the end date` : tr`Set an end date`, icon: 'clock', run: () => askThen({ title: tr`End of ${name}`, text: tr`The account is suspended then, by itself, and all its sessions end. For contractors, guests and trials.`, form: [{ name: 'valid_until', label: tr`Ends on`, type: 'when', value: u.valid_until, help: tr`Empty: the account has no end.` }], run: v => api('PATCH', path, { valid_until: v.valid_until ?? null }), done: tr`The changes were saved.` }) },
-    { name: tr`Delete`, icon: 'trash', danger: true, run: async () => { if (await sure(tr`Delete ${name}?`, tr`The account, its access and its personal data are erased for good.`, 'Delete', () => api('DELETE', path), tr`${name} was deleted.`)) { go(service ? 'services' : 'users'); refresh(); } } },
+    { name: tr`Delete`, icon: 'trash', danger: true, run: async () => { if (await sure(tr`Delete ${name}?`, tr`The account, its access and its personal data are erased for good.`, tr`Delete`, () => api('DELETE', path), tr`${name} was deleted.`)) { go(service ? 'services' : 'users'); refresh(); } } },
   ];
 }
 
@@ -179,7 +183,7 @@ const groupDoings = (g: Group): Action[] => canAll('tenant:groups.write') ? [{ n
   const now = await attempt(() => get<Group>(p`groups/${g.id}`));
   if (now && now !== true) await askThen({ title: tr`Edit ${g.name}`, form: groupForm(now), run: v => api('PATCH', p`groups/${g.id}`, v, undefined, now), done: tr`The changes were saved.` });
 } },
-  { name: tr`Delete`, icon: 'trash', danger: true, run: async () => { if (await sure(tr`Delete ${g.name}?`, tr`Members lose everything they had through this group.`, 'Delete', () => api('DELETE', p`groups/${g.id}`), tr`${g.name} was deleted.`)) { go('groups'); refresh(); } } }] : [];
+  { name: tr`Delete`, icon: 'trash', danger: true, run: async () => { if (await sure(tr`Delete ${g.name}?`, tr`Members lose everything they had through this group.`, tr`Delete`, () => api('DELETE', p`groups/${g.id}`), tr`${g.name} was deleted.`)) { go('groups'); refresh(); } } }] : [];
 
 export function Groups([id, search]: string[]) { return id && id !== 'search' ? <OneGroup id={id} /> : <GroupList begun={search} />; }
 function GroupList({ begun = '' }: { begun?: string }) {

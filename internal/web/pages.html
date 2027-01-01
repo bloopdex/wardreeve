@@ -60,7 +60,7 @@
 {{if .Step.EmailCode}}<button class="wide" formaction="{{.Base}}/login/send" formnovalidate>{{t "Email me a code instead"}}</button>{{end}}
 </form>
 {{end}}
-{{template "passkey" .}}
+{{template "passkey" .}}{{if .Step.Tenant.Settings.Login.NoPassword}}{{template "needs" .}}{{end}}
 {{if .Buttons}}<div class="or">{{t "or"}}</div>{{end}}
 {{range .Buttons}}<form method="post" action="{{$.Base}}/login/with/{{.Slug}}">{{template "fid" $}}<button class="wide">{{t "Continue with {0}" .Name}}</button></form>{{end}}
 <nav class="below">
@@ -116,10 +116,12 @@
 </form>
 <script type="module" src="{{.Assets}}/passkey.js" data-cancelled="{{s "That was cancelled or took too long. Try again."}}" data-known="{{s "This device already has a passkey for the account."}}" data-failed="{{s "The passkey did not work."}}"></script>{{end}}
 
+{{define "needs"}}<p class="error" data-without hidden>{{t "This browser cannot use passkeys. Try another browser or device."}}</p><noscript><p class="error">{{t "Passkeys need JavaScript. Switch it on for this page."}}</p></noscript>{{end}}
+
 {{define "enroll"}}{{template "head" .}}
 {{$login := and (eq .Step.Flow.Kind "login") (not .Step.Tenant.Settings.Login.NoPassword)}}
 <p>{{if $login}}{{t "Your account needs a second way to prove that it is you."}}{{else}}{{t "A passkey replaces your password. It lives on your device or in your password manager."}}{{end}}</p>
-{{template "create" .}}
+{{template "create" .}}{{template "needs" .}}
 {{if $login}}<form method="post" action="{{.Base}}/login/enroll/app">{{template "fid" .}}<button class="wide">{{t "Use an authenticator app"}}</button></form>{{end}}
 <nav class="below">{{template "restart" .}}</nav>
 {{template "foot" .}}{{end}}

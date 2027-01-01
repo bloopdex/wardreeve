@@ -193,7 +193,7 @@ function doings(app: App, c: Client, may: May) {
   const path = p`applications/${app.id}/clients/${c.client_id}`, name = c.settings.client_name;
   if (!may('clients.write')) return [];
   return [c.enabled ? { name: tr`Disable`, icon: 'power' as const, run: () => sureThen(tr`Disable ${name}?`, <>{tr`Its tokens stop working at once. You can enable it again.`} {lasting}</>, tr`Disable`, () => api('PATCH', path, { enabled: false }), tr`${name} is disabled.`) } : { name: tr`Enable`, icon: 'power' as const, run: () => act(() => api('PATCH', path, { enabled: true }), tr`${name} is enabled.`) },
-    { name: tr`Delete`, icon: 'trash' as const, danger: true, run: async () => { if (await sure(tr`Delete ${name}?`, tr`Whatever uses it stops working.`, 'Delete', () => api('DELETE', path), tr`The client was deleted.`)) { go('apps', app.slug, 'clients'); refresh(); } } }];
+    { name: tr`Delete`, icon: 'trash' as const, danger: true, run: async () => { if (await sure(tr`Delete ${name}?`, tr`Whatever uses it stops working.`, tr`Delete`, () => api('DELETE', path), tr`The client was deleted.`)) { go('apps', app.slug, 'clients'); refresh(); } } }];
 }
 
 function OneClient({ app, may, id, part = '', up }: { app: App; may: May; id: string; part?: string; up: [string, ...string[]][] }) {

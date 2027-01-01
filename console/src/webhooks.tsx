@@ -32,7 +32,7 @@ function doings(w: Webhook): Action[] {
     const r = await ask<Webhook>({ title: tr`Create a new signing secret`, submit: tr`Create secret`, text: tr`For a while messages carry two signatures, one with each secret, so that you can change your receiver without losing any.`, form: [{ name: 'overlap', label: tr`The old secret also signs for`, type: 'select', value: 1440, options: [{ value: 0, label: tr`Not any more: it has leaked` }, { value: 60, label: tr`An hour` }, { value: 1440, label: tr`A day` }, { value: 10080, label: tr`A week` }] }], run: v => api('POST', path + '/secret', { overlap_minutes: Number(v.overlap) }) });
     if (r) { await reveal(tr`Signing secret`, tr`Give it to your receiver. It is not shown again.`, r.secret!); refresh(); }
   } }, { name: w.enabled ? tr`Disable` : tr`Enable`, icon: 'power', run: () => act(() => api('PUT', path, { url: w.url, events: w.events, enabled: !w.enabled }), w.enabled ? tr`The webhook is disabled.` : tr`The webhook is enabled.`) },
-    { name: tr`Delete`, icon: 'trash', danger: true, run: async () => { if (await sure(tr`Delete this webhook?`, tr`Its history goes too, and messages that were not delivered yet are dropped.`, 'Delete', () => api('DELETE', path), tr`The webhook was deleted.`)) { go('webhooks'); refresh(); } } }];
+    { name: tr`Delete`, icon: 'trash', danger: true, run: async () => { if (await sure(tr`Delete this webhook?`, tr`Its history goes too, and messages that were not delivered yet are dropped.`, tr`Delete`, () => api('DELETE', path), tr`The webhook was deleted.`)) { go('webhooks'); refresh(); } } }];
 }
 const send = (d: Delivery) => act(() => api('POST', p`deliveries/${d.id}/retry`), tr`It is being sent again.`);
 
