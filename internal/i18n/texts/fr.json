@@ -983,6 +983,7 @@
  "the request is no longer open": "la demande n’est plus ouverte",
  "the request needs a JSON body": "la requête a besoin d’un corps JSON",
  "the review is already closed": "la revue est déjà close",
+ "the role \"{0}\" can no longer be requested this way": "le rôle « {0} » ne peut plus être demandé de cette façon",
  "the role \"{0}\" cannot be requested this way": "le rôle « {0} » ne peut pas être demandé de cette façon",
  "the role {0} on {1} for {2} minutes": "le rôle {0} sur {1} pendant {2} minutes",
  "the scope login needs the grant types client_credentials and authorization_code": "le scope login a besoin des types de grant client_credentials et authorization_code",

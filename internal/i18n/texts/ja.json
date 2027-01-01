@@ -983,6 +983,7 @@
  "the request is no longer open": "リクエストはもう受け付けていません",
  "the request needs a JSON body": "リクエストには JSON の本文が必要です",
  "the review is already closed": "レビューはすでに終了しています",
+ "the role \"{0}\" can no longer be requested this way": "ロール「{0}」はこの方法ではもうリクエストできません",
  "the role \"{0}\" cannot be requested this way": "ロール「{0}」はこの方法ではリクエストできません",
  "the role {0} on {1} for {2} minutes": "{1} でのロール {0} ({2} 分間)",
  "the scope login needs the grant types client_credentials and authorization_code": "スコープ login にはグラント種別 client_credentials と authorization_code が必要です",
