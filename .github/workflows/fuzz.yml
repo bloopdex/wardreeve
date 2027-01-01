@@ -1,10 +1,12 @@
 name: fuzz
 # A day of fuzzing for each parser of foreign input: five machines, each four hours and 48 minutes, since a
 # job may take six hours. They start from what earlier runs found and keep what they find, so the days add up.
-# Once a month, by hand, and for a branch whose name begins with fuzz/.
+# Once a month, by hand, and for a branch whose name begins with fuzz/. Twice a week for a minute, because GitHub
+# deletes what nobody has read for seven days.
 on:
   schedule:
     - cron: "11 1 2 * *"
+    - cron: "41 2 * * 1,4"
   workflow_dispatch:
     inputs:
       time: { description: "For each of the five parts", default: "288m" }
@@ -28,7 +30,7 @@ jobs:
         part: [ 1, 2, 3, 4, 5 ]
     env:
       TARGET: ${{ matrix.target }}
-      TIME: ${{ inputs.time || '288m' }}
+      TIME: ${{ inputs.time || github.event.schedule == '41 2 * * 1,4' && '1m' || '288m' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }

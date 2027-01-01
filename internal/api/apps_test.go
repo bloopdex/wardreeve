@@ -18,6 +18,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/google/uuid"
 )
 
@@ -439,6 +440,14 @@ func TestAgents(t *testing.T) {
 	if d := a.body["data"].(m); d["changes"] == nil || time.Since(start) > 10*time.Second {
 		t.Errorf("a change: %s after %v", a.raw, time.Since(start))
 	}
+	// A server that stops lets nobody wait, or it would have to hang up on them.
+	stopping := make(chan struct{})
+	close(stopping)
+	f.Stopping = stopping
+	b.Revision, start = a.body["data"].(m)["revision"].(string), time.Now()
+	if a = f.ok(sp, agent, "GET", bundle+"?wait=20&after="+url.QueryEscape(b.Revision), nil); a.body["data"].(m)["revision"] != b.Revision || time.Since(start) > 10*time.Second {
+		t.Errorf("while the server stops: %s after %v", a.raw, time.Since(start))
+	}
 
 	// Reports about others, of other days and with invented results are refused as a whole.
 	who := sp.user.ID.String()
@@ -565,7 +574,7 @@ func TestNothingIsLeftBehind(t *testing.T) {
 		go func() { got <- f.call(sp, strong, "POST", "/api/v1/me/tokens", key) }()
 		go func() { got <- f.call(sp, strong, "PUT", "/api/v1/me/email", m{"email": "thief@other.test"}) }()
 		go func() { got <- f.call(sp, strong, "POST", "/api/v1/me/delegations", share) }()
-		time.Sleep(500 * time.Millisecond)
+		testkit.Waiting(f.T, f.OAuth.DB, 3)
 		return nil
 	})
 	for range 3 {
@@ -584,7 +593,7 @@ func TestNothingIsLeftBehind(t *testing.T) {
 			return err
 		}
 		go func() { got <- f.call(sp, admin, "POST", "/api/v1/users", m{"username": "friend"}) }()
-		time.Sleep(500 * time.Millisecond)
+		testkit.Waiting(f.T, f.OAuth.DB, 1)
 		return nil
 	})
 	if a := <-got; a.status != 401 {
@@ -604,7 +613,7 @@ func TestOneTokenManyChanges(t *testing.T) {
 			return err
 		}
 		go func() { got <- f.call(sp, key, "POST", "/api/v1/users", m{"username": "u"}) }()
-		time.Sleep(500 * time.Millisecond)
+		testkit.Waiting(f.T, f.OAuth.DB, 1)
 		_, err := tx.Exec(f.ctx, `SELECT 1 FROM api_tokens WHERE tenant_id = $1 FOR SHARE NOWAIT`, tx.Tenant)
 		return err
 	})
@@ -808,4 +817,22 @@ func TestGuideForApprovals(t *testing.T) {
 		t.Error(s)
 	}
 	f.no(sp, f.login(sp, hana, 2), "POST", "/api/v1/requests/"+ask("5000.00")+"/decide", m{"approve": true}, 403, "")
+}
+
+// A database that goes away while a token is looked at does not make it an invalid one, which its holder would throw away.
+func TestABrokenDatabaseRefusesNoToken(t *testing.T) {
+	f := setup(t)
+	svc := f.service(&f.acme, "docs", "authz.check")
+	ask := m{"requests": []any{q(f.acme.user.ID.String(), "read", "docs.document", "1")}}
+	var a answer
+	testkit.Cut(t, f.OAuth.DB, func() error {
+		if a = f.call(&f.acme, svc, "POST", "/api/v1/check", ask); a.status != 200 {
+			return fmt.Errorf("%s", a.raw)
+		}
+		return nil
+	}, func(n int, _ error) {
+		if a.status != 200 && a.status != 503 {
+			t.Errorf("cut before query %d: %d %s", n, a.status, a.raw)
+		}
+	})
 }

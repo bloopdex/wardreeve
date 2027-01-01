@@ -156,6 +156,32 @@ func TestFactorsStayReachable(t *testing.T) {
 		t.Error("bob is left without any way to sign in")
 	}
 	f.do(func(tx *db.Tx) error { return f.SetPassword(f.ctx, tx, u, goodPassword, false) })
+	// A password that the organization does not accept is no way in.
+	passwords := func(off bool) {
+		f.do(func(tx *db.Tx) error {
+			_, err := tx.Exec(f.ctx, `UPDATE tenants SET settings = jsonb_set(settings, '{login}', jsonb_build_object('no_password', $2::boolean)) WHERE id = $1`, tx.Tenant, off)
+			return err
+		})
+	}
+	passwords(true)
+	if err := remove(u); err == nil || !strings.Contains(err.Error(), "only way") {
+		t.Error("the last way to sign in that works was removed:", err)
+	}
+	passwords(false)
+	// The key and the password, each while the other one is still there.
+	second := make(chan error, 1)
+	f.do(func(tx *db.Tx) error {
+		if err := f.RemovePassword(f.ctx, tx, u); err != nil {
+			return err
+		}
+		go func() { second <- remove(u) }()
+		testkit.Waiting(t, f.DB, 1)
+		return nil
+	})
+	if err := <-second; err == nil || !strings.Contains(err.Error(), "only way") {
+		t.Error("both ways to sign in were removed at once:", err)
+	}
+	f.do(func(tx *db.Tx) error { return f.SetPassword(f.ctx, tx, u, goodPassword, false) })
 	f.ok(remove(u))
 
 	var job directory.User
@@ -275,5 +301,40 @@ func TestAddressesAreProven(t *testing.T) {
 	})
 	if len(f.inbox()) != before {
 		t.Error("mail to nobody")
+	}
+}
+
+// How soon guesses are slowed down does not tell whether there is somebody of that name, however it is written.
+func TestGuessesCountForNobodyToo(t *testing.T) {
+	f := setup(t, func(s *tenant.Settings) { s.Login.EmailCode = true })
+	f.user("ana", goodPassword)
+	tries := func(names []string, guess func(token, name string) error) int {
+		f.do(func(tx *db.Tx) error {
+			_, err := tx.Exec(f.ctx, `DELETE FROM throttles WHERE tenant_id = $1`, tx.Tenant)
+			return err
+		})
+		for i := range 12 {
+			if err := guess(f.begin(Flow{}), names[i%len(names)]); isThrottled(err) {
+				return i
+			} else if err != ErrWrong {
+				t.Fatal(err)
+			}
+		}
+		return -1
+	}
+	password := func(tok, name string) error { return f.Password(f.ctx, f.t, tok, name, "a wrong one") }
+	code := func(tok, name string) error {
+		f.do(func(tx *db.Tx) error { // how many are sent is counted apart
+			_, err := tx.Exec(f.ctx, `DELETE FROM throttles WHERE tenant_id = $1 AND key LIKE 'send:%'`, tx.Tenant)
+			return err
+		})
+		f.ok(f.SendCode(f.ctx, f.t, tok, "email", name))
+		return f.Code(f.ctx, f.t, tok, "email", "00000000")
+	}
+	for what, guess := range map[string]func(token, name string) error{"password": password, "code": code} {
+		here, nobody := tries([]string{"ana", "ANA", "ana ", "\uff41na"}, guess), tries([]string{"eve", "EVE", "eve ", "\uff45ve"}, guess)
+		if here < 1 || here != nobody {
+			t.Errorf("%s: slowed down after %d guesses at somebody, and after %d at nobody", what, here, nobody)
+		}
 	}
 }

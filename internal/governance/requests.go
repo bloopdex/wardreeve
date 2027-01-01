@@ -92,7 +92,10 @@ func (s *Service) approveOn(ctx context.Context, tx *db.Tx, scope authz.Ref) (au
 		return scope, nil
 	}
 	id, err := db.Column[uuid.UUID](ctx, tx, `SELECT id FROM applications WHERE tenant_id = $1 AND slug = $2`, tx.Tenant, app)
-	if err != nil || len(id) == 0 {
+	if err != nil {
+		return scope, err
+	}
+	if len(id) == 0 {
 		return scope, invalid("application %q does not exist", app)
 	}
 	return authz.Ref{Type: "application", ID: id[0].String()}, nil
@@ -130,72 +133,14 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 	}
 	switch r.Kind {
 	case "role", "emergency":
-		role, err := authz.GetRole(ctx, tx, r.Role)
-		if err != nil && err != db.ErrNotFound {
-			return r, err
-		}
-		if r.Kind == "role" && !role.Settings.Requestable || r.Kind == "emergency" && !role.Settings.Emergency {
-			return r, invalid("the role %q cannot be requested this way", r.Role)
-		}
-		if r.Minutes == 0 {
-			r.Minutes = min(60, role.Settings.MaxMinutes)
-		}
-		if r.Minutes < 1 || r.Minutes > role.Settings.MaxMinutes {
-			return r, invalid("this role can be held for 1 to %d minutes", role.Settings.MaxMinutes)
-		}
-		r.Action, r.Needed = "", role.Settings.Approvals
-		if r.Kind == "emergency" {
-			r.Needed = 0
-			d, err := s.Authz.CheckTx(ctx, tx, []authz.Request{{Principal: r.RequesterID.String(), Action: "emergency.use", Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}}, authz.Options{})
-			if err != nil {
-				return r, err
-			}
-			if !d[0].Allowed {
-				return r, ErrNotApprover
-			}
-		}
-		if err := s.free(ctx, tx, r); err != nil {
-			return r, err
-		}
+		err = s.askRole(ctx, tx, &r)
 	case "operation":
-		if r.Minutes == 0 {
-			r.Minutes = 60
-		}
-		if r.Minutes < 1 || r.Minutes > 60*24*7 {
-			return r, invalid("an approved operation is open for 1 minute to 7 days")
-		}
-		r.Role, r.Needed = "", max(1, r.Needed)
-		if !actionRE.MatchString(r.Action) { // approvers get it by mail
-			return r, invalid("the action is not valid")
-		}
-		if err := s.Authz.CheckDetails(ctx, tx, r.ObjectType, r.Details); err != nil {
-			return r, err
-		}
-		d, err := s.Authz.CheckTx(ctx, tx, []authz.Request{{Principal: r.RequesterID.String(), Action: r.Action, Resource: authz.Resource{Ref: r.scope(), Attributes: r.Details.Attributes}, Context: r.Details.Context}}, authz.Options{})
-		if err != nil {
-			return r, err
-		}
-		if d[0].Allowed {
-			return r, invalid("this is already allowed")
-		}
-		if d[0].Result == authz.Indeterminate { // the model wants values that the request does not have
-			if d[0], err = s.Authz.Without(ctx, tx, authz.Request{Principal: r.RequesterID.String(), Action: r.Action, Resource: authz.Resource{Ref: r.scope()}}); err != nil {
-				return r, err
-			}
-		}
-		if n, names, ok := d[0].Approval(); ok { // the policy knows how many it wants
-			r.Needed = max(r.Needed, n)
-			for _, name := range names {
-				if !r.Details.Names(name) {
-					return r, invalid("this is approved for certain values only: say in details what %s is", name)
-				}
-			}
-		}
-		if r.Needed > 10 {
-			return r, invalid("at most 10 approvals can be asked for")
-		}
+		err = s.askOperation(ctx, tx, &r)
 	default:
-		return r, invalid("kind is role, operation or emergency")
+		err = invalid("kind is role, operation or emergency")
+	}
+	if err != nil {
+		return r, err
 	}
 	if r.Kind != "operation" && !r.Details.Empty() {
 		return r, invalid("only an operation has details")
@@ -221,6 +166,76 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 		return r, err
 	}
 	return GetRequest(ctx, tx, r.ID)
+}
+
+// askRole checks a request for a role, and says how long and with how many approvals it can be had.
+func (s *Service) askRole(ctx context.Context, tx *db.Tx, r *Request) error {
+	role, err := authz.GetRole(ctx, tx, r.Role)
+	if err != nil && !errors.Is(err, db.ErrNotFound) {
+		return err
+	}
+	if r.Kind == "role" && !role.Settings.Requestable || r.Kind == "emergency" && !role.Settings.Emergency {
+		return invalid("the role %q cannot be requested this way", r.Role)
+	}
+	if r.Minutes == 0 {
+		r.Minutes = min(60, role.Settings.MaxMinutes)
+	}
+	if r.Minutes < 1 || r.Minutes > role.Settings.MaxMinutes {
+		return invalid("this role can be held for 1 to %d minutes", role.Settings.MaxMinutes)
+	}
+	r.Action, r.Needed = "", role.Settings.Approvals
+	if r.Kind == "emergency" {
+		r.Needed = 0
+		d, err := s.Authz.CheckTx(ctx, tx, []authz.Request{{Principal: r.RequesterID.String(), Action: "emergency.use", Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}}, authz.Options{})
+		if err != nil {
+			return err
+		}
+		if !d[0].Allowed {
+			return ErrNotApprover
+		}
+	}
+	return s.free(ctx, tx, *r)
+}
+
+// askOperation checks a request for one action on one object, which the policies refuse without an approval.
+func (s *Service) askOperation(ctx context.Context, tx *db.Tx, r *Request) error {
+	if r.Minutes == 0 {
+		r.Minutes = 60
+	}
+	if r.Minutes < 1 || r.Minutes > 60*24*7 {
+		return invalid("an approved operation is open for 1 minute to 7 days")
+	}
+	r.Role, r.Needed = "", max(1, r.Needed)
+	if !actionRE.MatchString(r.Action) { // approvers get it by mail
+		return invalid("the action is not valid")
+	}
+	if err := s.Authz.CheckDetails(ctx, tx, r.ObjectType, r.Details); err != nil {
+		return err
+	}
+	d, err := s.Authz.CheckTx(ctx, tx, []authz.Request{{Principal: r.RequesterID.String(), Action: r.Action, Resource: authz.Resource{Ref: r.scope(), Attributes: r.Details.Attributes}, Context: r.Details.Context}}, authz.Options{})
+	if err != nil {
+		return err
+	}
+	if d[0].Allowed {
+		return invalid("this is already allowed")
+	}
+	if d[0].Result == authz.Indeterminate { // the model wants values that the request does not have
+		if d[0], err = s.Authz.Without(ctx, tx, authz.Request{Principal: r.RequesterID.String(), Action: r.Action, Resource: authz.Resource{Ref: r.scope()}}); err != nil {
+			return err
+		}
+	}
+	if n, names, ok := d[0].Approval(); ok { // the policy knows how many it wants
+		r.Needed = max(r.Needed, n)
+		for _, name := range names {
+			if !r.Details.Names(name) {
+				return invalid("this is approved for certain values only: say in details what %s is", name)
+			}
+		}
+	}
+	if r.Needed > 10 {
+		return invalid("at most 10 approvals can be asked for")
+	}
+	return nil
 }
 
 var actionRE = regexp.MustCompile(`^[a-z][a-z0-9_.]{0,100}$`)
@@ -253,13 +268,13 @@ func (s *Service) free(ctx context.Context, tx *db.Tx, r Request) error {
 	return nil
 }
 
-// tellApprovers writes to at most 50 people who can approve. Those who may through the object itself come first.
+// tellApprovers writes to at most 50 people who can approve, chosen from 200: some have no address. Those who may through the object itself come first.
 func (s *Service) tellApprovers(ctx context.Context, tx *db.Tx, r Request, text string) error {
 	on, err := s.approveOn(ctx, tx, r.scope())
 	if err != nil {
 		return err
 	}
-	l, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: "requests.approve", Resource: authz.Resource{Ref: on}}, 50, true)
+	l, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: "requests.approve", Resource: authz.Resource{Ref: on}}, 200, true)
 	if err != nil {
 		return err
 	}
@@ -267,7 +282,7 @@ func (s *Service) tellApprovers(ctx context.Context, tx *db.Tx, r Request, text 
 	if with, err := s.Authz.ApproveWith(ctx, tx, r.ObjectType); err != nil {
 		return err
 	} else if with != "" && r.Kind != "emergency" {
-		near, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: with, Resource: authz.Resource{Ref: r.scope()}}, 50, true)
+		near, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: with, Resource: authz.Resource{Ref: r.scope()}}, 200, true)
 		if err != nil {
 			return err
 		}
@@ -281,19 +296,25 @@ func (s *Service) tellApprovers(ctx context.Context, tx *db.Tx, r Request, text 
 			}
 		}
 	}
-	told := map[uuid.UUID]bool{r.RequesterID: true}
+	seen, told := map[uuid.UUID]bool{r.RequesterID: true}, 0
 	for _, x := range people {
 		id, err := uuid.Parse(x.ID)
-		if err != nil || told[id] || len(told) > 50 {
+		if err != nil || seen[id] {
 			continue
 		}
-		told[id] = true
+		seen[id] = true
 		u, err := directory.GetUser(ctx, tx, id)
-		if err == nil && u.Status == "active" && u.Kind == "human" {
-			err = s.Authn.Notify(ctx, tx, u, text)
-		}
 		if err != nil {
 			return err
+		}
+		if u.Status != "active" || u.Kind != "human" || u.Email == nil || !u.EmailVerified {
+			continue
+		}
+		if err := s.Authn.Notify(ctx, tx, u, text); err != nil {
+			return err
+		}
+		if told++; told == 50 {
+			break
 		}
 	}
 	return nil
@@ -483,7 +504,7 @@ func (s *Service) Decide(ctx context.Context, tx *db.Tx, id, who uuid.UUID, appr
 func (s *Service) enough(ctx context.Context, tx *db.Tx, r Request) (bool, error) {
 	if r.Kind == "role" {
 		role, err := authz.GetRole(ctx, tx, r.Role)
-		if err != nil && err != db.ErrNotFound {
+		if err != nil && !errors.Is(err, db.ErrNotFound) {
 			return false, err
 		}
 		if !role.Settings.Requestable || r.Minutes > role.Settings.MaxMinutes {
@@ -602,8 +623,12 @@ func (s *Service) Review(ctx context.Context, tx *db.Tx, id, who uuid.UUID, comm
 	if strings.TrimSpace(comment) == "" || len(comment) > 1000 {
 		return invalid("say what you found, in at most 1000 bytes")
 	}
-	if _, err := tx.Exec(ctx, `UPDATE access_requests SET reviewed_by = $3, reviewed_at = now() WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id, who.String()); err != nil {
+	n, err := tx.Exec(ctx, `UPDATE access_requests SET reviewed_by = $3, reviewed_at = now() WHERE tenant_id = $1 AND id = $2 AND reviewed_at IS NULL`, tx.Tenant, id, who.String())
+	if err != nil {
 		return err
+	}
+	if n.RowsAffected() == 0 { // somebody else was faster, and stays the one who did it
+		return invalid("there is nothing to review")
 	}
 	return audit.Record(ctx, tx, audit.Event{Type: "access.reviewed", Target: "request:" + id.String(), Data: map[string]any{"comment": comment}})
 }

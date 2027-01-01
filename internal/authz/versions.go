@@ -3,6 +3,7 @@ package authz
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Version is one state of an application's model and policies. Once submitted it cannot change.
@@ -238,8 +240,10 @@ func SaveDraft(ctx context.Context, tx *db.Tx, app uuid.UUID, n int, v Version) 
 func Discard(ctx context.Context, tx *db.Tx, app uuid.UUID, n int) error {
 	var state string
 	err := tx.QueryRow(ctx, `DELETE FROM policy_versions WHERE tenant_id = $1 AND app_id = $2 AND version = $3 AND state <> 'published' RETURNING state`, tx.Tenant, app, n).Scan(&state)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return invalid("version %d does not exist or is published", n)
+	} else if err != nil {
+		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{Type: "policy.discarded", Target: "application:" + app.String(), Data: map[string]any{"version": n, "state": state}})
 }
@@ -481,7 +485,10 @@ func (e *Engine) Preview(ctx context.Context, tx *db.Tx, set *Set, limit int) (I
 	if im.Misfits, im.Examples, err = e.Misfits(ctx, tx, set); err != nil {
 		return im, err
 	}
-	raws, err := db.Column[[]byte](ctx, tx, `SELECT request FROM (SELECT DISTINCT ON (request) request, at FROM decision_log
+	raws, err := db.All[struct {
+		Request []byte
+		At      time.Time
+	}](ctx, tx, `SELECT request, at FROM (SELECT DISTINCT ON (request) request, at FROM decision_log
 		WHERE tenant_id = $1 AND starts_with(object, $2) AND request IS NOT NULL ORDER BY request, at DESC) x ORDER BY at DESC LIMIT $3`, tx.Tenant, set.App+".", limit)
 	if err != nil {
 		return im, err
@@ -489,9 +496,12 @@ func (e *Engine) Preview(ctx context.Context, tx *db.Tx, set *Set, limit int) (I
 	var reqs []Request
 	for _, raw := range raws {
 		var r Request
-		if err := json.Unmarshal(raw, &r); err != nil {
+		if err := json.Unmarshal(raw.Request, &r); err != nil {
 			im.Skipped++
 			continue
+		}
+		if !r.Session.AuthAt.IsZero() { // the sign-in is as long ago as it was then: a question is not answered differently because it is an old one
+			r.Session.AuthAt = r.Session.AuthAt.Add(time.Since(raw.At))
 		}
 		reqs = append(reqs, r)
 	}

@@ -125,8 +125,10 @@ func (s *Server) authenticate(ctx context.Context, tx *db.Tx, r *http.Request, s
 	case "client_secret_basic", "client_secret_post":
 		ok = c.secretMatches(cred)
 	case "private_key_jwt":
-		if err := s.checkAssertion(ctx, tx, c, site, assertion, fetched); err != nil {
-			return refused("assertion: " + err.Error())
+		if why, err := s.checkAssertion(ctx, tx, c, site, assertion, fetched); err != nil {
+			return Client{}, err
+		} else if why != "" {
+			return refused("assertion: " + why)
 		}
 		ok = true
 	case "tls_client_auth":
@@ -264,11 +266,11 @@ func (s *Server) fetchKeys(ctx context.Context, site Site, id, assertion string)
 	return got, nil
 }
 
-// checkAssertion accepts the client's own signed JWT, or a token of a trusted workload issuer.
-func (s *Server) checkAssertion(ctx context.Context, tx *db.Tx, c Client, site Site, token string, fetched map[string]jose.JSONWebKeySet) error {
+// checkAssertion accepts the client's own signed JWT, or a token of a trusted workload issuer. Of any other it says why.
+func (s *Server) checkAssertion(ctx context.Context, tx *db.Tx, c Client, site Site, token string, fetched map[string]jose.JSONWebKeySet) (why string, err error) {
 	jws, err := jose.ParseSignedCompact(token, asymmetric)
 	if err != nil || len(jws.Signatures) != 1 {
-		return errors.New("not a signed token")
+		return "not a signed token", nil
 	}
 	kid := jws.Signatures[0].Header.KeyID
 	verify := func(set *jose.JSONWebKeySet, uri string) ([]byte, error) {
@@ -296,27 +298,29 @@ func (s *Server) checkAssertion(ctx context.Context, tx *db.Tx, c Client, site S
 	if c.Settings.JWKS != nil || c.Settings.JWKSURI != "" {
 		if raw, err := verify(c.Settings.JWKS, c.Settings.JWKSURI); err == nil {
 			if json.Unmarshal(raw, &claims) != nil || claims.Iss != c.ID || claims.Sub != c.ID {
-				return errors.New("issuer or subject")
+				return "issuer or subject", nil
 			}
 			// Only the issuer as audience: any other value could come from an attacker's server (M8).
 			if len(claims.Aud) != 1 || claims.Aud[0] != site.Issuer() {
-				return errors.New("audience must be the issuer")
+				return "audience must be the issuer", nil
 			}
 			if err := claims.timely(10 * time.Minute); err != nil {
-				return err
+				return err.Error(), nil
 			}
 			if claims.Jti == "" {
-				return errors.New("jti is missing")
+				return "jti is missing", nil
 			}
-			if fresh, err := once(ctx, tx, "assertion", c.ID+" "+claims.Jti, time.Unix(claims.Exp, 0)); err != nil || !fresh {
-				return errors.New("used before")
+			if fresh, err := once(ctx, tx, "assertion", c.ID+" "+claims.Jti, time.Unix(claims.Exp, 0)); err != nil {
+				return "", err
+			} else if !fresh {
+				return "used before", nil
 			}
-			return nil
+			return "", nil
 		} else if len(c.Settings.Workloads) == 0 {
-			return err
+			return err.Error(), nil
 		}
 	}
-	why := "no trusted workload matches"
+	why = "no trusted workload matches"
 	for _, w := range c.Settings.Workloads {
 		raw, err := verify(nil, w.JWKSURI)
 		if err != nil {
@@ -342,9 +346,12 @@ func (s *Server) checkAssertion(ctx context.Context, tx *db.Tx, c Client, site S
 			continue
 		}
 		// These tokens may be presented more than once while valid; that is how platforms issue them.
-		return claims.timely(25 * time.Hour)
+		if err := claims.timely(25 * time.Hour); err != nil {
+			return err.Error(), nil
+		}
+		return "", nil
 	}
-	return errors.New(why)
+	return why, nil
 }
 
 // once remembers an identifier until it expires and reports whether it was new. Parallel uses

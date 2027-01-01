@@ -181,7 +181,7 @@ forbid that does not name it: `unless { context.sys.emergency }`.
 | `reauthenticate SECONDS` | Wardreeve | The last sign-in must be that recent. Without a session it never is |
 | `require_approval N` | Wardreeve | N other people approved this action on this object, in Wardreeve |
 | `require_approval N, amount, context.channel` | Wardreeve | The same, and for exactly these values: who asks has to name them in `details`, the approvers see them, and with another amount the approval does not count (`TestApprovedForTheseValues`). Lists leave such objects out |
-| `audit` | Wardreeve | The permit is recorded in the audit log in the same transaction, or there is no permit |
+| `audit` | Wardreeve | The permit is recorded in the audit log in the same transaction, or there is no permit. Only a check does that: a list says what may be done, and records nothing |
 | `mask_fields A,B`, `limit_fields A,B` | Application | Hide these fields, or show only these |
 | `no_export`, `rate N/SECONDS`, `expires_in SECONDS` | Application | As named |
 | `x_...` | Application | Your own |

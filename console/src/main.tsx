@@ -41,7 +41,7 @@ function Shell() {
   if (!seen.length || place[0] === 'account') { location.replace(mine + '#' + (place[0] === 'account' ? place.slice(1) : place).join('/')); return null; } // nothing to manage here
   const [name = '', ...rest] = place, key = name || seen[0]![1][0]!.keys[0]!, View = may(key) ? views[key]! : Missing;
   return <><Frame shell={shell} home={tr`Sections`} note="Wardreeve" logo={<Mark size={26} />} find={() => find(true)}
-    nav={seen.map(([title, list]) => [title, list.map(x => ({ icon: x.icon, name: x.name, to: at(x.keys[0]!), now: x.keys.includes(key) }))])}
+    nav={seen.map(([title, list]) => [title, list.map(x => ({ icon: x.icon, name: x.name, to: at(x.keys[0]!), now: x.keys.some(k => k === key) }))])}
     extra={dev && <button type="button" className="pill" data-tip={tr`Identifiers and raw data are shown. Switch this off.`} onClick={() => technical.set(false)}><Icon name="terminal" /><span>{tr`Technical view`}</span><Icon name="no" /></button>}
     items={[{ name: tr`Your account`, icon: 'account', to: mine }, { name: tr`${dev ? tr`Hide` : tr`Show`} technical details`, icon: 'terminal', run: () => technical.set(!dev) }, { name: tr`Documentation`, icon: 'book', run: () => { open(docs, '_blank', 'noreferrer'); } }]}>
     <Page of={View} rest={rest} /></Frame>{finding && <Finder close={() => find(false)} />}</>;
@@ -59,24 +59,24 @@ function commands(): [string, Hit[]][] {
     page(tr`Who has access?`, 'explorer', ['explorer', 'who']), page(tr`Relationship graph`, 'explorer', ['explorer', 'graph']), page(tr`Simulate a change`, 'explorer', ['explorer', 'whatif'], tr`what if`), page(tr`Quickstart`, 'developers', ['developers'], tr`sdk connect`), page(tr`API reference`, 'developers', ['developers', 'api'], tr`openapi endpoints errors`)].filter(x => !!x);
   const actions = [canAll('application:write') && { name: tr`Create an application`, icon: 'apps', run: newApplication }, write && { name: tr`Add a user`, icon: 'users', also: tr`invite person`, run: newUser }, canAll('tenant:groups.write') && { name: tr`Create a group`, icon: 'groups', run: newGroup }, write && { name: tr`Create a service account`, icon: 'services', also: tr`machine token`, run: newService },
     canAll('tenant:roles.write') && { name: tr`Create a role`, icon: 'roles', to: ['roles', 'new'] }, canAll('tenant:connections.write') && { name: tr`Connect an identity provider`, icon: 'connections', also: tr`sso google microsoft saml`, to: ['connections', 'new'] }, canAll('tenant:webhooks.write') && { name: tr`Add a webhook`, icon: 'webhooks', also: 'endpoint', to: ['webhooks', 'new'] },
-    may('explorer') && { name: tr`Check someone’s access`, icon: 'explorer', also: tr`explain decision why`, to: ['explorer'] }, { name: technical.now ? tr`Hide technical details` : tr`Show technical details`, icon: 'terminal', also: tr`ids debug developer`, run: () => technical.set(!technical.now) }].filter(x => !!x).map(x => ({ ...x, key: tr`do ${x.name}` })) as Hit[];
+    may('explorer') && { name: tr`Check someone’s access`, icon: 'explorer', also: tr`explain decision why`, to: ['explorer'] }, { name: technical.now ? tr`Hide technical details` : tr`Show technical details`, icon: 'terminal', also: tr`ids debug developer`, run: () => technical.set(!technical.now) }].filter(x => !!x).map(x => ({ ...x, key: 'do ' + x.name })) as Hit[];
   return [[tr`Actions`, actions], [tr`Pages`, pages]];
 }
 
 function Finder({ close }: { close: () => void }) {
-  const box = useRef<HTMLDialogElement>(null), list = useRef<HTMLUListElement>(null), [q, ask] = useState(''), [things, meet] = useState<Hit[]>([]), [pick, choose] = useState(0), [all] = useState(commands);
+  const box = useRef<HTMLDialogElement>(null), list = useRef<HTMLUListElement>(null), [q, ask] = useState(''), [{ of, things }, meet] = useState<{ of: string; things: Hit[] }>({ of: '', things: [] }), [pick, choose] = useState(0), [all] = useState(commands);
   useEffect(() => { box.current!.showModal(); }, []);
   useEffect(() => {
     const search = q.trim(), fits = (s: string) => s.toLowerCase().includes(search.toLowerCase());
-    if (search.length < 2) { meet([]); return; }
+    if (search.length < 2) { meet({ of: search, things: [] }); return; }
     let wanted = true;
     const look = <T,>(may: string, path: string, query: Record<string, string | number>, hit: (x: T) => Hit | false) => can(may) ? get<Paged<T>>(path, query).then(r => r.items.map(hit).filter(x => !!x).slice(0, 6), () => []) : [];
     const timer = setTimeout(async () => {
       const found = await Promise.all([look<User>('tenant:users.read', 'users', { search, limit: 6 }, u => ({ key: u.id, name: called(u), note: u.name || (u.kind === 'service' ? tr`Service account` : tr`User`), icon: u.kind === 'service' ? 'services' : 'users', to: ['users', u.id] })),
         look<Group>('tenant:groups.read', 'groups', { search, limit: 6 }, g => ({ key: g.id, name: g.name, note: tr`Group`, icon: 'groups', to: ['groups', g.id] })),
         look<App>('application:read', 'applications', {}, a => fits(a.name + ' ' + a.slug) && { key: a.id, name: a.name, note: tr`Application`, icon: 'apps', to: ['apps', a.slug] }),
-        look<RoleRow>('tenant:read', 'roles', {}, r => { const name = r.settings.title || word(r.name); return fits(name + ' ' + r.name) && { key: tr`role ${r.name}`, name, note: tr`Role`, icon: 'roles', to: ['roles', r.name] }; })]);
-      if (wanted) meet(found.flat());
+        look<RoleRow>('tenant:read', 'roles', {}, r => { const name = r.settings.title || word(r.name); return fits(name + ' ' + r.name) && { key: 'role ' + r.name, name, note: tr`Role`, icon: 'roles', to: ['roles', r.name] }; })]);
+      if (wanted) meet({ of: search, things: found.flat() });
     }, 150);
     return () => { wanted = false; clearTimeout(timer); };
   }, [q]);
@@ -87,7 +87,7 @@ function Finder({ close }: { close: () => void }) {
   const take = (h?: Hit) => { if (!h) return; box.current!.close(); if (h.to) location.hash = at(...h.to); else h.run!(); };
   return <dialog ref={box} className="finder" aria-label={tr`Search or go to`} onClose={close} onClick={ev => { if (ev.target === box.current) box.current.close(); }}>
     <input type="text" role="combobox" aria-label={tr`Search or go to`} aria-expanded="true" aria-controls="hits" aria-activedescendant={hits[now] ? 'hit' + now : undefined} aria-autocomplete="list" placeholder={tr`Search for people, applications, roles, pages and actions`} autoComplete="off" spellCheck={false} value={q} onChange={ev => { ask(ev.target.value); choose(0); }}
-      onKeyDown={ev => { const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key]; if (step) { ev.preventDefault(); choose((now + step + hits.length) % (hits.length || 1)); } else if (ev.key === 'Enter') { ev.preventDefault(); take(hits[now]); } }} />
+      onKeyDown={ev => { const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key]; if (step) { ev.preventDefault(); choose((now + step + hits.length) % (hits.length || 1)); } else if (ev.key === 'Enter' && !ev.nativeEvent.isComposing) { ev.preventDefault(); if (of === q.trim() || !things.includes(hits[now]!)) take(hits[now]); } }} />
     <ul ref={list} id="hits" role="listbox" aria-label={tr`Results`}>{groups.flatMap(([title, l]) => [<li key={title} role="presentation">{title}</li>, ...l.map(h => { const i = hits.indexOf(h); return <li key={h.key} id={'hit' + i} role="option" aria-selected={i === now} onClick={() => take(h)} onMouseMove={() => { if (i !== now) choose(i); }}><Icon name={h.icon} /><span>{h.name}</span>{h.note && <small>{h.note}</small>}</li>; })])}</ul>
     {!hits.length && <p className="empty" role="status">{tr`Nothing matches “${q}”.`}</p>}
     <p className="keys" aria-hidden="true"><span>{tr`${<kbd>↑</kbd>} ${<kbd>↓</kbd>} to choose`}</span><span>{tr`${<kbd>{tr`Enter`}</kbd>} to open`}</span><span>{tr`${<kbd>{tr`Esc`}</kbd>} to close`}</span></p>

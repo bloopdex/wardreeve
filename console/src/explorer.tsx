@@ -160,8 +160,8 @@ function RoleChange({ name }: { name: string }) {
   if (!q.data) return <><Value name={name} value={undefined} /><Wait on={q} /></>;
   const [all, catalog] = [q.data[0].items, q.data[1].items], now = all.find(r => r.name === role)?.effective ?? [], source = (l: Permission[]): From => ({ one: tr`permission`, find: async s => ({ items: l.filter(x => (x.name + ' ' + x.category + ' ' + x.description).toLowerCase().includes(s.toLowerCase())).slice(0, 100).map(x => ({ id: x.id, name: x.name, note: x.category })) }) });
   return <div className="where"><Value name={name} value={role && add.length + remove.length ? [{ name: role, add, remove }] : undefined} />
-    <label htmlFor={name + 'r'}>{tr`Role`}</label><Select id={name + 'r'} name="" from={roles(r => r.name !== 'owner')} change={v => { choose(v); less([]); }} />
-    {role && <><label htmlFor={name + 'a'}>{tr`Permissions to add`}</label><Select id={name + 'a'} name="" many from={source(catalog.filter(x => !now.includes(x.id)))} change={more} /><label htmlFor={name + 'd'}>{tr`Permissions to remove`}</label><Select key={role} id={name + 'd'} name="" many from={source(catalog.filter(x => now.includes(x.id)))} change={less} />
+    <label htmlFor={name + 'r'}>{tr`Role`}</label><Select id={name + 'r'} name="" from={roles(r => r.name !== 'owner')} change={v => { choose(v); more([]); less([]); }} />
+    {role && <><label htmlFor={name + 'a'}>{tr`Permissions to add`}</label><Select key={role + '+'} id={name + 'a'} name="" many from={source(catalog.filter(x => !now.includes(x.id)))} change={more} /><label htmlFor={name + 'd'}>{tr`Permissions to remove`}</label><Select key={role} id={name + 'd'} name="" many from={source(catalog.filter(x => now.includes(x.id)))} change={less} />
       {now.some(x => x.includes('*')) && <p className="small">{tr`This role allows whole areas. Those can only be removed by changing the role itself.`}</p>}</>}</div>;
 }
 

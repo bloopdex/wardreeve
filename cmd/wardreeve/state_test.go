@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // The setup of an organization comes from a file, goes back into one, and a difference is found.
@@ -74,6 +77,17 @@ func TestStateInFiles(t *testing.T) {
 	}
 	state(0, []string{"0 to do."}, "plan", file)
 	state(0, []string{"0 done."}, "apply", file)
+
+	// Programs that describe themselves give themselves any name, also twice, and the name of a client of ours.
+	c, err := pgx.Connect(t.Context(), os.Getenv("WARDREEVE_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(context.Background())
+	if n, err := c.Exec(t.Context(), `INSERT INTO clients (tenant_id, id, app_id, settings) SELECT tenant_id, 'https://tool.example/' || n, app_id, settings FROM clients, generate_series(1, 2) n WHERE settings->>'client_name' = 'Worker'`); err != nil || n.RowsAffected() != 2 {
+		t.Fatal(n, err)
+	}
+	state(0, []string{"0 to do."}, "plan", file)
 
 	// What it is now goes into a file that says the same.
 	copied := filepath.Join(t.TempDir(), "copy.json")

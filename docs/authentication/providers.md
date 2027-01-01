@@ -35,6 +35,20 @@ The console says the same beside each. Take it seriously: whoever depends on a p
 
 Then sign in with your own account in a private window. No check replaces that.
 
+## Signing in again
+
+Some things need a recent sign-in: an application that sends `prompt=login` or `max_age`, and changes of one's own account. Somebody who is still signed in at the provider would come back from there without having been asked anything. So
+Wardreeve sends `max_age=0` along, and looks at `auth_time` in the answer (OpenID Connect Core, sections 2 and 3.1.2.1):
+
+| The provider says | Then |
+|---|---|
+| that the person signed in just now | It counts as a sign-in of now |
+| that it was earlier, although it was to ask | The sign-in is refused, and the audit log says why |
+| that it was earlier, and nobody wanted it to ask | The person is in. What needs a recent sign-in asks for one |
+| nothing | **It is believed.** GitHub never says it. If you depend on a fresh sign-in, ask for a second factor here |
+
+The SAML bridge does both.
+
 ## When somebody signs out there
 
 An OpenID provider that sends *back-channel logout* messages can end sessions here. Copy the **back-channel logout URI** from the page of the connection into the provider's client, and have it include the

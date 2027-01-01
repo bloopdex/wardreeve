@@ -422,9 +422,17 @@ func tenants(ctx context.Context, args []string) error {
 		}
 		return err
 	case "anywhere":
-		s := t.Settings
-		s.Administration.Networks = nil
-		if err := a.DB.InTenant(ctx, t.ID, func(tx *db.Tx) error { return tenant.Update(system(ctx), tx, t.Name, s) }); err != nil {
+		if err := a.DB.InTenant(ctx, t.ID, func(tx *db.Tx) error {
+			if err := tx.BumpRevision(ctx); err != nil {
+				return err
+			}
+			now, err := tenant.Get(ctx, tx)
+			if err != nil {
+				return err
+			}
+			now.Settings.Administration.Networks = nil
+			return tenant.Update(system(ctx), tx, now.Name, now.Settings)
+		}); err != nil {
 			return err
 		}
 		fmt.Printf("%s can be administered from every network.\n", t.Slug)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/url"
@@ -106,6 +107,17 @@ func TestManageFromScripts(t *testing.T) {
 	}
 	if out, errs, code := i.apart(`{"username":"gus"} {"username":"hal","status":"suspended"}`, "user", "import", "-"); code != 0 || !strings.Contains(out, "2 created, 0 refused.") {
 		t.Errorf("import from standard input: %d %s %s", code, out, errs)
+	}
+	// Somebody is found behind everybody whose name contains theirs.
+	var many strings.Builder
+	for n := range 230 {
+		fmt.Fprintf(&many, `{"username":"a%03d-zoe"} `, n)
+	}
+	if out, errs, code := i.apart(many.String()+`{"username":"zoe"}`, "user", "import", "-"); code != 0 {
+		t.Fatal(out, errs)
+	}
+	if out := i.must("user", "show", "zoe"); !strings.Contains(out, `"username": "zoe"`) {
+		t.Error(out)
 	}
 	fields := strings.Fields(i.must("user", "create", "ada"))
 	ada := strings.Trim(fields[slices.Index(fields, `"id":`)+1], `",`)

@@ -59,7 +59,9 @@ const lab = (o: Option) => typeof o === 'object' ? o.label : o;
 /** What is wrong with fields, by their name. It stands below each, and the first of them gets the focus. */
 class Invalid extends Problem {
   fields: Record<string, string>;
-  constructor(fields: Record<string, string>) { super(0, { detail: Object.values(fields)[0] }); this.fields = fields; }
+  /** What could be read nevertheless, and what was typed where it is only text. */
+  rest: Record<string, any>;
+  constructor(fields: Record<string, string>, rest: Record<string, any>) { super(0, { detail: Object.values(fields)[0] }); this.fields = fields; this.rest = rest; }
 }
 const Wrongs = createContext<Record<string, string>>({});
 /** The problems of a form: what is wrong with fields, and what is wrong with all of it. */
@@ -103,13 +105,14 @@ function FieldView({ f }: { f: Field }) {
   return <div className={'field' + (f.type === 'number' || f.type === 'when' || f.type === 'date' ? ' short' : '')}><label htmlFor={id} className={f.required ? 'required' : undefined}>{f.label}</label>{f.unit ? <div className="unit">{input}<span aria-hidden="true">{f.unit}</span></div> : input}{problem}{help}</div>;
 }
 
+const typed = [undefined, 'text', 'email', 'url', 'textarea', 'code'];
 const needed = (f: Field) => tr`“${f.label.replace(/ \(optional\)$/, '')}” is required.`;
 /** Reads what has been typed into the fields inside root. Throws what is wrong with all of them at once. */
 export async function read(root: HTMLElement, list: Maybe<Field>[]): Promise<Record<string, any>> {
   const out: Record<string, any> = {}, bad: Record<string, string> = {};
   for (const f of list) if (f) {
     const e = root.querySelector<HTMLInputElement>(`[name="${CSS.escape(f.name)}"]`)!;
-    if (f.type !== 'checks' && !e.validity.valid) { bad[f.name] = e.validity.valueMissing ? needed(f) : f.type === 'url' && e.validity.typeMismatch ? tr`Enter a complete address, such as https://example.com.` : e.validationMessage; continue; }
+    if (f.type !== 'checks' && !e.validity.valid) { bad[f.name] = e.validity.valueMissing ? needed(f) : f.type === 'url' && e.validity.typeMismatch ? tr`Enter a complete address, such as https://example.com.` : e.validationMessage; if (typed.includes(f.type)) out[f.name] = e.value; continue; }
     switch (f.type) {
       case 'check': out[f.name] = e.checked; break;
       case 'checks': out[f.name] = [...e.querySelectorAll('input')].filter(x => x.checked).map(x => x.value); break;
@@ -128,7 +131,7 @@ export async function read(root: HTMLElement, list: Maybe<Field>[]): Promise<Rec
     }
     if (f.required && (typeof out[f.name] === 'string') && !out[f.name].trim()) bad[f.name] = needed(f); // only spaces
   }
-  if (Object.keys(bad).length) throw new Invalid(bad);
+  if (Object.keys(bad).length) throw new Invalid(bad, out);
   return out;
 }
 export const Fields = ({ list }: { list: Maybe<Field>[] }) => <>{list.map(f => f ? <FieldView key={f.name} f={f} /> : null)}</>;
@@ -189,7 +192,7 @@ export function Wizard({ start, steps, submit, run, text, begun }: { start: Reco
   useEffect(() => { if (first.current) first.current = false; else title.current?.focus(); }, [n]);
   const fields = [...step.form ?? [], ...step.advanced ?? []];
   const move = async (to: number) => {
-    let d = draft;
+    let d = draft, seen = Math.max(far, to);
     if (to > n || begun) { // further only with what is right here
       wait(true);
       try {
@@ -201,12 +204,12 @@ export function Wizard({ start, steps, submit, run, text, begun }: { start: Reco
         else { tell(x, root.current!); if (!(x instanceof Invalid)) title.current?.scrollIntoView({ block: 'center' }); }
         return false;
       } finally { wait(false); }
-    } else try { d = { ...draft, ...await read(root.current!, fields) }; } catch { /* half filled in: it stays as it was */ }
+    } else try { d = { ...draft, ...await read(root.current!, fields) }; } catch (x) { if (!(x instanceof Invalid)) throw x; d = { ...draft, ...x.rest }; seen = n; } // half filled in: it is kept, and looked at again on the way forward
     clear();
     touch(true);
     keep(d);
     go(to);
-    reach(Math.max(far, to));
+    reach(seen);
     return true;
   };
   // Whoever signed in long ago has to confirm it when saving, which leaves the page: better before than after.
@@ -248,28 +251,33 @@ export const Dialogs = () => <>{dialogs.use().map(d => <DialogView key={d.id} d=
 
 function DialogView({ d }: { d: (typeof dialogs.now)[number] }) {
   const box = useRef<HTMLDialogElement>(null), result = useRef<unknown>(undefined), id = useId();
-  const [waiting, wait] = useState(false), { fields, problem, clear, tell } = useProblems();
+  const [waiting, wait] = useState(false), { fields, problem, clear, tell } = useProblems(), running = useRef(false), gone = useRef(false);
   const submit = d.submit ?? tr`Save`;
   useEffect(() => {
     box.current!.showModal();
     box.current!.querySelector<HTMLElement>('input:not([type=hidden]),select,textarea')?.focus();
   }, []);
-  const closed = () => { dialogs.set(dialogs.now.filter(x => x.id !== d.id)); d.end(result.current); };
+  // Closing does not stop what was begun: whoever asked hears how it ended, and not that nothing was done.
+  const closed = () => { gone.current = true; dialogs.set(dialogs.now.filter(x => x.id !== d.id)); if (!running.current) d.end(result.current); };
   // What stands beside the page goes when one follows a link in it, or clicks on the page.
   return <dialog ref={box} aria-labelledby={id} className={d.side ? 'drawer' : d.wide ? 'wide-dialog' : undefined} onClose={closed} onClick={ev => { if (d.side && (ev.target === box.current || (ev.target as Element).closest('a[href^="#"]'))) box.current!.close(); }}>
     <Wrongs value={fields}><form noValidate onInput={clear} onSubmit={async ev => {
       ev.preventDefault();
       const root = ev.currentTarget;
       wait(true);
+      running.current = true;
       clear();
       try {
         result.current = await d.run?.(await read(root, d.form ?? [])) ?? true;
+        running.current = false;
         box.current?.close();
       } catch (x) {
+        running.current = false;
         if (x instanceof Problem && x.code === 'step_up_required') { box.current?.close(); await stepUp(x); return; }
+        if (gone.current) { toast((x as Error).message, true); return; }
         tell(x, root);
         if (!(x instanceof Invalid)) root.querySelector('.dialog-body')!.scrollTo(0, 0);
-      } finally { wait(false); }
+      } finally { wait(false); if (gone.current) d.end(result.current); }
     }}>
       <header><h2 id={id}>{d.title}</h2>{d.side && <button type="button" className="quiet icon-only" aria-label={tr`Close`} onClick={() => box.current!.close()}><Icon name="no" /></button>}</header>
       <div className="dialog-body">{d.text && <p>{d.text}</p>}
@@ -277,7 +285,7 @@ function DialogView({ d }: { d: (typeof dialogs.now)[number] }) {
         {d.body}
         <Fields list={d.form ?? []} /></div>
       {!d.side && <footer>
-        {submit !== 'Close' && <button type="button" onClick={() => box.current!.close()}>{tr`Cancel`}</button>}
+        {submit !== tr`Close` && <button type="button" onClick={() => box.current!.close()}>{tr`Cancel`}</button>}
         <Submit waiting={waiting} danger={d.danger}>{submit}</Submit>
       </footer>}
     </form></Wrongs>
@@ -403,10 +411,10 @@ export const Tags = ({ of }: { of?: string[] | null }) => <>{of?.map(x => <Tag k
 
 // ------------------------------------------------------------------ parts of pages
 
-export const Button = ({ children, onClick, tone, disabled, title, icon, label }: { children?: ReactNode; onClick: () => unknown; tone?: 'primary' | 'danger' | 'link' | 'quiet'; disabled?: boolean; title?: string; icon?: IconName; /** The name of a button that is only an icon. */ label?: string }) => {
+export const Button = ({ children, onClick, tone, disabled, title, icon, label, expanded }: { children?: ReactNode; onClick: () => unknown; tone?: 'primary' | 'danger' | 'link' | 'quiet'; disabled?: boolean; title?: string; icon?: IconName; /** The name of a button that is only an icon. */ label?: string; /** Whether what it unfolds is open. */ expanded?: boolean }) => {
   const [waiting, wait] = useState(false), there = useRef(true);
   useEffect(() => { there.current = true; return () => { there.current = false; }; }, []);
-  return <button type="button" title={title ?? label} aria-label={label} className={[tone, !children && 'icon-only'].filter(Boolean).join(' ') || undefined} disabled={disabled || waiting} data-waiting={waiting || undefined} onClick={async () => {
+  return <button type="button" title={title ?? label} aria-label={label} aria-expanded={expanded} className={[tone, !children && 'icon-only'].filter(Boolean).join(' ') || undefined} disabled={disabled || waiting} data-waiting={waiting || undefined} onClick={async () => {
     wait(true);
     try { await onClick(); } finally { if (there.current) wait(false); }
   }}>{icon && <Icon name={icon} />}{children}</button>;
@@ -472,7 +480,7 @@ export function Table<T>({ cols, rows, name, none = tr`Nothing here yet.`, text,
   const [q, set] = useState(''), [by, sort] = useState<{ col: number; down: boolean } | null>(null), [ticked, tick] = useState<T[]>([]);
   if (!rows.length) return typeof none === 'string' ? <Empty>{none}</Empty> : <>{none}</>;
   const list = real(cols), shown = q && text ? rows.filter(r => text(r).toLowerCase().includes(q.toLowerCase())) : [...rows], key = by && list[by.col]?.[2];
-  if (key) shown.sort((a, b) => { const x = key(a), y = key(b); return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * (by.down ? -1 : 1); });
+  if (key) shown.sort((a, b) => { const x = key(a), y = key(b); return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), locale, { numeric: true })) * (by.down ? -1 : 1); });
   const actions = real(bulk), chosen = ticked.filter(r => rows.includes(r)), whole = shown.length > 0 && shown.every(r => chosen.includes(r)), menus = !!menu && rows.some(r => real(menu(r)).length), say = (r: T, i: number) => called?.(r) ?? tr`row ${i + 1}`;
   return <div className="data">{text && rows.length > 8 && <div className="toolbar"><div className="find-in"><Icon name="search" /><input type="search" aria-label={tr`Filter ${lower(name)}`} placeholder={tr`Filter ${lower(name)}`} value={q} onChange={ev => set(ev.target.value)} /></div>{q && <span className="small" role="status">{tr`${shown.length} of ${rows.length}`}</span>}</div>}
     {chosen.length > 0 && <div className="bulk" role="group" aria-label={tr`Actions for the selection`}><strong>{trn(chosen.length, '# selected', '# selected')}</strong>{actions.map(b => <Button key={b.name} tone={b.danger ? 'danger' : undefined} onClick={async () => { await b.run(chosen); tick([]); }}>{b.name}</Button>)}<Button tone="quiet" onClick={() => tick([])}>{tr`Clear`}</Button></div>}
@@ -498,9 +506,10 @@ export function Pages<T, P extends Paged<T> = Paged<T>>({ path, query, cols = []
 
 /** A search that finds while one types. The address keeps what was looked for, so that going back works. */
 export function Search({ label, value = '', to, change }: { label: string; value?: string; /** The address for what is looked for. */ to: (q: string) => string; change: (q: string) => void }) {
-  const [text, type] = useState(value), timer = useRef(0);
+  const [text, type] = useState(value), timer = useRef(0), sent = useRef(value);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const say = (s: string) => { clearTimeout(timer.current); change(s.trim()); history.replaceState(null, '', to(s.trim())); };
+  useEffect(() => { if (value !== sent.current) { clearTimeout(timer.current); type(sent.current = value); } }, [value]); // such as when all filters are cleared
+  const say = (s: string) => { clearTimeout(timer.current); sent.current = s.trim(); change(s.trim()); history.replaceState(null, '', to(s.trim())); };
   return <div className="find-in" role="search"><Icon name="search" /><input type="search" aria-label={label} placeholder={label} value={text} maxLength={200} onChange={ev => { const s = ev.target.value; type(s); clearTimeout(timer.current); timer.current = setTimeout(() => say(s), 250) as unknown as number; }} onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); say(text); } }} /></div>;
 }
 

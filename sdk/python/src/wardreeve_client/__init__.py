@@ -34,7 +34,13 @@ from ._own import Account, Attempt, Browser, Opened, Provider, SignIn, Stage, ch
 __all__ = ["Account", "Attempt", "Browser", "Client", "Decision", "Exchange", "Identity", "Login", "OAuthError", "Objects", "Obligation", "Opened", "Provider", "Question", "Ref", "Resource", "SignIn", "Stage", "Subject", "TokenError", "Tuple", "WardreeveError", "confirm"]
 
 _SKEW = 30  # seconds that clocks may differ
+_PASSING = (429, 502, 503, 504)  # statuses that another try may change
 _dots = re.compile(r"(^|/)(\.|%2e){1,2}([/?#]|\Z)", re.IGNORECASE)  # steps in a path that lead to another address: what belongs there is an ID, and no ID looks like them
+
+
+def _pause(n: int) -> float:
+    """Seconds to wait after the nth try."""
+    return 0.1 * 2.0**n * random.uniform(0.5, 1)
 
 
 class WardreeveError(Exception):
@@ -44,7 +50,7 @@ class WardreeveError(Exception):
         self.status = status
         self.request_id = request_id  # under which the server's log has the request
         self.code = str(body.get("code", "http"))
-        self.required = [Obligation(**o) for o in body.get("required") or []]
+        self.required = [Obligation(str(o.get("kind", "")), o.get("args") or []) for o in body.get("required") or []]
         self.findings = body.get("findings")
         super().__init__(f"wardreeve: {body.get('detail', 'the server answered with an error')} ({self.code}, {status})")
 
@@ -317,7 +323,9 @@ class Client:
         self._http = httpx.Client(timeout=timeout, follow_redirects=False, mounts={"http://": None}, cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])))
         self._lock = threading.Lock()
         self._token, self._until = "", 0.0
+        self._in_vain: tuple[float, Exception] = (float("-inf"), ValueError())  # when the server last gave no token, and why
         self._keys_lock = threading.Lock()
+        self._keys_in_vain: tuple[float, Exception] = self._in_vain
         self._keys: dict[str, jwt.PyJWK] = {}
         self._keys_at = self._keys_tried = float("-inf")
 
@@ -363,7 +371,7 @@ class Client:
     def do(self, method: str, path: str, body: Any = None) -> tuple[Any, str]:
         """Any request of the API, described in its OpenAPI document: returns the answer and the
         revision. POST and PATCH are not repeated."""
-        return self._send(method not in ("POST", "PATCH"), method, path, body)
+        return self._send(method.upper() not in ("POST", "PATCH"), method, path, body)
 
     def sign_in(self, browser: Browser) -> SignIn:
         """The sign-in on the application's own pages, for one browser."""
@@ -375,7 +383,7 @@ class Client:
             raise ValueError("wardreeve: an account needs the person's access token")
         browser = browser or Browser()
         extra = {k: v for k, v in (("X-Browser-IP", browser.ip), ("X-Browser-Agent", browser.user_agent), ("Accept-Language", browser.languages)) if v}
-        return Account(browser, lambda method, path, body: self._send(method not in ("POST", "PATCH"), method, path, body, by=token, extra=extra)[0])
+        return Account(browser, lambda method, path, body: self._send(method.upper() not in ("POST", "PATCH"), method, path, body, by=token, extra=extra)[0])
 
     # ---------------------------------------------------------------- transport
 
@@ -411,19 +419,30 @@ class Client:
                         if self._token == token:
                             self._until = 0
                     continue
-                if r.status_code not in (429, 502, 503, 504):
+                if r.status_code not in _PASSING:
                     raise failure
             if not again or n >= self._attempts:
                 raise failure
-            time.sleep(int(wait) if wait.isdigit() and int(wait) <= 30 else 0.1 * 2**n * random.uniform(0.5, 1))
+            time.sleep(int(wait) if wait.isdigit() and int(wait) <= 30 else _pause(n))
 
     def _access(self) -> str:
         if self._api_token:
             return self._api_token
+        began, n = time.monotonic(), 0
         with self._lock:
-            if time.monotonic() >= self._until:
-                t = self.grant({"grant_type": "client_credentials", "scope": self._scopes, "resource": self.issuer + "/api"})
-                self._token, self._until = t["access_token"], time.monotonic() + t["expires_in"] - min(t["expires_in"] / 5, 30)
+            if self._in_vain[0] > began:  # asked and failed while this thread waited: the same again would take as long
+                raise self._in_vain[1]
+            while time.monotonic() >= self._until:
+                n += 1
+                try:
+                    t = self.grant({"grant_type": "client_credentials", "scope": self._scopes, "resource": self.issuer + "/api"})
+                    self._token, self._until = t["access_token"], time.monotonic() + t["expires_in"] - min(t["expires_in"] / 5, 30)
+                except (httpx.TransportError, OAuthError, WardreeveError) as e:
+                    passing = e.code == "temporarily_unavailable" if isinstance(e, OAuthError) else isinstance(e, httpx.TransportError) or e.status in _PASSING
+                    if n >= self._attempts or not passing:
+                        self._in_vain = time.monotonic(), e
+                        raise
+                    time.sleep(_pause(n))
             return self._token
 
     def grant(self, form: Mapping[str, str]) -> dict[str, Any]:
@@ -445,9 +464,15 @@ class Client:
     def _key(self, kid: str) -> jwt.PyJWK | None:
         """Finds a key. A withdrawn key stops working after ten minutes; an unknown ID fetches the keys
         again, at most every 30 seconds, so that invented IDs cannot keep the application busy."""
+        began = time.monotonic()
+        key = self._keys.get(kid)
+        if key and began - self._keys_at < 600:  # needs no answer, so it does not wait for one
+            return key
         with self._keys_lock:
             now = time.monotonic()
             key = self._keys.get(kid)
+            if self._keys_in_vain[0] > began and not (key and now - self._keys_at < 3600):  # failed while this thread waited
+                raise self._keys_in_vain[1]
             if (key and now - self._keys_at < 600) or (self._keys and now - self._keys_tried < 30):
                 if key and now - self._keys_at > 3600:
                     raise httpx.ConnectError("the signing keys could not be fetched for an hour")
@@ -456,7 +481,8 @@ class Client:
             try:
                 r = self._http.get(self.issuer + "/oauth/jwks").raise_for_status()
                 self._keys, self._keys_at = {k["kid"]: jwt.PyJWK(k) for k in r.json()["keys"]}, now
-            except httpx.HTTPError:
+            except httpx.HTTPError as e:
+                self._keys_in_vain = time.monotonic(), e
                 if key and now - self._keys_at < 3600:  # the server is away: the known keys do for a while
                     return key
                 raise

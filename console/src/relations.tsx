@@ -31,7 +31,7 @@ export function Relationship({ name, all, wide, id, change: tell }: Omit<Common,
   const app = type.split('.')[0]!, model = typeOf(all, type), relations = type === 'group' ? ['member', 'manager'] : Object.keys(model?.relations ?? {}), blocks = type === 'group' ? [] : ['denied', ...Object.keys(model?.actions ?? {}).map(a => 'denied.' + a)];
   const relation = relations.includes(rel) || blocks.includes(rel) ? rel : relations[0] ?? blocks[0]!, forms = type === 'group' || blocks.includes(relation) ? ['user', 'group#member', ...(blocks.includes(relation) ? ['user:*'] : [])] : model?.relations?.[relation]?.subjects ?? [];
   const now = forms.includes(form) ? form : forms[0] ?? 'user', s = own(app, now);
-  const change = (t: string) => { setType(t); setObject(undefined); setRel(''); setForm(''); setWho(undefined); };
+  const change = (t: string) => { setType(t); setObject(undefined); setRel(''); setForm(''); setWho(undefined); setRole(undefined); setHolder(undefined); setScope({ type: 'tenant', id: me().tenant.id }); };
   const value: Tuple | undefined = (type === 'role' ? role && scope && holder && { object: scope, relation: 'role.' + role, subject: holder } : object && (who || now === 'user:*') && { object: { type, id: object }, relation, subject: { type: s.type, id: now === 'user:*' ? '*' : who!, ...(s.relation && { relation: s.relation }) } }) || undefined;
   const missing = tr`The relationship is not complete: ${type === 'role' ? !role ? tr`choose the role.` : !scope ? tr`say where it counts.` : tr`choose who has it.` : !object ? tr`choose the ${kindWord(type)}.` : tr`choose who it is about.`}`;
   const problem = value ? undefined : missing;

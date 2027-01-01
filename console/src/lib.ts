@@ -138,7 +138,7 @@ export type Paged<T> = { items: T[]; next?: string };
 // ------------------------------------------------------------------ names
 
 // What is called what, by nameKey: from answers that bring names along, or asked for together.
-const known = new Map<string, { name: string | null; round: number }>(), news = new Store(0);
+const known = new Map<string, { name: string | null; round: number; /** Nobody could say. */ unsure?: boolean }>(), news = new Store(0);
 let wanted = new Map<string, Ref>();
 function learn(names: Record<string, string>, asked: string[] = []) {
   for (const k of asked) if (!(k in names)) known.set(k, { name: null, round: rounds.now });
@@ -151,7 +151,10 @@ async function ask() {
   busy.set(busy.now + 1);
   try {
     for (let i = 0; i < refs.length; i += 1000) learn((await api<Names>('POST', 'names', { refs: refs.slice(i, i + 1000) })).names, keys.slice(i, i + 1000));
-  } catch { learn({}, keys); } // then things go without a name
+  } catch { // then things go without a name, or keep the one they had
+    for (const k of keys) if (known.get(k)?.round !== rounds.now) known.set(k, { name: known.get(k)?.name ?? null, round: rounds.now, unsure: true });
+    news.set(news.now + 1);
+  }
   busy.set(busy.now - 1);
 }
 /** The name of something: undefined while it is being asked for, null if there is none or one may not know it. */
@@ -165,6 +168,9 @@ export function useName(r?: Ref | null): string | null | undefined {
   }, [key, round]);
   return key ? known.get(key)?.name : null;
 }
+
+/** Whether the server was asked for the name of something and knows none. */
+export const unnamed = (r: Ref) => { const x = known.get(nameKey(r)); return x?.name === null && !x.unsure; };
 
 /** Whether identifiers and raw data are shown. It is meant for developers, and forgotten with the window. */
 export const technical = new Store(false);

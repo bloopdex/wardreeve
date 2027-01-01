@@ -40,6 +40,7 @@ async function options(form) {
   return v;
 }
 
+if (!window.PublicKeyCredential) for (const e of document.querySelectorAll('[data-without]')) e.hidden = false;
 for (const form of document.querySelectorAll('form[data-passkey]')) {
   if (!window.PublicKeyCredential) break;
   form.hidden = false;

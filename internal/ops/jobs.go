@@ -46,7 +46,8 @@ type Worker struct {
 	SMS   mail.Sender
 
 	Delivered, Failed, GaveUp atomic.Int64
-	LastJobs                  atomic.Int64 // unix time of the last complete round
+	LastJobs                  atomic.Int64 // unix time of the last round in which everything worked
+	JobsFailed                atomic.Int64
 
 	lanes sync.Mutex
 	busy  map[lane]bool // where this instance is sending
@@ -178,12 +179,13 @@ func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
 			"accounts": func() error { return w.EndAccounts(ctx, t.ID) },
 			"mark":     func() error { return Mark(ctx, d, t.ID, "jobs", map[string]any{}) },
 			"seal": func() error {
-				for {
+				for range 100 { // 100,000 a minute: with something new each time, there would be no end
 					n := 0
 					if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) (err error) { n, err = audit.Seal(ctx, tx); return err }); err != nil || n == 0 {
 						return err
 					}
 				}
+				return nil
 			},
 		}
 		if hourly {
@@ -201,12 +203,14 @@ func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
 			}
 		}
 		for name, run := range steps {
-			if err := run(); err != nil {
+			if err := guard(run); err != nil {
 				errs = append(errs, fmt.Errorf("tenant %s: %s: %w", t.Slug, name, err))
 			}
 		}
 	}
-	w.LastJobs.Store(time.Now().Unix())
+	if w.JobsFailed.Add(int64(len(errs))); len(errs) == 0 {
+		w.LastJobs.Store(time.Now().Unix())
+	}
 	return true, errors.Join(errs...)
 }
 
@@ -332,13 +336,25 @@ type queued struct {
 	CreatedAt time.Time
 }
 
-const maxAttempts = 12 // about two days
+const maxAttempts = 15 // about two days
+
+// pause is how long a message waits after an attempt that failed.
+func pause(attempts int) time.Duration {
+	wait := 20 * time.Second
+	for range attempts - 1 {
+		wait = min(3*wait, 6*time.Hour)
+	}
+	return wait
+}
 
 // errGone is what a receiver answers that is there no more.
 var errGone = errors.New("gone")
 
 // errFinal marks a refusal that a repetition will not change.
 var errFinal = errors.New("refused")
+
+// errNoSender is not the fault of the message: it waits for somebody to set the delivery up, until it is too old.
+var errNoSender = errors.New("no delivery is configured for it")
 
 // lane is what is sent one after the other. Receivers that take long delay their own messages and nobody else's: a webhook
 // that never answers must not keep the codes waiting that people sign in with, of its tenant or of any other.
@@ -443,7 +459,8 @@ func (w *Worker) one(ctx context.Context, l lane) (more bool, err error) {
 		order = "created_at DESC"
 	}
 	if err := d.InTenant(ctx, t, func(tx *db.Tx) (err error) {
-		q, err = db.All[queued](ctx, tx, `UPDATE outbox SET attempts = attempts + 1, next_at = now() + make_interval(secs => least(20 * power(3, attempts), 21600))
+		// It is taken for longer than sending may last, or another instance would send it as well.
+		q, err = db.All[queued](ctx, tx, `UPDATE outbox SET attempts = attempts + 1, next_at = now() + interval '1 minute'
 			WHERE tenant_id = $1 AND id = (SELECT id FROM outbox WHERE tenant_id = $1 AND kind = $2 AND ($3 = '' OR target = $3) AND done_at IS NULL AND next_at <= now() ORDER BY `+order+` LIMIT 1 FOR UPDATE SKIP LOCKED)
 			RETURNING id, kind, target, payload, attempts, created_at`, tx.Tenant, l.Kind, l.Target)
 		return err
@@ -454,16 +471,19 @@ func (w *Worker) one(ctx context.Context, l lane) (more bool, err error) {
 	sendCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	sendErr := guard(func() error { return w.send(sendCtx, t, m) })
 	cancel()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && sendErr != nil {
 		return false, ctx.Err() // stopped, not refused
 	}
+	ctx = context.WithoutCancel(ctx) // what has been sent must not be sent again because the server stops now
 	// Letters hold links and codes. Events hold nothing secret, and stay for the history and another try.
-	const done = `done_at = now(), payload = CASE WHEN kind = 'webhook' THEN payload ELSE '{}' END`
-	set, note := `next_at = next_at`, ""
+	const done = `, done_at = now(), payload = CASE WHEN kind = 'webhook' THEN payload ELSE '{}' END`
+	set, wait, note := "", pause(m.Attempts), ""
 	switch {
 	case sendErr == nil:
 		w.Delivered.Add(1)
 		set = done
+	case errors.Is(sendErr, errNoSender):
+		set, wait, note = `, attempts = attempts - 1`, 5*time.Minute, sendErr.Error()
 	case errors.Is(sendErr, errFinal) || m.Attempts >= maxAttempts:
 		w.GaveUp.Add(1)
 		slog.WarnContext(ctx, "message given up", "tenant", t, "kind", m.Kind, "id", m.ID, "attempts", m.Attempts, "error", sendErr)
@@ -476,7 +496,7 @@ func (w *Worker) one(ctx context.Context, l lane) (more bool, err error) {
 		note = note[:500]
 	}
 	return true, d.InTenant(ctx, t, func(tx *db.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE outbox SET `+set+`, error = $3 WHERE tenant_id = $1 AND id = $2`, tx.Tenant, m.ID, strings.ToValidUTF8(note, "?")); err != nil || sendErr == nil || m.Kind != "webhook" {
+		if _, err := tx.Exec(ctx, `UPDATE outbox SET next_at = now() + $4::interval, error = $3`+set+` WHERE tenant_id = $1 AND id = $2`, tx.Tenant, m.ID, strings.ToValidUTF8(note, "?"), wait); err != nil || sendErr == nil || m.Kind != "webhook" {
 			return err
 		}
 		if errors.Is(sendErr, errGone) {
@@ -524,9 +544,9 @@ func (w *Worker) troubled(ctx context.Context, tx *db.Tx, m queued, text string)
 	return w.tell(ctx, tx, "webhooks.write", "webhook", map[string]string{"URL": address[0], "Text": text})
 }
 
-// tell writes to at most 20 people who may do something in the tenant.
+// tell writes to at most 20 people who may do something in the tenant, chosen from 200: some have no address.
 func (w *Worker) tell(ctx context.Context, tx *db.Tx, action, letter string, vars map[string]string) error {
-	l, err := w.OAuth.Authz.ListSubjects(ctx, tx, authz.Request{Action: action, Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}, 20, true)
+	l, err := w.OAuth.Authz.ListSubjects(ctx, tx, authz.Request{Action: action, Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}, 200, true)
 	if err != nil {
 		return err
 	}
@@ -535,6 +555,7 @@ func (w *Worker) tell(ctx context.Context, tx *db.Tx, action, letter string, var
 		return err
 	}
 	vars["Tenant"] = t.Name
+	told := 0
 	for _, x := range l.Users {
 		id, err := uuid.Parse(x.ID)
 		if err != nil {
@@ -549,6 +570,9 @@ func (w *Worker) tell(ctx context.Context, tx *db.Tx, action, letter string, var
 		}
 		if err := mail.Queue(ctx, tx, w.Box, "email", *u.Email, u.Language, letter, vars); err != nil {
 			return err
+		}
+		if told++; told == 20 {
+			break
 		}
 	}
 	return nil
@@ -565,7 +589,7 @@ func (w *Worker) send(ctx context.Context, t uuid.UUID, m queued) error {
 			sender = w.SMS
 		}
 		if sender == nil {
-			return errors.New("no " + m.Kind + " delivery is configured")
+			return errNoSender
 		}
 		msg, err := mail.Unseal(ctx, w.Box, t, m.ID, m.Payload)
 		if err != nil {

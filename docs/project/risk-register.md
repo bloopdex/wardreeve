@@ -17,7 +17,7 @@ project. IDs are those of Phase 0; new ones follow.
 | R17 | The master key is lost, or stored with the backup | M | H | Said by `init.sh`, by `wardreeve backup` and in the checklist; several keys can be given. Since beta.3 a lost key also means a lost backup | People |
 | R18 | An update breaks sign-in for everybody | M | H | One transaction; exact version; `TestUpgrade` from each published version | |
 | R22 | Other providers differ from the standard | M | M | Conformance; Keycloak | Entra, Okta, Google |
-| R24 | A dependency is compromised or abandoned | M | H | Fourteen, pinned; scans; SBOM; checksums | `crewjam/saml` has few maintainers |
+| R24 | A dependency is compromised or abandoned | M | H | Sixteen, pinned; scans; SBOM; checksums | `crewjam/saml` has few maintainers |
 | R25 | The EU Cyber Resilience Act applies if it is sold | M | M | Known ([notes, §10](../research/notes/R3-standards-security.md)) | The owner, with legal advice |
 | R26 | The name leads to confusion or a claim | L | M | A name that a search found nowhere ([decision](renaming-decision.md)) | A lawyer's look, before the registries |
 | R29 | People use the public beta for accounts that matter | M | H | Said at the top of the README, in the security policy and in each release | People |

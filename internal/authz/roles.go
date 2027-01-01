@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"regexp"
 	"slices"
@@ -289,7 +290,7 @@ func (e *Engine) assign(ctx context.Context, tx *db.Tx, a Assignment, add bool) 
 		return err
 	}
 	role, err := GetRole(ctx, tx, a.Role)
-	if err == db.ErrNotFound {
+	if errors.Is(err, db.ErrNotFound) {
 		return invalid("role %q does not exist", a.Role)
 	} else if err != nil {
 		return err
@@ -563,13 +564,16 @@ func holders(ctx context.Context, tx *db.Tx, roles []string, lasting bool) ([]ho
 	for i, r := range roles {
 		rel[i] = "role." + r
 	}
-	return db.All[holder](ctx, tx, `WITH RECURSIVE h(role, t, i, r) AS (
-			SELECT relation, subject_type, subject_id, subject_rel FROM tuples WHERE tenant_id = $1 AND relation = ANY($2) AND (expires_at IS NULL OR NOT $3 AND expires_at > now())
+	return db.All[holder](ctx, tx, holdersSQL, tx.Tenant, rel, lasting)
+}
+
+// holdersSQL says twice that it is about roles: the index on them is used only if it does.
+const holdersSQL = `WITH RECURSIVE h(role, t, i, r) AS (
+			SELECT relation, subject_type, subject_id, subject_rel FROM tuples WHERE tenant_id = $1 AND relation = ANY($2) AND starts_with(relation, 'role.') AND (expires_at IS NULL OR NOT $3 AND expires_at > now())
 			UNION
 			SELECT h.role, x.subject_type, x.subject_id, x.subject_rel FROM h JOIN tuples x ON x.tenant_id = $1 AND x.object_type = h.t AND x.object_id = h.i
 				AND (x.relation = h.r OR h.t = 'group' AND h.r = 'member' AND x.relation = 'manager') AND (x.expires_at IS NULL OR NOT $3 AND x.expires_at > now()))
-		SELECT DISTINCT substr(role, 6) AS role, i AS "user" FROM h WHERE t = 'user' AND r = ''`, tx.Tenant, rel, lasting)
-}
+		SELECT DISTINCT substr(role, 6) AS role, i AS "user" FROM h WHERE t = 'user' AND r = ''`
 
 func owners(ctx context.Context, tx *db.Tx) (int, error) {
 	hs, err := holders(ctx, tx, []string{OwnerRole}, true)

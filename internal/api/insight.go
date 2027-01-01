@@ -210,7 +210,7 @@ func (c *Call) overview(days int) (out Overview, err error) {
 	out.Attention = []Notice{}
 	out.LogsPermits = c.Site.Tenant.Settings.Decisions.LogPermits
 	rights := map[string]bool{}
-	for _, p := range []string{"tenant:users.read", "tenant:audit.read", "tenant:access.read", "tenant:webhooks.write"} {
+	for _, p := range []string{"tenant:users.read", "tenant:audit.read", "tenant:access.read", "tenant:webhooks.write", "tenant:connections.read"} {
 		if rights[p], err = c.has(p); err != nil {
 			return out, err
 		}
@@ -269,7 +269,7 @@ func (c *Call) overview(days int) (out Overview, err error) {
 		notices = append(notices, `SELECT 'secrets_expiring', count(*)::int FROM connections WHERE tenant_id = $1 AND enabled AND secret IS NOT NULL AND (settings->>'secret_expires_on')::date <= current_date + 30`)
 	}
 	if rights["tenant:webhooks.write"] {
-		notices = append(notices, `SELECT 'deliveries_failing', count(*)::int FROM outbox WHERE tenant_id = $1 AND (done_at IS NULL AND attempts > 1 OR done_at > now() - interval '7 days' AND error <> '')`)
+		notices = append(notices, `SELECT 'deliveries_failing', count(*)::int FROM outbox WHERE tenant_id = $1 AND error <> '' AND (done_at IS NULL AND attempts > 1 OR done_at > now() - interval '7 days')`)
 	}
 	notices = append(notices, `SELECT 'agents_silent' AS kind, count(*)::int AS count FROM agents WHERE tenant_id = $1 AND seen_at < now() - interval '2 minutes'`,
 		`SELECT 'applications_without_policy', count(*)::int FROM applications a WHERE tenant_id = $1 AND active_version IS NULL AND EXISTS (SELECT FROM clients c WHERE c.tenant_id = a.tenant_id AND c.app_id = a.id AND c.settings->'scopes' ? 'authz.check')`,
@@ -314,7 +314,7 @@ func (c *Call) status() (out Status, err error) {
 		}
 	}
 	if out.Queue, err = db.One[Queue](c, c.Tx, `SELECT count(*) FILTER (WHERE done_at IS NULL)::int AS waiting, count(*) FILTER (WHERE done_at IS NULL AND attempts > 1)::int AS failing,
-		count(*) FILTER (WHERE done_at IS NOT NULL AND error <> '')::int AS given_up, min(created_at) FILTER (WHERE done_at IS NULL) AS oldest FROM outbox WHERE tenant_id = $1`, t); err != nil {
+		count(*) FILTER (WHERE done_at IS NOT NULL AND error <> '')::int AS given_up, min(created_at) FILTER (WHERE done_at IS NULL) AS oldest FROM outbox WHERE tenant_id = $1 AND (done_at IS NULL OR error <> '')`, t); err != nil {
 		return out, err
 	}
 	if out.Deliveries, err = db.All[Count](c, c.Tx, `SELECT kind AS name, count(*)::int AS count FROM outbox WHERE tenant_id = $1 AND done_at IS NULL GROUP BY kind ORDER BY kind`, t); err != nil {
@@ -440,13 +440,14 @@ func (s *Server) insight() []Route {
 			return out, nil
 		}),
 		route("GET", "/api/v1/audit/export", "tenant:audit.read", "Matching audit events, oldest last, one JSON object per line", func(c *Call, in struct {
-			Type   string    `query:"type"`
-			Actor  string    `query:"actor"`
-			Target string    `query:"target"`
-			Since  time.Time `query:"since"`
-			Until  time.Time `query:"until"`
+			Type    string    `query:"type"`
+			Actor   string    `query:"actor"`
+			Target  string    `query:"target"`
+			Since   time.Time `query:"since"`
+			Until   time.Time `query:"until"`
+			Request string    `query:"request"`
 		}) (stream, error) {
-			if err := audit.Record(c, c.Tx, audit.Event{Type: "audit.exported", Target: c.tenant().String(), Data: map[string]any{"type": in.Type, "actor": in.Actor, "target": in.Target}}); err != nil {
+			if err := audit.Record(c, c.Tx, audit.Event{Type: "audit.exported", Target: c.tenant().String(), Data: map[string]any{"type": in.Type, "actor": in.Actor, "target": in.Target, "request": in.Request}}); err != nil {
 				return nil, err
 			}
 			ctx, id := c.Context, c.Site.Tenant.ID
@@ -455,7 +456,7 @@ func (s *Server) insight() []Route {
 				w.Header().Set("Content-Disposition", `attachment; filename="audit.ndjson"`)
 				enc := json.NewEncoder(w)
 				enc.SetEscapeHTML(false)
-				f := audit.Filter{Type: in.Type, Actor: in.Actor, Target: in.Target, Since: in.Since, Until: in.Until, Limit: 1000, Personal: true}
+				f := audit.Filter{Type: in.Type, Actor: in.Actor, Target: in.Target, Since: in.Since, Until: in.Until, Request: in.Request, Limit: 1000, Personal: true}
 				for {
 					var rows []audit.Row
 					if err := s.OAuth.DB.InTenant(ctx, id, func(tx *db.Tx) (err error) { rows, err = audit.List(ctx, tx, f); return err }); err != nil {

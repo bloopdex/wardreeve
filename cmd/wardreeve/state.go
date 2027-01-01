@@ -205,7 +205,7 @@ func strictly(raw []byte, into any) error {
 	if err := d.Decode(into); err != nil {
 		return err
 	}
-	if _, err := d.Token(); err != io.EOF {
+	if _, err := d.Token(); !errors.Is(err, io.EOF) {
 		return errors.New("there is more than one JSON value")
 	}
 	return nil
@@ -275,6 +275,9 @@ func (r remote) look(ctx context.Context, want *desired) (now present, err error
 		}
 		list, err := r.all(ctx, path)
 		for _, x := range list {
+			if strings.Contains(field(x, "client_id"), "/") { // it described itself, under any name it likes, and nobody set it up
+				continue
+			}
 			name := field(x, key)
 			if out[name] != nil {
 				return nil, fmt.Errorf("two of the %s are called %q. Give one another name first", path, name)
@@ -324,16 +327,9 @@ func (r remote) look(ctx context.Context, want *desired) (now present, err error
 	now.clients = map[string]map[string]obj{}
 	for slug := range now.apps {
 		_, about := w.Applications[slug]["clients"]
-		all, err := named(want == nil || about || links, "applications/"+url.PathEscape(slug)+"/clients", "settings.client_name")
-		if err != nil {
+		if now.clients[slug], err = named(want == nil || about || links, "applications/"+url.PathEscape(slug)+"/clients", "settings.client_name"); err != nil {
 			return now, err
 		}
-		for name, c := range all {
-			if strings.Contains(field(c, "client_id"), "/") { // it described itself, and nobody set it up
-				delete(all, name)
-			}
-		}
-		now.clients[slug] = all
 	}
 	if !links {
 		return now, nil
@@ -413,178 +409,106 @@ func (r remote) resolve(ctx context.Context, now present, a assignment) (obj, er
 	return obj{"role": a.Role, "scope": on, "subject": subject}, err
 }
 
-// changes compares, and says what to do in an order that works. extra is what the file does not name, within the
-// parts that it has.
+// plan is what has to be done, in an order that works. extra is what the file does not name, within the parts that it has.
+type plan struct {
+	r           remote
+	now         present
+	todo, extra []change
+}
+
+func (p *plan) send(method, path string, in any) func(context.Context) error {
+	return func(ctx context.Context) error {
+		_, err := p.r.call(ctx, method, path, in)
+		return err
+	}
+}
+
+// create makes something and remembers it, because others may name it.
+func (p *plan) create(path string, in obj, into map[string]obj, name string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		x, err := p.r.call(ctx, http.MethodPost, path, in)
+		into[name] = x
+		return err
+	}
+}
+
+func (p *plan) add(sign, what string, lines []string, do func(context.Context) error) {
+	p.todo = append(p.todo, change{sign, what, lines, do})
+}
+
+func (p *plan) gone(what, path string) {
+	p.extra = append(p.extra, change{"-", what, nil, p.send(http.MethodDelete, path, nil)})
+}
+
+// changes compares what there is with what is wanted.
 func (r remote) changes(ctx context.Context, now present, want desired, dir string) (todo, extra []change, err error) {
-	send := func(method, path string, in any) func(context.Context) error {
-		return func(ctx context.Context) error {
-			_, err := r.call(ctx, method, path, in)
-			return err
-		}
-	}
-	// create makes something and remembers it, because others may name it.
-	create := func(path string, in obj, into map[string]obj, name string) func(context.Context) error {
-		return func(ctx context.Context) error {
-			x, err := r.call(ctx, http.MethodPost, path, in)
-			into[name] = x
-			return err
-		}
-	}
-	add := func(sign, what string, lines []string, do func(context.Context) error) {
-		todo = append(todo, change{sign, what, lines, do})
-	}
-	gone := func(what, path string) {
-		extra = append(extra, change{"-", what, nil, send(http.MethodDelete, path, nil)})
-	}
-
+	p := &plan{r: r, now: now}
 	for _, slug := range slices.Sorted(maps.Keys(want.Applications)) {
-		entry := want.Applications[slug]
-		x, path := maps.Clone(entry), "applications/"+url.PathEscape(slug)
-		delete(x, "clients")
-		delete(x, "policy")
-		if have := now.apps[slug]; have == nil {
-			in := merged(obj{"name": slug}, x)
-			in["slug"] = slug
-			add("+", "application "+slug, differences(x, nil, ""), create("applications", in, now.apps, slug))
-		} else if d := differences(x, have, ""); len(d) > 0 {
-			add("~", "application "+slug, d, send(http.MethodPatch, path, x))
-		}
-		if p, ok := entry["policy"].(string); ok {
-			c, err := r.policyChange(ctx, now.apps[slug], slug, filepath.Join(dir, filepath.FromSlash(p)))
-			if err != nil {
-				return nil, nil, fmt.Errorf("policy of %s: %w", slug, err)
-			}
-			if c != nil {
-				todo = append(todo, *c)
-			}
-		}
-		cs, _ := clientsOf(entry)
-		if now.clients[slug] == nil {
-			now.clients[slug] = map[string]obj{}
-		}
-		all := now.clients[slug]
-		for _, name := range slices.Sorted(maps.Keys(cs)) {
-			set, what := maps.Clone(cs[name]), "client "+slug+"/"+name
-			on, says := set["enabled"].(bool)
-			delete(set, "enabled")
-			patch := obj{"settings": set}
-			if says {
-				patch["enabled"] = on
-			}
-			have := all[name]
-			if have == nil {
-				in := merged(obj{}, set)
-				in["client_name"] = name
-				begin := create(path+"/clients", in, all, name)
-				add("+", what, differences(set, nil, ""), func(ctx context.Context) error {
-					if err := begin(ctx); err != nil {
-						return err
-					}
-					id := field(all[name], "client_id")
-					if field(all[name], "settings.token_endpoint_auth_method") != "none" && all[name]["client_secret"] != nil {
-						fmt.Println("     its ID is", id+"; make a secret with: wardreeve client secret", slug, id)
-						delete(all[name], "client_secret")
-					}
-					if says && !on {
-						return send(http.MethodPatch, path+"/clients/"+url.PathEscape(id), obj{"enabled": false})(ctx)
-					}
-					return nil
-				})
-			} else if d := differences(patch, have, ""); len(d) > 0 {
-				add("~", what, d, send(http.MethodPatch, path+"/clients/"+url.PathEscape(field(have, "client_id")), patch))
-			}
-		}
-		if cs != nil {
-			for _, name := range slices.Sorted(maps.Keys(all)) {
-				if _, named := cs[name]; !named {
-					gone("client "+slug+"/"+name, path+"/clients/"+url.PathEscape(field(all[name], "client_id")))
-				}
-			}
+		if err := p.application(ctx, slug, want.Applications[slug], dir); err != nil {
+			return nil, nil, err
 		}
 	}
-
 	for _, name := range byIncludes(want.Roles) {
-		x, have, sign := want.Roles[name], now.roles[name], "~"
+		x, have, sign := want.Roles[name], p.now.roles[name], "~"
 		if have == nil {
 			sign = "+"
 		}
 		if d := differences(x, have, ""); len(d) > 0 || have == nil {
-			add(sign, "role "+name, d, send(http.MethodPut, "roles/"+url.PathEscape(name), merged(only(have, "description", "permissions", "includes", "settings"), x)))
+			p.add(sign, "role "+name, d, p.send(http.MethodPut, "roles/"+url.PathEscape(name), merged(only(have, "description", "permissions", "includes", "settings"), x)))
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(want.Groups)) {
-		x, have := want.Groups[name], now.groups[name]
+		x, have := want.Groups[name], p.now.groups[name]
 		if have == nil {
 			in := merged(obj{"kind": "group"}, x)
 			in["name"] = name
-			add("+", "group "+name, differences(x, nil, ""), create("groups", in, now.groups, name))
+			p.add("+", "group "+name, differences(x, nil, ""), p.create("groups", in, p.now.groups, name))
 		} else if d := differences(x, have, ""); len(d) > 0 {
-			add("~", "group "+name, d, send(http.MethodPatch, "groups/"+field(have, "id"), x))
+			p.add("~", "group "+name, d, p.send(http.MethodPatch, "groups/"+field(have, "id"), x))
 		}
 	}
 	for _, slug := range slices.Sorted(maps.Keys(want.Connections)) {
-		x, have, sign := maps.Clone(want.Connections[slug]), now.conns[slug], "~"
-		variable, secret := x["secret"].(obj)
-		delete(x, "secret")
-		d := differences(x, have, "")
-		if secret && have["has_secret"] != true {
-			d = append(d, "secret: from "+field(variable, "env"))
-		}
-		method, path := http.MethodPatch, "connections/"+field(have, "id")
-		if have == nil {
-			sign, method, path, x = "+", http.MethodPost, "connections", merged(obj{"name": slug, "enabled": true}, x)
-			x["slug"] = slug
-		} else if len(d) == 0 {
-			continue
-		}
-		add(sign, "connection "+slug, d, func(ctx context.Context) error {
-			if secret { // the server wants it again when the address changes
-				if x["secret"] = os.Getenv(field(variable, "env")); x["secret"] == "" {
-					return fmt.Errorf("the variable %s is empty", field(variable, "env"))
-				}
-			}
-			return send(method, path, x)(ctx)
-		})
+		p.connection(slug, want.Connections[slug])
 	}
 	for _, at := range slices.Sorted(maps.Keys(want.Webhooks)) {
-		x, have := want.Webhooks[at], now.hooks[at]
+		x, have := want.Webhooks[at], p.now.hooks[at]
 		if have == nil {
 			in := merged(obj{"enabled": true}, x)
 			in["url"] = at
-			begin := create("webhooks", in, now.hooks, at)
-			add("+", "webhook "+at, differences(x, nil, ""), func(ctx context.Context) error {
+			begin := p.create("webhooks", in, p.now.hooks, at)
+			p.add("+", "webhook "+at, differences(x, nil, ""), func(ctx context.Context) error {
 				err := begin(ctx)
 				if err == nil {
-					fmt.Println("     make its secret with: wardreeve api POST webhooks/" + field(now.hooks[at], "id") + "/secret {}")
+					fmt.Println("     make its secret with: wardreeve api POST webhooks/" + field(p.now.hooks[at], "id") + "/secret {}")
 				}
 				return err
 			})
 		} else if d := differences(x, have, ""); len(d) > 0 {
-			add("~", "webhook "+at, d, send(http.MethodPut, "webhooks/"+field(have, "id"), merged(only(have, "url", "events", "enabled"), x)))
+			p.add("~", "webhook "+at, d, p.send(http.MethodPut, "webhooks/"+field(have, "id"), merged(only(have, "url", "events", "enabled"), x)))
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(want.SoDRules)) {
-		x, have := want.SoDRules[name], now.rules[name]
+		x, have := want.SoDRules[name], p.now.rules[name]
 		in := merged(merged(obj{"max_held": 1.0}, only(have, "roles", "max_held")), x)
 		in["name"] = name
 		if have == nil {
-			add("+", "separation of duties "+name, differences(x, nil, ""), send(http.MethodPost, "sod-rules", in))
+			p.add("+", "separation of duties "+name, differences(x, nil, ""), p.send(http.MethodPost, "sod-rules", in))
 		} else if d := differences(x, have, ""); len(d) > 0 {
-			add("~", "separation of duties "+name, d, func(ctx context.Context) error { // the new one first, so that one always holds
-				if err := send(http.MethodPost, "sod-rules", in)(ctx); err != nil {
+			p.add("~", "separation of duties "+name, d, func(ctx context.Context) error { // the new one first, so that one always holds
+				if err := p.send(http.MethodPost, "sod-rules", in)(ctx); err != nil {
 					return err
 				}
-				return send(http.MethodDelete, "sod-rules/"+field(have, "id"), nil)(ctx)
+				return p.send(http.MethodDelete, "sod-rules/"+field(have, "id"), nil)(ctx)
 			})
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(want.MailTexts)) {
-		x, have := want.MailTexts[name], now.texts[name]
+		x, have := want.MailTexts[name], p.now.texts[name]
 		if have == nil {
 			return nil, nil, fmt.Errorf("mail_texts: there is no text %q", name)
 		}
 		if d := differences(x, have, ""); len(d) > 0 {
-			add("~", "mail text "+name, d, send(http.MethodPut, textAt(name), merged(only(have, "subject", "body"), x)))
+			p.add("~", "mail text "+name, d, p.send(http.MethodPut, textAt(name), merged(only(have, "subject", "body"), x)))
 		}
 	}
 	for i, a := range want.Assignments {
@@ -592,27 +516,31 @@ func (r remote) changes(ctx context.Context, now present, want desired, dir stri
 			a.On = ""
 		}
 		want.Assignments[i] = a
-		if !slices.Contains(now.heldAs, a) && !slices.Contains(want.Assignments[:i], a) {
-			add("+", "role "+a.String(), nil, func(ctx context.Context) error {
-				in, err := r.resolve(ctx, now, a)
+		if !slices.Contains(p.now.heldAs, a) && !slices.Contains(want.Assignments[:i], a) {
+			p.add("+", "role "+a.String(), nil, func(ctx context.Context) error {
+				in, err := p.r.resolve(ctx, p.now, a)
 				if err != nil {
 					return err
 				}
-				return send(http.MethodPost, "assignments", in)(ctx)
+				return p.send(http.MethodPost, "assignments", in)(ctx)
 			})
 		}
 	}
-	if d := differences(want.Settings, now.settings, ""); len(d) > 0 { // last: they can name an application
-		add("~", "settings", d, send(http.MethodPatch, "tenant", obj{"settings": want.Settings}))
+	if d := differences(want.Settings, p.now.settings, ""); len(d) > 0 { // last: they can name an application
+		p.add("~", "settings", d, p.send(http.MethodPatch, "tenant", obj{"settings": want.Settings}))
 	}
+	p.leftovers(want)
+	return p.todo, p.extra, nil
+}
 
-	// Clients were first, but whoever holds something goes after what is held.
-	clients := extra
-	extra = nil
+// leftovers finds what the file does not name. Clients were found before, but whoever holds something goes after what is held.
+func (p *plan) leftovers(want desired) {
+	clients := p.extra
+	p.extra = nil
 	if want.Assignments != nil {
-		for i, a := range now.heldAs {
+		for i, a := range p.now.heldAs {
 			if !slices.Contains(want.Assignments, a) {
-				extra = append(extra, change{"-", "role " + a.String(), nil, send(http.MethodPost, "assignments/remove", only(now.held[i], "role", "scope", "subject"))})
+				p.extra = append(p.extra, change{"-", "role " + a.String(), nil, p.send(http.MethodPost, "assignments/remove", only(p.now.held[i], "role", "scope", "subject"))})
 			}
 		}
 	}
@@ -622,26 +550,120 @@ func (r remote) changes(ctx context.Context, now present, want desired, dir stri
 		}
 		for _, name := range slices.Sorted(maps.Keys(now)) {
 			if x := now[name]; want[name] == nil && !keep(x) {
-				gone(what+" "+name, path+"/"+url.PathEscape(field(x, key)))
+				p.gone(what+" "+name, path+"/"+url.PathEscape(field(x, key)))
 			}
 		}
 	}
 	none := func(obj) bool { return false }
-	rest(want.SoDRules, now.rules, "separation of duties", "sod-rules", "id", none)
-	rest(want.Webhooks, now.hooks, "webhook", "webhooks", "id", none)
-	rest(want.Connections, now.conns, "connection", "connections", "id", none)
+	rest(want.SoDRules, p.now.rules, "separation of duties", "sod-rules", "id", none)
+	rest(want.Webhooks, p.now.hooks, "webhook", "webhooks", "id", none)
+	rest(want.Connections, p.now.conns, "connection", "connections", "id", none)
 	if want.MailTexts != nil {
-		for _, name := range slices.Sorted(maps.Keys(now.texts)) {
-			if want.MailTexts[name] == nil && now.texts[name]["own"] == true {
-				gone("mail text "+name, textAt(name))
+		for _, name := range slices.Sorted(maps.Keys(p.now.texts)) {
+			if want.MailTexts[name] == nil && p.now.texts[name]["own"] == true {
+				p.gone("mail text "+name, textAt(name))
 			}
 		}
 	}
-	rest(want.Groups, now.groups, "group", "groups", "id", managed)
-	rest(want.Roles, now.roles, "role", "roles", "name", builtin)
-	extra = append(extra, clients...)
-	rest(want.Applications, now.apps, "application", "applications", "id", none)
-	return todo, extra, nil
+	rest(want.Groups, p.now.groups, "group", "groups", "id", managed)
+	rest(want.Roles, p.now.roles, "role", "roles", "name", builtin)
+	p.extra = append(p.extra, clients...)
+	rest(want.Applications, p.now.apps, "application", "applications", "id", none)
+}
+
+func (p *plan) application(ctx context.Context, slug string, entry obj, dir string) error {
+	x, path := maps.Clone(entry), "applications/"+url.PathEscape(slug)
+	delete(x, "clients")
+	delete(x, "policy")
+	if have := p.now.apps[slug]; have == nil {
+		in := merged(obj{"name": slug}, x)
+		in["slug"] = slug
+		p.add("+", "application "+slug, differences(x, nil, ""), p.create("applications", in, p.now.apps, slug))
+	} else if d := differences(x, have, ""); len(d) > 0 {
+		p.add("~", "application "+slug, d, p.send(http.MethodPatch, path, x))
+	}
+	if name, ok := entry["policy"].(string); ok {
+		c, err := p.r.policyChange(ctx, p.now.apps[slug], slug, filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil {
+			return fmt.Errorf("policy of %s: %w", slug, err)
+		}
+		if c != nil {
+			p.todo = append(p.todo, *c)
+		}
+	}
+	if cs, _ := clientsOf(entry); cs != nil {
+		p.clients(slug, path, cs)
+	}
+	return nil
+}
+
+// clients compares those of one application, whose address is path.
+func (p *plan) clients(slug, path string, cs map[string]obj) {
+	if p.now.clients[slug] == nil {
+		p.now.clients[slug] = map[string]obj{}
+	}
+	all := p.now.clients[slug]
+	for _, name := range slices.Sorted(maps.Keys(cs)) {
+		set, what := maps.Clone(cs[name]), "client "+slug+"/"+name
+		on, says := set["enabled"].(bool)
+		delete(set, "enabled")
+		patch := obj{"settings": set}
+		if says {
+			patch["enabled"] = on
+		}
+		have := all[name]
+		if have == nil {
+			in := merged(obj{}, set)
+			in["client_name"] = name
+			begin := p.create(path+"/clients", in, all, name)
+			p.add("+", what, differences(set, nil, ""), func(ctx context.Context) error {
+				if err := begin(ctx); err != nil {
+					return err
+				}
+				id := field(all[name], "client_id")
+				if field(all[name], "settings.token_endpoint_auth_method") != "none" && all[name]["client_secret"] != nil {
+					fmt.Println("     its ID is", id+"; make a secret with: wardreeve client secret", slug, id)
+					delete(all[name], "client_secret")
+				}
+				if says && !on {
+					return p.send(http.MethodPatch, path+"/clients/"+url.PathEscape(id), obj{"enabled": false})(ctx)
+				}
+				return nil
+			})
+		} else if d := differences(patch, have, ""); len(d) > 0 {
+			p.add("~", what, d, p.send(http.MethodPatch, path+"/clients/"+url.PathEscape(field(have, "client_id")), patch))
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		if _, named := cs[name]; !named {
+			p.gone("client "+slug+"/"+name, path+"/clients/"+url.PathEscape(field(all[name], "client_id")))
+		}
+	}
+}
+
+func (p *plan) connection(slug string, entry obj) {
+	x, have, sign := maps.Clone(entry), p.now.conns[slug], "~"
+	variable, secret := x["secret"].(obj)
+	delete(x, "secret")
+	d := differences(x, have, "")
+	if secret && have["has_secret"] != true {
+		d = append(d, "secret: from "+field(variable, "env"))
+	}
+	method, path := http.MethodPatch, "connections/"+field(have, "id")
+	if have == nil {
+		sign, method, path, x = "+", http.MethodPost, "connections", merged(obj{"name": slug, "enabled": true}, x)
+		x["slug"] = slug
+	} else if len(d) == 0 {
+		return
+	}
+	p.add(sign, "connection "+slug, d, func(ctx context.Context) error {
+		if secret { // the server wants it again when the address changes
+			if x["secret"] = os.Getenv(field(variable, "env")); x["secret"] == "" {
+				return fmt.Errorf("the variable %s is empty", field(variable, "env"))
+			}
+		}
+		return p.send(method, path, x)(ctx)
+	})
 }
 
 // textAt is where the API has a text: "invite" is for all languages, and "invite/fr" for one.

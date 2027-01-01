@@ -375,7 +375,8 @@ func (s SMTP) Send(ctx context.Context, m Message) error {
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return c.Quit()
+	c.Quit() // the server has taken the message: an error now is no reason to send it again
+	return nil
 }
 
 // Format renders the message as RFC 5322 text.

@@ -61,7 +61,7 @@ func setup(t *testing.T) *fix {
 	d := testkit.Open(t)
 	box, _ := secret.NewBox("dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3Q=")
 	ctx := authz.AsSystem(audit.WithOrigin(context.Background(), "", "192.0.2.7", "Test Browser"))
-	ten, err := tenant.Create(ctx, d, &keys.Service{Box: box}, "acme", "Acme")
+	ten, err := tenant.Create(ctx, d, &keys.Service{Box: box}, "acme", "Acme", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,6 +262,64 @@ func TestOpenIDProvider(t *testing.T) {
 		}
 		return err
 	})
+}
+
+// Somebody who is still signed in at the provider has not signed in now: an application that asks for a fresh sign-in, and
+// everything here that needs one, would take whoever sits at the open browser for the person.
+func TestSignedInLongAgo(t *testing.T) {
+	f := setup(t)
+	p := newProvider(t)
+	f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: p.URL, ClientID: "wardreeve", Domains: []string{"corp.test"}}}, "s3cret")
+	then := time.Now().Add(-5 * time.Hour).Truncate(time.Second)
+	claims := func(at any) {
+		p.claims = map[string]any{"email": "ann@corp.test", "email_verified": true, "auth_time": at}
+	}
+	start := func(in authn.Flow) (flow string, sent url.Values) {
+		in.Kind = "login"
+		f.do(func(tx *db.Tx) (err error) { flow, err = f.Authn.Begin(f.ctx, tx, in); return err })
+		to, err := f.Start(f.ctx, f.t, flow, "corp", f.site, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, _ := url.Parse(to)
+		p.nonce = u.Query().Get("nonce")
+		return flow, u.Query()
+	}
+	back := func(flow string, sent url.Values) (session.Session, error) {
+		if _, err := f.Callback(f.ctx, f.t, flow, "corp", url.Values{"code": {"c"}, "state": {sent.Get("state")}}, f.site); err != nil {
+			return session.Session{}, err
+		}
+		s, _, _, err := f.Authn.Finish(f.ctx, f.t, flow)
+		return s, err
+	}
+
+	claims(then.Unix())
+	flow, sent := start(authn.Flow{})
+	s, err := back(flow, sent)
+	if err != nil || !s.AuthTime.Equal(then) || sent.Has("max_age") {
+		t.Fatal("an old sign-in at the provider:", s.AuthTime, err, sent)
+	}
+	// To sign in again is to sign in again there.
+	for name, in := range map[string]authn.Flow{"with a session": {Session: s.ID}, "the client asks": {Fresh: true}} {
+		claims(then.Unix())
+		if flow, sent = start(in); sent.Get("max_age") != "0" {
+			t.Error(name, "the provider is not told:", sent)
+		}
+		if _, err := back(flow, sent); err == nil {
+			t.Error(name, "an old sign-in counts as a new one")
+		}
+		claims(time.Now().Add(-20 * time.Second).Unix()) // its clock is a little behind
+		flow, sent = start(in)
+		if s, err := back(flow, sent); err != nil || time.Since(s.AuthTime) > 10*time.Second {
+			t.Error(name, s.AuthTime, err)
+		}
+	}
+	// One that does not say when is believed.
+	claims(nil)
+	flow, sent = start(authn.Flow{Fresh: true})
+	if s, err := back(flow, sent); err != nil || time.Since(s.AuthTime) > 10*time.Second {
+		t.Error(s.AuthTime, err)
+	}
 }
 
 // Who gets an existing account (FE-02).
@@ -745,7 +803,24 @@ func TestHostileDirectory(t *testing.T) {
 		n, _ := io.Copy(c, io.LimitReader(zeros{}, 1<<30))
 		sent <- n
 	}()
-	l.URL, l.Filter = "ldap://"+ln.Addr().String(), ""
+	// The names of attributes stand in filters as well, also those that an older version has saved.
+	for _, name := range []string{"!(a", "a=*)(b", strings.Repeat("a", 200), "b c"} {
+		for _, x := range []LDAP{{ID: name}, {Username: name}} {
+			x.URL, x.BindDN, x.BaseDN = l.URL, l.BindDN, l.BaseDN
+			if err := x.check(f.Net); err == nil {
+				t.Errorf("an attribute called %.20q was accepted", name)
+			}
+			if _, err := f.search(&x, "x"); !errors.As(err, new(authz.Invalid)) {
+				t.Errorf("an attribute called %.20q was used: %v", name, err)
+			}
+		}
+	}
+	for _, name := range []string{"entryUUID", "userCertificate;binary", "2.5.4.3"} {
+		if !attribute.MatchString(name) {
+			t.Error(name, "was refused")
+		}
+	}
+	l.URL, l.Filter, l.ID, l.Username = "ldap://"+ln.Addr().String(), "", "entryUUID", "uid"
 	if _, err := f.search(&l, "x"); err == nil {
 		t.Error("a bind without an answer worked")
 	}
@@ -783,7 +858,7 @@ func TestTalkativeDirectory(t *testing.T) {
 		}
 		sent <- n
 	}()
-	if _, err := f.search(&LDAP{URL: "ldap://" + ln.Addr().String(), BindDN: "cn=reader", BaseDN: "dc=corp"}, "x"); err == nil {
+	if _, err := f.search(&LDAP{URL: "ldap://" + ln.Addr().String(), BindDN: "cn=reader", BaseDN: "dc=corp", ID: "entryUUID", Username: "uid"}, "x"); err == nil {
 		t.Error("a bind without an answer worked")
 	}
 	if n := <-sent; n > 64<<20 {
@@ -985,6 +1060,39 @@ func TestLDAP(t *testing.T) {
 			t.Error("the last owner is", z.Status, "and the other", b.Status)
 		}
 		return err
+	})
+	// One odd entry does not keep the others here.
+	odd := c
+	odd.ID, odd.Slug, odd.Settings.Attributes, odd.Settings.Groups = uuid.Nil, "odd", nil, nil
+	odd.Settings.LDAP = &LDAP{URL: at, BindDN: "cn=reader", BaseDN: "dc=corp,dc=test", ID: "employeeNumber"}
+	odd = f.save(odd, "reader-password")
+	link := map[string]uuid.UUID{}
+	for _, number := range []string{"1", "2", "3"} {
+		f.do(func(tx *db.Tx) error {
+			u, err := f.Dir.CreateUser(f.ctx, tx, directory.User{Username: "odd" + number, Status: "active"})
+			if err != nil {
+				return err
+			}
+			link[number] = u.ID
+			_, err = tx.Exec(f.ctx, `INSERT INTO external_identities (tenant_id, connection_id, subject, user_id) VALUES ($1,$2,$3,$4)`, tx.Tenant, odd.ID, number, u.ID)
+			return err
+		})
+	}
+	for name, number := range map[string]string{"twin1": "1", "twin2": "1", "other": "2"} { // 1 is there twice, and 3 has left
+		if err := conn.Add(&ldap.AddRequest{DN: "uid=" + name + ",ou=people,dc=corp,dc=test", Attributes: []ldap.Attribute{{Type: "objectClass", Vals: []string{"inetOrgPerson"}}, {Type: "cn", Vals: []string{name}}, {Type: "sn", Vals: []string{name}}, {Type: "employeeNumber", Vals: []string{number}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Sweep(f.ctx, f.t); !errors.Is(err, errMany) {
+		t.Error("nobody hears of two entries for one person:", err)
+	}
+	f.do(func(tx *db.Tx) error {
+		for number, want := range map[string]string{"1": "active", "2": "active", "3": "suspended"} {
+			if u, err := directory.GetUser(f.ctx, tx, link[number]); err != nil || u.Status != want {
+				t.Error("number", number, "is", u.Status, err)
+			}
+		}
+		return nil
 	})
 	// A broken directory is not taken as everyone having left.
 	bad := c

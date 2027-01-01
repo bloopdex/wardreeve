@@ -75,9 +75,10 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 	usT, usR, impT, impR, impI := set.closure()
 	// Who counts: for a delegation, everybody in the chains that lead to an answer.
 	who := []string{r.Principal}
+	// An object that a policy mentions may be refused or permitted although nothing else says so.
 	named := slices.Clone(set.named)
 	if r.Capability != "" || r.OnBehalfOf != "" {
-		chains, err := e.chains(ctx, tx, r, true)
+		chains, all, err := e.chains(ctx, tx, r, true)
 		if err != nil {
 			return out, err
 		}
@@ -89,9 +90,16 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 				named = append(named, Ref{ds[0].ObjectType, ds[0].ObjectID})
 			}
 		}
-		who, out.Complete = uniq(who), len(chains) < 100
+		who, out.Complete = uniq(who), all
 	}
-	// An object that a policy mentions may be refused or permitted although nothing else says so.
+	// So may one that other people approved for somebody.
+	approved, err := db.All[Ref](ctx, tx, `SELECT DISTINCT object_type AS type, object_id AS id FROM access_requests
+		WHERE tenant_id = $1 AND requester_id = ANY($2) AND kind = 'operation' AND state = 'approved' AND expires_at > now() AND action = $3 AND object_type = $4 LIMIT $5`,
+		tx.Tenant, db.UUIDs(who), r.Action, typ, maxCandidates+1)
+	if err != nil {
+		return out, err
+	}
+	named = append(named, approved...)
 	var namedT, namedI []string
 	for _, x := range named {
 		if slices.Contains(types, x.Type) {
@@ -145,6 +153,8 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 		ds = append(ds, d...)
 	}
 	out.Revision, out.All, out.AllIf = ds[0].Revision, ds[0].Allowed, ds[0].Result == conditional
+	// What could not be decided is not in the list, and nobody may take that for a no.
+	out.Complete = out.Complete && !slices.ContainsFunc(ds, func(d Decision) bool { return d.Result == Indeterminate })
 	covered := out.All || out.AllIf
 	for i, o := range refs {
 		d := ds[i+1]
@@ -226,7 +236,7 @@ func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit i
 		  UNION
 		  SELECT x.subject_type, x.subject_id FROM anc JOIN tuples x ON x.tenant_id = $1 AND x.object_type = anc.t AND x.object_id = anc.i
 		    AND x.relation = 'parent' AND (x.expires_at IS NULL OR x.expires_at > now())),
-		a AS MATERIALIZED (SELECT * FROM anc LIMIT 101),
+		a AS MATERIALIZED (SELECT * FROM anc LIMIT $8),
 		s(t, i, r) AS (
 		  SELECT x.subject_type, x.subject_id, x.subject_rel FROM a JOIN tuples x ON x.tenant_id = $1 AND x.object_type = a.t AND x.object_id = a.i
 		     AND x.relation <> 'parent' AND (x.expires_at IS NULL OR x.expires_at > now())
@@ -236,25 +246,28 @@ func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit i
 		       AND x.relation = s.r AND s.r <> '' AND (x.expires_at IS NULL OR x.expires_at > now())
 		    UNION ALL
 		    SELECT s.t, s.i, imp.r FROM imp WHERE imp.t = s.t AND imp.i = s.r) n)
-		SELECT DISTINCT i FROM s WHERE t = 'user' AND r = '' ORDER BY i LIMIT $7`, tx.Tenant, rt, ri, impT, impR, impI, limit+1)
+		SELECT DISTINCT i FROM s WHERE t = 'user' AND r = '' ORDER BY i LIMIT $7`, tx.Tenant, rt, ri, impT, impR, impI, maxCandidates+1, maxAncestors+1)
 	if err != nil {
 		return out, err
 	}
-	if len(users) > limit {
-		users, out.Complete = users[:limit], false
+	if len(users) > maxCandidates {
+		users, out.Complete = users[:maxCandidates], false
 	}
 	if i := slices.Index(users, "*"); i >= 0 {
 		out.Everyone = true
 		users = slices.Delete(users, i, i+1)
 	}
-	names, err := db.All[SubjectEntry](ctx, tx, `SELECT id::text, username, name, kind, false AS conditional FROM users WHERE tenant_id = $1 AND id = ANY($2)`, tx.Tenant, db.UUIDs(users))
+	names, err := db.All[SubjectEntry](ctx, tx, `SELECT id::text, username, name, kind, false AS conditional FROM users WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id`, tx.Tenant, db.UUIDs(users))
 	if err != nil {
 		return out, err
 	}
 	// Sign-in strength, approvals and obligations do not matter for the question "who could".
 	couldStill := []string{ReasonStepUp, ReasonReauth, ReasonApproval}
 	listing := len(r.Resource.Attributes) == 0 && len(r.Context) == 0
-	for part := range slices.Chunk(names, checkChunk) {
+	for part := range slices.Chunk(names, checkChunk) { // the limit is one of answers: whoever comes first may be refused
+		if len(out.Users) > limit {
+			break
+		}
 		var reqs []Request
 		for _, u := range part {
 			r.Principal = u.ID
@@ -267,10 +280,14 @@ func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit i
 		for i, d := range ds {
 			out.Revision = d.Revision
 			part[i].Conditional = d.Result == conditional
+			out.Complete = out.Complete && d.Result != Indeterminate
 			if d.Allowed || part[i].Conditional || could && slices.Contains(couldStill, d.Reason) {
 				out.Users = append(out.Users, part[i])
 			}
 		}
+	}
+	if len(out.Users) > limit {
+		out.Users, out.Complete = out.Users[:limit], false
 	}
 	return out, nil
 }

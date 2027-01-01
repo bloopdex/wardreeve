@@ -39,7 +39,7 @@ permission it needs in `x-permission`.
   `Retry-After`, 503 when no decision or change was made.
 - **Unknown fields are refused**, so that a misspelled one cannot pass in silence.
 - `PATCH` is a merge patch (RFC 7396): what is absent stays, `null` removes. `PUT` replaces.
-- **Lists** return `items`, and `next` if there is more: send it as `after`. `limit` is 50 by default and 500 at most.
+- **Lists** return `items`, and `next` if there is more: send it as `after`. `limit` is 500 at most; without it most lists give 50, some of short rows 200 or more. If there is no `next`, that was all.
 - **Two people at once:** changes of the same object wait for each other. A `GET` of one object has an `ETag`; send it as `If-Match` with `PUT`, `PATCH` or `DELETE` to the same address, and the answer is 412 `changed` if
   somebody was faster. Without `If-Match` the change is made to what is there ([ADR-044](../adr/044-changes-at-the-same-time.md)).
 - **`X-Authz-Revision`** in the answer to a change can be used as `min_revision` in a check.

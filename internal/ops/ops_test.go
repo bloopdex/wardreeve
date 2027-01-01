@@ -314,6 +314,72 @@ func TestDeliverEmail(t *testing.T) {
 		}
 		return err
 	})
+
+	// Without a mail server a letter waits for one, for three days and not for a number of attempts.
+	f.Email = nil
+	late := f.tenant("late", "olga@late.test")
+	for range maxAttempts + 1 {
+		f.due(late.ID)
+		f.ok(f.Deliver(f.ctx))
+	}
+	if f.pending(late.ID) != 1 {
+		t.Fatal("given up, although nobody tried to send it")
+	}
+	// It has been sent when the server stops: it must not be sent again.
+	ctx, stop := context.WithCancel(f.ctx)
+	f.Email = sender(func(m mail.Message) error { stop(); return f.mail.Send(f.ctx, m) })
+	f.due(late.ID)
+	f.Deliver(ctx)
+	if f.pending(late.ID) != 0 || len(f.mail.sent) != 2 {
+		t.Error("sent, and still waiting to be sent:", len(f.mail.sent))
+	}
+}
+
+type sender func(mail.Message) error
+
+func (s sender) Send(_ context.Context, m mail.Message) error { return s(m) }
+
+// A message that failed is tried again for about two days, and while it is being sent nobody else takes it.
+func TestPause(t *testing.T) {
+	sum := time.Duration(0)
+	for i := 1; i < maxAttempts; i++ {
+		sum += pause(i)
+	}
+	if pause(1) != 20*time.Second || pause(2) != time.Minute || sum < 47*time.Hour || sum > 49*time.Hour {
+		t.Error(pause(1), pause(2), sum)
+	}
+	f := setup(t)
+	ten := f.tenant("acme", "olga@acme.test")
+	f.Email = sender(func(mail.Message) error {
+		f.in(ten.ID, func(tx *db.Tx) error {
+			var left float64
+			err := tx.QueryRow(f.ctx, `SELECT extract(epoch FROM next_at - now())::float8 FROM outbox WHERE tenant_id = $1`, tx.Tenant).Scan(&left)
+			if left < 45 { // longer than sending may last
+				t.Error("another instance would send it too, after", left)
+			}
+			return err
+		})
+		return nil
+	})
+	f.ok(f.Deliver(f.ctx))
+}
+
+// A tenant is there with its owner or not at all.
+func TestCreateTenantIsWhole(t *testing.T) {
+	f := setup(t)
+	in := NewTenant{Slug: "acme"}
+	in.Owner.Username, in.Owner.Email = "olga", "not an address"
+	if _, err := CreateTenant(f.ctx, f.OAuth, site, in); err == nil {
+		t.Fatal("accepted")
+	}
+	if _, err := tenant.BySlug(f.ctx, f.d, "acme"); !errors.Is(err, db.ErrNotFound) {
+		t.Error("a tenant without an owner was left behind:", err)
+	}
+	f.tenant("acme", "olga@acme.test")
+	in.Owner.Email = "olga@acme.test"
+	if _, err := CreateTenant(f.ctx, f.OAuth, site, in); err == nil || !strings.Contains(err.Error(), "taken") {
+		t.Error(err)
+	}
 }
 
 // A receiver that takes its time delays only what is for itself: no other webhook, no letter, no other tenant.
@@ -655,6 +721,31 @@ func TestJobs(t *testing.T) {
 		err := tx.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM seen_ids WHERE tenant_id = $1), (SELECT count(*) FROM sessions WHERE tenant_id = $1), 0`, tx.Tenant).Scan(&seen, &sessions, &unsealed)
 		if seen != 1 || sessions != 0 {
 			t.Error("cleanup:", seen, sessions, user.ID, sid)
+		}
+		return err
+	})
+
+	// What panics in one tenant does not keep the others waiting, and the round does not count as a good one.
+	next := f.tenant("next", "")
+	f.LastJobs.Store(1)
+	f.in(ten.ID, func(tx *db.Tx) error {
+		c, err := tx.Exec(f.ctx, `UPDATE tuples SET expires_at = now() - interval '2 hours' WHERE tenant_id = $1`, tx.Tenant)
+		if c.RowsAffected() == 0 {
+			t.Error("nothing that expires")
+		}
+		return err
+	})
+	gov := f.Gov
+	f.Gov = nil
+	_, err = f.Jobs(f.ctx, true)
+	f.Gov = gov
+	if err == nil || f.LastJobs.Load() != 1 || f.JobsFailed.Load() == 0 {
+		t.Error("jobs that fail look well:", err, f.LastJobs.Load(), f.JobsFailed.Load())
+	}
+	f.in(next.ID, func(tx *db.Tx) error {
+		n, err := db.Column[int](f.ctx, tx, `SELECT count(*)::int FROM marks WHERE tenant_id = $1 AND name = 'jobs'`, tx.Tenant)
+		if err == nil && n[0] != 1 {
+			t.Error("the next tenant was left out")
 		}
 		return err
 	})

@@ -20,7 +20,7 @@ What happens when something breaks, how that was tested, how long it takes to be
 | PostgreSQL falls silent | None within 3 to 10 seconds, then 503. `/readyz` says 503 after 2 | The same | By itself | `TestSlowDatabase` |
 | The server is out of reach of an [agent](deployment/agent.md) | From its copy until the maximum age, then refused | Not possible | By itself | `TestAgent` |
 | A policy cannot be evaluated, or a limit is reached | Refused, as `indeterminate` | | Correct the policy | `TestLimitsAndFailuresRefuse` |
-| Mail, SMS or a webhook's receiver is away | Not affected | Work; the message waits, 12 tries over two days | By itself | `TestDeliverEmail`, `TestDeliverWebhook` |
+| Mail, SMS or a webhook's receiver is away | Not affected | Work; the message waits, 15 tries over two days | By itself | `TestDeliverEmail`, `TestDeliverWebhook` |
 | A receiver or a directory takes its time | Not affected | Other mails, webhooks and organizations are not delayed: at most 4 webhooks of one are asked at once, and each only waits for itself | By itself | `TestSlowReceivers`, `TestSlowDirectory` |
 | Another identity provider or directory is away | Not affected | Its people cannot sign in; nobody is taken for having left | By itself | `TestLDAP`, `TestFederation` |
 | Two servers do background work at once | Not affected | One at a time, by a lock in the database | | `TestJobs` |

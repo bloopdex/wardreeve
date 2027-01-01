@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
@@ -81,10 +82,18 @@ func DropTemplate() {
 	}
 }
 
-// Open returns a database opened with the runtime role.
+// Open returns a database opened with the runtime role. It has as many connections on every machine: by itself the pool goes
+// by the number of processors, and what waits for what would depend on that.
 func Open(t testing.TB) *db.DB {
 	t.Helper()
-	d, err := db.Open(context.Background(), Database(t), true)
+	u, err := url.Parse(Database(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("pool_max_conns", "8")
+	u.RawQuery = q.Encode()
+	d, err := db.Open(context.Background(), u.String(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,4 +112,24 @@ func Tenant(t testing.TB, d *db.DB, slug string) uuid.UUID {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// Waiting returns when n sessions of the database wait for a lock, which the caller holds. Without it a test would sleep,
+// and prove nothing on a day when the machine is busy.
+func Waiting(t testing.TB, d *db.DB, n int) {
+	t.Helper()
+	err := admin(func(c *pgx.Conn) error {
+		for end := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			have := 0
+			if err := c.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'`, d.Pool.Config().ConnConfig.Database).Scan(&have); err != nil || have >= n {
+				return err
+			}
+			if time.Now().After(end) {
+				return fmt.Errorf("%d wait for a lock, and not %d", have, n)
+			}
+		}
+	})
+	if err != nil {
+		t.Error(err)
+	}
 }

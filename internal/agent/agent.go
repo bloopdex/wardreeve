@@ -180,8 +180,12 @@ func (a *Agent) follow(ctx context.Context) {
 func (a *Agent) age() time.Duration {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return time.Since(a.fresh)
+	return since(a.fresh)
 }
+
+// since counts the time that a machine slept, too, which the clock that Go compares with leaves out on most systems. If somebody
+// puts the clock back, the other one counts.
+func since(t time.Time) time.Duration { return max(time.Since(t), time.Since(t.Round(0))) }
 
 func (a *Agent) sync(ctx context.Context) error {
 	a.mu.RLock()
@@ -347,7 +351,7 @@ func (a *Agent) decide(ctx context.Context, in asked) ([]authz.Request, []authz.
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if time.Since(a.fresh) > a.c.MaxAge || in.MinRevision != "" && !authz.AtLeast(a.r.Revision, in.MinRevision) {
+	if since(a.fresh) > a.c.MaxAge || in.MinRevision != "" && !authz.AtLeast(a.r.Revision, in.MinRevision) {
 		return nil, nil, authz.ReasonStale
 	}
 	if slices.ContainsFunc(sessions, a.r.Ended) { // most of these tokens are worth nothing now; the server knows the exceptions
@@ -451,7 +455,7 @@ func (a *Agent) metrics(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "# HELP wardreeve_agent_%s %s\n# TYPE wardreeve_agent_%s %s\nwardreeve_agent_%s %v\n", name, help, name, typ, name, v)
 	}
 	a.mu.RLock()
-	loaded, age := a.r.Revision != "", time.Since(a.fresh).Seconds()
+	loaded, age := a.r.Revision != "", since(a.fresh).Seconds()
 	a.mu.RUnlock()
 	if loaded {
 		one("copy_age_seconds", "gauge", "Time since the copy was known to be current.", age)

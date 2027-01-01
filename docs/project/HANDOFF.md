@@ -10,7 +10,7 @@ For whoever continues: where the project stands, what is proven and by what, wha
 | Class | **Beta, for evaluation.** Complete against its requirements; nobody outside the project has examined it |
 | Repository | [`bloopdex/wardreeve`](https://github.com/bloopdex/wardreeve), public. Until 1.0.0-beta.1 it was `bloopdex/aegis`, private |
 | Releases | [Record](#release-record) |
-| Size | 37,100 lines of Go and 26,300 of tests; 4,200 lines of console; twenty migrations |
+| Size | 37,800 lines of Go and 27,400 of tests; 4,200 lines of console; twenty-one migrations on `main` after beta.5. [How good the code is](../engineering-quality/FINAL-ENGINEERING-QUALITY-ASSESSMENT.md) |
 
 What became of the limitations of beta.2: [report](limitation-resolution-report.md). What was found before beta.2: [assessment](evolution-assessment.md). It is not 4.0.0, which the first mandate allowed "if the architecture and evolution justify it". The capabilities of all four groups are built, but a version
 number states maturity towards users, and there are none yet ([ADR-025](../adr/025-beta-until-examined.md), [roadmap](roadmap.md)).

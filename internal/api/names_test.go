@@ -257,6 +257,9 @@ func TestWebhookHistory(t *testing.T) {
 	if len(failed) != 1 || failed[0].(m)["type"] != "group.created" || failed[0].(m)["given_up"] != true || failed[0].(m)["payload"] == nil || !strings.Contains(failed[0].(m)["error"].(string), "400") {
 		t.Fatalf("%v", failed)
 	}
+	if all := f.ok(sp, sp.ownerSID, "GET", "/api/v1/deliveries?limit=1", nil); len(all.items()) != 1 || all.str("next") == "" || len(f.ok(sp, sp.ownerSID, "GET", "/api/v1/deliveries?after="+all.str("next"), nil).items()) != 0 {
+		t.Error("pages of what was not delivered:", all.raw)
+	}
 	status = 200
 	f.ok(sp, sp.ownerSID, "POST", "/api/v1/deliveries/"+failed[0].(m)["id"].(string)+"/retry", nil)
 	send()

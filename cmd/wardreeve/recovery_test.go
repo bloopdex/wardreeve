@@ -246,8 +246,9 @@ func TestPointInTime(t *testing.T) {
 		t.Errorf("there are %s and %d sessions", got, sessions)
 	}
 	var verdict struct{ OK bool }
-	if json.Unmarshal([]byte(i.must("audit", "verify", "acme")), &verdict); !verdict.OK {
-		t.Error("the audit log is not whole")
+	checked := i.must("audit", "verify", "acme") // with lines of the log between: the server of before still looks for its database
+	if err := json.NewDecoder(strings.NewReader(checked[max(0, strings.Index(checked, "{\n")):])).Decode(&verdict); err != nil || !verdict.OK {
+		t.Errorf("the audit log is not whole: %v\n%s", err, checked)
 	}
 	if out := i.must("doctor"); strings.Contains(out, "FAIL") {
 		t.Error(out)

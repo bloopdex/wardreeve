@@ -204,7 +204,7 @@ func (c *Client) Signed(ctx context.Context, token, typ string, claims any) erro
 
 func (c *Client) signed(ctx context.Context, token, typ string, out any) error {
 	raw, err := c.open(ctx, token, typ)
-	if err == ErrToken {
+	if errors.Is(err, ErrToken) {
 		err = errMessage
 	}
 	if err != nil {

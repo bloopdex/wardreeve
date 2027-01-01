@@ -19,4 +19,4 @@
 
 **Revisit when** many remote evaluators make polling costly.
 
-**As built (2026-12-29).** Mail, SMS and webhooks leave from one outbox, at least once, 12 attempts over about two days.
+**As built (2026-12-29).** Mail, SMS and webhooks leave from one outbox, at least once, 15 attempts over about two days.

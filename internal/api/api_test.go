@@ -330,6 +330,14 @@ func TestInputIsStrict(t *testing.T) {
 	if a = f.ok(sp, o, "PATCH", "/api/v1/users/"+id, m{"email": "new@acme.test"}); a.body["email_verified"] != false {
 		t.Error("a new address counts as confirmed:", a.raw)
 	}
+	// Other capitals mean the same field, as everywhere, but in a map they are another name.
+	if a = f.ok(sp, o, "PATCH", "/api/v1/users/"+id, m{"Status": "suspended", "Attributes": m{"Team": 1}}); a.str("status") != "suspended" || !strings.Contains(a.raw, `"Team":1`) || !strings.Contains(a.raw, `"team":{`) {
+		t.Error("a field in capitals changed nothing:", a.raw)
+	}
+	f.no(sp, o, "PATCH", "/api/v1/users/"+id, `{"status":"active","STATUS":"suspended"}`, 400, "invalid")
+	if a = f.ok(sp, o, "PATCH", "/api/v1/tenant", `{"Settings":{"Branding":{"SUPPORT":"help@acme.test"}}}`); !strings.Contains(a.raw, `"support":"help@acme.test"`) {
+		t.Error(a.raw)
+	}
 }
 
 // The description and the program cannot differ, because one table makes both; the stored copy

@@ -7,7 +7,7 @@
  *     if (!d.allowed) ...   // an error is thrown, and is never a permit
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload } from 'jose';
+import { createLocalJWKSet, errors, jwtVerify, type JSONWebKeySet, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 
 export interface Options {
   clientID?: string;
@@ -274,6 +274,43 @@ function address(s: string): string {
   return s;
 }
 
+/** Statuses that another try may change. */
+const passing = (status: number) => [429, 502, 503, 504].includes(status);
+const repeatable = (method: string) => !/^(post|patch)$/i.test(method);
+/** Milliseconds to wait after the nth try. */
+const pause = (n: number) => 100 * 2 ** n * (0.5 + Math.random() / 2);
+/** Waits for something that goes on for others, until this caller hangs up. */
+const unless = <T>(signal: AbortSignal | undefined, p: Promise<T>) => !signal ? p : new Promise<T>((done, stop) => {
+  const no = () => stop(signal.reason as Error);
+  if (signal.aborted) no();
+  signal.addEventListener('abort', no, { once: true });
+  p.then(done, stop).finally(() => signal.removeEventListener('abort', no));
+});
+
+/**
+ * Finds keys of the server. A withdrawn one stops working after ten minutes; an unknown ID fetches them again, at most every 30 seconds, so
+ * that invented IDs cannot keep the application busy; while the server is away, the known keys do for an hour.
+ */
+function keysOf(fetch: () => Promise<JSONWebKeySet>): JWTVerifyGetKey {
+  let set: ReturnType<typeof createLocalJWKSet> | undefined, at = 0, tried = 0, asking: Promise<void> | undefined;
+  return async (head, token) => {
+    const find = async () => { try { return await set?.(head, token); } catch (e) { if (e instanceof errors.JWKSNoMatchingKey) return undefined; throw e; } };
+    let key = await find(), failure: unknown;
+    if (!(key && Date.now() - at < 600_000) && (asking || !set || Date.now() - tried >= 30_000)) {
+      asking ??= (async () => {
+        tried = Date.now();
+        set = createLocalJWKSet(await fetch());
+        at = tried;
+      })().finally(() => { asking = undefined; });
+      try { await asking; } catch (e) { failure = e; }
+      key = await find();
+    }
+    if (failure && !key || key && Date.now() - at > 3_600_000) throw failure ?? new Error('wardreeve: the signing keys could not be fetched for an hour');
+    if (!key) throw new errors.JWKSNoMatchingKey();
+    return key;
+  };
+}
+
 /** Make one and keep it. */
 export class Client {
   readonly issuer: string;
@@ -281,15 +318,18 @@ export class Client {
   #agent: string | undefined;
   #token: { value: string; until: number } | undefined;
   #getting: Promise<string> | undefined;
-  #keys: ReturnType<typeof createRemoteJWKSet>;
+  #keys: JWTVerifyGetKey;
 
   /** @param issuer the address of the tenant, as in its tokens */
   constructor(issuer: string, options: Options) {
     this.issuer = address(issuer);
     this.#o = options;
     this.#agent = options.agent ? address(options.agent) : undefined;
-    // A withdrawn key stops working after ten minutes; invented key IDs cause one request in 30 seconds.
-    this.#keys = createRemoteJWKSet(new URL(this.issuer + '/oauth/jwks'), { cacheMaxAge: 600_000, cooldownDuration: 30_000, timeoutDuration: options.timeout ?? 10_000 });
+    this.#keys = keysOf(async () => {
+      const r = await this.#fetch(this.issuer + '/oauth/jwks', {});
+      if (r.status !== 200) throw new Error(`wardreeve: the signing keys cannot be fetched (${r.status})`);
+      return JSON.parse(r.text) as JSONWebKeySet;
+    });
   }
 
   // ---------------------------------------------------------------- decisions
@@ -331,7 +371,7 @@ export class Client {
 
   /** Any request of the API, described in its OpenAPI document. POST and PATCH are not repeated. */
   do(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<{ body: unknown; revision: string }> {
-    return this.#send(method !== 'POST' && method !== 'PATCH', method, path, body, signal);
+    return this.#send(repeatable(method), method, path, body, signal);
   }
 
   /** The sign-in on the application's own pages, for one browser. The client needs the scope login, here in options.scopes and in its registration. */
@@ -345,7 +385,7 @@ export class Client {
     if (!token) throw new Error("wardreeve: an account needs the person's access token");
     const { languages, ...known } = browser;
     const headers = { ...(browser.ip && { 'x-browser-ip': browser.ip }), ...(browser.user_agent && { 'x-browser-agent': browser.user_agent }), ...(languages && { 'accept-language': languages }) };
-    return new Account(known, async (method, path, body) => (await this.#send(method !== 'POST' && method !== 'PATCH', method, path, body, undefined, { token, headers })).body);
+    return new Account(known, async (method, path, body) => (await this.#send(repeatable(method), method, path, body, undefined, { token, headers })).body);
   }
 
   // ---------------------------------------------------------------- transport
@@ -359,9 +399,10 @@ export class Client {
   async #send(again: boolean, method: string, path: string, body?: unknown, signal?: AbortSignal, by?: { base?: string; token?: string; headers?: Record<string, string> }) {
     // Steps in a path that lead to another address: what belongs there is an ID, and no ID looks like them.
     if (/(^|\/)(\.|%2e){1,2}([/?#]|$)|[\\\x00-\x1f]/i.test(path)) throw new Error(`wardreeve: "${path.slice(path.lastIndexOf('/') + 1)}" is not an ID`);
+    method = method.toUpperCase(); // fetch does it for some of them only
     let renewed = false;
     for (let n = 1; ; n++) {
-      const own = by?.token === undefined, token = by?.token ?? await this.#access();
+      const own = by?.token === undefined, token = by?.token ?? await unless(signal, this.#access());
       let failure: unknown, wait: string | null = null;
       const caller = this.#o.requestID?.(), start = performance.now();
       const observe = (status: number, requestID: string, error?: unknown) => this.#o.observe?.({ method, path, attempt: n, status, requestID, milliseconds: performance.now() - start, error });
@@ -379,24 +420,32 @@ export class Client {
           if (this.#token?.value === token) this.#token = undefined;
           continue;
         }
-        if (![429, 502, 503, 504].includes(r.status)) throw failure;
+        if (!passing(r.status)) throw failure;
       } catch (e) {
         if (e === failure || e instanceof SyntaxError || signal?.aborted) throw e;
         failure = e; // the connection
       }
       if (!again || n >= (this.#o.attempts ?? 3)) throw failure;
       const seconds = Number(wait);
-      await new Promise((done, stop) => { signal?.addEventListener('abort', () => stop(signal.reason as Error), { once: true }); setTimeout(done, wait !== null && seconds >= 0 && seconds <= 30 ? seconds * 1000 : 100 * 2 ** n * (0.5 + Math.random() / 2)); });
+      await unless(signal, new Promise<void>(done => { setTimeout(done, wait !== null && seconds >= 0 && seconds <= 30 ? seconds * 1000 : pause(n)); }));
     }
   }
 
   async #access(): Promise<string> {
     if (this.#o.apiToken) return this.#o.apiToken;
     if (this.#token && Date.now() < this.#token.until) return this.#token.value;
-    return this.#getting ??= this.grant({ grant_type: 'client_credentials', scope: (this.#o.scopes ?? ['authz.check', 'authz.write']).join(' '), resource: this.issuer + '/api' }).then(t => {
-      this.#token = { value: t.access_token, until: Date.now() + (t.expires_in - Math.min(t.expires_in / 5, 30)) * 1000 };
-      return t.access_token;
-    }).finally(() => { this.#getting = undefined; });
+    return this.#getting ??= (async () => {
+      for (let n = 1; ; n++) {
+        try {
+          const t = await this.grant({ grant_type: 'client_credentials', scope: (this.#o.scopes ?? ['authz.check', 'authz.write']).join(' '), resource: this.issuer + '/api' });
+          this.#token = { value: t.access_token, until: Date.now() + (t.expires_in - Math.min(t.expires_in / 5, 30)) * 1000 };
+          return t.access_token;
+        } catch (e) {
+          if (n >= (this.#o.attempts ?? 3) || e instanceof OAuthError && e.code !== 'temporarily_unavailable' || e instanceof WardreeveError && !passing(e.status)) throw e;
+        }
+        await new Promise(done => setTimeout(done, pause(n)));
+      }
+    })().finally(() => { this.#getting = undefined; });
   }
 
   /** Asks the token endpoint, for example with grant_type refresh_token. */

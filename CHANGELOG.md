@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The next version is not published. What is here is about approvals, what policies can say, and who is still able to get in. Five migrations, which only add ([upgrade guide](docs/deployment/upgrading.md#from-100-beta5)).
+The next version is not published. What is here is about approvals, what policies can say, and who is still able to get in. Six migrations, which only add ([upgrade guide](docs/deployment/upgrading.md#from-100-beta5)).
 
 ### Security
 
@@ -67,6 +67,16 @@ The next version is not published. What is here is about approvals, what policie
 - People get a mail when their recovery codes are replaced.
 - A password that was allowed to be short because there was a second factor has to be replaced at the next sign-in when that factor is gone.
 - An approval is not used up, and the operation refused, when the person who asked or too many of those who approved were suspended since.
+- **To sign in again means to sign in again at the provider, too** (all versions to 1.0.0-beta.5). Who was still signed in there came back without a question, and `prompt=login`, `max_age` and whatever here needs a recent sign-in took it for a new one. Wardreeve sends `max_age=0` then, looks at the
+  provider's `auth_time`, and refuses an answer that is older. Without `auth_time`, which GitHub never gives, nobody can tell, and it is as before ([which providers](docs/authentication/providers.md#signing-in-again)). Medium severity where applications or people rely on it.
+- **Whoever may set up connections could stop the server for every organization on it with the name of an attribute** in the settings of a directory (all versions to 1.0.0-beta.5). Medium severity, for the same reason as the filter.
+- Somebody who removed two ways to sign in at the same moment could be left with none, and a password that the organization does not take, or a provider that is switched off, counted as one (all versions to 1.0.0-beta.5).
+- Wrong codes and passwords count for a name that nobody has as they do for one that somebody has. The difference told who exists (all versions to 1.0.0-beta.5). Low severity.
+- An application that renews its tokens for fewer scopes gets an ID token for these, too. Low severity: it was entitled to what it got (all versions to 1.0.0-beta.5).
+- What a device was allowed with a code is listed among the applications with access, where the person can end it (all versions to 1.0.0-beta.5).
+- When an address is changed through SCIM, the old one hears of it, as with every other change. Low severity.
+- An agent on a machine that slept answered the first questions from a copy older than `WARDREEVE_AGENT_MAX_AGE` allows (all versions to 1.0.0-beta.5). Low severity.
+- Whoever confirms that it is them with the password of a directory is asked for there by their own name, whatever the form says. Guesses at the password of somebody else counted for the wrong person. Low severity, all versions to 1.0.0-beta.5.
 
 ### Added
 
@@ -78,6 +88,43 @@ The next version is not published. What is here is about approvals, what policie
 - A version says what its scenarios leave open, which relations lead to nothing, and how many stored relationships its model would not accept.
 - *Insights* finds clients that nobody uses, secrets older than a year that never end, roles with permissions for something that is not there, and relationships that no longer fit. Clients show when they were last used.
 - `GET /api/v1/requests?mine=true`: only what the caller may decide about.
+- The metric `wardreeve_jobs_failed_total`.
+
+### Fixed
+
+All of it in every version to 1.0.0-beta.5.
+
+- While the database was away, a valid token could be answered with 401, which makes applications throw it away. It is 500 or 503 now, and `check` by an agent was never affected.
+- `list-objects` and `list-subjects` say `complete: false` when they could not decide about something. The limit of `list-subjects` counts people with access and no longer those who were looked at, so approvers are found behind many others.
+- Entries of the decision log were lost together with one that the database does not take, such as a text with a zero byte.
+- A review that ends leaves access alone that was given, or given for longer, since it began. Two people cannot both close the look back at an emergency.
+- A new logo no longer takes back settings that somebody else changes at the same moment.
+- One odd entry in a directory no longer ends the comparison for everybody after it.
+- A tenant is created with its owner or not at all.
+- A mail is not sent twice because the mail server hangs up early or Wardreeve stops, nor because sending took longer than 20 seconds. Mails wait up to three days for a mail server to be set up, instead of a number of attempts.
+- A message is tried 15 times, which makes the two days that the documents promise. It was about 30 hours.
+- Jobs that fail no longer look as if they had worked: `wardreeve_jobs_last_success_timestamp_seconds` stands still, and is missing where `WARDREEVE_JOBS` is off. A job that breaks in one tenant does not keep the others waiting.
+- `/readyz` does not fail because all connections are in use, and a server that stops answers agents that wait, instead of hanging up on them after 20 seconds.
+- *Overview* warns of secrets of providers that are about to end. The check of the audit log through the API cannot take a seal that is made meanwhile for a gap.
+- A change of a role, a group or a status no longer looks through all relationships for the owners: 30 ms for each half million of them, in which the organization waited, are 0.1 ms. *Overview* and *Status* do not read everything that was sent in 30 days.
+- A merge patch that names a field in other capitals changes it. Before, it was answered with 200 and did nothing.
+- SCIM keeps the language of a person, and a phone number that stays the same stays confirmed.
+- Signing out works for an application whose ID token is signed with a key that is gone: the person is asked.
+- `wardreeve state` passes over clients that described themselves, whose name may be that of another one. The commands say within 5 seconds that the folder with the sign-in cannot be written to, instead of waiting without end.
+- People are found by the commands also if many others have a name that begins the same.
+- The export of the audit log takes the same filter for a request as the page does.
+- The preview of a policy compares a sign-in that was as old as it was when the question was asked. Every question from yesterday was *sign in again* before, so a change was not seen.
+- `list-objects` has the objects that other people approved for somebody, and with a delegation it takes half the time or less.
+- **Libraries: a server that says nothing keeps nobody waiting longer than one question takes.** Threads that needed a token or a key waited one after another (Go, Python, Java), and a token with an invented key held up those with known ones (Go, Python, .NET), for 10 seconds each.
+- Libraries: no token, because the server has no time, is asked for again like everything else that is safe to repeat. TypeScript keeps the known keys while the server is away: they do for an hour, as in the other libraries.
+- Library for TypeScript: a caller who hangs up does not wait for the token that others want, too.
+- Library for Java: the time for a request includes the body of the answer. Libraries for TypeScript and Python: a change is not repeated if its method is written in small letters. Library for Python: obligations may have fields of later versions.
+- `GET /api/v1/deliveries` has pages (`after`, `limit`) instead of ending after 200 messages in silence. 429 says with `Retry-After` how long to wait in every case, and what the server refuses before it knows the operation is a problem in JSON, too.
+- *Findings* names the managers of a group inside a group with an administrative role, not only those of the group itself.
+- **Console: what somebody entered is not lost.** A new logo no longer takes unsaved settings along; a step of a wizard that is not finished is kept when one goes back; something chosen from a list without typing counts as a change that has to be saved; if a part of an import fails, the page says who was imported before; and who closes a dialog while it still works hears how it ended, with the secret if there was one.
+- Console: a new version of policies that could not be submitted was saved again with each try. Pressing Enter before the search has answered no longer takes what belonged to the word before. A simulation no longer counts a role or person that is not on the screen any more.
+- Console: what was decided in a review stays so when the list is filtered, and the progress counts it. If names cannot be loaded, nobody is called deleted. *Clear filters* empties the search field. The result of comparing a draft goes when the draft is saved. After something was deleted, the keyboard stays at the page.
+- Where there are no passwords, the sign-in page no longer asks for one, and says when the browser cannot use passkeys.
 
 ## [1.0.0-beta.5] - 2027-01-01
 

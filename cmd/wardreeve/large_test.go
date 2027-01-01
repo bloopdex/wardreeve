@@ -45,6 +45,8 @@ func TestLargeTenant(t *testing.T) {
 		`CREATE INDEX audit_events_tenant_id_actor_id_idx ON audit_events (tenant_id, actor, id) WHERE actor <> target`,
 		`INSERT INTO audit_personal (tenant_id, event_id, user_id, salt, data) SELECT tenant_id, id, NULL, '', '{"ip": "192.0.2.1", "request_id": "x"}' FROM audit_events WHERE $1::int > 0 ON CONFLICT DO NOTHING`,
 		`INSERT INTO decision_log (tenant_id, at, client_id, principal, action, object, result, reason, revision) SELECT t.id, now() - make_interval(secs => 2 * n), '', '00000000-0000-7000-8000-' || lpad((n % 50000)::text, 12, '0'), 'read', 'docs.document:' || n % 1000, CASE WHEN n % 3 = 0 THEN 'deny' ELSE 'allow' END, '', 1 FROM tenants t, generate_series(1, 1000000 + 0 * $1::int) n WHERE t.slug = 'acme'`,
+		`INSERT INTO outbox (tenant_id, kind, target, payload, created_at, done_at, attempts, error) SELECT t.id, 'webhook', 'x' || n % 5, jsonb_build_object('type', 'user.updated', 'data', repeat('x', 400)), x.at, x.at, 1, CASE WHEN n % 1000 = 0 THEN 'no' ELSE '' END
+			FROM tenants t, generate_series(1, 300000) n, LATERAL (SELECT now() - n * interval '8 seconds') x(at) WHERE t.slug = 'acme'`,
 	} {
 		args := []any{people}
 		if !strings.Contains(q, "$1") {

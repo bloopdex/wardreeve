@@ -68,6 +68,8 @@ func (c *Client) Verify(ctx context.Context, token string) (Claims, error) {
 type keySet struct {
 	fetch func(context.Context) (*jose.JSONWebKeySet, error)
 
+	asking shared[struct{}]
+
 	mu   sync.Mutex
 	set  *jose.JSONWebKeySet
 	at   time.Time // last success
@@ -75,37 +77,46 @@ type keySet struct {
 }
 
 func (k *keySet) find(ctx context.Context, id string) (*jose.JSONWebKey, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	get := func() *jose.JSONWebKey {
+	// known also says whether it has to do, because the keys are fresh or were asked for just now.
+	known := func() (key *jose.JSONWebKey, age time.Duration, enough bool) {
+		k.mu.Lock()
+		defer k.mu.Unlock()
 		if k.set != nil {
 			if ks := k.set.Key(id); len(ks) > 0 {
-				return &ks[0]
+				key = &ks[0]
 			}
 		}
-		return nil
+		age = time.Since(k.at)
+		return key, age, key != nil && age <= 10*time.Minute || k.set != nil && time.Since(k.last) < 30*time.Second // a withdrawn key stops working
 	}
-	key := get()
-	stale := time.Since(k.at) > 10*time.Minute // so that a withdrawn key stops working
-	if (key != nil && !stale) || time.Since(k.last) < 30*time.Second && k.set != nil {
-		if key != nil && time.Since(k.at) > time.Hour {
-			return nil, errors.New("wardreeve: the signing keys could not be fetched for an hour")
-		}
-		return key, nil
+	key, age, enough := known()
+	var failure error
+	if !enough {
+		_, failure = k.asking.do(ctx, func(ctx context.Context) (struct{}, error) {
+			if _, _, enough := known(); enough { // somebody asked just before
+				return struct{}{}, nil
+			}
+			began := time.Now()
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			set, err := k.fetch(ctx)
+			k.mu.Lock()
+			defer k.mu.Unlock()
+			k.last = began // only now: until then, who does not find a key waits for this answer
+			if err == nil {
+				k.set, k.at = set, began
+			}
+			return struct{}{}, err
+		})
+		key, age, _ = known()
 	}
-	k.last = time.Now()
-	// For everybody who comes in the next 30 seconds, so it does not end when this caller hangs up.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	set, err := k.fetch(ctx)
-	if err != nil {
-		if key != nil && time.Since(k.at) < time.Hour { // the server is away: the known keys do for a while
-			return key, nil
-		}
-		return nil, fmt.Errorf("wardreeve: the signing keys cannot be fetched: %w", err)
+	switch { // while the server is away, the known keys do for an hour
+	case failure != nil && (key == nil || age > time.Hour):
+		return nil, fmt.Errorf("wardreeve: the signing keys cannot be fetched: %w", failure)
+	case key != nil && age > time.Hour:
+		return nil, errors.New("wardreeve: the signing keys could not be fetched for an hour")
 	}
-	k.set, k.at = set, k.last
-	return get(), nil
+	return key, nil
 }
 
 func (c *Client) fetchKeys(ctx context.Context) (*jose.JSONWebKeySet, error) {

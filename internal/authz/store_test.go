@@ -17,6 +17,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestMain(m *testing.M) {
@@ -311,13 +312,16 @@ func TestExpiryNeedsNoJob(t *testing.T) {
 	f := setup(t, "")
 	u := f.user("u")
 	x := tup("app.folder:1#viewer@user:%s", u)
-	end := time.Now().Add(400 * time.Millisecond)
+	end := time.Now().Add(time.Hour)
 	x.ExpiresAt = &end
 	f.write(x)
 	if !f.check(u, "read", "app.folder:1").Allowed {
 		t.Fatal("not granted")
 	}
-	time.Sleep(500 * time.Millisecond)
+	f.do(func(tx *db.Tx) error { // an hour later
+		_, err := tx.Exec(f.sys, `UPDATE tuples SET expires_at = now() WHERE tenant_id = $1 AND expires_at IS NOT NULL`, f.tenant)
+		return err
+	})
 	if f.check(u, "read", "app.folder:1").Allowed {
 		t.Fatal("expired relationship still grants")
 	}
@@ -685,6 +689,17 @@ func TestPreviewReportsChangedAnswers(t *testing.T) {
 		if im.Compared != 2 || im.Skipped != 1 || len(im.Changes) != 2 || im.Misfits != 0 {
 			t.Errorf("%+v", im)
 		}
+		// A sign-in was as old as it was when the question was asked, however old the question is.
+		if _, err := tx.Exec(f.sys, `UPDATE decision_log SET at = at - interval '2 hours', request = jsonb_set(request, '{session}', jsonb_build_object('present', true, 'aal', 1, 'auth_at', at - interval '2 hours')) WHERE tenant_id = $1 AND request IS NOT NULL`, f.tenant); err != nil {
+			return err
+		}
+		fresh := mustSet(t, testModel, `@id("b") @obligation("reauthenticate 600") permit(principal, action, resource is folder) when { principal.username == "b" };`)
+		if im, err = f.e.Preview(f.sys, tx, fresh, 1000); err != nil {
+			return err
+		}
+		if len(im.Changes) != 1 || im.Changes[0].Principal != b || im.Changes[0].After != "allow" {
+			t.Errorf("%+v", im)
+		}
 		// A model that knows fewer relationships does not delete them, and says so.
 		fewer := mustSet(t, strings.Replace(testModel, `"viewer": {"subjects": ["user", "user:*", "group#member", "team#member"]`, `"viewer": {"subjects": ["group#member"]`, 1), "")
 		if im, err = f.e.Preview(f.sys, tx, fewer, 1000); err != nil {
@@ -883,14 +898,73 @@ func TestLogSurvivesStrangeText(t *testing.T) {
 	u := f.user("u")
 	good := Request{Principal: u, Action: "read", Resource: Resource{Ref: Ref{"app.folder", "1"}}}
 	bad := Request{Principal: "x\x00", Action: "a\x00\xff", Resource: Resource{Ref: Ref{"app.folder", "1"}}}
+	written := func(want, inputs int) {
+		t.Helper()
+		f.e.FlushLog(f.sys)
+		f.do(func(tx *db.Tx) error {
+			var n, in int
+			if err := tx.QueryRow(f.sys, `SELECT count(*), count(request) FROM decision_log WHERE tenant_id = $1`, f.tenant).Scan(&n, &in); err != nil || n != want || in != inputs || f.e.Dropped.Load() != 0 {
+				t.Errorf("%d entries, %d with inputs, %d dropped, %v", n, in, f.e.Dropped.Load(), err)
+			}
+			return nil
+		})
+	}
 	f.e.Log(f.tenant, []Request{good, bad}, []Decision{{Result: Deny}, {Result: Deny, Version: 1 << 40, Reason: "\x00"}}, true, false)
-	f.e.FlushLog(f.sys)
+	written(2, 0)
+	// The holder of a capability is nobody, and a zero byte fits into no JSON of the database.
+	bearer, zero := good, good
+	bearer.Principal = ""
+	zero.Resource.Attributes = map[string]any{"class": "a\x00"}
+	f.e.Log(f.tenant, []Request{good, bearer, zero, good}, []Decision{{Result: Allow, Allowed: true}, {Result: Allow, Allowed: true}, {Result: Deny}, {Result: Deny}}, true, true)
+	written(6, 3)
 	f.do(func(tx *db.Tx) error {
-		n, err := db.Column[int](f.sys, tx, `SELECT count(*)::int FROM decision_log WHERE tenant_id = $1`, f.tenant)
-		if err != nil || n[0] != 2 || f.e.Dropped.Load() != 0 {
-			t.Errorf("%v entries, %d dropped, %v", n, f.e.Dropped.Load(), err)
+		used, err := db.Column[string](f.sys, tx, `SELECT principal_id::text FROM permission_usage WHERE tenant_id = $1`, f.tenant)
+		if err != nil || len(used) != 1 || used[0] != u {
+			t.Error("used by", used, err)
 		}
 		return nil
+	})
+}
+
+// The limit of a list of people is one of answers: those who are refused come first here. What could not be decided makes
+// a list incomplete.
+func TestListsSayWhatTheyLeaveOut(t *testing.T) {
+	f := setup(t, "")
+	var ts []Tuple
+	for i := range 2*checkChunk + 10 {
+		ts = append(ts, tup("app.folder:1#viewer@user:%s", f.user(fmt.Sprint("viewer", i))))
+	}
+	f.write(ts...)
+	last := f.user("editor")
+	f.write(tup("app.folder:1#editor@user:%s", last))
+	who := func(action, folder string, limit int) (l SubjectList) {
+		t.Helper()
+		f.do(func(tx *db.Tx) (err error) {
+			l, err = f.e.ListSubjects(f.sys, tx, Request{Action: action, Resource: Resource{Ref: Ref{"app.folder", folder}}}, limit, true)
+			return err
+		})
+		return l
+	}
+	if l := who("write", "1", 5); len(l.Users) != 1 || l.Users[0].ID != last || !l.Complete {
+		t.Errorf("who can write: %+v", l)
+	}
+	if l := who("read", "1", 5); len(l.Users) != 5 || l.Complete {
+		t.Errorf("who can read: %d, complete %v", len(l.Users), l.Complete)
+	}
+	ts = nil
+	for i := range maxAncestors + 1 {
+		ts = append(ts, tup("app.folder:deep#parent@app.folder:up%d", i))
+	}
+	f.write(append(ts, tup("app.folder:deep#viewer@user:%s", last))...)
+	if l := who("read", "deep", 5); len(l.Users) != 0 || l.Complete {
+		t.Errorf("who can read what is in too many folders: %+v", l)
+	}
+	f.do(func(tx *db.Tx) error {
+		l, err := f.e.ListObjects(f.sys, tx, Request{Principal: last, Action: "read", Resource: Resource{Ref: Ref{Type: "app.folder"}}})
+		if len(l.IDs) != 1 || l.Complete {
+			t.Errorf("what the editor can read: %+v", l)
+		}
+		return err
 	})
 }
 
@@ -1011,4 +1085,29 @@ func TestEveryDelegationCounts(t *testing.T) {
 	if d := ask(); d.Allowed {
 		t.Fatalf("nobody in either chain has the right: %+v", d)
 	}
+}
+
+// A change of a role holds the tenant while it looks for the owners: not for as long as there are relationships.
+func TestOwnersAreFoundAmongMany(t *testing.T) {
+	f := setup(t, "")
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.sys, `INSERT INTO tuples (tenant_id, object_type, object_id, relation, subject_type, subject_id, subject_rel)
+			SELECT $1, 'app.doc', n::text, 'viewer', 'user', n::text, '' FROM generate_series(1, 20000) n`, tx.Tenant)
+		return err
+	})
+	own, err := pgx.ConnectConfig(f.sys, f.e.DB.Pool.Config().ConnConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.Close(f.sys)
+	if _, err := own.Exec(f.sys, `ANALYZE tuples`); err != nil {
+		t.Fatal(err)
+	}
+	f.do(func(tx *db.Tx) error {
+		plan, err := db.Column[string](f.sys, tx, `EXPLAIN `+holdersSQL, tx.Tenant, []string{"role.owner"}, true)
+		if !strings.Contains(strings.Join(plan, "\n"), "tuples_roles") {
+			t.Error(strings.Join(plan, "\n"))
+		}
+		return err
+	})
 }

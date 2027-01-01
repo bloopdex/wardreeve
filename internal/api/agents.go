@@ -85,12 +85,12 @@ func (s *Server) agents() []Route {
 				}
 			}
 			end := time.Now().Add(time.Duration(min(max(in.Wait, 0), maxWait)) * time.Second)
-			for {
+			for stopping := false; ; {
 				var now string
 				if err := d.InTenant(c, t, func(tx *db.Tx) (err error) { now, err = authz.Revisions(c, tx); return err }); err != nil {
 					return out, err
 				}
-				if now != in.After || time.Now().After(end) {
+				if now != in.After || stopping || time.Now().After(end) {
 					break
 				}
 				// shortcut: every waiting agent asks the database twice a second, which is one lookup by
@@ -98,6 +98,8 @@ func (s *Server) agents() []Route {
 				select {
 				case <-c.Done():
 					return out, context.Cause(c)
+				case <-s.Stopping:
+					stopping = true
 				case <-time.After(500 * time.Millisecond):
 				}
 			}

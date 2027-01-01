@@ -21,6 +21,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Engine answers questions from the database and applies authorization changes to it.
@@ -139,15 +140,12 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 	if err != nil {
 		return nil, err
 	}
-	// Each request needs its principal's facts, and those of everyone in a delegation chain.
-	type part struct {
-		req   int
-		who   string
-		via   []string // delegation IDs, on the first part
-		first bool     // of one way to an answer; a request that relies on a delegation may have several
-	}
 	var parts []part
 	var ws []want
+	delegated := chainsFunc(e.chains)
+	if opt.listing {
+		delegated = e.chainsOnce()
+	}
 	for i, r := range reqs {
 		out[i].Revision = rev
 		if r.Explain {
@@ -170,27 +168,13 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 			}
 			w.implicit = append(w.implicit, Ref{"application", apps[app].String()})
 		}
-		ways := []part{{req: i, who: r.Principal, first: true}}
-		if r.Capability != "" || r.OnBehalfOf != "" {
-			chains, err := e.chains(ctx, tx, r, false)
-			if err != nil {
-				return nil, err
-			}
-			if len(chains) == 0 {
-				out[i] = out[i].with(Deny, ReasonDelegation, "no valid delegation covers this")
-				continue
-			}
-			ways = nil
-			for _, ds := range chains {
-				start := len(ways)
-				ways = append(ways, part{req: i, who: ds[len(ds)-1].Delegator.String(), first: true})
-				for _, d := range ds {
-					ways[start].via = append(ways[start].via, d.ID.String())
-					if d.Delegatee != nil {
-						ways = append(ways, part{req: i, who: d.Delegatee.String()})
-					}
-				}
-			}
+		ways, err := waysTo(ctx, tx, i, r, delegated)
+		if err != nil {
+			return nil, err
+		}
+		if len(ways) == 0 {
+			out[i] = out[i].with(Deny, ReasonDelegation, "no valid delegation covers this")
+			continue
 		}
 		for _, p := range ways {
 			w.principal = p.who
@@ -227,6 +211,36 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 		}
 	}
 	return out, nil
+}
+
+// part is somebody whose facts an answer needs: the principal, and everyone in a delegation chain.
+type part struct {
+	req   int
+	who   string
+	via   []string // delegation IDs, on the first part
+	first bool     // of one way to an answer; a request that relies on a delegation may have several
+}
+
+// chainsFunc finds the delegations that a request relies on: see chains.
+type chainsFunc func(ctx context.Context, tx *db.Tx, r Request, every bool) ([][]delegation, bool, error)
+
+// waysTo returns the ways to an answer for request i, one after another. There is none if it relies on a delegation that is not valid.
+func waysTo(ctx context.Context, tx *db.Tx, i int, r Request, delegated chainsFunc) (ways []part, err error) {
+	if r.Capability == "" && r.OnBehalfOf == "" {
+		return []part{{req: i, who: r.Principal, first: true}}, nil
+	}
+	chains, _, err := delegated(ctx, tx, r, false)
+	for _, ds := range chains {
+		start := len(ways)
+		ways = append(ways, part{req: i, who: ds[len(ds)-1].Delegator.String(), first: true})
+		for _, d := range ds {
+			ways[start].via = append(ways[start].via, d.ID.String())
+			if d.Delegatee != nil {
+				ways = append(ways, part{req: i, who: d.Delegatee.String()})
+			}
+		}
+	}
+	return ways, err
 }
 
 // checkParents looks at the containers that the application names. They are its own, or groups if its model puts any type
@@ -428,7 +442,7 @@ const (
 
 // chains finds the delegations the request can rely on, newest first, each with everything it was derived from.
 // Every link must be live and cover the request; with every also those for other objects of the type, for lists.
-func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) ([][]delegation, error) {
+func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) ([][]delegation, bool, error) {
 	const cols = `id, parent_id AS parent, delegator_id AS delegator, delegatee_id AS delegatee, actions, object_type, object_id,
 		revoked_at IS NULL AND not_before <= now() AND expires_at > now() AS live`
 	var starts []delegation
@@ -445,7 +459,7 @@ func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) (
 			ORDER BY created_at DESC LIMIT 100`, tx.Tenant, id, r.Resource.Type, r.Resource.ID, r.Action, r.OnBehalfOf, every)
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var out [][]delegation
 	for _, d := range starts {
@@ -457,7 +471,7 @@ func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) (
 		ok := d.covers(r.Action, on)
 		for ok && d.Parent != nil {
 			if d, err = db.One[delegation](ctx, tx, `SELECT `+cols+` FROM delegations WHERE tenant_id = $1 AND id = $2`, tx.Tenant, *d.Parent); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			list = append(list, d)
 			ok = len(list) <= maxChain && d.covers(r.Action, on)
@@ -468,7 +482,38 @@ func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) (
 			}
 		}
 	}
-	return out, nil
+	return out, len(starts) < 100, nil
+}
+
+// chainsOnce is chains for the many questions of a list, which differ in nothing but the object or the one who asks: it reads
+// the delegations of each only once.
+func (e *Engine) chainsOnce() chainsFunc {
+	type known struct {
+		chains [][]delegation
+		all    bool
+	}
+	seen := map[[5]string]known{}
+	return func(ctx context.Context, tx *db.Tx, r Request, _ bool) ([][]delegation, bool, error) {
+		key := [5]string{r.Principal, r.OnBehalfOf, r.Capability, r.Resource.Type, r.Action}
+		k, ok := seen[key]
+		if !ok {
+			var err error
+			if k.chains, k.all, err = e.chains(ctx, tx, r, true); err != nil {
+				return nil, false, err
+			}
+			seen[key] = k
+		}
+		if !k.all {
+			return e.chains(ctx, tx, r, false)
+		}
+		var out [][]delegation
+		for _, ds := range k.chains {
+			if len(out) < maxWays && !slices.ContainsFunc(ds, func(d delegation) bool { return !d.covers(r.Action, r.Resource.Ref) }) {
+				out = append(out, ds)
+			}
+		}
+		return out, true, nil
+	}
 }
 
 // ---------------------------------------------------------------- decision log and usage
@@ -527,40 +572,60 @@ func (e *Engine) FlushLog(ctx context.Context) {
 		byTenant[l.tenant] = append(byTenant[l.tenant], l)
 	}
 	for tenant, list := range byTenant {
-		err := e.DB.InTenant(ctx, tenant, func(tx *db.Tx) error {
-			b := &pgx.Batch{}
-			used := map[[3]string]bool{}
-			for _, l := range list {
-				if l.write {
-					var in []byte
-					if l.inputs {
-						in = mustJSON(l.req)
-					}
-					b.Queue(`INSERT INTO decision_log (tenant_id, at, client_id, principal, action, object, result, reason, version, revision, request)
-						VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, tenant, l.at, l.req.Session.Client, l.req.Principal, l.req.Action, l.req.Resource.String(),
-						l.d.Result, l.d.Reason, l.d.Version, revNumber(l.d.Revision), in)
+		e.writeLog(ctx, tenant, list)
+	}
+}
+
+// writeLog writes the decisions of one tenant together. If the database refuses a value, such as a zero byte in the
+// attributes of a question, it looks for the entry with it, so that one caller cannot make the decisions of others vanish.
+func (e *Engine) writeLog(ctx context.Context, tenant uuid.UUID, list []logged) {
+	err := e.DB.InTenant(ctx, tenant, func(tx *db.Tx) error {
+		b := &pgx.Batch{}
+		used := map[[3]string]bool{}
+		for _, l := range list {
+			if l.write {
+				var in []byte
+				if l.inputs {
+					in = mustJSON(l.req)
 				}
-				if l.d.Allowed {
-					used[[3]string{l.req.Principal, l.req.Resource.Type, l.req.Action}] = true
-				}
+				b.Queue(`INSERT INTO decision_log (tenant_id, at, client_id, principal, action, object, result, reason, version, revision, request)
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, tenant, l.at, l.req.Session.Client, l.req.Principal, l.req.Action, l.req.Resource.String(),
+					l.d.Result, l.d.Reason, l.d.Version, revNumber(l.d.Revision), in)
 			}
-			keys := make([][3]string, 0, len(used))
-			for k := range used {
-				keys = append(keys, k)
+			if l.d.Allowed && uuid.Validate(l.req.Principal) == nil { // whoever holds a capability is nobody in particular
+				used[[3]string{l.req.Principal, l.req.Resource.Type, l.req.Action}] = true
 			}
-			slices.SortFunc(keys, func(a, b [3]string) int { return slices.Compare(a[:], b[:]) }) // same lock order everywhere
-			for _, k := range keys {
-				b.Queue(`INSERT INTO permission_usage (tenant_id, principal_id, object_type, action, last_used) VALUES ($1,$2,$3,$4,current_date)
-					ON CONFLICT (tenant_id, principal_id, object_type, action) DO UPDATE SET last_used = current_date WHERE permission_usage.last_used < current_date`,
-					tenant, k[0], k[1], k[2])
-			}
-			return tx.SendBatch(ctx, b).Close()
-		})
-		if err != nil {
-			e.Dropped.Add(int64(len(list)))
-			slog.Error("decision log not written", "tenant", tenant, "entries", len(list), "error", err)
+		}
+		keys := make([][3]string, 0, len(used))
+		for k := range used {
+			keys = append(keys, k)
+		}
+		slices.SortFunc(keys, func(a, b [3]string) int { return slices.Compare(a[:], b[:]) }) // same lock order everywhere
+		for _, k := range keys {
+			b.Queue(`INSERT INTO permission_usage (tenant_id, principal_id, object_type, action, last_used) VALUES ($1,$2,$3,$4,current_date)
+				ON CONFLICT (tenant_id, principal_id, object_type, action) DO UPDATE SET last_used = current_date WHERE permission_usage.last_used < current_date`,
+				tenant, k[0], k[1], k[2])
+		}
+		return tx.SendBatch(ctx, b).Close()
+	})
+	if err == nil {
+		return
+	}
+	var refused *pgconn.PgError
+	if errors.As(err, &refused) && strings.HasPrefix(refused.Code, "22") { // a value, and not the database, is the trouble
+		if n := len(list) / 2; n > 0 {
+			e.writeLog(ctx, tenant, list[:n])
+			e.writeLog(ctx, tenant, list[n:])
+			return
+		}
+		if list[0].inputs { // better without its inputs than not at all
+			list[0].inputs = false
+			e.writeLog(ctx, tenant, list)
+			return
 		}
 	}
+	e.Dropped.Add(int64(len(list)))
+	slog.Error("decision log not written", "tenant", tenant, "entries", len(list), "error", err)
 }
 
 func revNumber(token string) int64 {

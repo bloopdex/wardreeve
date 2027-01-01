@@ -426,6 +426,12 @@ func TestClaims(t *testing.T) {
 	if id := claimsOf(t, str(f.redeem(f.code(f.client, "scope", "openid")).J, "id_token")); id["sites"] != nil || id["locale"] != nil {
 		t.Error("without the scope", id)
 	}
+	// Who renews for less learns less, as the access token does.
+	tok = f.redeem(f.code(f.client, "scope", "openid profile offline_access"))
+	less := f.post("/oauth/token", vals("grant_type", grantRefresh, "refresh_token", str(tok.J, "refresh_token"), "scope", "openid"), f.auth()...)
+	if id := claimsOf(t, str(less.J, "id_token")); id["sub"] != f.user.ID.String() || id["sites"] != nil || id["locale"] != nil {
+		t.Error("more than the scope that was asked for:", id)
+	}
 	for _, opaque := range []bool{false, true} {
 		f.change(&f.client, func(s *Settings) { s.ClaimsInAccess, s.OpaqueTokens = true, opaque })
 		at := str(f.redeem(f.code(f.client, "scope", "openid profile")).J, "access_token")

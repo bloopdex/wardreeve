@@ -59,9 +59,10 @@ type Client struct {
 	issuer string
 	o      Options
 
-	mu      sync.Mutex
-	token   string
-	expires time.Time
+	mu       sync.Mutex
+	token    string
+	expires  time.Time
+	granting shared[string]
 
 	keys  keySet
 	agent *Client // nil: ask the server
@@ -422,22 +423,21 @@ func (c *Client) send(ctx context.Context, again bool, method, path string, in, 
 				renewed = true // revoked or expired early: one more try with a new token
 				continue
 			}
-			if status != http.StatusTooManyRequests && status != http.StatusBadGateway && status != http.StatusServiceUnavailable && status != http.StatusGatewayTimeout {
+			if !passing(status) {
 				return "", err
 			}
 		}
 		if !again || n >= c.o.Attempts || ctx.Err() != nil {
 			return "", err
 		}
-		pause := time.Duration(100<<n) * time.Millisecond
-		pause = pause/2 + rand.N(pause/2)
-		if s, e := strconv.Atoi(head.Get("Retry-After")); e == nil && s <= 30 {
-			pause = time.Duration(s) * time.Second
+		wait := pause(n)
+		if s, e := strconv.Atoi(head.Get("Retry-After")); e == nil && s >= 0 && s <= 30 {
+			wait = time.Duration(s) * time.Second
 		}
 		select {
 		case <-ctx.Done():
 			return "", err
-		case <-time.After(pause):
+		case <-time.After(wait):
 		}
 	}
 }
@@ -464,18 +464,86 @@ func (c *Client) access(ctx context.Context) (string, error) {
 	case c.o.APIToken != "":
 		return c.o.APIToken, nil
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if time.Now().Before(c.expires) {
-		return c.token, nil
+	known := func() string {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if time.Now().Before(c.expires) {
+			return c.token
+		}
+		return ""
 	}
-	t, err := c.Grant(ctx, url.Values{"grant_type": {"client_credentials"}, "scope": {strings.Join(c.o.Scopes, " ")}, "resource": {c.issuer + "/api"}})
-	if err != nil {
-		return "", err
+	if t := known(); t != "" {
+		return t, nil
 	}
-	life := time.Duration(t.ExpiresIn) * time.Second
-	c.token, c.expires = t.AccessToken, time.Now().Add(life-min(life/5, 30*time.Second))
-	return c.token, nil
+	return c.granting.do(ctx, func(ctx context.Context) (string, error) {
+		for n := 1; ; n++ {
+			if t := known(); t != "" { // somebody asked just before
+				return t, nil
+			}
+			one, cancel := context.WithTimeout(ctx, 10*time.Second)
+			t, err := c.Grant(one, url.Values{"grant_type": {"client_credentials"}, "scope": {strings.Join(c.o.Scopes, " ")}, "resource": {c.issuer + "/api"}})
+			cancel()
+			if err == nil {
+				life := time.Duration(t.ExpiresIn) * time.Second
+				c.mu.Lock()
+				c.token, c.expires = t.AccessToken, time.Now().Add(life-min(life/5, 30*time.Second))
+				c.mu.Unlock()
+				return t.AccessToken, nil
+			}
+			if e, ok := errors.AsType[*OAuthError](err); n >= c.o.Attempts || ok && !passing(e.Status) {
+				return "", err
+			}
+			time.Sleep(pause(n))
+		}
+	})
+}
+
+// passing reports an answer that another try may change.
+func passing(status int) bool {
+	return status == http.StatusTooManyRequests || status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
+}
+
+// pause is how long to wait after the nth try.
+func pause(n int) time.Duration {
+	p := time.Duration(100<<n) * time.Millisecond
+	return p/2 + rand.N(p/2)
+}
+
+// shared is a question that everybody who needs the answer at the same moment asks together. Each waits as long as its own
+// context says, and the question goes on for the others.
+type shared[T any] struct {
+	mu  sync.Mutex
+	now *flight[T]
+}
+
+type flight[T any] struct {
+	done   chan struct{}
+	answer T
+	err    error
+}
+
+func (s *shared[T]) do(ctx context.Context, ask func(context.Context) (T, error)) (T, error) {
+	s.mu.Lock()
+	f := s.now
+	if f == nil {
+		f = &flight[T]{done: make(chan struct{})}
+		s.now = f
+		go func() {
+			f.answer, f.err = ask(context.WithoutCancel(ctx))
+			s.mu.Lock()
+			s.now = nil
+			s.mu.Unlock()
+			close(f.done)
+		}()
+	}
+	s.mu.Unlock()
+	select {
+	case <-f.done:
+		return f.answer, f.err
+	case <-ctx.Done():
+		var none T
+		return none, ctx.Err()
+	}
 }
 
 // forget drops a token that the server refused, and reports whether a new one can be had.

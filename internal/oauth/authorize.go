@@ -21,6 +21,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/i18n"
+	"github.com/bloopdex/wardreeve/internal/keys"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
@@ -169,7 +170,9 @@ func (s *Server) parse(ctx context.Context, tx *db.Tx, site Site, c Client, to s
 	}
 	if h := q.Get("id_token_hint"); h != "" {
 		var cl struct{ Iss, Sub string }
-		if s.Keys.Verify(ctx, tx, h, typID, &cl) != nil || cl.Iss != site.Issuer() {
+		if err := s.Keys.Verify(ctx, tx, h, typID, &cl); err != nil && !errors.Is(err, keys.ErrInvalid) {
+			return r, err
+		} else if err != nil || cl.Iss != site.Issuer() {
 			return r, fail("invalid_request", "The id_token_hint is not one of ours.")
 		}
 		r.Subject = cl.Sub
@@ -192,7 +195,7 @@ func loadRequest(ctx context.Context, tx *db.Tx, id string) (Client, request, er
 		Params   request
 	}](ctx, tx, `SELECT client_id, params FROM pushed_requests WHERE tenant_id = $1 AND hash = $2 AND expires_at > now() AND consumed_at IS NULL FOR UPDATE`, tx.Tenant, secret.Hash(id))
 	if err != nil {
-		if err == db.ErrNotFound {
+		if errors.Is(err, db.ErrNotFound) {
 			err = fail("invalid_request", "This request has expired or was already answered. Please go back to the application and start again.")
 		}
 		return Client{}, request{}, err
@@ -381,7 +384,7 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 		if err := wait(); err != nil {
 			return outcome{}, err
 		}
-		f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/oauth/authorize?rid=" + id, App: c.AppName, Client: c.ID, MinAAL: req.AAL, Hint: req.Hint, Languages: req.Languages, Create: slices.Contains(req.Prompt, "create")}
+		f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/oauth/authorize?rid=" + id, App: c.AppName, Client: c.ID, MinAAL: req.AAL, Hint: req.Hint, Languages: req.Languages, Create: slices.Contains(req.Prompt, "create"), Fresh: req.MaxAge != nil || slices.Contains(req.Prompt, "login")}
 		if sess != nil {
 			f.Session = sess.ID
 			if !again && !other { // only the level is missing
@@ -517,7 +520,7 @@ func (s *Server) Answer(ctx context.Context, tx *db.Tx, site Site, c Client, wan
 
 // grantFor records that the person of a session authorized a client.
 func (s *Server) grantFor(ctx context.Context, tx *db.Tx, c Client, sess session.Session, scopes []string, aud, iss string) (grant, error) {
-	if err := session.Hold(ctx, tx, sess.ID); err == db.ErrNotFound {
+	if err := session.Hold(ctx, tx, sess.ID); errors.Is(err, db.ErrNotFound) {
 		return grant{}, fail("login_required", "The person has to sign in.")
 	} else if err != nil {
 		return grant{}, err

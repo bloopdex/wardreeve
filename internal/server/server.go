@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -170,7 +171,7 @@ func (a *App) alive(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok
 func (a *App) ready(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	if err := a.DB.Pool.Ping(ctx); err != nil {
+	if err := a.DB.Answers(ctx); err != nil {
 		slog.WarnContext(ctx, "not ready", "error", err)
 		http.Error(w, "the database does not answer", http.StatusServiceUnavailable)
 		return
@@ -191,7 +192,7 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 		}
 		a.metrics.limited.Add(1)
 		w.Header().Set("Retry-After", strconv.Itoa(60-time.Now().Second()))
-		http.Error(w, "This tenant has used up its requests for this minute.", http.StatusTooManyRequests)
+		refuse(w, r, http.StatusTooManyRequests, "too_many_requests", "This tenant has used up its requests for this minute.")
 		return true
 	}
 	if own {
@@ -233,7 +234,7 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if err != nil {
 		slog.Log(r.Context(), db.Severity(r.Context()), "tenant lookup failed", "error", err)
-		http.Error(w, "Please try again.", http.StatusServiceUnavailable)
+		refuse(w, r, http.StatusServiceUnavailable, "unavailable", "Please try again.")
 		return
 	}
 	a.tenants.learn(name, t.ID, t.Limits.Requests)
@@ -248,6 +249,18 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 	r2 := web.For(r, site)
 	r2.URL = &u
 	a.tenant(w, r2, site)
+}
+
+// refuse answers what the server itself refuses: programs that use the API get the form that they know from there.
+func refuse(w http.ResponseWriter, r *http.Request, status int, code, text string) {
+	if !strings.Contains(r.URL.Path, "/api/v1/") {
+		http.Error(w, text, status)
+		return
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(api.Problem{Type: "about:blank", Title: http.StatusText(status), Status: status, Code: code, Detail: text})
 }
 
 func notHere(w http.ResponseWriter) {
@@ -390,7 +403,7 @@ func (a *App) outer(next http.Handler) http.Handler {
 				buf := make([]byte, 16<<10)
 				slog.ErrorContext(ctx, "panic", "id", id, "value", fmt.Sprint(v), "stack", string(buf[:runtime.Stack(buf, false)]))
 				if rec.status == 0 {
-					http.Error(rec, "Something went wrong here.", http.StatusInternalServerError)
+					refuse(rec, r, http.StatusInternalServerError, "internal", "Something went wrong here.")
 				}
 			}
 			if rec.status >= 500 && errors.Is(r.Context().Err(), context.Canceled) {
@@ -509,6 +522,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	a.API.Stopping = ctx.Done()
 	var wg sync.WaitGroup
 	if c.Jobs {
 		wg.Go(func() { a.Worker.Run(ctx) })
@@ -545,7 +559,9 @@ func (a *App) Run(ctx context.Context) error {
 		}
 	}
 	wg.Wait()
-	a.OAuth.Authz.FlushLog(end)
+	last, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second) // requests may have used up the other time
+	defer done()
+	a.OAuth.Authz.FlushLog(last)
 	if err := context.Cause(ctx); !errors.Is(err, context.Canceled) {
 		return err
 	}

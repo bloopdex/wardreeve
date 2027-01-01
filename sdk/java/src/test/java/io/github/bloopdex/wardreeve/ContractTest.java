@@ -158,6 +158,41 @@ class ContractTest {
 		});
 	}
 
+	/** A server that says nothing, or stops in the middle, keeps nobody waiting longer than one question takes. */
+	@Test void silentServer() throws Exception {
+		var asked = new java.util.concurrent.atomic.AtomicInteger();
+		var stop = new java.util.concurrent.CountDownLatch(1);
+		var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+		var threads = java.util.concurrent.Executors.newCachedThreadPool();
+		server.setExecutor(threads);
+		server.createContext("/", x -> {
+			asked.incrementAndGet();
+			x.sendResponseHeaders(200, 100);
+			x.getResponseBody().write('{');
+			x.getResponseBody().flush();
+			try {
+				stop.await();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			x.close();
+		});
+		server.start();
+		try {
+			var c = new Wardreeve("http://127.0.0.1:" + server.getAddress().getPort(), Wardreeve.Options.client("c", "s").withTimeout(java.time.Duration.ofMillis(500)).withAttempts(1));
+			long began = System.nanoTime();
+			var all = new ArrayList<java.util.concurrent.Future<WardreeveException>>();
+			for (int n = 0; n < 5; n++) all.add(threads.submit(() -> assertThrows(WardreeveException.class, () -> c.call("GET", "/api/v1/me", null))));
+			for (var f : all) assertEquals(0, f.get(10, java.util.concurrent.TimeUnit.SECONDS).status());
+			assertTrue(System.nanoTime() - began < 1_500_000_000L);
+			assertEquals(1, asked.get());
+		} finally {
+			stop.countDown();
+			server.stop(0);
+			threads.shutdownNow();
+		}
+	}
+
 	@Test void addresses() {
 		var o = Wardreeve.Options.client("c", "s");
 		for (var bad : List.of("", "id.example.com", "http://id.example.com/t/a", "ftp://localhost")) assertThrows(IllegalArgumentException.class, () -> new Wardreeve(bad, o), bad);

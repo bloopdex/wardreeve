@@ -72,28 +72,30 @@ export function Reviews([id]: string[]) {
   </>;
 }
 
-function Verdict({ review, x, open }: { review: string; x: ReviewItem; open: boolean }) {
-  const [keep, set] = useState(x.keep ?? null);
-  const say = (keep: boolean) => attempt(async () => { await api('PUT', p`reviews/${review}/items/${x.n}`, { keep }); set(keep); });
+function Verdict({ x, keep, open, say }: { x: ReviewItem; keep: boolean | null; open: boolean; say: (keep: boolean) => unknown }) {
   return <Row>{keep === null ? !open && <Tag tone="warn">{tr`Undecided`}</Tag> : keep ? <Tag tone="good">{tr`Kept`}</Tag> : <Tag tone="bad">{tr`Revoked`}</Tag>}{x.decided_by && x.decided_at && keep === x.keep && <span className="small"><Party of={x.decided_by} />, <When at={x.decided_at} /></span>}
     {open && <><Button disabled={keep === true} onClick={() => say(true)}>{tr`Keep`}</Button><Button tone="danger" disabled={keep === false} onClick={() => say(false)}>{tr`Revoke`}</Button></>}</Row>;
 }
 
 function OneReview({ id }: { id: string }) {
   const q = useData(() => get<Review>(p`reviews/${id}`), id);
+  // What was decided here since the page was loaded: loading it again for each would fold up a long list.
+  const [since, note] = useState<{ on?: Review; keep: Record<number, boolean>; more: number }>({ keep: {}, more: 0 }), now = since.on === q.data ? since : { on: q.data, keep: {} as Record<number, boolean>, more: 0 };
   if (!q.data) return <><Head title={tr`Review`} up={[tr`Access reviews`, 'reviews']} /><Wait on={q} /></>;
   const r = q.data, open = !r.closed_at && can('tenant:reviews.write');
   const close = async () => {
     const v = await sure(tr`Close the review?`, r.filter.drop_unseen ? tr`What was revoked is removed now, and so is what is still undecided.` : tr`What was revoked is removed now. What is still undecided stays.`, tr`Close review`, () => api('POST', p`reviews/${id}/close`));
     if (v) { toast(trn(v.removed, '# entry was removed.', '# entries were removed.')); refresh(); }
   };
-  const decide = (l: ReviewItem[], keep: boolean) => act(async () => { for (const x of l) await api('PUT', p`reviews/${id}/items/${x.n}`, { keep }); }, l.length + (keep ? (' ' + tr`will be kept.`) : (' ' + tr`will be removed when the review closes.`)));
+  const put = (x: ReviewItem, keep: boolean) => api('PUT', p`reviews/${id}/items/${x.n}`, { keep });
+  const say = (x: ReviewItem, keep: boolean) => attempt(async () => { await put(x, keep); note(old => { const was = old.on === r ? old : now; return { on: r, keep: { ...was.keep, [x.n]: keep }, more: was.more + ((x.keep ?? was.keep[x.n]) === undefined ? 1 : 0) }; }); });
+  const decide = (l: ReviewItem[], keep: boolean) => act(async () => { for (const x of l) await put(x, keep); }, keep ? trn(l.length, '# entry will be kept.', '# entries will be kept.') : trn(l.length, '# entry will be removed when the review closes.', '# entries will be removed when the review closes.'));
   return <>
     <Head title={r.name} state={r.closed_at ? <Tag>{tr`Closed`}</Tag> : <Tag tone="warn">{tr`Still open`}</Tag>} up={[tr`Access reviews`, 'reviews']} lead={<>{tr`Due ${<When at={r.due_at} />}`}</>}>{open && <Button tone="primary" onClick={close}>{tr`Close review`}</Button>}</Head>
-    <Facts list={[[tr`Decided`, <Progress of={r} />], [tr`Started by`, <Party of={r.created_by.includes(':') ? r.created_by : 'user:' + r.created_by} />], r.filter.role && [tr`Only the role`, <RoleName of={r.filter.role} link />], r.filter.group && [tr`Only members of`, <Named of={{ type: 'group', id: r.filter.group }} />], !!r.filter.stale_days && [tr`Only people away for`, tr`${r.filter.stale_days} days`], [tr`Undecided entries`, r.filter.drop_unseen ? tr`Are removed at the end` : tr`Stay as they are`]]} />
+    <Facts list={[[tr`Decided`, <Progress of={{ ...r, open: r.open - now.more }} />], [tr`Started by`, <Party of={r.created_by.includes(':') ? r.created_by : 'user:' + r.created_by} />], r.filter.role && [tr`Only the role`, <RoleName of={r.filter.role} link />], r.filter.group && [tr`Only members of`, <Named of={{ type: 'group', id: r.filter.group }} />], !!r.filter.stale_days && [tr`Only people away for`, tr`${r.filter.stale_days} days`], [tr`Undecided entries`, r.filter.drop_unseen ? tr`Are removed at the end` : tr`Stay as they are`]]} />
     <h2>{tr`Entries`}</h2>
     <Pages<ReviewItem> path={p`reviews/${id}/items`} name={tr`Entries`} none={tr`Nothing matched the review’s filters.`} text={x => x.name} bulk={open ? [{ name: tr`Keep`, run: l => decide(l, true) }, { name: tr`Revoke`, danger: true, run: l => decide(l, false) }] : []} cols={[[tr`Person or group`, x => <span className="name"><Named of={x.tuple.subject} /></span>], [tr`Access`, x => <Lead note={<Thing of={x.tuple.object} />}>{x.tuple.relation.startsWith('role.') ? <RoleName of={x.tuple.relation.slice(5)} link /> : relationWord(x.tuple.relation)}</Lead>], [tr`Last active`, x => <Day at={x.last_used} />],
-      ['', x => <Verdict key={x.n + '' + x.keep} review={id} x={x} open={open} />]]} />
+      ['', x => <Verdict x={x} keep={now.keep[x.n] ?? x.keep ?? null} open={open} say={keep => say(x, keep)} />]]} />
   </>;
 }
 

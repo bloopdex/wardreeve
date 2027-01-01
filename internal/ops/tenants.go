@@ -41,13 +41,10 @@ func CreateTenant(ctx context.Context, s *oauth.Server, site func(tenant.Tenant)
 	if in.Name == "" {
 		in.Name = in.Slug
 	}
-	if out.Tenant, err = tenant.Create(ctx, s.DB, s.Keys, in.Slug, in.Name); err != nil {
-		return out, err
-	}
-	at := site(out.Tenant)
-	out.Issuer = at.Issuer()
-	err = s.DB.InTenant(ctx, out.Tenant.ID, func(tx *db.Tx) error {
-		sys := authz.AsSystem(ctx)
+	// Together: a tenant without an owner looks finished, and nobody gets in.
+	out.Tenant, err = tenant.Create(ctx, s.DB, s.Keys, in.Slug, in.Name, func(tx *db.Tx, t tenant.Tenant) error {
+		at, sys := site(t), authz.AsSystem(ctx)
+		out.Issuer = at.Issuer()
 		app, err := authz.SaveApp(sys, tx, authz.App{Slug: "cli", Name: "Command line"})
 		if err != nil {
 			return err

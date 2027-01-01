@@ -122,17 +122,23 @@ func (r remote) user(ctx context.Context, s string) (string, error) {
 	if uuid.Validate(s) == nil {
 		return s, nil
 	}
-	p, err := r.get(ctx, "users?limit=100&search="+url.QueryEscape(s))
-	if err != nil {
-		return "", err
-	}
-	items, _ := p["items"].([]any)
-	for _, x := range items {
-		if strings.EqualFold(field(x, "username"), s) || strings.EqualFold(field(x, "email"), s) {
-			return field(x, "id"), nil
+	for q := (url.Values{"limit": {"200"}, "search": {s}}); ; {
+		p, err := r.get(ctx, "users?"+q.Encode())
+		if err != nil {
+			return "", err
 		}
+		items, _ := p["items"].([]any)
+		for _, x := range items {
+			if strings.EqualFold(field(x, "username"), s) || strings.EqualFold(field(x, "email"), s) {
+				return field(x, "id"), nil
+			}
+		}
+		next, _ := p["next"].(string)
+		if next == "" {
+			return "", fmt.Errorf("there is no user %q", s)
+		}
+		q.Set("after", next)
 	}
-	return "", fmt.Errorf("there is no user %q", s)
 }
 
 // scope reads TYPE:ID; tenant alone is the whole organization.

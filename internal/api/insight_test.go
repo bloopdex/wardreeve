@@ -181,6 +181,15 @@ func TestOverviewAndStatus(t *testing.T) {
 		t.Error("the wiki has no policies:", a.raw)
 	}
 
+	// A secret of a provider that is about to end stops everybody who signs in there.
+	f.in(sp, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `INSERT INTO connections (tenant_id, slug, kind, name, settings, secret) VALUES ($1, 'corp', 'oidc', 'Corp', jsonb_build_object('secret_expires_on', current_date + 3), '\x00')`, tx.Tenant)
+		return err
+	})
+	if a := f.ok(sp, o, "GET", "/api/v1/overview", nil); !strings.Contains(a.raw, `"secrets_expiring"`) {
+		t.Error("nobody is told of a secret that ends:", a.raw)
+	}
+
 	// Someone with fewer rights sees fewer parts, not zeros.
 	f.ok(sp, o, "PUT", "/api/v1/roles/looker", m{"permissions": []string{"tenant:read"}})
 	eva := f.person(sp, "eva")
@@ -277,7 +286,7 @@ func TestSessionsTokensAndAuditExport(t *testing.T) {
 	}
 }
 
-// What one request did can be found under the ID that the log and the answer give it.
+// What one request did can be found, and taken along, under the ID that the log and the answer give it.
 func TestAuditByRequest(t *testing.T) {
 	f := setup(t)
 	sp := &f.acme
@@ -290,6 +299,9 @@ func TestAuditByRequest(t *testing.T) {
 	}
 	if a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/audit?request=def", nil); len(a.items()) != 1 || a.items()[0].(m)["type"] != "test.def" {
 		t.Error(a.raw)
+	}
+	if out := f.ok(sp, sp.ownerSID, "GET", "/api/v1/audit/export?request=def", nil).raw; strings.Count(out, "\n") != 1 || !strings.Contains(out, "test.def") {
+		t.Error("the export has other events than the list:", out)
 	}
 }
 

@@ -23,6 +23,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 )
@@ -405,7 +406,7 @@ func TestNothingIsGivenWhileItEnds(t *testing.T) {
 			go func() {
 				given <- f.DB.InTenant(f.ctx, f.site.Tenant.ID, func(tx *db.Tx) error { _, err := give(tx); return err })
 			}()
-			time.Sleep(300 * time.Millisecond)
+			testkit.Waiting(f.T, f.DB, 1)
 			return nil
 		})
 		if err := <-given; err == nil || left() != 0 {
@@ -689,7 +690,7 @@ func TestDeviceFlow(t *testing.T) {
 	}
 	answer := func(d reply, allow bool) error {
 		return f.DB.InTenant(f.ctx, f.site.Tenant.ID, func(tx *db.Tx) error {
-			return f.AnswerDevice(f.ctx, tx, f.sess, strings.ToLower(str(d.J, "user_code")), allow)
+			return f.AnswerDevice(f.ctx, tx, f.site, f.sess, strings.ToLower(str(d.J, "user_code")), allow)
 		})
 	}
 	d := start()
@@ -708,6 +709,13 @@ func TestDeviceFlow(t *testing.T) {
 	if err := answer(d, true); err != db.ErrNotFound {
 		t.Error("answered twice:", err)
 	}
+	f.do(func(tx *db.Tx) error {
+		l, err := Consents(f.ctx, tx, f.user.ID)
+		if err == nil && (len(l) != 1 || l[0].ClientID != f.client.ID || len(l[0].Scopes) != 2) {
+			t.Errorf("the device is not among what has access: %+v", l)
+		}
+		return err
+	})
 	set("last_poll_at = NULL")
 	tok := poll(d)
 	tok.want(t, 200, "")
@@ -866,6 +874,21 @@ func TestLogout(t *testing.T) {
 	f.login(1)
 	if r := out("id_token_hint", hint); !strings.HasPrefix(r.Body.String(), "SIGNOUT ask=id_token_hint") {
 		t.Error("the hint of an earlier session ended this one", r.Body)
+	}
+	// A hint that somebody changed is none. One whose key is gone proves nothing, but is no reason to keep the person here.
+	part := strings.Split(hint, ".")
+	if r := out("id_token_hint", part[0]+"."+part[1]+"."+strings.Repeat("A", len(part[2]))); r.Code != 400 {
+		t.Error("a changed hint:", r.Code, r.Body)
+	}
+	if r := out("id_token_hint", "garbage"); r.Code != 400 {
+		t.Error("garbage:", r.Code, r.Body)
+	}
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE signing_keys SET state = 'revoked', retired_at = now() WHERE tenant_id = $1`, tx.Tenant)
+		return err
+	})
+	if r := out("id_token_hint", hint); !strings.HasPrefix(r.Body.String(), "SIGNOUT ask=id_token_hint") {
+		t.Error("a hint whose key is gone:", r.Code, r.Body)
 	}
 	if r := f.post("/oauth/logout", vals("answer", "yes"), "Cookie", "sid="+f.cookie); r.Code != 303 || r.Header().Get("X-Forget") != "" {
 		t.Error("another site's form signed the person out", r.Header())

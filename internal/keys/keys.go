@@ -161,7 +161,10 @@ func (s *Service) Sign(ctx context.Context, tx *db.Tx, alg, typ string, claims a
 // ErrInvalid means a token was not signed by this tenant, or not as the expected type.
 var ErrInvalid = errors.New("token signature is not valid")
 
-// Verify checks a compact JWS made by Sign. The key ID is looked up inside the tenant only.
+// ErrGone is the ErrInvalid of a token that names a key which is not there, or no longer.
+var ErrGone = fmt.Errorf("%w: its key is gone", ErrInvalid)
+
+// Verify checks a compact JWS made by Sign. An error that is not ErrInvalid says nothing about the token. The key ID is looked up inside the tenant only.
 func (s *Service) Verify(ctx context.Context, tx *db.Tx, token, typ string, claims any) error {
 	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.ES256, jose.RS256, jose.EdDSA})
 	if err != nil || len(jws.Signatures) != 1 {
@@ -174,7 +177,7 @@ func (s *Service) Verify(ctx context.Context, tx *db.Tx, token, typ string, clai
 	k, err := db.One[row](ctx, tx, `SELECT id, alg, state, public, private, created_at, activated_at, retired_at
 		FROM signing_keys WHERE tenant_id = $1 AND id = $2 AND state <> 'revoked'`, tx.Tenant, h.KeyID)
 	if errors.Is(err, db.ErrNotFound) {
-		return ErrInvalid
+		return ErrGone
 	} else if err != nil {
 		return err
 	}
@@ -185,7 +188,10 @@ func (s *Service) Verify(ctx context.Context, tx *db.Tx, token, typ string, clai
 	if err != nil {
 		return ErrInvalid
 	}
-	return json.Unmarshal(payload, claims)
+	if json.Unmarshal(payload, claims) != nil {
+		return ErrInvalid
+	}
+	return nil
 }
 
 // JWKS returns the public keys that verifiers need now or soon.
@@ -263,9 +269,4 @@ func (s *Service) Maintain(ctx context.Context, tx *db.Tx) error {
 	}
 	_, err = tx.Exec(ctx, `DELETE FROM signing_keys WHERE tenant_id = $1 AND state IN ('retired','revoked') AND retired_at < now() - $2::interval`, tx.Tenant, KeepRetired)
 	return err
-}
-
-// Tenant-independent check that a public key's algorithm is one we accept from others.
-func AcceptedAlgs() []jose.SignatureAlgorithm {
-	return []jose.SignatureAlgorithm{jose.ES256, jose.ES384, jose.PS256, jose.RS256, jose.EdDSA}
 }

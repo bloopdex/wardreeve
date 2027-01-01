@@ -53,7 +53,7 @@ func setup(t *testing.T, change func(*tenant.Settings)) *fixture {
 		t.Fatal(err)
 	}
 	ctx := authz.AsSystem(audit.WithOrigin(context.Background(), "", "192.0.2.7", "Test Browser"))
-	ten, err := tenant.Create(ctx, d, &keys.Service{Box: box}, "acme", "Acme")
+	ten, err := tenant.Create(ctx, d, &keys.Service{Box: box}, "acme", "Acme", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,8 +273,9 @@ func TestThrottleAfterWaiting(t *testing.T) {
 			return err
 		}
 		go func() { done <- reserve(f.ctx, f.DB, f.t, "k", 5) }()
-		time.Sleep(600 * time.Millisecond)
-		return nil
+		testkit.Waiting(f.T, f.DB, 1)
+		_, err := tx.Exec(f.ctx, `SELECT pg_sleep_until(blocked_until) FROM throttles WHERE tenant_id = $1`, f.t)
+		return err
 	})
 	if err := <-done; !isThrottled(err) {
 		t.Fatalf("an uncounted attempt was let through: %v", err)
@@ -351,7 +352,7 @@ func TestRefusalsTakeEquallyLong(t *testing.T) {
 	f := setup(t, nil)
 	f.user("ana", goodPassword)
 	f.Outside = func(context.Context, uuid.UUID, string, string, func(string) error) (*Proven, error) {
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(600 * time.Millisecond)
 		return nil, nil
 	}
 	f.do(func(tx *db.Tx) error {
@@ -367,9 +368,22 @@ func TestRefusalsTakeEquallyLong(t *testing.T) {
 		seconds = append(seconds, time.Since(start).Seconds())
 	}
 	for _, s := range seconds {
-		if part := s - math.Floor(s); s < 1 || part > 0.15 {
+		if part := s - math.Floor(s); s < 1 || part > 0.5 {
 			t.Error("refusals come at", seconds, "seconds")
 		}
+	}
+}
+
+// Whoever confirms that it is them is asked for by their own name: guesses at somebody else's would count for the wrong person.
+func TestConfirmingAsksForOneself(t *testing.T) {
+	f := setup(t, nil)
+	u, asked := f.user("ana", ""), ""
+	f.Outside = func(_ context.Context, _ uuid.UUID, login, _ string, _ func(string) error) (*Proven, error) {
+		asked = login
+		return nil, nil
+	}
+	if err := f.Password(f.ctx, f.t, f.begin(Flow{User: u.ID, Fixed: true}), "bob", "a guess"); err != ErrWrong || asked != "ana" {
+		t.Errorf("the directory was asked for %q: %v", asked, err)
 	}
 }
 

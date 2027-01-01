@@ -33,6 +33,7 @@ Nothing has to be done for people and applications. This is about the next versi
 | Tokens for delegations end with a new password, too, and people get a mail when one is made for them or when they let somebody act for them | Nothing |
 | `list-objects` has objects in `conditional_ids` if their policy has an obligation that is not in `supports` | Applications that hide or mask fields name what they do in `supports`, as in `check`. Otherwise their lists get shorter |
 | Migration 20 adds a column for the last number of a version | `wardreeve migrate`. It takes moments |
+| Migration 21 adds an index for the roles among the relationships, and one for messages that could not be delivered | About a second for each million relationships. The servers wait for that time, because migrations 16 to 20 belong to the same transaction |
 | **New accounts from a provider have no address until the person confirms it**, if the provider does not say that it is verified. Accounts that exist stay as they are | Microsoft Entra and others do not say it. Name their domains and choose *trust* in the connection (`trust_email`), then it is as before. Otherwise people get a mail with a link |
 | `tenant:groups.write` is marked as sensitive | Look at who has it, if policies or relationships name groups |
 | A role on an object cannot be taken away through `relations` any more | Use `assignments/remove` |
@@ -55,6 +56,9 @@ Nothing has to be done for people and applications. This is about the next versi
 | The description of a provider has at most 10 KiB, and a set of keys at an address at most 100 keys | Nothing. Those of large providers have 2 KiB and a handful of keys |
 | Failed proofs of clients are recorded up to `WARDREEVE_RATE_LIMIT` in a minute for each network; what comes after is in the log of the server | If you count them, count there as well |
 | The filter for a directory has at most 1000 bytes | Shorten it if it is longer. The connection works, but cannot be saved until then |
+| `auth_time` is the time at the provider, if it tells one and that was before the person was sent there | Nothing for most. Whoever comes with a sign-in of this morning is asked again before they change their account, as everybody else is. If a provider does not ask although it is told to (`max_age=0`), signing in *again* with it fails, and the audit log says so: `identity.failed` |
+| `wardreeve_jobs_last_success_timestamp_seconds` is missing where `WARDREEVE_JOBS` is off, and stands still while a job fails | Alert on `time() - max(…)` over all servers ([what to watch](../administration/operations.md#what-to-watch)) |
+| Give `/readyz` 3 seconds (`timeoutSeconds`) | It is in our `kubernetes.yaml` |
 
 ## From 1.0.0-beta.4
 
@@ -73,7 +77,7 @@ Nothing has to be done for people and applications.
 | Lists of members, requests, reviews and versions give `next` when there is more. Members come in the order of their letters' codes: capitals first | Programs that read only the first answer read the rest too |
 | Migration 8 adds a table for the texts of mails | `wardreeve migrate`. It takes moments |
 | Migration 9 adds a column for sessions of identity providers | `wardreeve migrate`. It takes moments. People who are signed in from before end with their provider's session only after the next sign-in |
-| Migrations 10 to 12 add indexes | About 5 seconds for each million events in the audit log and 7 for each million entries in the decision log. While that of the audit log is built, last, servers can read and not write it, so sign-ins and changes wait, and get 503 after some seconds: with a very large log, choose a quiet hour |
+| Migrations 10 to 12 add indexes | About 5 seconds for each million events in the audit log and 7 for each million entries in the decision log. The servers wait for that time, because migrations 7 and 9 change the tables of tokens and sessions in the same transaction, and answer 503 after some seconds: with a very large log, choose a quiet hour |
 | Migration 13 adds a column for the language of a person and one for that of a mail's text | `wardreeve migrate`. It takes moments |
 | Migration 14 lets the server delete events of the audit log, but only those that are older than the tenant says, and never of a tenant that says nothing | `wardreeve migrate`. It takes moments. Nothing is deleted until somebody sets a time ([why](../adr/051-keeping-the-audit-log.md)) |
 | Migration 15 adds two small indexes, for API tokens and for what people agreed to | `wardreeve migrate`. It takes moments |

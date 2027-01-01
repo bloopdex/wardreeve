@@ -42,6 +42,11 @@ func Cut(t *testing.T, d *db.DB, try func() error, check func(n int, err error))
 	defer pool.Close()
 	failed := 0
 	for n := 1; ; n++ {
+		// A new connection makes queries of its own. Without one that waits, one query of try would never be the n-th.
+		c.left.Store(0)
+		if err := pool.Ping(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 		c.left.Store(int64(n))
 		d.Pool = pool
 		err := try()

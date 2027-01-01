@@ -205,6 +205,9 @@ func (p *Pages) password(w http.ResponseWriter, r *http.Request, site oauth.Site
 	}
 	if err == nil {
 		v.Error = "Enter your password, or use another way to sign in."
+		if site.Tenant.Settings.Login.NoPassword {
+			v.Error = "Use a passkey or another way to sign in."
+		}
 	}
 	p.step(w, r, site, token, err, v)
 }
@@ -227,7 +230,7 @@ func (p *Pages) passkey(w http.ResponseWriter, r *http.Request, site oauth.Site)
 	if token, ok := p.flow(w, r, site); ok {
 		response := []byte(r.PostForm.Get("response"))
 		err, v := p.OAuth.Authn.Passkey(r.Context(), site.Tenant.ID, token, site.Site, response), view{}
-		if err == authn.ErrWrong {
+		if errors.Is(err, authn.ErrWrong) {
 			if v.Lost = p.OAuth.Authn.LostPasskey(r.Context(), site.Tenant.ID, response); v.Lost != "" {
 				v.Domain = site.PasskeyDomain()
 			}
@@ -301,7 +304,7 @@ func (p *Pages) keysForProvider(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	switch {
-	case err == db.ErrNotFound:
+	case errors.Is(err, db.ErrNotFound):
 		answerJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 	case err != nil:
 		answerJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "temporarily_unavailable"})
@@ -465,7 +468,7 @@ func (p *Pages) restart(w http.ResponseWriter, r *http.Request, site oauth.Site)
 	}
 	var f authn.Flow
 	err := p.OAuth.Authn.With(r.Context(), site.Tenant.ID, token, func(_ *db.Tx, old *authn.Flow) error {
-		f = authn.Flow{Kind: "login", ReturnTo: old.ReturnTo, App: old.App, Client: old.Client, MinAAL: old.MinAAL, Languages: old.Languages}
+		f = authn.Flow{Kind: "login", ReturnTo: old.ReturnTo, App: old.App, Client: old.Client, MinAAL: old.MinAAL, Languages: old.Languages, Fresh: old.Again()}
 		return nil
 	})
 	if err != nil {

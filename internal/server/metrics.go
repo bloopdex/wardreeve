@@ -86,7 +86,10 @@ func (a *App) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	one("wardreeve_deliveries_total", "counter", "Messages delivered by this instance.", a.Worker.Delivered.Load())
 	one("wardreeve_delivery_failures_total", "counter", "Attempts that failed and are repeated.", a.Worker.Failed.Load())
 	one("wardreeve_deliveries_given_up_total", "counter", "Messages given up.", a.Worker.GaveUp.Load())
-	one("wardreeve_jobs_last_success_timestamp_seconds", "gauge", "When this instance last completed the background jobs.", a.Worker.LastJobs.Load())
+	if a.Config.Jobs { // elsewhere it would look like jobs that never ran
+		one("wardreeve_jobs_last_success_timestamp_seconds", "gauge", "When this instance last completed the background jobs without an error.", a.Worker.LastJobs.Load())
+		one("wardreeve_jobs_failed_total", "counter", "Background jobs of a tenant that failed on this instance.", a.Worker.JobsFailed.Load())
+	}
 	one("wardreeve_decision_log_dropped_total", "counter", "Decisions that could not be logged because the buffer was full.", a.OAuth.Authz.Dropped.Load())
 	var waiting, oldest float64
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
