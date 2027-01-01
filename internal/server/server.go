@@ -170,7 +170,7 @@ func (a *App) alive(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok
 func (a *App) ready(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	if err := a.DB.Pool.Ping(ctx); err != nil {
+	if err := a.DB.Answers(ctx); err != nil {
 		slog.WarnContext(ctx, "not ready", "error", err)
 		http.Error(w, "the database does not answer", http.StatusServiceUnavailable)
 		return
@@ -509,6 +509,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	a.API.Stopping = ctx.Done()
 	var wg sync.WaitGroup
 	if c.Jobs {
 		wg.Go(func() { a.Worker.Run(ctx) })
@@ -545,7 +546,9 @@ func (a *App) Run(ctx context.Context) error {
 		}
 	}
 	wg.Wait()
-	a.OAuth.Authz.FlushLog(end)
+	last, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second) // requests may have used up the other time
+	defer done()
+	a.OAuth.Authz.FlushLog(last)
 	if err := context.Cause(ctx); !errors.Is(err, context.Canceled) {
 		return err
 	}

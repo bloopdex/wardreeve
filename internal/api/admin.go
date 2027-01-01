@@ -311,7 +311,7 @@ func (s *Server) administration() []Route {
 			Checkpoint *audit.Checkpoint `json:"checkpoint,omitempty"`
 		}) (audit.Report, error) {
 			return audit.Verify(c, c.Tx, in.Checkpoint)
-		}),
+		}, snap), // what is sealed or removed meanwhile must not look like a gap
 
 		route("GET", "/api/v1/webhooks", "tenant:webhooks.write", "Webhooks", func(c *Call, _ none) (Page[Webhook], error) {
 			return all(db.All[Webhook](c, c.Tx, webhookSQL+`ORDER BY w.created_at`, c.Tx.Tenant))

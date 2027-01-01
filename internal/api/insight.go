@@ -210,7 +210,7 @@ func (c *Call) overview(days int) (out Overview, err error) {
 	out.Attention = []Notice{}
 	out.LogsPermits = c.Site.Tenant.Settings.Decisions.LogPermits
 	rights := map[string]bool{}
-	for _, p := range []string{"tenant:users.read", "tenant:audit.read", "tenant:access.read", "tenant:webhooks.write"} {
+	for _, p := range []string{"tenant:users.read", "tenant:audit.read", "tenant:access.read", "tenant:webhooks.write", "tenant:connections.read"} {
 		if rights[p], err = c.has(p); err != nil {
 			return out, err
 		}

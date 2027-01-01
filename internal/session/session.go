@@ -224,7 +224,7 @@ func EndEverybody(ctx context.Context, tx *db.Tx, keep uuid.UUID, tokens bool) (
 			return 0, err
 		}
 	}
-	return ended.RowsAffected(), audit.Record(ctx, tx, audit.Event{Type: "tenant.signed_out", Target: tx.Tenant.String(), Data: map[string]any{"sessions": ended.RowsAffected(), "api_tokens": tokens}})
+	return ended.RowsAffected(), audit.Record(ctx, tx, audit.Event{Type: "tenant.signed_out", Target: "tenant:" + tx.Tenant.String(), Data: map[string]any{"sessions": ended.RowsAffected(), "api_tokens": tokens}})
 }
 
 // EndThrough signs out everybody who came through a provider, except keep, and takes back what applications got in those

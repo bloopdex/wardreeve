@@ -440,6 +440,14 @@ func TestAgents(t *testing.T) {
 	if d := a.body["data"].(m); d["changes"] == nil || time.Since(start) > 10*time.Second {
 		t.Errorf("a change: %s after %v", a.raw, time.Since(start))
 	}
+	// A server that stops lets nobody wait, or it would have to hang up on them.
+	stopping := make(chan struct{})
+	close(stopping)
+	f.Stopping = stopping
+	b.Revision, start = a.body["data"].(m)["revision"].(string), time.Now()
+	if a = f.ok(sp, agent, "GET", bundle+"?wait=20&after="+url.QueryEscape(b.Revision), nil); a.body["data"].(m)["revision"] != b.Revision || time.Since(start) > 10*time.Second {
+		t.Errorf("while the server stops: %s after %v", a.raw, time.Since(start))
+	}
 
 	// Reports about others, of other days and with invented results are refused as a whole.
 	who := sp.user.ID.String()

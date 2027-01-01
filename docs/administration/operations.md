@@ -27,7 +27,8 @@ separate address.
 | `wardreeve_tls_certificate_expires_timestamp_seconds - time()` | below 14 days: whoever renews it has stopped. Only where Wardreeve serves TLS itself; watch your proxy's otherwise |
 | `wardreeve_outbox_oldest_seconds` | above 600: mail or webhooks are stuck |
 | `wardreeve_deliveries_given_up_total` | grows: see *Webhooks*, *Undelivered messages* in the console |
-| `time() - wardreeve_jobs_last_success_timestamp_seconds` | above 300: expired data stays, new audit events are not sealed |
+| `time() - max(wardreeve_jobs_last_success_timestamp_seconds)` | above 300: expired data stays, or new audit events are not sealed. One instance at a time does this; the metric is missing where `WARDREEVE_JOBS` is off |
+| `wardreeve_jobs_failed_total` | grows: a job fails in some tenant; the log says which and why |
 | `wardreeve_tenant_limited_total` | grows: a tenant asks more than it may ([limits](#limits-of-a-tenant)) |
 | `wardreeve_decision_log_dropped_total` | grows: the decision log is incomplete (decisions are not affected) |
 

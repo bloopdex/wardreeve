@@ -44,7 +44,7 @@ func setup(t *testing.T) *fix {
 	d := testkit.Open(t)
 	box, _ := secret.NewBox("dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3Q=")
 	sys := authz.AsSystem(audit.WithOrigin(context.Background(), "", "", ""))
-	ten, err := tenant.Create(sys, d, &keys.Service{Box: box}, "acme", "Acme")
+	ten, err := tenant.Create(sys, d, &keys.Service{Box: box}, "acme", "Acme", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

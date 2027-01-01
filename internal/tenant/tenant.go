@@ -214,8 +214,8 @@ func or(v, def int) int {
 
 const columns = `id, slug, name, status, settings, limits, created_at, delete_at`
 
-// Create adds a tenant with its keys and built-in roles.
-func Create(ctx context.Context, d *db.DB, k *keys.Service, slug, name string) (Tenant, error) {
+// Create adds a tenant with its keys and built-in roles, and with what then adds to it, if it is not nil: all of it or nothing.
+func Create(ctx context.Context, d *db.DB, k *keys.Service, slug, name string, then func(*db.Tx, Tenant) error) (Tenant, error) {
 	if !slugRE.MatchString(slug) {
 		return Tenant{}, authz.Invalid{Msg: "a tenant's short name has 2 to 39 lower-case letters, digits and '-', starting with a letter"}
 	}
@@ -223,18 +223,18 @@ func Create(ctx context.Context, d *db.DB, k *keys.Service, slug, name string) (
 		return Tenant{}, err
 	}
 	var t Tenant
-	err := d.InPlatform(ctx, func(tx pgx.Tx) (err error) {
-		t, err = db.One[Tenant](ctx, tx, `INSERT INTO tenants (slug, name) VALUES ($1, $2) RETURNING `+columns, slug, name)
-		return err
+	err := d.InTenant(ctx, uuid.Must(uuid.NewV7()), func(tx *db.Tx) (err error) {
+		if t, err = db.One[Tenant](ctx, tx, `INSERT INTO tenants (id, slug, name) VALUES ($1, $2, $3) RETURNING `+columns, tx.Tenant, slug, name); db.Violates(err, "slug") {
+			return authz.Invalid{Msg: "the short name is taken"}
+		} else if err != nil {
+			return err
+		}
+		if err := prepare(ctx, tx, k); err != nil || then == nil {
+			return err
+		}
+		return then(tx, t)
 	})
-	if db.Violates(err, "slug") {
-		return t, authz.Invalid{Msg: "the short name is taken"}
-	}
-	if err != nil {
-		return t, err
-	}
-	// A tenant without keys cannot be used; Init is repeated by the maintenance job if this fails.
-	return t, d.InTenant(ctx, t.ID, func(tx *db.Tx) error { return prepare(ctx, tx, k) })
+	return t, err
 }
 
 func prepare(ctx context.Context, tx *db.Tx, k *keys.Service) error {
@@ -251,7 +251,7 @@ func prepare(ctx context.Context, tx *db.Tx, k *keys.Service) error {
 	return audit.Record(ctx, tx, audit.Event{Type: "tenant.created", Target: "tenant:" + tx.Tenant.String()})
 }
 
-// Repair finishes tenants whose creation was interrupted.
+// Repair finishes tenants whose creation was interrupted, which could happen up to 1.0.0-beta.5.
 func Repair(ctx context.Context, d *db.DB, k *keys.Service, id uuid.UUID) error {
 	return d.InTenant(ctx, id, func(tx *db.Tx) error { return prepare(ctx, tx, k) })
 }

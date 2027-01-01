@@ -44,6 +44,30 @@ func TestTenantInEveryKey(t *testing.T) {
 	}
 }
 
+// A server whose connections are all in use is busy and not broken: taken out, it would leave its work to the others.
+func TestAnswersWhenBusy(t *testing.T) {
+	d := testkit.Open(t)
+	var all []*pgxpool.Conn
+	for range d.Pool.Config().MaxConns {
+		c, err := d.Pool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, c)
+	}
+	if err := d.Answers(ctx); err != nil {
+		t.Error(err)
+	}
+	for _, c := range all {
+		c.Release()
+	}
+	soon, cancel := context.WithCancel(ctx)
+	cancel()
+	if d.Answers(soon) == nil {
+		t.Error("an answer without a database")
+	}
+}
+
 // A database that restarted has closed every connection that was waiting for work. However many there are, nobody notices.
 func TestAllConnectionsAreGone(t *testing.T) {
 	u, err := url.Parse(testkit.Database(t))

@@ -47,6 +47,7 @@ type Server struct {
 	SiteOf    func(tenant.Tenant) oauth.Site // the address of another tenant
 	Version   string
 	Platform  func(context.Context) (Platform, error) // the state of this instance
+	Stopping  <-chan struct{}                         // closed when the server stops: whoever waits for a change is answered
 
 	routes []Route
 	reads  map[string]*Route // single objects, by path

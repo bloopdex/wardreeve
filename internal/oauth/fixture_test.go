@@ -120,7 +120,7 @@ func (f *fix) routes(slug string) {
 
 func (f *fix) tenant(slug string) Site {
 	f.Helper()
-	ten, err := tenant.Create(f.ctx, f.DB, f.Keys, slug, slug)
+	ten, err := tenant.Create(f.ctx, f.DB, f.Keys, slug, slug, nil)
 	if err != nil {
 		f.Fatal(err)
 	}

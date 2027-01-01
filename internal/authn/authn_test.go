@@ -53,7 +53,7 @@ func setup(t *testing.T, change func(*tenant.Settings)) *fixture {
 		t.Fatal(err)
 	}
 	ctx := authz.AsSystem(audit.WithOrigin(context.Background(), "", "192.0.2.7", "Test Browser"))
-	ten, err := tenant.Create(ctx, d, &keys.Service{Box: box}, "acme", "Acme")
+	ten, err := tenant.Create(ctx, d, &keys.Service{Box: box}, "acme", "Acme", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

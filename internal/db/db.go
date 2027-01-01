@@ -106,6 +106,21 @@ func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
 	return d, nil
 }
 
+// Answers reports whether the database does. When all connections are in use that says nothing about the database, so
+// then it asks over one of its own: a server that is busy must not be taken out, which would make the others busier.
+func (d *DB) Answers(ctx context.Context) error {
+	soon, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if d.Pool.Ping(soon) == nil {
+		return nil
+	}
+	c, err := pgx.ConnectConfig(ctx, d.Pool.Config().ConnConfig)
+	if err != nil {
+		return err
+	}
+	return c.Close(ctx)
+}
+
 // exactJSON keeps numbers as they are stored: a float64 would change whole numbers beyond 2^53,
 // and with them the decisions of policies that compare them.
 func exactJSON(data []byte, v any) error {
