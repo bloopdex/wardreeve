@@ -108,10 +108,10 @@ func Digits(n int) string { return pick(n, "0123456789") }
 // UserCode returns an RFC 8628 code: 8 letters without vowels, shown as XXXX-XXXX (about 34 bits).
 func UserCode() string { return pick(8, "BCDFGHJKLMNPQRSTVWXZ") }
 
-// RecoveryCode has about 50 bits.
+// RecoveryCode has about 74 bits; NIST SP 800-63B-4 asks for 64.
 func RecoveryCode() string {
-	s := pick(10, "abcdefghjkmnpqrstuvwxyz23456789")
-	return s[:5] + "-" + s[5:]
+	s := pick(15, "abcdefghjkmnpqrstuvwxyz23456789")
+	return s[:5] + "-" + s[5:10] + "-" + s[10:]
 }
 
 func pick(n int, alphabet string) string {

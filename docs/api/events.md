@@ -122,6 +122,7 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `connection.updated` | An identity provider was changed **!** | Its settings or secret. The secret itself is never told. |
 | `connection.secret_expiring` | The secret of an identity provider is about to expire **!** | Each week in the month before the day that was entered for it. Afterwards nobody can sign in through the provider. |
 | `connection.deleted` | An identity provider was removed **!** | Accounts stay, but nobody signs in through it any more. |
+| `connection.signed_out` | Everybody who came through an identity provider was signed out **!** | Their sessions and the tokens from them ended at once, except those of whoever did it. |
 | `identity.linked` | An external account was linked **!** | To an account here, by the person or at a first sign-in. |
 | `identity.unlinked` | An external account was unlinked **!** |  |
 | `identity.failed` | A provider's answer was refused **!** | The provider could not be reached, or its answer was not valid. |

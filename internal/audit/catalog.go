@@ -123,6 +123,7 @@ var catalog = []struct {
 		{"connection.updated", "An identity provider was changed", "Its settings or secret. The secret itself is never told.", true, "connection", m{"kind": "oidc", "slug": "google", "enabled": true, "issuer": "https://accounts.google.com", "secret_changed": false}},
 		{"connection.secret_expiring", "The secret of an identity provider is about to expire", "Each week in the month before the day that was entered for it. Afterwards nobody can sign in through the provider.", true, "connection", m{"until": "2027-06-30"}},
 		{"connection.deleted", "An identity provider was removed", "Accounts stay, but nobody signs in through it any more.", true, "connection", nil},
+		{"connection.signed_out", "Everybody who came through an identity provider was signed out", "Their sessions and the tokens from them ended at once, except those of whoever did it.", true, "connection", m{"sessions": 318}},
 		{"identity.linked", "An external account was linked", "To an account here, by the person or at a first sign-in.", true, "user", m{"how": "person"}},
 		{"identity.unlinked", "An external account was unlinked", "", true, "user", nil},
 		{"identity.failed", "A provider's answer was refused", "The provider could not be reached, or its answer was not valid.", true, "connection", m{"step": "token", "why": "the provider refused the client"}},

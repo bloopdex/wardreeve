@@ -17,6 +17,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/ops"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -245,6 +246,13 @@ func (s *Server) administration() []Route {
 		}, fresh),
 		route("DELETE", "/api/v1/connections/{id}", "tenant:connections.write", "Remove an identity provider; accounts stay", func(c *Call, in byID) (none, error) {
 			return none{}, federation.Delete(c, c.Tx, in.ID)
+		}, fresh),
+		route("DELETE", "/api/v1/connections/{id}/sessions", "tenant:settings.write", "Sign out everybody who came through a provider, and end the tokens from it. Switch the provider off first", func(c *Call, in byID) (none, error) {
+			if _, err := federation.Get(c, c.Tx, in.ID); err != nil {
+				return none{}, err
+			}
+			_, err := session.EndThrough(c, c.Tx, in.ID, c.keep())
+			return none{}, err
 		}, fresh),
 		route("POST", "/api/v1/connections/{id}/test", "tenant:connections.write", "Look a person up in an LDAP directory, without a password", func(c *Call, in struct {
 			ID    uuid.UUID `path:"id"`

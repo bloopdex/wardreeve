@@ -121,6 +121,7 @@ type provider struct {
 	unsigned   bool
 	nonce      string
 	auth       string
+	during     func() // the exchange of a code
 }
 
 func newProvider(t *testing.T) *provider {
@@ -141,6 +142,9 @@ func newProvider(t *testing.T) *provider {
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		p.auth = r.Header.Get("Authorization")
+		if p.during != nil {
+			p.during()
+		}
 		if len(r.FormValue("code_verifier")) < 43 {
 			t.Error("no PKCE verifier")
 		}

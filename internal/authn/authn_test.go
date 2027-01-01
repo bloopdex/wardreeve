@@ -372,6 +372,37 @@ func TestOneFlowOneSession(t *testing.T) {
 	}
 }
 
+// A password that was long enough only beside a second factor is replaced once that one is gone.
+func TestShortPasswordAlone(t *testing.T) {
+	f := setup(t, nil)
+	u := f.user("ana", goodPassword)
+	next := f.totp(u)
+	const short = "nine lives"
+	f.do(func(tx *db.Tx) error { return f.SetPassword(f.ctx, tx, u, short, false) })
+	tok := f.begin(Flow{})
+	f.ok(f.Password(f.ctx, f.t, tok, "ana", short))
+	f.want(tok, "second")
+	f.ok(f.Code(f.ctx, f.t, tok, "totp", next()))
+	f.want(tok, "done")
+	f.do(func(tx *db.Tx) error {
+		fs, err := GetFactors(f.ctx, tx, u.ID)
+		if err != nil {
+			return err
+		}
+		return f.RemoveFactor(f.ctx, tx, u, "totp", fs.TOTPs[0].ID[:])
+	})
+	tok = f.begin(Flow{})
+	f.ok(f.Password(f.ctx, f.t, tok, "ana", short))
+	f.want(tok, "password")
+	if _, err := f.ChangePassword(f.ctx, f.t, tok, "ten more lives"); !errors.As(err, new(authz.Invalid)) {
+		t.Error("another short one:", err)
+	}
+	if _, err := f.ChangePassword(f.ctx, f.t, tok, goodPassword+" again"); err != nil {
+		t.Fatal(err)
+	}
+	f.want(tok, "done")
+}
+
 // AN-05: one code, many simultaneous uses, one success.
 func TestSecondFactorCodesWorkOnce(t *testing.T) {
 	f := setup(t, nil)

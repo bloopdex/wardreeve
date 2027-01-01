@@ -206,6 +206,11 @@ func (s *Service) Callback(ctx context.Context, t uuid.UUID, flow, slug string, 
 		return false, s.trouble(ctx, t, c, "token", err)
 	}
 	return linked, s.Authn.With(ctx, t, flow, func(tx *db.Tx, f *authn.Flow) error {
+		if now, err := Get(ctx, tx, c.ID); errors.Is(err, db.ErrNotFound) || err == nil && !now.Enabled { // switched off while it was asked
+			return authn.ErrFlow
+		} else if err != nil {
+			return err
+		}
 		linkTo := uuid.Nil
 		if linked = f.Kind == "link"; linked {
 			linkTo = f.User

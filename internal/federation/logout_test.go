@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/go-jose/go-jose/v4"
@@ -28,6 +29,63 @@ func (p *provider) says(typ string, claims map[string]any) string {
 }
 
 // Who signs out at the provider, or is signed out there, is signed out here (OpenID Connect Back-Channel Logout).
+// A provider that is switched off no longer vouches for anybody: not for a sign-in that is under way, and, if the
+// administrator wants, not for those who are signed in.
+func TestSwitchedOff(t *testing.T) {
+	f := setup(t)
+	p := newProvider(t)
+	c := f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: p.URL, ClientID: "wardreeve"}}, "x")
+	p.claims = map[string]any{"preferred_username": "ann", "email": "ann@corp.test"}
+	enable := func(on bool) {
+		c.Enabled = on
+		f.do(func(tx *db.Tx) error { _, err := f.Save(f.ctx, tx, c, nil); return err })
+	}
+	flow, ann, err := f.signIn(p, "login", uuid.Nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _, _, err := f.Authn.Finish(f.ctx, f.t, flow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flow, _, err = f.signIn(p, "login", uuid.Nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	enable(false)
+	if _, _, _, err := f.Authn.Finish(f.ctx, f.t, flow); err != authn.ErrFlow {
+		t.Error("finished through a provider that is off:", err)
+	}
+	enable(true)
+	p.during = func() { enable(false) }
+	if _, _, err := f.signIn(p, "login", uuid.Nil, nil); err != authn.ErrFlow {
+		t.Error("switched off while it was asked:", err)
+	}
+	open := func() (n int) {
+		f.do(func(tx *db.Tx) error {
+			l, err := session.List(f.ctx, tx, ann)
+			n = len(l)
+			return err
+		})
+		return n
+	}
+	if open() != 1 {
+		t.Error("the session ended without being asked")
+	}
+	f.do(func(tx *db.Tx) error {
+		if _, err := session.EndThrough(f.ctx, tx, c.ID, s.ID); err != nil {
+			return err
+		}
+		n, err := session.EndThrough(f.ctx, tx, c.ID, uuid.Nil)
+		if n != 1 {
+			t.Errorf("%d sessions ended", n)
+		}
+		return err
+	})
+	if open() != 0 {
+		t.Error("still signed in")
+	}
+}
+
 func TestEndedAtTheProvider(t *testing.T) {
 	f := setup(t)
 	p := newProvider(t)

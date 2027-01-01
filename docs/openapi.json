@@ -9786,6 +9786,52 @@
     "x-permission": "tenant:connections.write"
    }
   },
+  "/api/v1/connections/{id}/sessions": {
+   "delete": {
+    "operationId": "delete_connections_id_sessions",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Sign out everybody who came through a provider, and end the tokens from it. Switch the provider off first",
+    "tags": [
+     "connections"
+    ],
+    "x-permission": "tenant:settings.write"
+   }
+  },
   "/api/v1/connections/{id}/test": {
    "post": {
     "operationId": "post_connections_id_test",

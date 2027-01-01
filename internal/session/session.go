@@ -182,6 +182,19 @@ func EndEverybody(ctx context.Context, tx *db.Tx, keep uuid.UUID, tokens bool) (
 	return ended.RowsAffected(), audit.Record(ctx, tx, audit.Event{Type: "tenant.signed_out", Target: tx.Tenant.String(), Data: map[string]any{"sessions": ended.RowsAffected(), "api_tokens": tokens}})
 }
 
+// EndThrough signs out everybody who came through a provider, except keep, and takes back what applications got in those
+// sessions, also for when nobody is there. Like EndEverybody it is over at once, and told within a minute.
+func EndThrough(ctx context.Context, tx *db.Tx, connection, keep uuid.UUID) (int64, error) {
+	if _, err := tx.Exec(ctx, `UPDATE grants g SET revoked_at = now() FROM sessions s WHERE g.tenant_id = $1 AND g.revoked_at IS NULL AND s.tenant_id = g.tenant_id AND s.id = g.session_id AND s.connection_id = $2 AND s.id <> $3`, tx.Tenant, connection, keep); err != nil {
+		return 0, err
+	}
+	ended, err := tx.Exec(ctx, `UPDATE sessions s SET expires_at = now() WHERE s.tenant_id = $1 AND s.connection_id = $2 AND s.id <> $3 AND `+current, tx.Tenant, connection, keep)
+	if err != nil {
+		return 0, err
+	}
+	return ended.RowsAffected(), audit.Record(ctx, tx, audit.Event{Type: "connection.signed_out", Target: "connection:" + connection.String(), Data: map[string]any{"sessions": ended.RowsAffected()}})
+}
+
 // EndUser ends all sessions of a user except keep, and with everything also offline grants and
 // API tokens.
 func EndUser(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID, everything bool) error {

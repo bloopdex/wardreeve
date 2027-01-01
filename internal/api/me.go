@@ -290,7 +290,10 @@ func (s *Server) me() []Route {
 				return codes{}, err
 			}
 			list, err := c.OAuth.Authn.NewRecoveryCodes(c, c.Tx, u)
-			return codes{list}, err
+			if err != nil {
+				return codes{}, err
+			}
+			return codes{list}, c.OAuth.Authn.Notify(c, c.Tx, u, "The recovery codes of your account were replaced. The old ones no longer work.")
 		}, manage),
 
 		route("GET", "/api/v1/me/sessions", "", "Your sessions", func(c *Call, _ none) (Page[session.Session], error) {

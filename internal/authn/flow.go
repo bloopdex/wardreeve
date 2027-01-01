@@ -174,6 +174,9 @@ func (s *Service) next(ctx context.Context, tx *db.Tx, f Flow) (st Step, err err
 	if st.User.Status != "active" && !(f.Kind == "invite" && st.User.Status == "invited") {
 		return st, ErrFlow
 	}
+	if err := trusted(ctx, tx, f, false); err != nil {
+		return st, err
+	}
 	if st.Factors, err = GetFactors(ctx, tx, f.User); err != nil {
 		return st, err
 	}
@@ -222,7 +225,7 @@ func (s *Service) next(ctx context.Context, tx *db.Tx, f Flow) (st Step, err err
 		st.Name = "second"
 	case set.Login.Risk != "" && f.Risk >= 50 && f.AAL < 2 && !f.Confirmed && st.User.EmailVerified:
 		st.Name = "confirm_email"
-	case st.Factors.Password && slices.Contains(f.AMR, "pwd") && (st.Factors.MustChange || expired):
+	case st.Factors.Password && slices.Contains(f.AMR, "pwd") && (st.Factors.MustChange || expired || st.Factors.Short && need < 2 && st.MinPassword >= alone):
 		st.Name = "password"
 	case f.AAL < need:
 		st.Name = "enroll"
@@ -230,6 +233,23 @@ func (s *Service) next(ctx context.Context, tx *db.Tx, f Flow) (st Step, err err
 		st.Name = "done"
 	}
 	return st, nil
+}
+
+// trusted makes sure that the provider which vouched for the person is still one: whoever switches it off means the sign-ins
+// that are under way, too. With hold it stays one until the transaction ends.
+func trusted(ctx context.Context, tx *db.Tx, f Flow, hold bool) error {
+	if f.Connection == nil {
+		return nil
+	}
+	q := `SELECT enabled FROM connections WHERE tenant_id = $1 AND id = $2`
+	if hold {
+		q += ` FOR SHARE`
+	}
+	on, err := db.Column[bool](ctx, tx, q, tx.Tenant, *f.Connection)
+	if err == nil && (len(on) == 0 || !on[0]) {
+		err = ErrFlow
+	}
+	return err
 }
 
 // Administers reports whether the user holds any role over Wardreeve's own objects.
@@ -847,6 +867,9 @@ func (s *Service) FinishThen(ctx context.Context, t uuid.UUID, token string, the
 		}()
 		f, version, err = load(ctx, tx, token)
 		if err != nil {
+			return err
+		}
+		if err := trusted(ctx, tx, f, true); err != nil {
 			return err
 		}
 		st, err := s.next(ctx, tx, f)
