@@ -112,6 +112,16 @@ class ContractTest {
 		});
 	}
 
+	@SuppressWarnings("unchecked")
+	@TestFactory Stream<DynamicTest> visible() {
+		return each("visible", x -> {
+			var d = Decision.of((Map<String, Object>) x.get("decision"));
+			var record = (Map<String, Object>) x.get("record");
+			if (ok(x)) assertEquals(x.get("want"), d.visible(record));
+			else assertThrows(IllegalStateException.class, () -> d.visible(record));
+		});
+	}
+
 	@Test void confirm() {
 		assertEquals(Account.Confirm.NOTHING, Account.confirm(new IllegalStateException()));
 		for (var x : Map.of("require_aal", Account.Confirm.TWO_FACTORS, "reauthenticate", Account.Confirm.SIGN_IN).entrySet())

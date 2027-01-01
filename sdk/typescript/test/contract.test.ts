@@ -1,7 +1,7 @@
 // The cases that every client library must pass. Run: go run ./sdk/contract sdk/typescript npm test
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { webhook, WebhookError, Account, WardreeveError, Client, OAuthError, TokenError, type Exchange } from '../src/index.ts';
+import { visible, webhook, WebhookError, Account, WardreeveError, Client, OAuthError, TokenError, type Exchange } from '../src/index.ts';
 
 const base = process.env['WARDREEVE_CONTRACT'];
 if (!base) throw new Error('WARDREEVE_CONTRACT is not set; see the first line of this file');
@@ -64,6 +64,13 @@ for (const x of cases.webhooks) test('webhook: ' + x.name, async () => {
     if (x.ok) { const e = await webhook(x.secret, headers, body); assert.deepEqual([e.id, e.type, e.data['name']], ['e1', 'user.created', 'Ulf Ü 日本']); }
     else await assert.rejects(webhook(x.secret, headers, body), (e: Error) => e instanceof WebhookError === (x.secret !== 'whsec_'));
   }
+});
+
+for (const x of cases.visible) test('visible: ' + x.name, () => {
+  const before = structuredClone(x.record);
+  if (x.ok) assert.deepEqual(visible(x.decision, x.record), x.want);
+  else assert.throws(() => visible(x.decision, x.record));
+  assert.deepEqual(x.record, before);
 });
 
 test('what must be confirmed', () => {

@@ -16,9 +16,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -199,6 +201,30 @@ func (d Decision) Obligation(kind string) ([]string, bool) {
 		}
 	}
 	return nil, false
+}
+
+// Visible returns what the obligations mask_fields and limit_fields leave of a record: hidden fields are null, and if only
+// some may be shown, the others are missing. Name both kinds in Question.Supports. Only fields at the top are looked at. A
+// refusal shows nothing: it is an error.
+func (d Decision) Visible(record map[string]any) (map[string]any, error) {
+	if !d.Allowed {
+		return nil, errors.New("wardreeve: a refusal shows nothing")
+	}
+	out := maps.Clone(record)
+	if only, ok := d.Obligation("limit_fields"); ok { // none at all, if two policies have no field in common
+		maps.DeleteFunc(out, func(k string, _ any) bool { return !slices.Contains(only, k) })
+	}
+	if hidden, ok := d.Obligation("mask_fields"); ok {
+		if len(hidden) == 0 {
+			return nil, errors.New("wardreeve: the decision does not say which fields to hide")
+		}
+		for _, k := range hidden {
+			if _, ok := out[k]; ok {
+				out[k] = nil
+			}
+		}
+	}
+	return out, nil
 }
 
 // Check asks one question.

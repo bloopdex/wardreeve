@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -98,6 +99,17 @@ func TestContract(t *testing.T) {
 		}
 		if e, err := client.Webhook(x.Secret, h, []byte(x.Body)); (err == nil) != x.OK || x.OK && (e.ID != "e1" || e.Type != "user.created" || e.Target != "user:2" || !strings.Contains(string(e.Data), "Ü")) || errors.Is(err, client.ErrWebhook) != (!x.OK && x.Secret != "whsec_") {
 			t.Errorf("webhook: %s: %+v %v", x.Name, e, err)
+		}
+	}
+	for _, x := range cs.Visible {
+		var d client.Decision
+		raw, _ := json.Marshal(x.Decision)
+		if err := json.Unmarshal(raw, &d); err != nil {
+			t.Fatal(err)
+		}
+		got, err := d.Visible(x.Record)
+		if (err == nil) != x.OK || !maps.Equal(got, x.Want) || len(x.Record) != 3 || x.Record["iban"] == nil {
+			t.Errorf("visible: %s: %v %v", x.Name, got, err)
 		}
 	}
 	for _, x := range cs.Calls {

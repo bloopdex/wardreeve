@@ -22,6 +22,7 @@ public class Contract
     public static TheoryData<string> Own => Names("own");
     public static TheoryData<string> Calls => Names("calls");
     public static TheoryData<string> Webhooks => Names("webhooks");
+    public static TheoryData<string> Views => Names("visible");
     static TheoryData<string> Names(string kind) => [.. Cases.GetProperty(kind).EnumerateArray().Select(x => S(x, "name"))];
 
     static WardreeveClient Connect(JsonElement x, Action<Exchange>? observe = null) => new(new()
@@ -80,6 +81,16 @@ public class Contract
         if (Ok(x)) Assert.Equal(("e1", "user.created", "Ulf Ü 日本"), Read() is var e ? (e.Id, e.Type, S(e.Data, "name")) : default);
         else if (S(x, "secret") == "whsec_") Assert.Throws<ArgumentException>(Read);
         else Assert.Throws<WebhookException>(Read);
+    }
+
+    [Theory, MemberData(nameof(Views))]
+    public void Visible(string name)
+    {
+        var x = Case("visible", name);
+        var d = x.GetProperty("decision").Deserialize<Decision>(JsonSerializerOptions.Web)!;
+        var record = x.GetProperty("record").Deserialize<Dictionary<string, object?>>()!;
+        if (Ok(x)) Assert.Equal(JsonSerializer.Serialize(new SortedDictionary<string, JsonElement>(x.GetProperty("want").Deserialize<Dictionary<string, JsonElement>>()!)), JsonSerializer.Serialize(new SortedDictionary<string, object?>(d.Visible(record))));
+        else Assert.Throws<InvalidOperationException>(() => d.Visible(record));
     }
 
     [Theory, MemberData(nameof(Own))]

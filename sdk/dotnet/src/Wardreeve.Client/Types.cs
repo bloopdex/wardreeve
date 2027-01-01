@@ -83,6 +83,20 @@ public sealed record Decision
 
     /// <summary>The reasons in detail, if they were asked for.</summary>
     public JsonElement? Explanation { get; init; }
+
+    /// <summary>
+    /// What the obligations mask_fields and limit_fields leave of a record: hidden fields are null, and if only some may be shown, the
+    /// others are missing. Name both kinds in Supports. Only fields at the top are looked at. A refusal shows nothing: it throws.
+    /// </summary>
+    public Dictionary<string, object?> Visible(IReadOnlyDictionary<string, object?> record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        if (!Allowed) throw new InvalidOperationException("a refusal shows nothing");
+        var only = Obligations.FirstOrDefault(o => o.Kind == "limit_fields")?.Args; // empty: two policies have no field in common, so nothing is left
+        var hidden = Obligations.FirstOrDefault(o => o.Kind == "mask_fields")?.Args;
+        if (hidden is { Count: 0 }) throw new InvalidOperationException("the decision does not say which fields to hide");
+        return record.Where(x => only is null || only.Contains(x.Key)).ToDictionary(x => x.Key, x => hidden is not null && hidden.Contains(x.Key) ? null : x.Value);
+    }
 }
 
 /// <summary>A filter for the application's own query: all, or inside one of Under, or one of Ids; without Except. Check the conditional ones one by one.</summary>

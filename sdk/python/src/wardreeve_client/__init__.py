@@ -155,6 +155,19 @@ class Decision:
     policy_version: int = 0
     explanation: Any = None
 
+    def visible(self, record: Mapping[str, Any]) -> dict[str, Any]:
+        """What the obligations mask_fields and limit_fields leave of a record: hidden fields are None, and if only
+        some may be shown, the others are missing. Name both kinds in supports. Only fields at the top are looked at.
+        A refusal raises ValueError."""
+        if self.allowed is not True:
+            raise ValueError("wardreeve: a refusal shows nothing")
+        found = {o.kind: o.args for o in self.obligations}
+        only, hidden = found.get("limit_fields"), found.get("mask_fields")
+        if hidden == []:
+            raise ValueError("wardreeve: the decision does not say which fields to hide")
+        # only == []: two policies have no field in common, so nothing is left
+        return {k: None if hidden and k in hidden else v for k, v in record.items() if only is None or k in only}
+
 
 @dataclass(frozen=True)
 class Objects:

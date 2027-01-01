@@ -9,6 +9,7 @@ import (
 
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/governance"
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/google/uuid"
 )
@@ -224,6 +225,44 @@ func (s *Server) decisions() []Route {
 			}
 			return out, err
 		}, scope(oauth.ScopeCheck), snap),
+		route("POST", "/api/v1/applications/{app}/requests", "body", "Ask for the approval of an operation, for the person whose token the application has", func(c *Call, in struct {
+			App      string        `path:"app"`
+			Token    string        `json:"token"` // the access token the person sent to the application: nobody asks in the name of somebody who is not there
+			Action   string        `json:"action"`
+			Resource authz.Ref     `json:"resource"`
+			Details  authz.Details `json:"details,omitzero"` // the values it is asked for; the approval counts only for the same
+			Reason   string        `json:"reason"`           // for those who decide
+			Minutes  int           `json:"minutes,omitempty"`
+		}) (governance.Request, error) {
+			if !strings.HasPrefix(in.Resource.Type, c.App.Slug+".") {
+				return governance.Request{}, bad("the resource must be of a type of this application, such as %s.document", c.App.Slug)
+			}
+			if in.Token == "" {
+				return governance.Request{}, bad("token is missing: send the person's access token")
+			}
+			r, err := c.ask(Question{Token: in.Token, Action: in.Action, Resource: authz.Resource{Ref: in.Resource}}, map[string]authz.App{})
+			if err != nil {
+				return governance.Request{}, err
+			}
+			who, err := uuid.Parse(r.Principal)
+			if err != nil {
+				return governance.Request{}, bad("the token is not a person's")
+			}
+			return s.Gov.Ask(c, c.Tx, governance.Request{Kind: "operation", RequesterID: who, Action: in.Action, ObjectType: in.Resource.Type, ObjectID: in.Resource.ID, Details: in.Details, Reason: in.Reason, Minutes: in.Minutes})
+		}, scope(oauth.ScopeCheck), created),
+		route("GET", "/api/v1/applications/{app}/requests/{id}", "body", "What became of a request for an operation", func(c *Call, in struct {
+			App string    `path:"app"`
+			ID  uuid.UUID `path:"id"`
+		}) (governance.Request, error) {
+			if err := c.appRight(oauth.ScopeCheck, "application:decisions.check", c.App); err != nil {
+				return governance.Request{}, err
+			}
+			r, err := governance.GetRequest(c, c.Tx, in.ID)
+			if err == nil && (r.Kind != "operation" || !strings.HasPrefix(r.ObjectType, c.App.Slug+".")) {
+				return governance.Request{}, db.ErrNotFound
+			}
+			return r, err
+		}, scope(oauth.ScopeCheck)),
 		route("GET", "/api/v1/applications/{app}/decisions", "application:decisions.explain", "The decision log: refusals, and permits if the tenant records them", func(c *Call, in struct {
 			App       string    `path:"app"`
 			Principal string    `query:"principal"`

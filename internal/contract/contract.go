@@ -39,6 +39,17 @@ type Cases struct {
 	Own       []Own   `json:"own"`
 	Calls     []Call  `json:"calls"`
 	Webhooks  []Hook  `json:"webhooks"`
+	Visible   []View  `json:"visible"`
+}
+
+// View is a record that somebody may read, and what the obligations of the decision leave of it. One that is not OK must
+// end in an error.
+type View struct {
+	Name     string         `json:"name"`
+	Decision map[string]any `json:"decision"`
+	Record   map[string]any `json:"record"`
+	Want     map[string]any `json:"want"`
+	OK       bool           `json:"ok"`
 }
 
 // Own is a sign-in on the application's own pages, with the browser at 198.51.100.7, "Test Browser", whose person reads Japanese ("ja"):
@@ -228,6 +239,19 @@ func New(base string) *Server {
 	out("no event", false, "logout+jwt", m{"events": m{}}, "", "")
 	out("for another client", false, "logout+jwt", m{"aud": "client-2"}, "", "")
 	out("expired", false, "logout+jwt", m{"exp": now - 60}, "", "")
+
+	// ------------------------------------------------------------ fields
+	view := func(name string, allowed bool, want m, obligations ...m) {
+		s.Cases.Visible = append(s.Cases.Visible, View{Name: name, OK: want != nil, Want: want, Record: m{"id": "1", "iban": "DE02", "salary": 100},
+			Decision: m{"allowed": allowed, "result": "allow", "reason": "granted", "obligations": obligations}})
+	}
+	view("no conditions", true, m{"id": "1", "iban": "DE02", "salary": 100})
+	view("hidden fields, and one that is not there", true, m{"id": "1", "iban": nil, "salary": 100}, m{"kind": "mask_fields", "args": []string{"iban", "phone"}})
+	view("some fields only", true, m{"id": "1", "salary": 100}, m{"kind": "limit_fields", "args": []string{"id", "salary"}})
+	view("both", true, m{"id": "1", "salary": nil}, m{"kind": "limit_fields", "args": []string{"id", "salary"}}, m{"kind": "mask_fields", "args": []string{"salary"}})
+	view("two policies that have no field in common", true, m{}, m{"kind": "limit_fields"})
+	view("hidden, but not what", true, nil, m{"kind": "mask_fields"})
+	view("refused", false, nil)
 
 	// ------------------------------------------------------------ sign-in
 	type grant struct{ idToken, userinfo string }

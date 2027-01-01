@@ -195,7 +195,7 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now() + interval '7 days') RETURNING id`, tx.Tenant, r.Kind, r.RequesterID, r.Role, r.Action, r.ObjectType, r.ObjectID, r.Reason, r.Minutes, r.Needed, r.Details).Scan(&r.ID); err != nil {
 		return r, err
 	}
-	if err := audit.Record(ctx, tx, audit.Event{Type: "access.requested", Target: "request:" + r.ID.String(), Data: map[string]any{"kind": r.Kind, "role": r.Role, "action": r.Action, "scope": r.scope().String(), "minutes": r.Minutes, "details": r.Details, "reason": r.Reason}}); err != nil {
+	if err := audit.Record(ctx, tx, audit.Event{Type: "access.requested", Target: "request:" + r.ID.String(), Data: map[string]any{"user": r.RequesterID, "kind": r.Kind, "role": r.Role, "action": r.Action, "scope": r.scope().String(), "minutes": r.Minutes, "details": r.Details.String(), "reason": r.Reason}}); err != nil {
 		return r, err
 	}
 	what := r.what()

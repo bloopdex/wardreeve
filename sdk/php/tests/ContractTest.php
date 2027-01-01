@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Wardreeve\Browser;
 use Wardreeve\Client;
+use Wardreeve\Decision;
 use Wardreeve\Exchange;
 use Wardreeve\Json;
 use Wardreeve\Login;
@@ -81,6 +82,17 @@ final class ContractTest extends TestCase
         if (!$x['ok']) $this->expectException($x['secret'] === 'whsec_' ? \InvalidArgumentException::class : WebhookException::class);
         $e = Webhook::read(Json::text($x, 'secret'), static fn (string $name) => Json::text($x['headers'], $name), Json::text($x, 'body'));
         self::assertSame(['e1', 'user.created', 'Ulf Ü 日本'], [$e['id'], $e['type'], Json::text($e['data'], 'name')]);
+    }
+
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function visible(): array { return Cases::of('visible'); }
+
+    /** @param array<string, mixed> $x */
+    #[DataProvider('visible')]
+    public function testVisible(array $x): void
+    {
+        if (!$x['ok']) $this->expectException(\LogicException::class);
+        self::assertEquals($x['want'], Decision::of($x['decision'])->visible($x['record']));
     }
 
     /** @param \Closure(): mixed $f */

@@ -97,6 +97,28 @@ final readonly class Decision
         if (!\is_bool($d['allowed'] ?? null)) throw new WardreeveException('the answer has no verdict');
         return new self($d['allowed'], Json::text($d, 'result'), Json::text($d, 'reason'), Json::text($d, 'message'), Obligation::list($d['required'] ?? null), Obligation::list($d['obligations'] ?? null), Json::text($d, 'revision'), \is_int($d['policy_version'] ?? null) ? $d['policy_version'] : 0, \is_array($d['explanation'] ?? null) ? $d['explanation'] : null);
     }
+
+    /**
+     * What the obligations mask_fields and limit_fields leave of a record: hidden fields are null, and if only some may be shown,
+     * the others are missing. Name both kinds in supports. Only fields at the top are looked at.
+     *
+     * @param array<string, mixed> $record
+     * @return array<string, mixed>
+     * @throws \LogicException for a refusal, which shows nothing
+     */
+    public function visible(array $record): array
+    {
+        if (!$this->allowed) throw new \LogicException('wardreeve: a refusal shows nothing');
+        foreach ($this->obligations as $o) {
+            if ($o->kind === 'limit_fields') $record = array_intersect_key($record, array_flip($o->args)); // no args: two policies have no field in common, so nothing is left
+        }
+        foreach ($this->obligations as $o) {
+            if ($o->kind !== 'mask_fields') continue;
+            if ($o->args === []) throw new \LogicException('wardreeve: the decision does not say which fields to hide');
+            foreach ($o->args as $field) if (\array_key_exists($field, $record)) $record[$field] = null;
+        }
+        return $record;
+    }
 }
 
 /** A filter for the application's own query: all, or inside one of under, or one of ids; without except. Check the conditional ones one by one. */

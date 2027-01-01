@@ -77,6 +77,18 @@ export interface Decision {
   policy_version?: number;
   explanation?: unknown;
 }
+/**
+ * What the obligations `mask_fields` and `limit_fields` leave of a record: hidden fields are null, and if only some may be
+ * shown, the others are missing. Name both kinds in `supports`. Only fields at the top are looked at. A refusal throws.
+ */
+export function visible<T extends object>(decision: Decision, record: T): { [K in keyof T]?: T[K] | null } {
+  if (decision.allowed !== true) throw new Error('wardreeve: a refusal shows nothing');
+  const of = (kind: string) => decision.obligations?.find(o => o.kind === kind);
+  const only = of('limit_fields'), hidden = of('mask_fields');
+  if (hidden && !hidden.args?.length) throw new Error('wardreeve: the decision does not say which fields to hide');
+  // Without args two policies have no field in common, so nothing is left.
+  return Object.fromEntries(Object.entries(record).filter(([k]) => !only || only.args?.includes(k)).map(([k, v]) => [k, hidden?.args!.includes(k) ? null : v])) as { [K in keyof T]?: T[K] | null };
+}
 /** A filter for the application's own query: all, or inside one of under, or one of ids; without except. Check the conditional ones one by one. */
 export interface Objects {
   all: boolean; all_conditional: boolean; ids: string[] | null; conditional_ids: string[] | null;

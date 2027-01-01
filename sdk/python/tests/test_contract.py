@@ -5,7 +5,7 @@ import unittest
 
 import httpx
 
-from wardreeve_client import Browser, Client, Login, OAuthError, Question, Resource, TokenError, WardreeveError, WebhookError, confirm, webhook
+from wardreeve_client import Browser, Client, Login, OAuthError, Question, Resource, TokenError, WardreeveError, WebhookError, _decision, confirm, webhook
 
 BASE = os.environ["WARDREEVE_CONTRACT"]
 CASES = httpx.get(BASE + "/cases").json()
@@ -73,6 +73,15 @@ class Contract(unittest.TestCase):
                     self.assertEqual((e["id"], e["type"], e["data"]["name"]), ("e1", "user.created", "Ulf Ü 日本"))
                 else:
                     self.assertRaises(ValueError if x["secret"] == "whsec_" else WebhookError, webhook, x["secret"], headers, body)
+
+    def test_visible(self):
+        for x in CASES["visible"]:
+            with self.subTest(x["name"]):
+                d = _decision(x["decision"])
+                if x["ok"]:
+                    self.assertEqual(d.visible(x["record"]), x["want"])
+                else:
+                    self.assertRaises(ValueError, d.visible, x["record"])
 
     def test_confirm(self):
         self.assertEqual(confirm(ValueError()), (False, False))

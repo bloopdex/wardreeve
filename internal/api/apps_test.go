@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/google/uuid"
 )
 
@@ -561,4 +563,52 @@ func TestClaimsNeedARight(t *testing.T) {
 	f.no(sp, sid, "PATCH", path, m{"settings": m{"claims": m{"pay": "salary"}}}, 403, "")
 	f.ok(sp, sp.ownerSID, "PATCH", path, m{"settings": m{"claims": m{"pay": "salary"}}})
 	f.ok(sp, sid, "PATCH", path, m{"settings": m{"client_name": "Web"}})
+}
+
+// An application asks for the approval of an operation, for the person who is there, and learns what became of it.
+func TestApplicationAsksForApproval(t *testing.T) {
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	const docs = "/api/v1/applications/docs"
+	f.ok(sp, o, "PATCH", docs, m{"audience": "https://docs.test"})
+	n := f.ok(sp, o, "POST", docs+"/versions", m{"note": "", "model": json.RawMessage(model), "policies": `@id("two") @obligation("require_approval 1") permit (principal, action == Action::"read", resource is document);`}).body["version"].(float64)
+	f.ok(sp, o, "POST", fmt.Sprintf("%s/versions/%v/submit", docs, n), nil)
+	f.ok(sp, o, "POST", fmt.Sprintf("%s/versions/%v/activate", docs, n), nil)
+	svc := f.service(sp, "docs", "authz.check")
+	token := func(audience string) (tok string) {
+		f.in(sp, func(tx *db.Tx) (err error) {
+			now := time.Now().Unix()
+			tok, err = f.OAuth.Keys.Sign(f.ctx, tx, "ES256", "at+jwt", oauth.Claims{Issuer: sp.site.Issuer(), Subject: sp.user.ID.String(), Audience: audience, Client: uuid.NewString(), Issued: now, Expires: now + 60, ID: uuid.NewString()})
+			return err
+		})
+		return tok
+	}
+	res := m{"type": "docs.document", "id": "1"}
+	may := func() bool {
+		about := q(sp.user.ID.String(), "read", "docs.document", "1")
+		return f.ok(sp, svc, "POST", "/api/v1/check", m{"requests": []any{about}}).body["decisions"].([]any)[0].(m)["allowed"].(bool)
+	}
+	if may() {
+		t.Fatal("allowed without an approval")
+	}
+	body := m{"token": token("https://docs.test"), "action": "read", "resource": res, "reason": "the auditor asks"}
+	with := func(k string, v any) m { c := maps.Clone(body); c[k] = v; return c }
+	f.no(sp, svc, "POST", docs+"/requests", with("token", ""), 400, "invalid")
+	f.no(sp, svc, "POST", docs+"/requests", with("token", token("https://other.test")), 400, "invalid_subject_token")
+	f.no(sp, svc, "POST", docs+"/requests", with("resource", m{"type": "other.document", "id": "1"}), 400, "invalid")
+	f.no(sp, svc, "POST", docs+"/requests", with("resource", sp.tenant()), 400, "invalid")
+	r := f.ok(sp, svc, "POST", docs+"/requests", body)
+	at := docs + "/requests/" + r.str("id")
+	if s := f.ok(sp, svc, "GET", at, nil).str("state"); s != "pending" || may() {
+		t.Error(s)
+	}
+	f.no(sp, svc, "POST", "/api/v1/requests/"+r.str("id")+"/decide", m{"approve": true}, 403, "")
+	f.ok(sp, o, "POST", "/api/v1/requests/"+r.str("id")+"/decide", m{"approve": true})
+	if s := f.ok(sp, svc, "GET", at, nil).str("state"); s != "approved" || !may() {
+		t.Error(s)
+	}
+	// Requests that are not for an operation of the application are nobody's business there.
+	f.ok(sp, o, "PUT", "/api/v1/roles/handy", m{"description": "", "permissions": []string{"tenant:audit.read"}, "includes": []string{}, "settings": m{"requestable": true, "max_minutes": 30, "approvals": 1}})
+	other := f.ok(sp, f.login(sp, f.person(sp, "nora"), 2), "POST", "/api/v1/me/requests", m{"kind": "role", "role": "handy", "object": sp.tenant(), "reason": "the audit"})
+	f.no(sp, svc, "GET", docs+"/requests/"+other.str("id"), nil, 404, "not_found")
 }

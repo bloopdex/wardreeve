@@ -243,6 +243,9 @@
      "action": {
       "type": "string"
      },
+     "details": {
+      "$ref": "#/components/schemas/Details"
+     },
      "kind": {
       "type": "string"
      },
@@ -1191,6 +1194,19 @@
     "required": [
      "items"
     ],
+    "type": "object"
+   },
+   "Details": {
+    "properties": {
+     "attributes": {
+      "additionalProperties": {},
+      "type": "object"
+     },
+     "context": {
+      "additionalProperties": {},
+      "type": "object"
+     }
+    },
     "type": "object"
    },
    "Diff": {
@@ -3767,6 +3783,9 @@
      "decided_at": {
       "format": "date-time",
       "type": "string"
+     },
+     "details": {
+      "$ref": "#/components/schemas/Details"
      },
      "expires_at": {
       "format": "date-time",
@@ -7862,6 +7881,149 @@
      }
     ],
     "summary": "Add and remove relationships in one step",
+    "tags": [
+     "applications"
+    ],
+    "x-permission": "depends on the objects named in the request"
+   }
+  },
+  "/api/v1/applications/{app}/requests": {
+   "post": {
+    "operationId": "post_applications_app_requests",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "action": {
+          "type": "string"
+         },
+         "details": {
+          "$ref": "#/components/schemas/Details"
+         },
+         "minutes": {
+          "type": "integer"
+         },
+         "reason": {
+          "type": "string"
+         },
+         "resource": {
+          "$ref": "#/components/schemas/Ref"
+         },
+         "token": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Request"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "authz.check"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Ask for the approval of an operation, for the person whose token the application has",
+    "tags": [
+     "applications"
+    ],
+    "x-permission": "depends on the objects named in the request"
+   }
+  },
+  "/api/v1/applications/{app}/requests/{id}": {
+   "get": {
+    "operationId": "get_applications_app_requests_id",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Request"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "authz.check"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "What became of a request for an operation",
     "tags": [
      "applications"
     ],
@@ -12911,6 +13073,9 @@
         "properties": {
          "action": {
           "type": "string"
+         },
+         "details": {
+          "$ref": "#/components/schemas/Details"
          },
          "kind": {
           "type": "string"
