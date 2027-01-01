@@ -601,6 +601,7 @@
  "The message is not valid: it does not say that somebody signed out.": "الرسالة غير صالحة: لا تفيد بأن أحدًا سجّل الخروج.",
  "The message is not valid: it does not say who, or has no ID.": "الرسالة غير صالحة: لا تذكر الشخص، أو ليس لها معرّف.",
  "The message is not valid: it is of another type.": "الرسالة غير صالحة: نوعها مختلف.",
+ "The message is not valid: it is older than a day.": "الرسالة غير صالحة: مضى عليها أكثر من يوم.",
  "The message is not valid: {0}.": "الرسالة غير صالحة: {0}.",
  "The next key signs; the earlier one still verifies.": "يوقّع المفتاح التالي، ويظل السابق صالحًا للتحقق.",
  "The organization stays, and is suspended until somebody resumes it.": "تبقى المؤسسة، وتظل معلّقة إلى أن يستأنفها أحد.",

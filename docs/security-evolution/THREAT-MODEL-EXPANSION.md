@@ -1,6 +1,6 @@
 # Threat model expansion
 
-What this cycle added to the [threat model](../security/threat-model.md), T108 to T127, with what an examiner asks for besides. The threat model itself is the lasting document; this is the record of 2027-01-01.
+What this cycle added to the [threat model](../security/threat-model.md), T108 to T129, with what an examiner asks for besides. The threat model itself is the lasting document; this is the record of 2027-01-01.
 
 Severity is what it *would be* or *was* without the mitigation, after the [examples](../security/incident-response.md) that the project uses. "Was possible" means: in every published version to 1.0.0-beta.5.
 
@@ -26,6 +26,8 @@ Severity is what it *would be* or *was* without the mitigation, after the [examp
 | T125 | The same | The right to import people, or many addresses | Passwords that take a second to compare, and many sign-ins | Nobody signs in, anywhere | Medium | Was possible. **Fixed**, with more than one processor |
 | T126 | The audit log | Nothing | Clients that do not exist, without end | The disk fills with what nobody can delete | Low | Was possible. **Fixed** for each network |
 | T127 | Names and contents of objects in lists | Access to all or to a container, and a policy that excludes one by name | Opens the list of the application | Sees in a list what opening refuses | Medium | Was possible. **Fixed** |
+| T128 | The access that somebody was lent | An account | Delegates a hundred meaningless things to a colleague | The real delegation is not found, and refused | Low | Was possible. **Fixed** |
+| T129 | Approvals | An account, and an application that takes the number of the request from the browser | Has a small payment approved, and names its number for a large one | The large one is refused by `check`. But one approval could be used up in place of another | Low | Was possible in what was not published. **Fixed** |
 
 The mitigation and the test of each are in the [threat model](../security/threat-model.md).
 

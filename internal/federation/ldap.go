@@ -79,7 +79,8 @@ func (l *LDAP) check(n *safehttp.Client) error {
 func init() { ber.MaxPacketLengthBytes = 4 << 20 }
 
 // short is a connection that takes at most 8 MiB and 20 seconds for an answer, however many messages that is. Each
-// question begins anew: one connection asks about everybody in the directory.
+// question begins anew: one connection asks about everybody in the directory. It lies above TLS, because there the other
+// side can make us write.
 type short struct {
 	net.Conn
 	got atomic.Int64
@@ -100,8 +101,19 @@ func (s *short) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// dial connects and proves the server's identity.
 func (s *Service) dial(l *LDAP) (*ldap.Conn, error) {
+	line, err := s.reach(l)
+	if err != nil {
+		return nil, err
+	}
+	c := ldap.NewConn(line, false)
+	c.Start()
+	c.SetTimeout(5 * time.Second)
+	return c, nil
+}
+
+// reach connects and proves the server's identity.
+func (s *Service) reach(l *LDAP) (*short, error) {
 	u, err := url.Parse(l.URL)
 	if err != nil {
 		return nil, err
@@ -126,24 +138,36 @@ func (s *Service) dial(l *LDAP) (*ldap.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	var line net.Conn = &short{Conn: raw}
-	if u.Scheme == "ldaps" {
-		line = tls.Client(line, cfg)
-		if err := line.(*tls.Conn).Handshake(); err != nil {
-			raw.Close()
-			return nil, err
-		}
-	}
-	c := ldap.NewConn(line, u.Scheme == "ldaps")
-	c.Start()
-	c.SetTimeout(5 * time.Second)
+	raw.SetDeadline(time.Now().Add(20 * time.Second))
 	if l.StartTLS {
-		if err := c.StartTLS(cfg); err != nil {
-			c.Close()
-			return nil, err
-		}
+		err = startTLS(raw)
 	}
-	return c, nil
+	if line := tls.Client(raw, cfg); err == nil && (l.StartTLS || u.Scheme == "ldaps") {
+		raw, err = line, line.Handshake()
+	}
+	if err != nil {
+		raw.Close()
+		return nil, err
+	}
+	return &short{Conn: raw}, nil
+}
+
+// startTLS asks for encryption (RFC 4511, section 4.14). It reads nothing beyond the answer, so nothing that came before
+// the encryption counts after it.
+func startTLS(c net.Conn) error {
+	q := ber.NewSequence("")
+	q.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagInteger, 1, ""))
+	x := ber.Encode(ber.ClassApplication, ber.TypeConstructed, ldap.ApplicationExtendedRequest, nil, "")
+	x.AppendChild(ber.NewString(ber.ClassContext, ber.TypePrimitive, 0, "1.3.6.1.4.1.1466.20037", ""))
+	q.AppendChild(x)
+	if _, err := c.Write(q.Bytes()); err != nil {
+		return err
+	}
+	a, err := ber.ReadPacket(c)
+	if err != nil {
+		return err
+	}
+	return ldap.GetLDAPError(a)
 }
 
 // session is a connection bound as the search account.
@@ -398,8 +422,9 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 		return err
 	}
 	defer conn.Close()
+	ctx = authz.AsSystem(audit.WithOrigin(ctx, "connection:"+c.ID.String(), "", ""))
+	var errs []error // trouble with one, such as the last owner, must not keep the others here
 	var gone []uuid.UUID
-	here := map[uuid.UUID]Identity{}
 	for _, p := range people {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -412,16 +437,28 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 			gone = append(gone, p.UserID)
 			continue
 		}
-		if here[p.UserID], err = describe(conn, c, e); err != nil {
+		id, err := describe(conn, c, e)
+		if err != nil {
 			return err
+		}
+		// At once, and not kept: what a directory says about everybody may be more than there is memory.
+		if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
+			u, err := directory.GetUser(ctx, tx, p.UserID)
+			if err != nil {
+				return err
+			}
+			if _, err := s.attributes(ctx, tx, c, id, u); err != nil {
+				return err
+			}
+			return s.groups(ctx, tx, c, id, p.UserID)
+		}); err != nil {
+			errs = append(errs, fmt.Errorf("account %s: %w", p.UserID, err))
 		}
 	}
 	// A wrong base DN or a half-restored directory must not lock everyone out.
 	if n := len(gone); n > 1 && n == len(people) || n > 5 && n*5 > len(people) {
-		return fmt.Errorf("%d of %d people are missing; nothing was changed", len(gone), len(people))
+		return errors.Join(append(errs, fmt.Errorf("%d of %d people are missing; nobody was suspended", len(gone), len(people)))...)
 	}
-	ctx = authz.AsSystem(audit.WithOrigin(ctx, "connection:"+c.ID.String(), "", ""))
-	var errs []error // trouble with one, such as the last owner, must not keep the others here
 	for _, id := range gone {
 		if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 			u, err := directory.GetUser(ctx, tx, id)
@@ -433,20 +470,6 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 			return err
 		}); err != nil {
 			errs = append(errs, fmt.Errorf("account %s: %w", id, err))
-		}
-	}
-	for user, id := range here {
-		if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
-			u, err := directory.GetUser(ctx, tx, user)
-			if err != nil {
-				return err
-			}
-			if _, err := s.attributes(ctx, tx, c, id, u); err != nil {
-				return err
-			}
-			return s.groups(ctx, tx, c, id, user)
-		}); err != nil {
-			errs = append(errs, fmt.Errorf("account %s: %w", user, err))
 		}
 	}
 	return errors.Join(errs...)

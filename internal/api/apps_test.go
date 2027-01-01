@@ -608,9 +608,17 @@ func TestApplicationAsksForApproval(t *testing.T) {
 		t.Error(s)
 	}
 	// An approval is used once, also when several ask at the same moment.
+	does := m{"token": body["token"], "action": "read", "resource": m{"type": "docs.document", "id": "1", "attributes": m{"class": "x"}}}
+	for name, x := range map[string]m{"another action": {"action": "write"}, "another object": {"resource": m{"type": "docs.document", "id": "2"}}, "another person": {"token": "", "principal": uuid.NewString()}} {
+		b := maps.Clone(does)
+		maps.Copy(b, x)
+		if r := f.call(sp, svc, "POST", at+"/use", b); r.status != 409 {
+			t.Errorf("an approval is used up for %s: %d", name, r.status)
+		}
+	}
 	codes := make(chan int)
 	for range 5 {
-		go func() { codes <- f.call(sp, svc, "POST", at+"/use", nil).status }()
+		go func() { codes <- f.call(sp, svc, "POST", at+"/use", does).status }()
 	}
 	got := map[int]int{}
 	for range 5 {
@@ -623,5 +631,5 @@ func TestApplicationAsksForApproval(t *testing.T) {
 	f.ok(sp, o, "PUT", "/api/v1/roles/handy", m{"description": "", "permissions": []string{"tenant:audit.read"}, "includes": []string{}, "settings": m{"requestable": true, "max_minutes": 30, "approvals": 1}})
 	other := f.ok(sp, f.login(sp, f.person(sp, "nora"), 2), "POST", "/api/v1/me/requests", m{"kind": "role", "role": "handy", "object": sp.tenant(), "reason": "the audit"})
 	f.no(sp, svc, "GET", docs+"/requests/"+other.str("id"), nil, 404, "not_found")
-	f.no(sp, svc, "POST", docs+"/requests/"+other.str("id")+"/use", nil, 404, "not_found")
+	f.no(sp, svc, "POST", docs+"/requests/"+other.str("id")+"/use", does, 404, "not_found")
 }

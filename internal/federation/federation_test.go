@@ -610,6 +610,15 @@ func TestLDAPEncrypted(t *testing.T) {
 		if id, err := f.Test(f.ctx, f.t, c.ID, "ann"); err != nil || id == nil || id.Username != "ann" {
 			t.Errorf("%s: %+v %v", how, id, err)
 		}
+		// What is counted lies above the encryption: below it, the directory decides when we write.
+		if line, err := f.reach(&l); err != nil {
+			t.Error(err)
+		} else {
+			if _, ok := line.Conn.(*tls.Conn); !ok {
+				t.Errorf("%s: %T", how, line.Conn)
+			}
+			line.Close()
+		}
 		var flow string
 		f.do(func(tx *db.Tx) (err error) {
 			flow, err = f.Authn.Begin(f.ctx, tx, authn.Flow{Kind: "login"})

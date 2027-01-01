@@ -97,11 +97,10 @@ export interface Objects {
 /** Whether an object is in the list. `inside` names everything that it lies in, also the outer containers. undefined: only `check` can tell. */
 export function allows(list: Objects, object: Ref, ...inside: Ref[]): boolean | undefined {
   const has = (refs: Ref[] | null, of: Ref[]) => !!refs?.some(x => of.some(y => x.type === y.type && x.id === y.id));
-  if (list.ids?.includes(object.id)) return true;
+  const under = has(list.under, inside), maybe = has(list.under_conditional, inside), not = has(list.except, inside);
+  if (list.ids?.includes(object.id)) return not || maybe ? undefined : true; // perhaps Wardreeve did not know that it lies there
   if (list.conditional_ids?.includes(object.id) || !list.complete) return undefined;
-  if (has(list.except, [object])) return false;
-  const under = has(list.under, inside), maybe = has(list.under_conditional, inside);
-  if (has(list.except, inside)) return under || maybe ? undefined : false; // in two containers, and they disagree
+  if (not || has(list.except, [object])) return under || maybe ? undefined : false; // what it lies in disagrees
   return maybe || list.all_conditional ? undefined : list.all || under;
 }
 export interface Tuple { object: Ref; relation: string; subject: Ref & { relation?: string }; expires_at?: string }

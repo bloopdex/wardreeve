@@ -8077,6 +8077,34 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "action": {
+          "type": "string"
+         },
+         "context": {
+          "additionalProperties": {},
+          "type": "object"
+         },
+         "principal": {
+          "type": "string"
+         },
+         "resource": {
+          "$ref": "#/components/schemas/Resource"
+         },
+         "token": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
     "responses": {
      "204": {
       "description": "Done"
@@ -8102,7 +8130,7 @@
       "session": []
      }
     ],
-    "summary": "Use up an approval, just before doing what was approved. It works once: whoever gets 409 must not do it",
+    "summary": "Use up an approval, just before doing what was approved. Send the same question as to check. It works once, and only for that: whoever gets 409 must not do it",
     "tags": [
      "applications"
     ],

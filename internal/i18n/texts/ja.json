@@ -601,6 +601,7 @@
  "The message is not valid: it does not say that somebody signed out.": "メッセージが正しくありません: サインアウトを示していません。",
  "The message is not valid: it does not say who, or has no ID.": "メッセージが正しくありません: 対象の人か ID がありません。",
  "The message is not valid: it is of another type.": "メッセージが正しくありません: 種類が違います。",
+ "The message is not valid: it is older than a day.": "このメッセージは無効です。1日以上前のものです。",
  "The message is not valid: {0}.": "メッセージが正しくありません: {0}。",
  "The next key signs; the earlier one still verifies.": "次の鍵が署名に使われます。以前の鍵は引き続き検証に使えます。",
  "The organization stays, and is suspended until somebody resumes it.": "組織は残り、誰かが再開するまで停止されます。",

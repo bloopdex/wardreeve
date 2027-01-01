@@ -123,11 +123,14 @@ func TestRequestsFollowTheRules(t *testing.T) {
 				}
 				err = f.run(f.sys, func(tx *db.Tx) error { return f.End(f.sys, tx, r.id, f.who[who]) })
 			case step < 14:
-				what, want = "use "+r.id.String(), counts(r) && r.amount != "" && standing(r) && !suspended[r.who]
+				as, amount := one(append(askers, r.who, r.who, r.who)), one(append(amounts, r.amount, r.amount, r.amount)) // mostly for what it was given
+				what, want = fmt.Sprintf("use %s as %s for %q", r.id, as, amount), counts(r) && r.amount != "" && standing(r) && !suspended[r.who] && as == r.who && amount == r.amount
 				if want {
 					r.state = "used"
 				}
-				err = f.run(f.sys, func(tx *db.Tx) error { return f.Use(f.sys, tx, r.id) })
+				err = f.run(f.sys, func(tx *db.Tx) error {
+					return f.Use(f.sys, tx, r.id, authz.Request{Principal: f.who[as].String(), Action: "release", Resource: authz.Resource{Ref: authz.Ref{Type: "bank.payment", ID: "1"}, Attributes: map[string]any{"amount": amount}}})
+				})
 			case step < 15:
 				what, r.over = "time passes for "+r.id.String(), true
 				err = f.run(f.sys, func(tx *db.Tx) error {

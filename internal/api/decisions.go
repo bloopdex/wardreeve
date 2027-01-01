@@ -268,14 +268,23 @@ func (s *Server) decisions() []Route {
 		}) (governance.Request, error) {
 			return c.operation(in.ID)
 		}, scope(oauth.ScopeCheck)),
-		route("POST", "/api/v1/applications/{app}/requests/{id}/use", "body", "Use up an approval, just before doing what was approved. It works once: whoever gets 409 must not do it", func(c *Call, in struct {
-			App string    `path:"app"`
-			ID  uuid.UUID `path:"id"`
+		route("POST", "/api/v1/applications/{app}/requests/{id}/use", "body", "Use up an approval, just before doing what was approved. Send the same question as to check. It works once, and only for that: whoever gets 409 must not do it", func(c *Call, in struct {
+			App       string         `path:"app"`
+			ID        uuid.UUID      `path:"id"`
+			Token     string         `json:"token,omitempty"`     // the person's access token
+			Principal string         `json:"principal,omitempty"` // or their ID
+			Action    string         `json:"action"`
+			Resource  authz.Resource `json:"resource"`
+			Context   map[string]any `json:"context,omitempty"`
 		}) (none, error) {
 			if _, err := c.operation(in.ID); err != nil {
 				return none{}, err
 			}
-			return none{}, s.Gov.Use(c, c.Tx, in.ID)
+			r, err := c.ask(Question{Token: in.Token, Principal: in.Principal, Action: in.Action, Resource: in.Resource, Context: in.Context}, map[string]authz.App{})
+			if err != nil {
+				return none{}, err
+			}
+			return none{}, s.Gov.Use(c, c.Tx, in.ID, r)
 		}, scope(oauth.ScopeCheck)),
 		route("GET", "/api/v1/applications/{app}/decisions", "application:decisions.explain", "The decision log: refusals, and permits if the tenant records them", func(c *Call, in struct {
 			App       string    `path:"app"`

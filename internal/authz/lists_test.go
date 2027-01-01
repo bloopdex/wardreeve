@@ -11,6 +11,7 @@ import (
 
 	"github.com/bloopdex/wardreeve/client"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/google/uuid"
 )
 
 // Whatever the policies say, a list used as a filter shows nothing that a check refuses, and an agent answers as the server.
@@ -25,6 +26,10 @@ func TestListsKeepToPolicies(t *testing.T) {
 		`forbid(principal, action == Action::"write", resource is document) when { resource has locked && resource.locked };`,
 		`forbid(principal, action, resource) unless { resource in [folder::"1", folder::"4"] };`,
 		`forbid(principal, action, resource) when { context.sys.relations.contains("owner") };`,
+		`forbid(principal, action, resource is document) when { resource in folder::"1" && resource in folder::"2" };`,
+		`forbid(principal, action, resource in folder::"1") unless { resource in folder::"3" };`,
+		`forbid(principal, action, resource is document) when { resource in folder::"2" || resource == document::"1" };`,
+		`permit(principal, action == Action::"write", resource in folder::"1") when { resource in folder::"4" };`,
 		`permit(principal, action == Action::"read", resource in folder::"4");`,
 		`permit(principal, action, resource == document::"4") when { principal has department && principal.department == "finance" };`,
 		`permit(principal, action == Action::"read", resource is document) when { resource.class == "x" };`,
@@ -43,6 +48,24 @@ func TestListsKeepToPolicies(t *testing.T) {
 		}
 		_, err := tx.Exec(f.sys, `UPDATE users SET attributes = '{"clearance": 5, "department": "finance"}' WHERE id = $1`, users[0])
 		return err
+	})
+	// Everybody acts for everybody else, one only for one document.
+	id := func(u string) *uuid.UUID { x := uuid.MustParse(u); return &x }
+	f.do(func(tx *db.Tx) error {
+		for i, from := range users {
+			for j, to := range users {
+				on := "*"
+				if i == 0 && j == 1 {
+					on = "3"
+				}
+				if i != j {
+					if _, _, err := f.e.Delegate(f.sys, tx, Delegation{DelegatorID: *id(from), DelegateeID: id(to), Actions: []string{"read", "write"}, ObjectType: "app.document", ObjectID: on, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
 	})
 	worlds := 150
 	if testing.Short() {
@@ -94,17 +117,21 @@ func TestListsKeepToPolicies(t *testing.T) {
 			return agent.Apply(raw)
 		})
 		f.do(func(tx *db.Tx) error {
-			for _, u := range users {
+			for i := range 2 * len(users) {
+				u, boss := users[i%len(users)], ""
+				if i >= len(users) {
+					boss = users[(i+1+rng.IntN(2))%len(users)]
+				}
 				for _, action := range []string{"read", "write", "export", "pay"} {
-					l, err := f.e.ListObjects(f.sys, tx, Request{Principal: u, Action: action, Resource: Resource{Ref: Ref{"app.document", ""}}})
+					l, err := f.e.ListObjects(f.sys, tx, Request{Principal: u, OnBehalfOf: boss, Action: action, Resource: Resource{Ref: Ref{"app.document", ""}}})
 					if err != nil {
 						return err
 					}
 					for id := range 7 { // the last three are new to Wardreeve
 						o := Ref{"app.document", fmt.Sprint(id + 1)}
-						r := Request{Principal: u, Action: action, Resource: Resource{Ref: o, Attributes: map[string]any{"class": []string{"x", "secret"}[rng.IntN(2)], "locked": rng.IntN(2) == 0}}}
-						if id > 3 && rng.IntN(3) > 0 {
-							r.Resource.Parents = []Ref{{"app.folder", fmt.Sprint(1 + rng.IntN(5))}}
+						r := Request{Principal: u, OnBehalfOf: boss, Action: action, Resource: Resource{Ref: o, Attributes: map[string]any{"class": []string{"x", "secret"}[rng.IntN(2)], "locked": rng.IntN(2) == 0}}}
+						for range rng.IntN(3) { // containers that only the application knows
+							r.Resource.Parents = append(r.Resource.Parents, Ref{"app.folder", fmt.Sprint(1 + rng.IntN(5))})
 						}
 						ds, err := f.e.CheckTx(f.sys, tx, []Request{r}, Options{})
 						if err != nil {
@@ -138,8 +165,11 @@ func TestListsKeepToPolicies(t *testing.T) {
 						} else if !sure {
 							unsure++
 						}
-						if sure && yes != ds[0].Allowed {
-							t.Fatalf("seed %d: %s %+v: the list says %v, and the check %v: %s\nlist %+v\n%s%v", seed, action, r.Resource, yes, ds[0].Allowed, ds[0].Reason, l, policies.String(), w.tuples)
+						// A no may be too strict for an object in containers that only the application knows: one of them grants, and
+						// another lifts a prohibition. Each alone is refused.
+						strict := !yes && len(r.Resource.Parents) > 0 && slices.ContainsFunc(filter.Except, func(x client.Ref) bool { return slices.Contains(inside, x) })
+						if sure && yes != ds[0].Allowed && !strict {
+							t.Fatalf("seed %d: for %q %s %+v: the list says %v, and the check %v: %s\nlist %+v\n%s%v", seed, boss, action, r.Resource, yes, ds[0].Allowed, ds[0].Reason, l, policies.String(), w.tuples)
 						}
 					}
 				}
@@ -147,7 +177,7 @@ func TestListsKeepToPolicies(t *testing.T) {
 			return nil
 		})
 	}
-	if shown < asked/20 || unsure > asked/2 || alone < asked/2 {
+	if shown < asked/20 || unsure > asked/2 || alone < asked/3 {
 		t.Fatalf("the sample is one-sided: %d of %d shown, %d unsure, %d decided by the agent", shown, asked, unsure, alone)
 	}
 	t.Logf("%d questions, %d in lists, %d unsure, %d decided by the agent", asked, shown, unsure, alone)

@@ -11,6 +11,7 @@ The next version is not published. What is here is about approvals, what policie
 
 - **A list could show what a policy refuses** (all versions to 1.0.0-beta.5). If somebody may act on everything, or on everything in a folder, and a policy excludes an object or a folder *by name* (`resource == document::"7"`, `resource in folder::"legal"`), `list-objects` answered *all* without naming the exception.
   An application that uses the answer as a filter then lists it; opening it was refused. Medium severity, and only with such a policy. The other way round, what a policy permits by name was missing. **Correct your application, too, if it does not look at `except`:** the examples that came with the libraries did not.
+  The same was true for lists with `on_behalf_of` or a capability: what was denied to the person who delegated was missing as an exception.
   The libraries have `allows` for it now ([how to read the answer](docs/authorization/README.md#lists)).
 - **A provider that was switched off or removed could still finish sign-ins that were under way**, for up to 15 minutes (all versions to 1.0.0-beta.5). Whoever switches a provider off because it was taken over expects that it is over. Low severity: it needs control of a provider that
   was trusted a moment before. Now it lets nobody in from that moment, and one more step ends the sessions and tokens that came from it ([how](docs/authentication/providers.md#when-a-provider-was-taken-over)).
@@ -24,9 +25,10 @@ The next version is not published. What is here is about approvals, what policie
   - Keys and descriptions that other servers publish were kept in memory without an end: up to 1 MiB for each of 10,000 addresses. Now 2000, each with at most 100 keys and nothing but the keys.
   - While Wardreeve waited for the keys of a client on a slow server, for up to 10 seconds, a connection to the database waited too. The keys are read before.
   - Comparing passwords has places for all. One organization gets at most three quarters of them.
-  - An answer of a directory ends after 8 MiB or 20 seconds.
+  - An answer of a directory ends after 8 MiB or 20 seconds, and the regular comparison with a directory keeps one person in memory at a time, not all.
 - Whoever fails to prove a client all the time no longer fills the audit log: after as many failures in a minute as `WARDREEVE_RATE_LIMIT` says, they are only in the log of the server. Low severity.
 - A notice of a provider that somebody signed out is remembered for a day at most, whatever end it names, and one that is older is refused (only 1.0.0-beta.5). Low severity.
+- Any member could make a colleague's delegations useless by giving them a hundred others (all versions to 1.0.0-beta.5): only the newest were looked at. It took access away and gave none. Low severity.
 - What people write in a request stands in quotes in the mail to the approvers, and an action has to look like one. Until 1.0.0-beta.5 a member could send up to 50 approvers a mail with paragraphs of their own, as often as they liked: requests that are withdrawn count towards the limit now. Low severity.
 - A directory that is switched off while it checks a password connects and creates no account any more (to 1.0.0-beta.5). It let nobody in. Low severity.
 - An agent looks at policies as they were understood, not at their text, to know what it has to leave to the server. A name written with escapes was overlooked.

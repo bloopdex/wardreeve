@@ -85,7 +85,16 @@ type Decision struct {
 	Version     int          `json:"policy_version,omitempty"`
 	Explanation *Explanation `json:"explanation,omitempty"`
 
-	audit bool
+	audit    bool
+	approval *Obligation // how many approvals the policies want, also if something else is missing before
+}
+
+// Approval is how many approvals the policies want for this, and for which values. ok is false if none do.
+func (d Decision) Approval() (n int, names []string, ok bool) {
+	if d.approval == nil {
+		return 0, nil, false
+	}
+	return atoi(d.approval.Args[0]), d.approval.Args[1:], true
 }
 
 // Explanation says why. It can reveal data, so it needs its own permission (AZ-08).
@@ -303,9 +312,10 @@ func decide(q want, f *facts, r Request, e env) (d Decision) {
 	if e.listing {
 		_, diag := cedar.Authorize(q.set.known, entities, req)
 		var unknownForbid, unknownPermit bool
+		var with []Obligation
 		for id, p := range q.set.scopes.All() {
 			if v, x := cedar.Authorize(one{id, p}, entities, req); v == cedar.Allow {
-				unknownPermit = true
+				unknownPermit, with = true, append(with, q.set.info[string(id)].Obligations...)
 			} else if len(x.Reasons) > 0 {
 				unknownForbid = true
 			}
@@ -313,7 +323,15 @@ func decide(q want, f *facts, r Request, e env) (d Decision) {
 		d = q.set.combine(d, q, f, diag, r, e)
 		if unknownForbid && d.Allowed || unknownPermit && d.Reason == ReasonNoMatch {
 			d.Obligations = nil
-			return d.with(conditional, "", "")
+			d = d.with(conditional, "", "")
+		}
+		if d.approval != nil {
+			with = append(with, *d.approval)
+		}
+		for _, o := range combine(with) {
+			if o.Kind == "require_approval" {
+				d.approval = &o
+			}
 		}
 		return d
 	}
@@ -391,6 +409,9 @@ func settle(d Decision, all []Obligation, approvals func(names []string) int, r 
 		d.Obligations = nil
 		d.Required = []Obligation{o}
 		return d.with(Deny, reason, detail)
+	}
+	if i := slices.IndexFunc(all, func(o Obligation) bool { return o.Kind == "require_approval" }); i >= 0 {
+		d.approval = &all[i]
 	}
 	for _, o := range all {
 		switch o.Kind {

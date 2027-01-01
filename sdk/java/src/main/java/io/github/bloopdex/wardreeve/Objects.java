@@ -23,11 +23,10 @@ public record Objects(boolean all, boolean allConditional, List<String> ids, Lis
 	 */
 	public Answer allows(Ref object, Ref... inside) {
 		var in = List.of(inside);
-		if (ids.contains(object.id())) return Answer.YES;
+		boolean sure = under.stream().anyMatch(in::contains), maybe = underConditional.stream().anyMatch(in::contains), refused = except.stream().anyMatch(in::contains);
+		if (ids.contains(object.id())) return refused || maybe ? Answer.ASK : Answer.YES; // perhaps Wardreeve did not know that it lies there
 		if (conditionalIds.contains(object.id()) || !complete) return Answer.ASK;
-		if (except.contains(object)) return Answer.NO;
-		boolean sure = under.stream().anyMatch(in::contains), maybe = underConditional.stream().anyMatch(in::contains);
-		if (except.stream().anyMatch(in::contains)) return sure || maybe ? Answer.ASK : Answer.NO; // in two containers, and they disagree
+		if (refused || except.contains(object)) return sure || maybe ? Answer.ASK : Answer.NO; // what it lies in disagrees
 		return maybe || allConditional ? Answer.ASK : all || sure ? Answer.YES : Answer.NO;
 	}
 }

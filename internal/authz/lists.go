@@ -30,7 +30,7 @@ type ObjectList struct {
 	Conditional []string `json:"conditional_ids"`
 	Under       []Ref    `json:"under"` // everything inside these containers
 	UnderIf     []Ref    `json:"under_conditional"`
-	Except      []Ref    `json:"except"`   // objects or containers that are refused although All or Under would include them
+	Except      []Ref    `json:"except"`   // objects or containers that are refused although All or Under would include them, and containers that a policy refuses
 	Complete    bool     `json:"complete"` // false: too many candidates; treat the list as a sample
 	Revision    string   `json:"revision"`
 }
@@ -73,9 +73,30 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 	}
 	climb(name)
 	usT, usR, impT, impR, impI := set.closure()
+	// Who counts: for a delegation, everybody in the chains that lead to an answer.
+	who := []string{r.Principal}
+	named := slices.Clone(set.named)
+	if r.Capability != "" || r.OnBehalfOf != "" {
+		chains, err := e.chains(ctx, tx, r, true)
+		if err != nil {
+			return out, err
+		}
+		for _, ds := range chains {
+			for _, d := range ds {
+				who = append(who, d.Delegator.String())
+				if d.Delegatee != nil {
+					who = append(who, d.Delegatee.String())
+				}
+			}
+			if ds[0].ObjectID != "*" {
+				named = append(named, Ref{ds[0].ObjectType, ds[0].ObjectID})
+			}
+		}
+		who, out.Complete = uniq(who), len(chains) < 100
+	}
 	// An object that a policy mentions may be refused or permitted although nothing else says so.
 	var namedT, namedI []string
-	for _, x := range set.named {
+	for _, x := range named {
 		if slices.Contains(types, x.Type) {
 			namedT, namedI = append(namedT, x.Type), append(namedI, x.ID)
 		}
@@ -84,7 +105,7 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 		us(t, r) AS (SELECT * FROM unnest($3::text[], $4::text[])),
 		imp(t, r, i) AS (SELECT * FROM unnest($5::text[], $6::text[], $7::text[])),
 		mem(t, i, r) AS (
-		  SELECT * FROM (VALUES ('user', $2::text, ''), ('user', '*', '')) v
+		  (SELECT 'user', unnest($2::text[]), '' UNION ALL SELECT 'user', '*', '')
 		  UNION
 		  SELECT n.* FROM mem CROSS JOIN LATERAL (
 		    SELECT x.object_type, x.object_id, x.relation FROM us JOIN tuples x
@@ -100,7 +121,7 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 		  UNION
 		  SELECT x.object_type, x.object_id FROM obj JOIN tuples x ON x.tenant_id = $1 AND x.subject_type = obj.t AND x.subject_id = obj.i AND x.subject_rel = ''
 		     AND x.relation = 'parent' AND x.object_type = ANY($8::text[]) AND (x.expires_at IS NULL OR x.expires_at > now()))
-		SELECT t AS type, i AS id FROM obj LIMIT $10`, tx.Tenant, r.Principal, usT, usR, impT, impR, impI, types, maxMemberships, maxCandidates+1, namedT, namedI)
+		SELECT t AS type, i AS id FROM obj LIMIT $10`, tx.Tenant, who, usT, usR, impT, impR, impI, types, maxMemberships*len(who), maxCandidates+1, namedT, namedI)
 	if err != nil {
 		return out, err
 	}
@@ -141,11 +162,11 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 			out.UnderIf, covered = append(out.UnderIf, o), true
 		}
 	}
-	if covered {
-		for i, o := range refs {
-			if !ds[i+1].Allowed && ds[i+1].Result != conditional {
-				out.Except = append(out.Except, o)
-			}
+	for i, o := range refs {
+		// A container that is not merely granted to nobody matters to an object in it also if the object itself is in the list:
+		// perhaps only the application knows that it lies there.
+		if d := ds[i+1]; !d.Allowed && d.Result != conditional && (covered || o.Type != typ && (d.Reason != ReasonNoMatch || slices.Contains(named, o))) {
+			out.Except = append(out.Except, o)
 		}
 	}
 	return out, nil

@@ -273,20 +273,21 @@ type Objects struct {
 }
 
 // Allows says whether an object is in the list. inside names everything that it lies in, also the outer containers. If it is
-// not sure, only Check can tell.
+// not sure, only Check can tell. A sure no can be too strict, never a yes, for an object in several containers that only
+// the application knows.
 func (o Objects) Allows(object Ref, inside ...Ref) (yes, sure bool) {
 	in := func(list []Ref) bool {
 		return slices.ContainsFunc(list, func(x Ref) bool { return slices.Contains(inside, x) })
 	}
 	switch under, maybe := in(o.Under), in(o.UnderIf); {
 	case slices.Contains(o.IDs, object.ID):
-		return true, true
+		// Wardreeve looked at it, but perhaps did not know that it lies in something that matters.
+		sure = !in(o.Except) && !maybe
+		return sure, sure
 	case slices.Contains(o.Conditional, object.ID) || !o.Complete:
 		return false, false
-	case slices.Contains(o.Except, object):
-		return false, true
-	case in(o.Except):
-		return false, !under && !maybe // in two containers, and they disagree
+	case slices.Contains(o.Except, object) || in(o.Except):
+		return false, !under && !maybe // or what it lies in disagrees
 	case maybe || o.AllIf:
 		return false, false
 	default:

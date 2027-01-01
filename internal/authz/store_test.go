@@ -975,6 +975,21 @@ func TestEveryDelegationCounts(t *testing.T) {
 		}
 		return ds[0]
 	}
+	// Somebody else hands out as many as they like.
+	mallory := f.user("mallory")
+	f.do(func(tx *db.Tx) error {
+		for _, action := range []string{"zzz", "read"} {
+			for range 101 {
+				if _, _, err := f.e.Delegate(f.sys, tx, Delegation{DelegatorID: uuid.MustParse(mallory), DelegateeID: new(uuid.MustParse(aide)), Actions: []string{action}, ObjectType: "app.folder", ObjectID: "*", ExpiresAt: hour}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if d := ask(); !d.Allowed {
+		t.Fatalf("delegations of others hide the one that counts: %+v", d)
+	}
 	f.do(func(tx *db.Tx) error { return f.e.Write(f.sys, tx, "", nil, []Tuple{a}) })
 	if d := ask(); !d.Allowed || d.Explanation.Delegation[0] != second.ID.String() {
 		t.Fatalf("the older delegation comes from someone who still has the right: %+v", d)

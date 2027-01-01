@@ -479,8 +479,9 @@ func TestApprovedForTheseValues(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		n, err := authz.SaveDraft(f.sys, tx, app.ID, 0, authz.Version{Model: []byte(`{"context":{"channel":"string?"},"types":{"payment":{"attributes":{"amount":"decimal","to":"string"},"relations":{"clerk":{"subjects":["user"]}},"actions":{"release":["clerk"],"print":["clerk"]}}}}`),
+		n, err := authz.SaveDraft(f.sys, tx, app.ID, 0, authz.Version{Model: []byte(`{"context":{"channel":"string?"},"types":{"payment":{"attributes":{"amount":"decimal","to":"string"},"relations":{"clerk":{"subjects":["user"]}},"actions":{"release":["clerk"],"print":["clerk"],"wire":["clerk"]}}}}`),
 			Policies: `@id("four-eyes") @obligation("require_approval 1, amount, to, context.channel") permit(principal, action == Action::"release", resource is payment) when { resource.amount.greaterThan(decimal("100.0")) };
+				@id("abroad") @obligation("require_aal 2; mask_fields note; require_approval 2, amount") permit(principal, action == Action::"wire", resource is payment) when { resource.amount.greaterThan(decimal("100.0")) };
 				@id("none") forbid(principal, action == Action::"print", resource) when { context.sys.approvals == 0 };`})
 		if err != nil {
 			return err
@@ -520,6 +521,19 @@ func TestApprovedForTheseValues(t *testing.T) {
 		if _, err := f.ask("ann", payment); err == nil || !strings.Contains(err.Error(), text) {
 			t.Errorf("%v: %v", d, err)
 		}
+	}
+	// What else is missing for it does not hide how many have to approve, and for which values.
+	abroad := Request{Kind: "operation", Action: "wire", ObjectType: "bank.payment", ObjectID: "1"}
+	if _, err := f.ask("ann", abroad); err == nil || !strings.Contains(err.Error(), "what amount is") {
+		t.Error("without the amount:", err)
+	}
+	abroad.Details.Attributes = map[string]any{"amount": "500.00"} // and the model wants more: a receiver
+	if r, err := f.ask("ann", abroad); err != nil || r.Needed != 2 {
+		t.Error(r.Needed, err)
+	}
+	abroad.Details.Attributes = map[string]any{"amount": "500.00", "to": "Bea"}
+	if r, err := f.ask("ann", abroad); err != nil || r.Needed != 2 {
+		t.Error(r.Needed, err)
 	}
 	payment.Details = authz.Details{Attributes: map[string]any{"amount": "500.00", "to": "Bea"}, Context: map[string]any{"channel": "web"}}
 	r, err := f.ask("ann", payment)

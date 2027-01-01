@@ -460,6 +460,36 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 		}
 	}
 	walk(doc["conditions"])
+	// Whether an object lies in two containers at once is not seen by looking into each.
+	var places func(any) int
+	places = func(n any) (most int) {
+		switch n := n.(type) {
+		case []any:
+			for _, x := range n {
+				most += places(x)
+			}
+		case map[string]any:
+			for op, arg := range n {
+				a, ok := arg.(map[string]any)
+				if ok && op == "||" {
+					most += max(places(a["left"]), places(a["right"]))
+					continue
+				}
+				k := places(arg)
+				if ok && (op == "in" || op == "==" || op == "!=" || op == "is") {
+					if v, _ := a["left"].(map[string]any); v["Var"] == "resource" && (op != "is" || a["in"] != nil) {
+						k = 1
+					}
+				}
+				most += k
+			}
+		}
+		return most
+	}
+	where, _ := doc["resource"].(map[string]any)
+	if n := places(doc["conditions"]); n > 1 || n == 1 && (where["op"] == "in" || where["op"] == "==" || where["in"] != nil) {
+		inf.unknowable = true
+	}
 	walk(doc["resource"])
 	inf.Reads = uniq(inf.Reads)
 	inf.Reads = slices.DeleteFunc(inf.Reads, func(r string) bool { return r == "context.sys" })

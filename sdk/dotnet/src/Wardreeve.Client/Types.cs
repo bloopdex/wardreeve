@@ -136,11 +136,10 @@ public sealed record Objects
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(inside);
-        if (Ids.Contains(item.Id)) return true;
+        bool under = Under.Any(inside.Contains), maybe = UnderConditional.Any(inside.Contains), refused = Except.Any(inside.Contains);
+        if (Ids.Contains(item.Id)) return refused || maybe ? null : true; // perhaps Wardreeve did not know that it lies there
         if (ConditionalIds.Contains(item.Id) || !Complete) return null;
-        if (Except.Contains(item)) return false;
-        bool under = Under.Any(inside.Contains), maybe = UnderConditional.Any(inside.Contains);
-        if (Except.Any(inside.Contains)) return under || maybe ? null : false; // in two containers, and they disagree
+        if (refused || Except.Contains(item)) return under || maybe ? null : false; // what it lies in disagrees
         return maybe || AllConditional ? null : All || under;
     }
 }

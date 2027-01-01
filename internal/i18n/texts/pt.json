@@ -601,6 +601,7 @@
  "The message is not valid: it does not say that somebody signed out.": "A mensagem não é válida: não diz que alguém saiu.",
  "The message is not valid: it does not say who, or has no ID.": "A mensagem não é válida: não diz quem, ou não tem ID.",
  "The message is not valid: it is of another type.": "A mensagem não é válida: é de outro tipo.",
+ "The message is not valid: it is older than a day.": "A mensagem não é válida: tem mais de um dia.",
  "The message is not valid: {0}.": "A mensagem não é válida: {0}.",
  "The next key signs; the earlier one still verifies.": "A próxima chave assina; a anterior ainda verifica.",
  "The organization stays, and is suspended until somebody resumes it.": "A organização permanece, e fica suspensa até que alguém a retome.",

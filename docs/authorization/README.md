@@ -232,7 +232,8 @@ check these again with the attributes, also where `all` or `under` would include
 WHERE id = ANY(:ids) OR (:all OR folder_id = ANY(:under_folders)) AND id <> ALL(:except_documents) AND folder_id <> ALL(:except_folders)
 ```
 
-An application that keeps folders inside folders itself has to compare with all of them, not only with the nearest. Above 5000 candidates `complete` is `false`, and the
+An application that keeps folders inside folders itself has to compare with all of them, not only with the nearest. If it does not tell Wardreeve about folders by relationships, `except` counts for `ids`, too: Wardreeve could not know where these
+objects lie. A policy that asks for two places at once (`resource in … && resource in …`) makes its objects conditional. With `on_behalf_of` or a capability, the list is what those who delegated may do as far as they delegated it. Above 5000 candidates `complete` is `false`, and the
 list, also `except`, is only a part: do not show it. Read a page from your own database then, and ask `check` about its objects in one request.
 
 `list-subjects` answers who may do something to one object, and names policies that may let in others.

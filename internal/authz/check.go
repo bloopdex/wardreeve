@@ -164,7 +164,7 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 		}
 		ways := []part{{req: i, who: r.Principal, first: true}}
 		if r.Capability != "" || r.OnBehalfOf != "" {
-			chains, err := e.chains(ctx, tx, r)
+			chains, err := e.chains(ctx, tx, r, false)
 			if err != nil {
 				return nil, err
 			}
@@ -205,7 +205,7 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 				d.Explanation.Delegation = p.via
 			}
 			way = d
-		} else if way.Allowed && !d.Allowed && d.Reason != ReasonNoMatch {
+		} else if (way.Allowed || en.listing && way.Reason == ReasonNoMatch) && !d.Allowed && d.Reason != ReasonNoMatch {
 			// Those acting for someone else need no permission of their own, but a prohibition or an
 			// unanswerable question about them still refuses.
 			way = d
@@ -238,6 +238,23 @@ func zone(name string) *time.Location {
 		return l
 	}
 	return time.UTC
+}
+
+// Without answers as far as that is possible without attributes and context. It is no permit.
+func (e *Engine) Without(ctx context.Context, tx *db.Tx, r Request) (Decision, error) {
+	ds, err := e.CheckTx(ctx, tx, []Request{r}, Options{listing: true})
+	if err != nil {
+		return Decision{}, err
+	}
+	ds[0].Allowed = false
+	return ds[0], nil
+}
+
+// Covers reports whether an approval for these details is one for the question.
+func (e *Engine) Covers(ctx context.Context, tx *db.Tx, d Details, r Request) (bool, error) {
+	sets, _, err := e.active(ctx, tx, []Request{r}, Options{})
+	app, _, _ := strings.Cut(r.Resource.Type, ".")
+	return err == nil && (d.Empty() || sets[app] != nil && sets[app].same(r.Resource.Type, d, r)), err
 }
 
 // CheckDetails reports values that the model does not know or that are of another type.
@@ -386,8 +403,8 @@ const (
 )
 
 // chains finds the delegations the request can rely on, newest first, each with everything it was derived from.
-// Every link must be live and cover the request.
-func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request) ([][]delegation, error) {
+// Every link must be live and cover the request; with every also those for other objects of the type, for lists.
+func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) ([][]delegation, error) {
 	const cols = `id, parent_id AS parent, delegator_id AS delegator, delegatee_id AS delegatee, actions, object_type, object_id,
 		revoked_at IS NULL AND not_before <= now() AND expires_at > now() AS live`
 	var starts []delegation
@@ -395,26 +412,34 @@ func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request) ([][]delegati
 	if r.Capability != "" {
 		starts, err = db.All[delegation](ctx, tx, `SELECT `+cols+` FROM delegations WHERE tenant_id = $1 AND token_hash = $2`, tx.Tenant, hashToken(r.Capability))
 	} else if id, perr := uuid.Parse(r.Principal); perr == nil {
-		starts, err = db.All[delegation](ctx, tx, `SELECT `+cols+` FROM delegations WHERE tenant_id = $1 AND delegatee_id = $2
-			AND object_type = $3 AND object_id IN ('*', $4) AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 100`,
-			tx.Tenant, id, r.Resource.Type, r.Resource.ID)
+		// Anybody can delegate to anybody, so only what matters here counts towards the limit.
+		starts, err = db.All[delegation](ctx, tx, `SELECT `+cols+` FROM delegations d WHERE tenant_id = $1 AND delegatee_id = $2
+			AND object_type = $3 AND ($7 OR object_id IN ('*', $4)) AND actions && ARRAY['*', $5] AND revoked_at IS NULL AND not_before <= now() AND expires_at > now()
+			AND EXISTS (WITH RECURSIVE up(parent, who) AS (SELECT d.parent_id, d.delegator_id
+				UNION SELECT p.parent_id, p.delegator_id FROM up JOIN delegations p ON p.tenant_id = $1 AND p.id = up.parent)
+				SELECT 1 FROM up WHERE who::text = $6)
+			ORDER BY created_at DESC LIMIT 100`, tx.Tenant, id, r.Resource.Type, r.Resource.ID, r.Action, r.OnBehalfOf, every)
 	}
 	if err != nil {
 		return nil, err
 	}
 	var out [][]delegation
 	for _, d := range starts {
+		on := r.Resource.Ref
+		if every {
+			on.ID = d.ObjectID
+		}
 		list := []delegation{d}
-		ok := d.covers(r.Action, r.Resource.Ref)
+		ok := d.covers(r.Action, on)
 		for ok && d.Parent != nil {
 			if d, err = db.One[delegation](ctx, tx, `SELECT `+cols+` FROM delegations WHERE tenant_id = $1 AND id = $2`, tx.Tenant, *d.Parent); err != nil {
 				return nil, err
 			}
 			list = append(list, d)
-			ok = len(list) <= maxChain && d.covers(r.Action, r.Resource.Ref)
+			ok = len(list) <= maxChain && d.covers(r.Action, on)
 		}
 		if ok && (r.OnBehalfOf == "" || slices.ContainsFunc(list, func(d delegation) bool { return d.Delegator.String() == r.OnBehalfOf })) {
-			if out = append(out, list); len(out) == maxWays {
+			if out = append(out, list); len(out) == maxWays && !every {
 				break
 			}
 		}

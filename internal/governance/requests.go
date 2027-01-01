@@ -178,15 +178,16 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 		if d[0].Allowed {
 			return r, invalid("this is already allowed")
 		}
-		for _, o := range d[0].Required { // the policy knows how many it wants
-			if o.Kind == "require_approval" {
-				if n, err := strconv.Atoi(o.Args[0]); err == nil {
-					r.Needed = max(r.Needed, n)
-				}
-				for _, name := range o.Args[1:] {
-					if !r.Details.Names(name) {
-						return r, invalid("this is approved for certain values only: say in details what %s is", name)
-					}
+		if d[0].Result == authz.Indeterminate { // the model wants values that the request does not have
+			if d[0], err = s.Authz.Without(ctx, tx, authz.Request{Principal: r.RequesterID.String(), Action: r.Action, Resource: authz.Resource{Ref: r.scope()}}); err != nil {
+				return r, err
+			}
+		}
+		if n, names, ok := d[0].Approval(); ok { // the policy knows how many it wants
+			r.Needed = max(r.Needed, n)
+			for _, name := range names {
+				if !r.Details.Names(name) {
+					return r, invalid("this is approved for certain values only: say in details what %s is", name)
 				}
 			}
 		}
@@ -539,11 +540,25 @@ func (s *Service) End(ctx context.Context, tx *db.Tx, id, who uuid.UUID) error {
 // ErrUsed: the approval cannot be used any more, or not yet.
 var ErrUsed = errors.New("there is no approval here that can still be used")
 
-// Use ends the approval of an operation because the application carries it out now. Of several calls at once only one
-// succeeds, and none when the requester, or too many of those who approved, have been suspended since.
-func (s *Service) Use(ctx context.Context, tx *db.Tx, id uuid.UUID) error {
+// Use ends the approval of an operation because the application carries it out now. It says what it is about to do, so that
+// it cannot use up an approval for something else. Of several calls at once only one succeeds, and none when the requester,
+// or too many of those who approved, have been suspended since.
+func (s *Service) Use(ctx context.Context, tx *db.Tx, id uuid.UUID, does authz.Request) error {
 	if err := tx.BumpRevision(ctx); err != nil {
 		return err
+	}
+	r, err := GetRequest(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	same := r.RequesterID.String() == does.Principal && r.Action == does.Action && r.scope() == does.Resource.Ref
+	if same {
+		if same, err = s.Authz.Covers(ctx, tx, r.Details, does); err != nil {
+			return err
+		}
+	}
+	if !same {
+		return ErrUsed
 	}
 	c, err := tx.Exec(ctx, `UPDATE access_requests r SET state = 'used' WHERE tenant_id = $1 AND id = $2 AND kind = 'operation' AND state = 'approved' AND expires_at > now()
 		AND EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = $1 AND u.id = r.requester_id AND `+db.Live+`)

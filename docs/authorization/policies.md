@@ -79,7 +79,7 @@ What an application does, with the person's access token and its own client (sco
 | 2. Request it | `POST /api/v1/applications/bank/requests` with `token`, `action`, `resource`, `details: {"attributes": {"amount": "500.00"}}`, `reason`, `minutes` | The person has to be there: nobody asks in the name of somebody else. The approvers get a mail |
 | 3. Wait | `GET …/requests/{id}`, or the webhook event `access.granted` | `state` becomes `approved`, `rejected` or `expired` |
 | 4. Ask again | `check` with the amount | Another amount is refused, whatever was approved. So is everything once the time is over, or when somebody who approved was suspended |
-| 5. Use it up | `POST …/requests/{id}/use` | Works once. **409: do not do it.** Of two calls at the same moment one gets 409 |
+| 5. Use it up | `POST …/requests/{id}/use` with the same question as in 4: `token`, `action`, `resource`, `context` | Works once, and only for what was approved. **409: do not do it.** Of two calls at the same moment one gets 409 |
 | 6. Do it | | In the same database transaction as the note that it is done, if you can |
 
 Without step 5 the approval counts again and again until its time is over. That is right for "may look at this file today" and wrong for "may pay this once". Every library sends these calls with `do` (`Do`, `call`), which does not

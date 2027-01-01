@@ -188,15 +188,13 @@ class Objects:
     def allows(self, object: Ref, *inside: Ref) -> bool | None:
         """Whether an object is in the list. inside names everything that it lies in, also the outer
         containers. None: only check can tell."""
+        under, maybe, refused = (any(x in inside for x in refs) for refs in (self.under, self.under_conditional, self.except_))
         if object.id in self.ids:
-            return True
+            return None if refused or maybe else True  # perhaps Wardreeve did not know that it lies there
         if object.id in self.conditional_ids or not self.complete:
             return None
-        if object in self.except_:
-            return False
-        under, maybe = (any(x in inside for x in refs) for refs in (self.under, self.under_conditional))
-        if any(x in inside for x in self.except_):
-            return None if under or maybe else False  # in two containers, and they disagree
+        if refused or object in self.except_:
+            return None if under or maybe else False  # what it lies in disagrees
         return None if maybe or self.all_conditional else self.all or under
 
 

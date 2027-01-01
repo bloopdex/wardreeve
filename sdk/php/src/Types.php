@@ -156,12 +156,12 @@ final readonly class Objects
     {
         $key = static fn (Ref $x) => "$x->type:$x->id"; // no type has a colon
         $has = static fn (array $refs, array $of) => array_intersect(array_map($key, $refs), array_map($key, $of)) !== [];
-        if (\in_array($object->id, $this->ids, true)) return true;
-        if (\in_array($object->id, $this->conditionalIds, true) || !$this->complete) return null;
-        if ($has($this->except, [$object])) return false;
         $under = $has($this->under, $inside);
         $maybe = $has($this->underConditional, $inside);
-        if ($has($this->except, $inside)) return $under || $maybe ? null : false; // in two containers, and they disagree
+        $refused = $has($this->except, $inside);
+        if (\in_array($object->id, $this->ids, true)) return $refused || $maybe ? null : true; // perhaps Wardreeve did not know that it lies there
+        if (\in_array($object->id, $this->conditionalIds, true) || !$this->complete) return null;
+        if ($refused || $has($this->except, [$object])) return $under || $maybe ? null : false; // what it lies in disagrees
         return $maybe || $this->allConditional ? null : $this->all || $under;
     }
 }
