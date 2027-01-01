@@ -544,7 +544,7 @@ func (s *Server) insight() []Route {
 				if in.Who == nil {
 					return ds, nil, true, nil
 				}
-				l, err := e.ListSubjects(c, tx, authz.Request{Principal: "*", Action: in.Who.Action, Resource: in.Who.Resource}, 500)
+				l, err := e.ListSubjects(c, tx, authz.Request{Principal: "*", Action: in.Who.Action, Resource: in.Who.Resource}, 500, true)
 				users = map[string]authz.SubjectEntry{}
 				for _, u := range l.Users {
 					users[u.ID] = u

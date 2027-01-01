@@ -232,7 +232,7 @@ func TestDatabaseAgreesWithReference(t *testing.T) {
 				}
 			}
 			for i := range len(reqs) / 3 { // the same question for each of the three users
-				l, err := f.e.ListSubjects(f.sys, tx, reqs[i], 100)
+				l, err := f.e.ListSubjects(f.sys, tx, reqs[i], 100, true)
 				if err != nil {
 					return err
 				}
@@ -474,6 +474,19 @@ func TestNoEscalation(t *testing.T) {
 		"helper suspends an app's user":   {helper, func(c context.Context, tx *db.Tx) error { return f.e.MayStop(c, tx, uuid.MustParse(worker)) }, true},
 		"helper takes over an app's user": {helper, func(c context.Context, tx *db.Tx) error { return f.e.MayControl(c, tx, uuid.MustParse(worker)) }, false},
 		"admin suspends the owner":        {admin, func(c context.Context, tx *db.Tx) error { return f.e.MayStop(c, tx, uuid.MustParse(owner)) }, false},
+		"for a while, ends what lasts": {temp, func(c context.Context, tx *db.Tx) error {
+			return f.e.Unassign(c, tx, Assignment{Role: "admin", Scope: f.here(), Subject: sub(admin), ExpiresAt: &soon})
+		}, false},
+		"for a while, shortens what lasts": {temp, func(c context.Context, tx *db.Tx) error {
+			return f.e.Assign(c, tx, Assignment{Role: "admin", Scope: f.here(), Subject: sub(admin), ExpiresAt: &soon})
+		}, false},
+		"for a while, ends what is shorter": {temp, func(c context.Context, tx *db.Tx) error {
+			sooner := soon.Add(-time.Minute)
+			if err := f.e.Assign(f.sys, tx, Assignment{Role: "admin", Scope: f.here(), Subject: sub(victim), ExpiresAt: &sooner}); err != nil {
+				return err
+			}
+			return f.e.Unassign(c, tx, Assignment{Role: "admin", Scope: f.here(), Subject: sub(victim)})
+		}, true},
 		"admin removes the owner": {admin, func(c context.Context, tx *db.Tx) error {
 			return f.e.Unassign(c, tx, Assignment{Role: "owner", Scope: f.here(), Subject: sub(owner)})
 		}, false},
@@ -669,7 +682,15 @@ func TestPreviewReportsChangedAnswers(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if im.Compared != 2 || im.Skipped != 1 || len(im.Changes) != 2 {
+		if im.Compared != 2 || im.Skipped != 1 || len(im.Changes) != 2 || im.Misfits != 0 {
+			t.Errorf("%+v", im)
+		}
+		// A model that knows fewer relationships does not delete them, and says so.
+		fewer := mustSet(t, strings.Replace(testModel, `"viewer": {"subjects": ["user", "user:*", "group#member", "team#member"]`, `"viewer": {"subjects": ["group#member"]`, 1), "")
+		if im, err = f.e.Preview(f.sys, tx, fewer, 1000); err != nil {
+			return err
+		}
+		if im.Misfits != 1 || len(im.Examples) != 1 || im.Examples[0].String() != "app.folder:1#viewer@user:"+a {
 			t.Errorf("%+v", im)
 		}
 		return nil
@@ -966,6 +987,21 @@ func TestEveryDelegationCounts(t *testing.T) {
 			t.Fatal(err)
 		}
 		return ds[0]
+	}
+	// Somebody else hands out as many as they like.
+	mallory := f.user("mallory")
+	f.do(func(tx *db.Tx) error {
+		for _, action := range []string{"zzz", "read"} {
+			for range 101 {
+				if _, _, err := f.e.Delegate(f.sys, tx, Delegation{DelegatorID: uuid.MustParse(mallory), DelegateeID: new(uuid.MustParse(aide)), Actions: []string{action}, ObjectType: "app.folder", ObjectID: "*", ExpiresAt: hour}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if d := ask(); !d.Allowed {
+		t.Fatalf("delegations of others hide the one that counts: %+v", d)
 	}
 	f.do(func(tx *db.Tx) error { return f.e.Write(f.sys, tx, "", nil, []Tuple{a}) })
 	if d := ask(); !d.Allowed || d.Explanation.Delegation[0] != second.ID.String() {

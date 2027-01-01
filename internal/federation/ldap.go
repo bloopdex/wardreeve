@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/safehttp"
+	ber "github.com/go-asn1-ber/asn1-ber"
 	"github.com/go-ldap/ldap/v3"
 	"github.com/google/uuid"
 )
@@ -61,6 +63,9 @@ func (l *LDAP) check(n *safehttp.Client) error {
 			*d.field = d.value
 		}
 	}
+	if len(l.Filter) > 1000 { // the library goes one level deeper for each "!", until the stack ends the whole process
+		return invalid("ldap.filter is longer than 1000 bytes")
+	}
 	if _, err := ldap.CompileFilter(strings.ReplaceAll(l.Filter, "{login}", "x")); err != nil || !strings.Contains(l.Filter, "{login}") {
 		return invalid("ldap.filter must be a search filter that contains {login}")
 	}
@@ -70,8 +75,45 @@ func (l *LDAP) check(n *safehttp.Client) error {
 	return nil
 }
 
-// dial connects and proves the server's identity.
+// A directory that an organization chose may answer whatever it likes. Without this one message could be 2 GiB long.
+func init() { ber.MaxPacketLengthBytes = 4 << 20 }
+
+// short is a connection that takes at most 8 MiB and 20 seconds for an answer, however many messages that is. Each
+// question begins anew: one connection asks about everybody in the directory. It lies above TLS, because there the other
+// side can make us write.
+type short struct {
+	net.Conn
+	got atomic.Int64
+}
+
+func (s *short) Write(p []byte) (int, error) {
+	s.got.Store(0)
+	s.Conn.SetDeadline(time.Now().Add(20 * time.Second))
+	return s.Conn.Write(p)
+}
+
+func (s *short) Read(p []byte) (int, error) {
+	if s.got.Load() > 8<<20 {
+		return 0, errors.New("the directory sent too much")
+	}
+	n, err := s.Conn.Read(p)
+	s.got.Add(int64(n))
+	return n, err
+}
+
 func (s *Service) dial(l *LDAP) (*ldap.Conn, error) {
+	line, err := s.reach(l)
+	if err != nil {
+		return nil, err
+	}
+	c := ldap.NewConn(line, false)
+	c.Start()
+	c.SetTimeout(5 * time.Second)
+	return c, nil
+}
+
+// reach connects and proves the server's identity.
+func (s *Service) reach(l *LDAP) (*short, error) {
 	u, err := url.Parse(l.URL)
 	if err != nil {
 		return nil, err
@@ -88,18 +130,44 @@ func (s *Service) dial(l *LDAP) (*ldap.Conn, error) {
 		}
 		return err
 	}}
-	c, err := ldap.DialURL(l.URL, ldap.DialWithDialer(d), ldap.DialWithTLSConfig(cfg))
+	port := u.Port()
+	if port == "" {
+		port = map[bool]string{true: "636", false: "389"}[u.Scheme == "ldaps"]
+	}
+	raw, err := d.Dial("tcp", net.JoinHostPort(u.Hostname(), port))
 	if err != nil {
 		return nil, err
 	}
-	c.SetTimeout(5 * time.Second)
+	raw.SetDeadline(time.Now().Add(20 * time.Second))
 	if l.StartTLS {
-		if err := c.StartTLS(cfg); err != nil {
-			c.Close()
-			return nil, err
-		}
+		err = startTLS(raw)
 	}
-	return c, nil
+	if line := tls.Client(raw, cfg); err == nil && (l.StartTLS || u.Scheme == "ldaps") {
+		raw, err = line, line.Handshake()
+	}
+	if err != nil {
+		raw.Close()
+		return nil, err
+	}
+	return &short{Conn: raw}, nil
+}
+
+// startTLS asks for encryption (RFC 4511, section 4.14). It reads nothing beyond the answer, so nothing that came before
+// the encryption counts after it.
+func startTLS(c net.Conn) error {
+	q := ber.NewSequence("")
+	q.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagInteger, 1, ""))
+	x := ber.Encode(ber.ClassApplication, ber.TypeConstructed, ldap.ApplicationExtendedRequest, nil, "")
+	x.AppendChild(ber.NewString(ber.ClassContext, ber.TypePrimitive, 0, "1.3.6.1.4.1.1466.20037", ""))
+	q.AppendChild(x)
+	if _, err := c.Write(q.Bytes()); err != nil {
+		return err
+	}
+	a, err := ber.ReadPacket(c)
+	if err != nil {
+		return err
+	}
+	return ldap.GetLDAPError(a)
 }
 
 // session is a connection bound as the search account.
@@ -225,8 +293,9 @@ func (s *Service) directories(ctx context.Context, t uuid.UUID) (cs []Connection
 	return cs, secrets, err
 }
 
-// Outside checks a password against the tenant's directories; it is authn.Service.Outside.
-func (s *Service) Outside(ctx context.Context, t uuid.UUID, login, password string) (*authn.Proven, error) {
+// Outside checks a password against the tenant's directories; it is authn.Service.Outside. count is asked before a password is
+// tried for an entry that was found.
+func (s *Service) Outside(ctx context.Context, t uuid.UUID, login, password string, count func(entry string) error) (*authn.Proven, error) {
 	// An empty password would make a bind anonymous, and an anonymous bind succeeds (RFC 4513 §5.1.2).
 	if login = strings.TrimSpace(login); login == "" || password == "" || len(login) > 256 {
 		return nil, nil
@@ -240,8 +309,10 @@ func (s *Service) Outside(ctx context.Context, t uuid.UUID, login, password stri
 		if mail && len(c.Settings.Domains) > 0 && !slices.Contains(c.Settings.Domains, domain) {
 			continue
 		}
-		id, err := s.bind(c, secrets[i], login, password)
-		if err != nil { // one unreachable directory must not stop people from the others
+		id, err := s.bind(c, secrets[i], login, password, func(dn string) error { return count(c.ID.String() + dn) })
+		if errors.As(err, new(authn.ErrThrottled)) {
+			return nil, err
+		} else if err != nil { // one unreachable directory must not stop people from the others
 			slog.WarnContext(ctx, "directory not usable", "connection", c.ID, "error", err)
 			s.trouble(ctx, t, c, "directory", err)
 			continue
@@ -255,12 +326,15 @@ func (s *Service) Outside(ctx context.Context, t uuid.UUID, login, password stri
 			out.User = u.ID
 			return err
 		})
+		if errors.Is(err, authn.ErrFlow) { // the directory was switched off meanwhile
+			return nil, nil
+		}
 		return out, err
 	}
 	return nil, nil
 }
 
-func (s *Service) bind(c Connection, secret, login, password string) (*Identity, error) {
+func (s *Service) bind(c Connection, secret, login, password string, count func(dn string) error) (*Identity, error) {
 	l := c.Settings.LDAP
 	conn, err := s.search(l, secret)
 	if err != nil {
@@ -269,6 +343,9 @@ func (s *Service) bind(c Connection, secret, login, password string) (*Identity,
 	defer conn.Close()
 	e, err := entry(conn, c, strings.ReplaceAll(l.Filter, "{login}", ldap.EscapeFilter(login)))
 	if err != nil || e == nil || disabled(e) {
+		return nil, err
+	}
+	if err := count(e.DN); err != nil {
 		return nil, err
 	}
 	user, err := s.dial(l) // its own connection, so the search account stays bound for the group search
@@ -351,8 +428,9 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 		return err
 	}
 	defer conn.Close()
+	ctx = authz.AsSystem(audit.WithOrigin(ctx, "connection:"+c.ID.String(), "", ""))
+	var errs []error // trouble with one, such as the last owner, must not keep the others here
 	var gone []uuid.UUID
-	here := map[uuid.UUID]Identity{}
 	for _, p := range people {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -365,16 +443,28 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 			gone = append(gone, p.UserID)
 			continue
 		}
-		if here[p.UserID], err = describe(conn, c, e); err != nil {
+		id, err := describe(conn, c, e)
+		if err != nil {
 			return err
+		}
+		// At once, and not kept: what a directory says about everybody may be more than there is memory.
+		if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
+			u, err := directory.GetUser(ctx, tx, p.UserID)
+			if err != nil {
+				return err
+			}
+			if _, err := s.attributes(ctx, tx, c, id, u); err != nil {
+				return err
+			}
+			return s.groups(ctx, tx, c, id, p.UserID)
+		}); err != nil {
+			errs = append(errs, fmt.Errorf("account %s: %w", p.UserID, err))
 		}
 	}
 	// A wrong base DN or a half-restored directory must not lock everyone out.
 	if n := len(gone); n > 1 && n == len(people) || n > 5 && n*5 > len(people) {
-		return fmt.Errorf("%d of %d people are missing; nothing was changed", len(gone), len(people))
+		return errors.Join(append(errs, fmt.Errorf("%d of %d people are missing; nobody was suspended", len(gone), len(people)))...)
 	}
-	ctx = authz.AsSystem(audit.WithOrigin(ctx, "connection:"+c.ID.String(), "", ""))
-	var errs []error // trouble with one, such as the last owner, must not keep the others here
 	for _, id := range gone {
 		if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 			u, err := directory.GetUser(ctx, tx, id)
@@ -386,20 +476,6 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 			return err
 		}); err != nil {
 			errs = append(errs, fmt.Errorf("account %s: %w", id, err))
-		}
-	}
-	for user, id := range here {
-		if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
-			u, err := directory.GetUser(ctx, tx, user)
-			if err != nil {
-				return err
-			}
-			if _, err := s.attributes(ctx, tx, c, id, u); err != nil {
-				return err
-			}
-			return s.groups(ctx, tx, c, id, user)
-		}); err != nil {
-			errs = append(errs, fmt.Errorf("account %s: %w", user, err))
 		}
 	}
 	return errors.Join(errs...)

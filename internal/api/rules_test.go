@@ -147,6 +147,11 @@ func TestApplicationRules(t *testing.T) {
 	}
 	f.no(sp, o, "POST", "/api/v1/assignments", assign(f.other.site.Tenant.ID), 404, "not_found")
 	f.ok(sp, o, "POST", "/api/v1/assignments", assign(sp.site.Tenant.ID))
+	for _, short := range []m{{"role": "helper", "scope": m{"type": "tenant", "id": ""}, "subject": m{"type": "user", "id": sp.user.ID}}, {"role": "*", "scope": sp.tenant(), "subject": m{"type": "user", "id": sp.user.ID}}, {"role": "helper", "scope": sp.tenant(), "subject": m{"type": "user", "id": sp.user.ID, "relation": "member"}}} {
+		if a := f.call(sp, o, "POST", "/api/v1/assignments/remove", short); a.status < 400 {
+			t.Errorf("removed: %v", short)
+		}
+	}
 
 	// Searches of AuthZEN stay inside the applications.
 	for _, typ := range []string{"tenant", "pay.document"} {

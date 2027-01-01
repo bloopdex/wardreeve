@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { relationWord, word, api, at, can, canAll, get, go, me, p, plain, refresh, tuple, useData, type Paged } from './lib';
 import type { AssignmentRow, Finding, Request, Review, ReviewItem } from './types';
-import { Requests, Source } from './account';
+import { Decide, Requests, Source } from './account';
 import { Scope, Named, Party, Readable, RoleName, Thing } from './names';
 import { together } from './places';
 import { Select, Where, groups, roles, subjects, type Common } from './select';
@@ -36,10 +36,6 @@ export function Assignments([by, id = '']: string[]) {
 
 const empties: Record<string, [string, string]> = { pending: [tr`No requests are waiting`, tr`Requests appear here when people ask for a role or a single operation that needs approval.`], unchecked: [tr`No emergencies to review`, tr`When someone uses emergency access, somebody else has to confirm afterwards that it was right.`], approved: [tr`No approved requests`, tr`Access that was approved and has not ended appears here.`] };
 export function RequestsPage([state = 'pending']: string[]) {
-  const decide = (r: Request, approve: boolean) => askThen({
-    title: approve ? tr`Approve this request?` : tr`Deny this request?`, text: r.requester + ': ' + r.reason, danger: !approve, submit: approve ? tr`Approve` : tr`Deny`,
-    form: [{ name: 'comment', label: tr`Comment (optional)`, max: 1000 }], run: v => api('POST', p`requests/${r.id}/decide`, { approve, comment: v.comment }), done: approve ? tr`The request was approved.` : tr`The request was denied.`,
-  });
   const look = (r: Request) => askThen({
     title: tr`Review emergency access`, text: tr`Record what the access was used for and whether that was right.`, submit: tr`Complete review`, form: [{ name: 'comment', label: tr`Result`, type: 'textarea', required: true }], run: v => api('POST', p`requests/${r.id}/review`, v), done: tr`The review is recorded.`,
   });
@@ -49,7 +45,7 @@ export function RequestsPage([state = 'pending']: string[]) {
     <div className="toolbar"><Segments label={tr`Status`} now={state} list={[['pending', tr`Waiting`, at('requests', 'pending')], ['approved', tr`Approved`, at('requests', 'approved')], ['unchecked', tr`Emergencies to review`, at('requests', 'unchecked')], ['all', tr`All`, at('requests', 'all')]]} /></div>
     <Pages<Request> path="requests" query={state === 'unchecked' ? { unchecked: true, limit: 50 } : { state: state === 'all' ? '' : state, limit: 50 }} name={tr`Requests`} none={<Empty icon="governance" title={title}>{note}</Empty>} list={rows =>
       <Requests list={rows} none={<Empty icon="governance" title={title}>{note}</Empty>} actions={r => <>
-        {r.state === 'pending' && r.requester_id !== me().user.id && <><Button onClick={() => decide(r, false)}>{tr`Deny`}</Button><Button tone="primary" onClick={() => decide(r, true)}>{tr`Approve`}</Button></>}
+        <Decide on={r} />
         {r.state === 'approved' && <Button tone="danger" onClick={() => act(() => api('POST', p`requests/${r.id}/end`), tr`The access has ended.`)}>{tr`End access`}</Button>}
         {r.kind === 'emergency' && !r.reviewed_at && r.requester_id !== me().user.id && <Button tone="primary" onClick={() => look(r)}>{tr`Review`}</Button>}</>} />} />
   </>;
@@ -105,7 +101,7 @@ function OneReview({ id }: { id: string }) {
 const kinds: Record<string, [title: string, advice: string]> = {
   unused: [tr`Unused role`, tr`Remove it, or let people request it when they need it.`], redundant: [tr`Role that adds nothing`, tr`Remove it: nothing is lost.`], suspended_with_access: [tr`Access of a suspended account`, tr`Remove it if the person will not come back.`], empty_group: [tr`Role of an empty group`, tr`Whoever joins the group gets it. Remove it if that is not wanted.`],
   overprivileged: [tr`More than needed`, tr`Assign a smaller role instead.`], indirect_owner: [tr`Full control through a group`, tr`Make sure that everybody in the group should own the organization.`], dormant: [tr`Inactive account`, tr`Suspend the account, or remove its roles.`], self_service_role: [tr`Role without approval`, tr`Require at least one approval in the settings of the role.`],
-  escalation_path: [tr`Way to more access`, tr`Whoever manages the group can let people in, including themselves.`], separation_of_duties: [tr`Conflicting roles`, tr`Remove one of the roles.`], contradiction: [tr`Given and blocked`, tr`Remove one of the two, so that it is clear what is meant.`], incomplete: [tr`Not everything was examined`, ''],
+  escalation_path: [tr`Way to more access`, tr`Whoever manages the group can let people in, including themselves.`], separation_of_duties: [tr`Conflicting roles`, tr`Remove one of the roles.`], contradiction: [tr`Given and blocked`, tr`Remove one of the two, so that it is clear what is meant.`], incomplete: [tr`Not everything was examined`, ''], outdated_relationships: [tr`Relationships from an older model`, tr`Remove them if you will not go back to the version before.`], unused_client: [tr`Client that nobody uses`, tr`Switch it off, and delete it if nobody misses it.`], old_secret: [tr`Old secret`, tr`Make a new one, or let the program sign in without a secret.`], waiting_permission: [tr`Permission for something that is not there`, tr`Remove it from the role, unless the application is still to come.`],
 };
 export function Analysis() {
   const menu = (f: Finding) => f.tuple && f.kind !== 'privileged' && canAll('tenant:access.write') && f.tuple.relation.startsWith('role.') ? [{ name: tr`Preview removing it`, icon: 'explorer' as const, to: at('explorer', 'whatif', tuple(f.tuple)) },

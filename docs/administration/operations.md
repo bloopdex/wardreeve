@@ -65,6 +65,7 @@ head -c 300 /backups/wardreeve-20261230T020000Z.backup                   # what 
 wardreeve backup --open < FILE > plain.dump                              # for pg_restore. Protect the result
 ```
 
+- **A file that is not encrypted can be anybody's**, and restoring runs what is in it as the owner of the database. `--check`, `--open` and `restore` take one only with `--plain`. Say it about files that you made yourself and that nobody else could reach.
 - **A file without its master key is lost.** After changing the key, old files still need the old one.
 - **A file that cannot be restored is no backup.** `--check` finds every changed byte; only a [restore](#restoring) on another machine shows the rest. Do it every few months.
 - Raise an alarm when the last backup is older than two days: `wardreeve api GET /api/v1/status` has its time.

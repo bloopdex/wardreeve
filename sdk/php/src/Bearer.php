@@ -51,7 +51,7 @@ final readonly class Bearer
     }
 
     /**
-     * @param list<string> $supports the kinds of obligations that the application carries out, from Access::$decision
+     * @param list<string> $supports the kinds of obligations that the application carries out, from Access::$decision, which also has those of an earlier permit in $a
      * @throws Refusal
      */
     public function authorize(Access $a, string $action, Resource $resource, array $supports = []): Access
@@ -61,7 +61,7 @@ final readonly class Bearer
         } catch (WardreeveException $e) {
             throw new Refusal(503, 'unavailable', 'Access cannot be decided right now.', cause: $e);
         }
-        if ($d->allowed) return new Access($a->token, $a->who, $d);
+        if ($d->allowed) return new Access($a->token, $a->who, $a->decision === null ? $d : $d->after($a->decision->obligations));
         $why = $d->message ?: 'You may not do this.';
         foreach ($d->required as $o) { // RFC 9470: the application can ask the person to sign in again
             $how = $o->kind === 'require_aal' ? 'acr_values="aal2"' : ($o->kind === 'reauthenticate' && \count($o->args) === 1 && ctype_digit($o->args[0]) ? "max_age=\"{$o->args[0]}\"" : '');

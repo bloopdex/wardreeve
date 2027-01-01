@@ -134,17 +134,21 @@ func (e *Engine) Write(ctx context.Context, tx *db.Tx, app string, add, remove [
 			return err
 		}
 	}
-	members := false
-	for _, t := range slices.Concat(add, remove) {
-		members = members || t.Object.Type == "group"
+	for _, t := range remove {
+		if strings.HasPrefix(t.Relation, "role.") {
+			return invalid("%s: roles are taken away as assignments", t)
+		}
 	}
-	if members {
-		// Joining a group gives its roles; so does making someone its manager.
-		for _, t := range slices.Concat(add, remove) {
-			if t.Object.Type == "group" {
-				if err := e.MayPass(ctx, tx, Node{t.Object, t.Relation}, t.ExpiresAt); err != nil {
-					return err
-				}
+	members := false
+	for i, t := range slices.Concat(add, remove) {
+		if t.Object.Type == "group" { // joining a group gives its roles; so does making someone its manager
+			members = true
+			until, err := reach(ctx, tx, t, i < len(add))
+			if err != nil {
+				return err
+			}
+			if err := e.MayPass(ctx, tx, Node{t.Object, t.Relation}, until); err != nil {
+				return err
 			}
 		}
 	}
@@ -179,6 +183,40 @@ func texts(ts []Tuple) []string {
 		out = append(out, t.String())
 	}
 	return out
+}
+
+// Misfits counts the stored relationships that the model of a version would not accept, and shows some of them. They are kept,
+// because going back to the version before needs them, and count as far as the model still knows their relation.
+func (e *Engine) Misfits(ctx context.Context, tx *db.Tx, set *Set) (n int, some []Tuple, err error) {
+	shapes, err := db.All[struct {
+		Object, Relation, Subject, Rel string
+		Everyone                       bool
+		N                              int
+	}](ctx, tx, `SELECT object_type AS object, relation, subject_type AS subject, subject_rel AS rel, subject_type = 'user' AND subject_id = '*' AS everyone, count(*)::int AS n
+		FROM tuples WHERE tenant_id = $1 AND starts_with(object_type, $2) AND NOT starts_with(relation, 'role.') GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5`, tx.Tenant, set.App+".")
+	if err != nil {
+		return 0, nil, err
+	}
+	for _, s := range shapes {
+		id := uuid.Nil.String()
+		if s.Everyone {
+			id = "*"
+		}
+		t := Tuple{Object: Ref{s.Object, "x"}, Relation: s.Relation, Subject: Node{Ref{s.Subject, id}, s.Rel}}
+		if e.validate(ctx, tx, map[string]*Set{set.App: set}, t) == nil {
+			continue
+		}
+		n += s.N
+		if room := 20 - len(some); room > 0 {
+			ts, err := scanTuples(tx.Query(ctx, `SELECT `+tupleColumns+` FROM tuples WHERE tenant_id = $1 AND object_type = $2 AND relation = $3 AND subject_type = $4 AND subject_rel = $5
+				AND (subject_type = 'user' AND subject_id = '*') = $6 ORDER BY object_id, subject_id LIMIT $7`, tx.Tenant, s.Object, s.Relation, s.Subject, s.Rel, s.Everyone, room))
+			if err != nil {
+				return 0, nil, err
+			}
+			some = append(some, ts...)
+		}
+	}
+	return n, some, nil
 }
 
 // exists makes sure directory objects named by a tuple are there. Deleting a user or group removes
@@ -269,7 +307,11 @@ func (e *Engine) RemoveObject(ctx context.Context, tx *db.Tx, o Ref) error {
 	if err := endAuthority(ctx, tx, `object_type = $2 AND object_id = $3`, o.Type, o.ID); err != nil {
 		return err
 	}
-	return e.Guarded(ctx, tx, func() error { return drop(ctx, tx, append(ts, as...)) })
+	ts = append(ts, as...)
+	if err := e.Guarded(ctx, tx, func() error { return drop(ctx, tx, ts) }); err != nil || len(ts) == 0 || !strings.Contains(o.Type, ".") {
+		return err // people, groups and applications have an event of their own
+	}
+	return audit.Record(ctx, tx, audit.Event{Type: "relationships.changed", Target: "tenant:" + tx.Tenant.String(), Data: map[string]any{"added": []string{}, "removed": texts(ts)}})
 }
 
 // endAuthority ends delegations, requests and approved operations for the objects that match.

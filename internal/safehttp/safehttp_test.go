@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -44,7 +45,7 @@ func TestResolvedAddressIsChecked(t *testing.T) {
 	defer s.Close()
 	u := strings.Replace(s.URL, "127.0.0.1", "localhost", 1)
 	req, _ := http.NewRequest("GET", u, nil)
-	if _, _, _, err := New(nil, true).Do(req); !errors.Is(err, ErrBlocked) || hit {
+	if _, _, _, err := New(nil, true).Do(req); err != ErrBlocked || hit { // and not a word about what the name stands for
 		t.Fatal(err, hit)
 	}
 }
@@ -130,6 +131,30 @@ func TestKeySetsAreKept(t *testing.T) {
 	e.at, e.good = e.at.Add(-time.Hour), e.good.Add(-24*time.Hour)
 	get("two", false, 4)
 	get("two", false, 4)
+}
+
+// What others publish does not fill the memory: sets, keys and names have an end, and what nobody needs is not kept.
+func TestKeysTakeLittleRoom(t *testing.T) {
+	key, _, _ := ed25519.GenerateKey(nil)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		set := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: key, KeyID: strings.Repeat("x", 100000)}, {Key: key, KeyID: "one"}}}
+		for i := range 1000 {
+			set.Keys = append(set.Keys, jose.JSONWebKey{Key: key, KeyID: fmt.Sprint("more", i)})
+		}
+		json.NewEncoder(w).Encode(set)
+	}))
+	defer s.Close()
+	c := New([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, true)
+	if set, err := c.Keys(context.Background(), s.URL, "one"); err != nil || len(set.Keys) != maxKeys || len(set.Key("one")) != 1 {
+		t.Error(err, len(set.Keys))
+	}
+	for i := range 2 * maxKeySets {
+		c.jwks[fmt.Sprint(i)] = &jwksEntry{}
+	}
+	c.Keys(context.Background(), s.URL+"/other", "one")
+	if len(c.jwks) > maxKeySets {
+		t.Error(len(c.jwks), "sets are kept")
+	}
 }
 
 // Whoever hangs up while the keys of others are being read does not keep them from everybody else.

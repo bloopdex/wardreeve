@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
@@ -69,7 +71,7 @@ var errNotNow = &Error{Code: "temporarily_unavailable", Desc: "The description o
 // checkID validates the address of a document. It is compared as it is written, so nothing is normalized.
 func (s *Server) checkID(id string, site Site) (*url.URL, error) {
 	u, err := url.Parse(id)
-	if err != nil || len(id) > 512 || u.User != nil || strings.ContainsAny(id, "#\\ ") || u.Path == "" || u.Path == "/" || u.Host == "" || u.Host != strings.ToLower(u.Host) {
+	if err != nil || len(id) > 512 || u.User != nil || strings.ContainsAny(id, "#\\ ") || u.Path == "" || u.Path == "/" || u.Host == "" || u.Host != strings.ToLower(u.Host) || strings.ContainsFunc(u.Host, func(r rune) bool { return r > unicode.MaxASCII }) { // xn--..., so that no letter looks like another on the page
 		return nil, refuse("its address is not valid")
 	}
 	for part := range strings.SplitSeq(u.Path, "/") {
@@ -157,7 +159,7 @@ func ownRedirect(s string, u *url.URL) bool {
 // clean keeps the text of a stranger from being invisible, turned around or too long on a page.
 func clean(s string) string {
 	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool {
-		return r <= ' ' || r >= 0x7f && r <= 0xa0 || r >= 0x200b && r <= 0x200f || r >= 0x2028 && r <= 0x202f || r >= 0x2060 && r <= 0x206f || r == 0xfeff || r == 0xfffd
+		return r == ' ' || r == utf8.RuneError || r == 0x2800 || !unicode.IsPrint(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 	}), " ")
 	if r := []rune(s); len(r) > 24 {
 		s = string(r[:24]) + "…"
@@ -291,10 +293,13 @@ func (s *Server) Learn(ctx context.Context, site Site, id string) error {
 	}
 	// A document that cannot be read just now does not make a known client a stranger.
 	later := func() error {
-		if known != nil {
-			return nil
+		switch {
+		case known == nil:
+			return errNotNow
+		case known.Settings.DocumentRefused != "":
+			return fail("invalid_client", known.Settings.DocumentRefused)
 		}
-		return errNotNow
+		return nil
 	}
 	if !s.attempts.take(site.Tenant.ID.String() + " " + id) {
 		return later()
@@ -311,6 +316,11 @@ func (s *Server) Learn(ctx context.Context, site Site, id string) error {
 			}
 		}
 		if wrong != nil {
+			if known != nil { // or the next request, which comes too early to read it again, would go by what it said before
+				if _, err := tx.Exec(ctx, `UPDATE clients SET settings = settings || jsonb_build_object('document_refused', $3::text) WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id, wrong.Desc); err != nil {
+					return err
+				}
+			}
 			return wrong
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO clients (tenant_id, id, app_id, settings) VALUES ($1,$2,$3,$4) ON CONFLICT (tenant_id, id) DO UPDATE SET settings = excluded.settings`, tx.Tenant, id, home, set); err != nil {
@@ -319,7 +329,7 @@ func (s *Server) Learn(ctx context.Context, site Site, id string) error {
 		event := "client.created"
 		if known != nil {
 			was, is := known.Settings, set
-			was.DocumentUntil, is.DocumentUntil = nil, nil
+			was.DocumentUntil, is.DocumentUntil, was.DocumentRefused = nil, nil, ""
 			if Same(was, is) {
 				return nil
 			}

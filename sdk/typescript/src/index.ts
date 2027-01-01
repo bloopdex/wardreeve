@@ -77,10 +77,32 @@ export interface Decision {
   policy_version?: number;
   explanation?: unknown;
 }
-/** A filter for the application's own query: all, or inside one of under, or one of ids; without except. Check the conditional ones one by one. */
+/**
+ * What the obligations `mask_fields` and `limit_fields` leave of a record: hidden fields are null, and if only some may be
+ * shown, the others are missing. Name both kinds in `supports`. Only fields at the top are looked at. A refusal throws.
+ */
+export function visible<T extends object>(decision: Decision, record: T): { [K in keyof T]?: T[K] | null } {
+  if (decision.allowed !== true) throw new Error('wardreeve: a refusal shows nothing');
+  // More than one of a kind, if several permits let a request through.
+  const of = (kind: string) => decision.obligations?.filter(o => o.kind === kind) ?? [];
+  const only = of('limit_fields'), hidden = of('mask_fields');
+  if (hidden.some(o => !o.args?.length)) throw new Error('wardreeve: the decision does not say which fields to hide');
+  // Without args two policies have no field in common, so nothing is left.
+  return Object.fromEntries(Object.entries(record).filter(([k]) => only.every(o => o.args?.includes(k))).map(([k, v]) => [k, hidden.some(o => o.args!.includes(k)) ? null : v])) as { [K in keyof T]?: T[K] | null };
+}
+/** A filter for the application's own query: one of ids; or all, or inside one of under, but then neither one of except nor inside one. Check the conditional ones one by one, also if all or under would include them. `allows` does this for one object. */
 export interface Objects {
   all: boolean; all_conditional: boolean; ids: string[] | null; conditional_ids: string[] | null;
   under: Ref[] | null; under_conditional: Ref[] | null; except: Ref[] | null; complete: boolean; revision: string;
+}
+/** Whether an object is in the list. `inside` names everything that it lies in, also the outer containers. undefined: only `check` can tell. */
+export function allows(list: Objects, object: Ref, ...inside: Ref[]): boolean | undefined {
+  const has = (refs: Ref[] | null, of: Ref[]) => !!refs?.some(x => of.some(y => x.type === y.type && x.id === y.id));
+  const under = has(list.under, inside), maybe = has(list.under_conditional, inside), not = has(list.except, inside);
+  if (list.ids?.includes(object.id)) return not || maybe ? undefined : true; // perhaps Wardreeve did not know that it lies there
+  if (list.conditional_ids?.includes(object.id) || !list.complete) return undefined;
+  if (not || has(list.except, [object])) return under || maybe ? undefined : false; // what it lies in disagrees
+  return maybe || list.all_conditional ? undefined : list.all || under;
 }
 export interface Tuple { object: Ref; relation: string; subject: Ref & { relation?: string }; expires_at?: string }
 /** What an access token says. `sub` is the only stable name of the person or service. */
@@ -320,6 +342,7 @@ export class Client {
 
   /** The account of the person whose access token this is, for the application's own account pages. */
   account(token: string, browser: Browser = {}): Account {
+    if (!token) throw new Error("wardreeve: an account needs the person's access token");
     const { languages, ...known } = browser;
     const headers = { ...(browser.ip && { 'x-browser-ip': browser.ip }), ...(browser.user_agent && { 'x-browser-agent': browser.user_agent }), ...(languages && { 'accept-language': languages }) };
     return new Account(known, async (method, path, body) => (await this.#send(method !== 'POST' && method !== 'PATCH', method, path, body, undefined, { token, headers })).body);
@@ -334,6 +357,8 @@ export class Client {
   }
 
   async #send(again: boolean, method: string, path: string, body?: unknown, signal?: AbortSignal, by?: { base?: string; token?: string; headers?: Record<string, string> }) {
+    // Steps in a path that lead to another address: what belongs there is an ID, and no ID looks like them.
+    if (/(^|\/)(\.|%2e){1,2}([/?#]|$)|[\\\x00-\x1f]/i.test(path)) throw new Error(`wardreeve: "${path.slice(path.lastIndexOf('/') + 1)}" is not an ID`);
     let renewed = false;
     for (let n = 1; ; n++) {
       const own = by?.token === undefined, token = by?.token ?? await this.#access();
@@ -514,7 +539,7 @@ export class Client {
     } catch (e) {
       throw new Refusal(503, 'unavailable', 'Access cannot be decided right now.', undefined, e);
     }
-    if (d.allowed) return d;
+    if (d.allowed) return access.decision ? { ...d, obligations: [...access.decision.obligations ?? [], ...d.obligations ?? []] } : d;
     // RFC 9470: the application can ask the person to sign in again.
     const again = d.required?.find(o => o.kind === 'require_aal' || o.kind === 'reauthenticate' && o.args?.length === 1), why = d.message || 'You may not do this.';
     if (again) throw new Refusal(401, 'step_up_required', why, `Bearer error="insufficient_user_authentication", ${again.kind === 'require_aal' ? 'acr_values="aal2"' : `max_age="${again.args![0]}"`}`);
@@ -525,7 +550,8 @@ export class Client {
   authenticate() {
     return async (req: Authenticated, res: ServerResponse, next: (e?: unknown) => void): Promise<void> => {
       try {
-        req.wardreeve = await this.admit(req);
+        const access = await this.admit(req), before = req.wardreeve?.decision; // of an authorize further out
+        req.wardreeve = before ? { ...access, decision: before } : access;
       } catch (e) {
         return refuse(res, e, 'Access tokens cannot be checked right now.');
       }
@@ -533,7 +559,7 @@ export class Client {
     };
   }
 
-  /** Belongs after authenticate. `of` finds the resource of a request; `supports` names the obligations that the handler carries out, from `req.wardreeve.decision`. */
+  /** Belongs after authenticate. `of` finds the resource of a request; `supports` names the obligations that the handler carries out, from `req.wardreeve.decision`. After several of them it holds the last permit, with the obligations of all. */
   authorize<R extends Authenticated>(action: string, of: (req: R) => Resource | undefined | Promise<Resource | undefined>, supports: string[] = []) {
     return async (req: R, res: ServerResponse, next: (e?: unknown) => void): Promise<void> => {
       try {

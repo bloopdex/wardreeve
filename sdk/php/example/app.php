@@ -86,7 +86,7 @@ try {
             break;
         case 'GET /documents':
             $may = $wardreeve->listObjects(new Question('read', new Resource('docs.document', '*'), principal: $person()));
-            $json(array_values(array_filter($files->documents(), static fn (string $id) => $may->all || in_array($id, $may->ids, true), ARRAY_FILTER_USE_KEY)));
+            $json(array_values(array_filter($files->documents(), static fn (string $id) => $may->allows(new Ref('docs.document', $id)) === true, ARRAY_FILTER_USE_KEY))); // where policies need attributes, ask check() if it is null
             break;
         case 'POST /documents':
             $id = bin2hex(random_bytes(16));

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -136,7 +138,7 @@ func (s Suite) Run(set *Set) ([]Outcome, error) {
 	}
 	out := []Outcome{}
 	for _, sc := range s.Tests {
-		at := time.Now()
+		at := time.Now().UTC()
 		if sc.At != nil {
 			at = *sc.At
 		}
@@ -153,8 +155,8 @@ func (s Suite) Run(set *Set) ([]Outcome, error) {
 		w := want{principal: sc.Principal, action: sc.Action, resource: sc.Resource.Ref, parents: sc.Resource.Parents, set: set, explain: true,
 			implicit: []Ref{{"tenant", "this"}, {"application", "this"}}}
 		f := st.load(w, at)
-		f.approvals = sc.Approvals
-		d := decide(w, f, r, env{now: at, zone: time.UTC})
+		f.approvals = []approval{{n: sc.Approvals, any: true}}
+		d := decide(w, f, r, env{now: at, zone: at.Location()})
 		o := Outcome{Name: sc.Name, Decision: d}
 		var got []string
 		for _, x := range d.Obligations {
@@ -181,6 +183,15 @@ func Inspect(app string, version int, model []byte, policies string, scenarios [
 		return nil, nil, []Problem{{Message: "model: " + err.Error()}}
 	}
 	set, problems := Compile(app, version, m, policies)
+	if len(problems) > 0 {
+		return nil, nil, problems
+	}
+	// Said here and not by Compile: a version that was published before this was noticed goes on deciding.
+	for _, p := range set.Policies() {
+		if p.strangers {
+			problems = append(problems, Problem{p.ID, p.Line, "a policy sees groups and attributes of principal only. Of anybody else, such as resource.owner, it can only ask whether they are principal; for the rest the application sends an attribute of the resource"})
+		}
+	}
 	if len(problems) > 0 {
 		return nil, nil, problems
 	}
@@ -214,11 +225,11 @@ func SaveDraft(ctx context.Context, tx *db.Tx, app uuid.UUID, n int, v Version) 
 		}
 		return n, err
 	}
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM applications WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tx.Tenant, app); err != nil {
-		return 0, err
-	}
-	err := tx.QueryRow(ctx, `INSERT INTO policy_versions (tenant_id, app_id, version, model, policies, scenarios, note, created_by)
-		SELECT $1, $2, coalesce(max(version), 0) + 1, $3, $4, $5, $6, $7 FROM policy_versions WHERE tenant_id = $1 AND app_id = $2 RETURNING version`,
+	// Never a number that was used before: who approves or publishes version 7 means what they have seen under that number.
+	// A server of an older version, during an update, does not write it down.
+	err := tx.QueryRow(ctx, `WITH a AS (UPDATE applications SET last_version = 1 + greatest(last_version, (SELECT max(version) FROM policy_versions WHERE tenant_id = $1 AND app_id = $2))
+			WHERE tenant_id = $1 AND id = $2 RETURNING last_version)
+		INSERT INTO policy_versions (tenant_id, app_id, version, model, policies, scenarios, note, created_by) SELECT $1, $2, last_version, $3, $4, $5, $6, $7 FROM a RETURNING version`,
 		tx.Tenant, app, v.Model, v.Policies, v.Scenarios, v.Note, audit.Actor(ctx)).Scan(&n)
 	return n, err
 }
@@ -386,11 +397,68 @@ func diffJSON(path string, a, b any, out *[]string) {
 	}
 }
 
+// Hints says what the scenarios of a version leave open, and what in it has no effect. Nothing of it stops a version.
+func (s *Set) Hints(outs []Outcome) []Problem {
+	at := map[string]bool{}
+	for _, o := range outs {
+		if o.Decision.Explanation != nil {
+			for _, p := range o.Decision.Explanation.Policies {
+				at[p.ID] = true
+			}
+		}
+	}
+	out := []Problem{}
+	sees := false // a policy can ask for any relation by its name
+	for _, p := range s.Policies() {
+		if !at[p.ID] {
+			out = append(out, Problem{Policy: p.ID, Line: p.Line, Message: "no scenario shows this policy deciding"})
+		}
+		for _, x := range p.names {
+			if _, err := uuid.Parse(x.ID); err != nil && (x.Type == "Group" || x.Type == "User") {
+				out = append(out, Problem{Policy: p.ID, Line: p.Line, Message: fmt.Sprintf("%s is not an ID, so this matches nobody: ask for principal.groups.contains(NAME) or principal.username", strconv.Quote(x.ID))})
+			}
+		}
+		sees = sees || slices.Contains(p.Reads, "context.sys.relations")
+	}
+	for _, tn := range slices.Sorted(maps.Keys(s.Model.Types)) {
+		t := s.Model.Types[tn]
+		for _, rn := range slices.Sorted(maps.Keys(t.Relations)) {
+			if rn != "parent" && !sees && !s.Model.useful(tn, rn) {
+				out = append(out, Problem{Message: fmt.Sprintf("%s.%s allows nothing: no action, other relation or policy uses it", tn, rn)})
+			}
+		}
+	}
+	return out
+}
+
+// useful reports whether holding a relation can lead to anything.
+func (m Model) useful(typ, rel string) bool {
+	t := m.Types[typ]
+	if len(t.Relations[rel].Implies) > 0 {
+		return true
+	}
+	for _, rels := range t.Actions {
+		if slices.Contains(rels, rel) {
+			return true
+		}
+	}
+	for _, x := range m.Types {
+		for _, r := range x.Relations {
+			if slices.Contains(r.Subjects, typ+"#"+rel) || slices.Contains(r.Inherit, rel) && slices.Contains(x.Relations["parent"].Subjects, typ) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Impact reports how a version would have answered recorded questions differently (AZ-10).
 type Impact struct {
 	Compared int           `json:"compared"` // recorded questions that carried their input
 	Skipped  int           `json:"skipped"`  // recorded without input, so not comparable
 	Changes  []ImpactEntry `json:"changes"`
+	Misfits  int           `json:"misfits"` // stored relationships that the model of this version would not accept
+	Examples []Tuple       `json:"examples,omitempty"`
 	Note     string        `json:"note"`
 }
 
@@ -407,6 +475,10 @@ type ImpactEntry struct {
 func (e *Engine) Preview(ctx context.Context, tx *db.Tx, set *Set, limit int) (Impact, error) {
 	im := Impact{Changes: []ImpactEntry{}, Note: "A sample of recorded questions, evaluated with today's relationships. It is not a proof that nothing else changes."}
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM decision_log WHERE tenant_id = $1 AND starts_with(object, $2) AND request IS NULL`, tx.Tenant, set.App+".").Scan(&im.Skipped); err != nil {
+		return im, err
+	}
+	var err error
+	if im.Misfits, im.Examples, err = e.Misfits(ctx, tx, set); err != nil {
 		return im, err
 	}
 	raws, err := db.Column[[]byte](ctx, tx, `SELECT request FROM (SELECT DISTINCT ON (request) request, at FROM decision_log

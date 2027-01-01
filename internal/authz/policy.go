@@ -16,7 +16,7 @@ import (
 
 // Obligation is a condition attached to a permit.
 //
-// Kinds Wardreeve settles itself: require_aal N, reauthenticate SECONDS, require_approval N, audit.
+// Kinds Wardreeve settles itself: require_aal N, reauthenticate SECONDS, require_approval N[,VALUE...], audit.
 // Kinds the application must carry out: mask_fields, limit_fields, no_export, rate N/SECONDS,
 // expires_in SECONDS, and anything starting with x_. A caller that does not name a kind it is
 // given gets a refusal instead (AZ-12).
@@ -46,7 +46,7 @@ func parseObligations(s string) ([]Obligation, error) {
 			}
 		}
 		number := func(max int) error {
-			if len(o.Args) == 1 {
+			if len(o.Args) == 1 || kind == "require_approval" && len(o.Args) > 1 {
 				if n, err := strconv.Atoi(o.Args[0]); err == nil && n > 0 && n <= max {
 					return nil
 				}
@@ -97,7 +97,15 @@ func combine(all []Obligation) []Obligation {
 		key := o.Kind
 		prev, seen := out[key]
 		switch o.Kind {
-		case "require_aal", "require_approval":
+		case "require_approval": // the most people, for all values that any policy names
+			if seen {
+				n := prev.Args[0]
+				if atoi(o.Args[0]) > atoi(n) {
+					n = o.Args[0]
+				}
+				o = Obligation{o.Kind, append([]string{n}, uniq(slices.Concat(prev.Args[1:], o.Args[1:]))...)}
+			}
+		case "require_aal":
 			if seen && atoi(prev.Args[0]) > atoi(o.Args[0]) {
 				o = prev
 			}
@@ -155,7 +163,9 @@ type PolicyInfo struct {
 	Line        int          `json:"line"`
 	Text        string       `json:"text"`
 
-	unknowable bool // depends on attributes that only the application has
+	strangers  bool  // asks for groups or attributes of somebody else than principal: it will not see them
+	unknowable bool  // depends on attributes that only the application has
+	names      []Ref // entities it mentions, with the types as the policy writes them
 }
 
 // Set is one compiled, immutable version of an application's model and policies.
@@ -167,6 +177,7 @@ type Set struct {
 	policies *cedar.PolicySet
 	known    *cedar.PolicySet // for lists: the policies that need no attributes from the application
 	scopes   *cedar.PolicySet // for lists: the others, without their conditions
+	named    []Ref            // for lists: objects that a policy mentions. What holds for them may hold for no other
 	info     map[string]PolicyInfo
 	check    *validate.Validator
 }
@@ -187,6 +198,96 @@ var (
 	idRE = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,62}$`)
 )
 
+// tooDeep reports policies whose conditions are nested so deeply that reading them takes minutes, or so much memory for the
+// stack that the whole process ends. It looks at the text, because the parser already has this trouble. What it counts is
+// never less than the depth of the tree, and allows hundreds of times what people write.
+func tooDeep(text string) *Problem {
+	const most, longest, all = 1000, 32, 5_000_000
+	line, start, open, deepest, joins, path, work := 1, 0, 0, 0, 0, 0, 0
+	heavy := func() bool { // at the end of a policy; the time grows with the square
+		depth := deepest + joins
+		work += depth * depth
+		return depth > most || work > all
+	}
+	named := false // what came last is a name, so that a "(" calls it
+	word := func(c byte) bool { return c == '_' || c >= '0' && c <= '9' || c|32 >= 'a' && c|32 <= 'z' }
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if start == 0 && c > ' ' {
+			start = line
+		}
+		if c > ' ' && !strings.HasPrefix(text[i:], "//") && c != '(' {
+			named = word(c)
+		}
+		switch {
+		case c == '\n':
+			line++
+		case word(c):
+			from := i
+			for i+1 < len(text) && word(text[i+1]) {
+				i++
+			}
+			if text[from:i+1] == "if" {
+				joins, path = joins+1, 0
+			}
+		case c == '"':
+			for i++; i < len(text) && text[i] != '"'; i++ {
+				if text[i] == '\\' {
+					i++
+				} else if text[i] == '\n' {
+					line++
+				}
+			}
+		case strings.HasPrefix(text[i:], "//"):
+			for i+1 < len(text) && text[i+1] != '\n' {
+				i++
+			}
+		case c == '(' || c == '[' || c == '{':
+			if open++; c == '[' {
+				path++
+			} else if c == '(' && named { // calls in a row: a.contains(b).contains(c)
+				joins++
+			}
+			named = false
+			deepest = max(deepest, open)
+		case c == ')' || c == ']' || c == '}':
+			open--
+		case c == '.':
+			path++
+		case strings.HasPrefix(text[i:], "::"):
+			i++
+			path++
+		case strings.HasPrefix(text[i:], "&&"), strings.HasPrefix(text[i:], "||"):
+			i++
+			joins, path = joins+1, 0
+		case strings.IndexByte("!-+*", c) >= 0:
+			joins, path = joins+1, 0
+		case strings.IndexByte(",<>=", c) >= 0:
+			path = 0
+		case c == ';':
+			if heavy() {
+				return &Problem{Line: start, Message: fmt.Sprintf("the conditions are nested too deeply or joined too often: at most %d in one policy, and less if many are like this. Use a set and contains, or several policies", most)}
+			}
+			start, deepest, joins, path = 0, open, 0, 0
+		}
+		if path > longest {
+			return &Problem{Line: line, Message: fmt.Sprintf("a path has more than %d parts", longest)}
+		}
+	}
+	if heavy() { // the last one has no end
+		return &Problem{Line: start, Message: "the last policy does not end"}
+	}
+	return nil
+}
+
+// brief cuts a message that repeats what somebody wrote, or the same mistake for each place.
+func brief(s string) string {
+	if len(s) > 1000 {
+		s = strings.ToValidUTF8(s[:1000], "") + "…"
+	}
+	return s
+}
+
 // Compile parses and type-checks a version. All problems are returned, not only the first.
 func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 	if err := m.Validate(); err != nil {
@@ -195,6 +296,9 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 	if len(text) > maxPolicyBytes {
 		return nil, []Problem{{Message: fmt.Sprintf("policies are longer than %d bytes", maxPolicyBytes)}}
 	}
+	if p := tooDeep(text); p != nil {
+		return nil, []Problem{*p}
+	}
 	check, err := m.validator()
 	if err != nil {
 		return nil, []Problem{{Message: "model: " + err.Error()}}
@@ -202,7 +306,7 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 	s := &Set{App: app, Version: version, Model: m, usersets: m.usersets(app), policies: cedar.NewPolicySet(), known: cedar.NewPolicySet(), scopes: cedar.NewPolicySet(), info: map[string]PolicyInfo{}, check: check}
 	parsed, err := cedar.NewPolicyListFromBytes("policies", []byte(text))
 	if err != nil {
-		return nil, []Problem{{Line: lineOf(err.Error()), Message: err.Error()}}
+		return nil, []Problem{{Line: lineOf(err.Error()), Message: brief(err.Error())}}
 	}
 	if len(parsed) > maxPolicies {
 		return nil, []Problem{{Message: fmt.Sprintf("more than %d policies", maxPolicies)}}
@@ -215,7 +319,7 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 		if id == "" {
 			id = "policy" + strconv.Itoa(i+1)
 		}
-		bad := func(f string, a ...any) { problems = append(problems, Problem{id, line, fmt.Sprintf(f, a...)}) }
+		bad := func(f string, a ...any) { problems = append(problems, Problem{id, line, brief(fmt.Sprintf(f, a...))}) }
 		if !idRE.MatchString(id) || strings.HasPrefix(id, "sys.") {
 			bad("policy id %q is not valid; use lower-case letters, digits, '-', '_' and '.', not starting with sys.", id)
 			continue
@@ -237,6 +341,20 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 			if inf.Obligations, err = parseObligations(string(o)); err != nil {
 				bad("%v", err)
 			}
+			for _, x := range inf.Obligations {
+				if x.Kind != "require_approval" {
+					continue
+				}
+				for _, name := range x.Args[1:] {
+					path := "resource." + name
+					if strings.HasPrefix(name, "context.") {
+						path = name
+					}
+					if name == "context.sys" || strings.HasPrefix(name, "context.sys.") || strings.Count(path, ".") != 1 || !m.declares(path) {
+						bad("require_approval names %q, which is neither an attribute of a type nor context.NAME of the model", name)
+					}
+				}
+			}
 			if inf.Effect == "forbid" {
 				// On a forbid these are hints: what the person could do to be let through.
 				for _, x := range inf.Obligations {
@@ -250,7 +368,7 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 		if mistyped != nil {
 			bad("%s", strings.TrimPrefix(mistyped.Error(), "for policy `"+id+"`, "))
 		}
-		scope, err := inspect(p, &inf)
+		scope, err := inspect(p, m, &inf)
 		if err != nil {
 			bad("%v", err)
 			continue
@@ -258,6 +376,12 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 		for _, r := range inf.Reads {
 			if mistyped == nil && !m.declares(r) {
 				bad("%s is not in the model, so asking for it is always false", r)
+			}
+		}
+		for _, x := range inf.names {
+			x.Type = map[bool]string{true: "group", false: app + "." + x.Type}[x.Type == "Group"]
+			if !slices.Contains(s.named, x) {
+				s.named = append(s.named, x)
 			}
 		}
 		s.info[id] = inf
@@ -283,7 +407,7 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 }
 
 // inspect finds the attributes a policy reads and returns the policy without its conditions.
-func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
+func inspect(p *cedar.Policy, model Model, inf *PolicyInfo) (*cedar.Policy, error) {
 	raw, err := p.MarshalJSON()
 	if err != nil {
 		return nil, err
@@ -305,6 +429,20 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 		}
 		return ""
 	}
+	var somebody func(any) bool // an entity of which only the ID is known: an attribute that holds a person, or one that is written out
+	somebody = func(n any) bool {
+		m, _ := n.(map[string]any)
+		if v, ok := m["Value"].(map[string]any); ok {
+			return v["__entity"] != nil
+		}
+		if x, ok := m["if-then-else"].(map[string]any); ok {
+			return somebody(x["then"]) || somebody(x["else"])
+		}
+		if at := path(n); at != "" || m["."] == nil {
+			return model.person(at)
+		}
+		return true // out of a record that the policy makes itself: nobody needs that, and it may be anybody
+	}
 	who, _ := doc["principal"].(map[string]any)
 	named := who["op"] != "All"
 	var walk func(any)
@@ -315,6 +453,11 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 				walk(x)
 			}
 		case map[string]any:
+			if t, ok := n["type"].(string); ok {
+				if id, ok := n["id"].(string); ok {
+					inf.names = append(inf.names, Ref{t, id})
+				}
+			}
 			for op, arg := range n {
 				named = named || op == "Var" && arg == "principal"
 				if a, ok := arg.(map[string]any); ok && (op == "." || op == "has") {
@@ -327,11 +470,46 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 						inf.unknowable = true
 					}
 				}
+				if a, ok := arg.(map[string]any); ok && (slices.Contains([]string{".", "has", "in", "hasTag", "getTag"}, op) || op == "is" && a["in"] != nil) && somebody(a["left"]) {
+					inf.strangers = true
+				}
 				walk(arg)
 			}
 		}
 	}
 	walk(doc["conditions"])
+	// Whether an object lies in two containers at once is not seen by looking into each.
+	var places func(any) int
+	places = func(n any) (most int) {
+		switch n := n.(type) {
+		case []any:
+			for _, x := range n {
+				most += places(x)
+			}
+		case map[string]any:
+			for op, arg := range n {
+				a, ok := arg.(map[string]any)
+				if ok && op == "||" {
+					most += max(places(a["left"]), places(a["right"]))
+					continue
+				}
+				k := places(arg)
+				if ok && (op == "in" || op == "==" || op == "!=" || op == "is") {
+					if v, _ := a["left"].(map[string]any); v["Var"] == "resource" && (op != "is" || a["in"] != nil) {
+						k = 1
+					}
+				}
+				most += k
+			}
+		}
+		return most
+	}
+	where, _ := doc["resource"].(map[string]any)
+	if n := places(doc["conditions"]); n > 1 || n == 1 && (where["op"] == "in" || where["op"] == "==" || where["in"] != nil) {
+		inf.unknowable = true
+	}
+	walk(doc["resource"])
+	walk(doc["principal"])
 	inf.Reads = uniq(inf.Reads)
 	inf.Reads = slices.DeleteFunc(inf.Reads, func(r string) bool { return r == "context.sys" })
 	inf.Everybody = inf.Effect == "permit" && !named && !slices.Contains(inf.Reads, "context.sys.granted")

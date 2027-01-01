@@ -22,6 +22,9 @@ What this version does not do, does only partly, or does in a way that may surpr
 - If a group managed by SCIM has a role, the other system decides who gets it.
 - Networks bind administration and API tokens, not the sign-in to applications ([why](adr/046-networks-for-administration.md)).
 - Emergency access is recorded and reviewed, not prevented.
+- **The holder of the action that a model names for approvals chooses the approvers** by giving it to others ([approvals](authorization/policies.md#approvals)).
+- An approval for certain values is not seen by lists: they leave such objects out.
+- Roles cannot begin in the future, be given by a rule about attributes, or need approvals in several stages. What to do instead: [matrix](security-evolution/AUTHORIZATION-CAPABILITY-MATRIX.md).
 - AuthZEN: attributes of the subject and of the action are accepted and not used. The answer names them.
 
 ## Signing in
@@ -34,6 +37,7 @@ What this version does not do, does only partly, or does in a way that may surpr
 - Browsers and password managers may ignore that a passkey was removed, and go on offering it. It does not work any more. For a deleted account they are not told.
 - Second factors and passkeys of another system cannot be imported.
 - Requests for access, delegations and API tokens have no methods of their own in the libraries: use `do`. API tokens can be made only on the hosted account page.
+- An account has one address for notices. Whoever controls that mailbox reads them too.
 - Level 2 is the highest level. Attestation of keys is not checked.
 - SMS and mail codes are as weak as phone numbers and mailboxes. They are off by default.
 - Without a mail server people cannot change their own address. Administrators can.

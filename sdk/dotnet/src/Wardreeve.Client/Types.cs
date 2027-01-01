@@ -83,9 +83,24 @@ public sealed record Decision
 
     /// <summary>The reasons in detail, if they were asked for.</summary>
     public JsonElement? Explanation { get; init; }
+
+    /// <summary>
+    /// What the obligations mask_fields and limit_fields leave of a record: hidden fields are null, and if only some may be shown, the
+    /// others are missing. Name both kinds in Supports. Only fields at the top are looked at. A refusal shows nothing: it throws.
+    /// </summary>
+    public Dictionary<string, object?> Visible(IReadOnlyDictionary<string, object?> record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        if (!Allowed) throw new InvalidOperationException("a refusal shows nothing");
+        // More than one of a kind, if several permits let a request through.
+        var only = Obligations.Where(o => o.Kind == "limit_fields").ToList(); // one without Args: two policies have no field in common, so nothing is left
+        var hidden = Obligations.Where(o => o.Kind == "mask_fields").ToList();
+        if (hidden.Any(o => o.Args.Count == 0)) throw new InvalidOperationException("the decision does not say which fields to hide");
+        return record.Where(x => only.All(o => o.Args.Contains(x.Key))).ToDictionary(x => x.Key, x => hidden.Any(o => o.Args.Contains(x.Key)) ? null : x.Value);
+    }
 }
 
-/// <summary>A filter for the application's own query: all, or inside one of Under, or one of Ids; without Except. Check the conditional ones one by one.</summary>
+/// <summary>A filter for the application's own query: one of Ids; or all, or inside one of Under, but then neither one of Except nor inside one. Check the conditional ones one by one, also if All or Under would include them. <see cref="Allows"/> does this for one object.</summary>
 public sealed record Objects
 {
     /// <summary>Every object of the type.</summary>
@@ -114,6 +129,20 @@ public sealed record Objects
 
     /// <summary>The state that the answer comes from.</summary>
     public string Revision { get; init => field = value ?? ""; } = "";
+
+    /// <summary>Whether an object is in the list. null: only a check can tell.</summary>
+    /// <param name="item">The object.</param>
+    /// <param name="inside">Everything that it lies in, also the outer containers.</param>
+    public bool? Allows(Ref item, params IReadOnlyCollection<Ref> inside)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(inside);
+        bool under = Under.Any(inside.Contains), maybe = UnderConditional.Any(inside.Contains), refused = Except.Any(inside.Contains);
+        if (Ids.Contains(item.Id)) return refused || maybe ? null : true; // perhaps Wardreeve did not know that it lies there
+        if (ConditionalIds.Contains(item.Id) || !Complete) return null;
+        if (refused || Except.Contains(item)) return under || maybe ? null : false; // what it lies in disagrees
+        return maybe || AllConditional ? null : All || under;
+    }
 }
 
 /// <summary>A user, the members of a group (type group, relation member), or another object.</summary>

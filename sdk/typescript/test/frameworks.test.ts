@@ -39,6 +39,8 @@ const apps: Record<string, (wardreeve: Client) => Promise<App>> = {
       res.json({ id: req.params['id'], sub: req.wardreeve!.claims.sub, must: req.wardreeve!.decision!.obligations });
     });
     // ---
+    const may = (action: string) => wardreeve.authorize(action, (req: Authenticated & express.Request) => documentOf(String(req.params['id'])), ['mask']);
+    app.get('/both/:id', wardreeve.authenticate(), may('read'), may('list'), (req: Authenticated, res) => { res.json(req.wardreeve!.decision!.obligations); });
     const s = createServer(app);
     return through(await listen(s), () => s.close());
   },

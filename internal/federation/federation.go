@@ -311,6 +311,8 @@ type Identity struct {
 	Attributes    map[string]any `json:"attributes"`
 	MFA           bool           `json:"mfa"`
 	Session       string         `json:"-"` // what the provider calls the session there
+
+	confirm func(tx *db.Tx, u directory.User) error // asks for the address of a new account; nil where the source is trusted
 }
 
 // Link is an outside identity of a user.
@@ -360,6 +362,11 @@ func (s *Service) resolve(ctx context.Context, tx *db.Tx, c Connection, id Ident
 	if id.Subject == "" || len(id.Subject) > 1000 {
 		return none, errors.New("the provider gave no usable subject")
 	}
+	if now, err := Get(ctx, tx, c.ID); errors.Is(err, db.ErrNotFound) || err == nil && !now.Enabled { // switched off while it was asked
+		return none, authn.ErrFlow
+	} else if err != nil {
+		return none, err
+	}
 	ctx = authz.AsSystem(ctx)
 	known := func() ([]uuid.UUID, error) {
 		return db.Column[uuid.UUID](ctx, tx, `UPDATE external_identities SET last_login_at = now() WHERE tenant_id = $1 AND connection_id = $2 AND subject = $3 RETURNING user_id`, tx.Tenant, c.ID, id.Subject)
@@ -407,6 +414,11 @@ func (s *Service) resolve(ctx context.Context, tx *db.Tx, c Connection, id Ident
 			}
 		}
 	}
+	if _, bad := directory.EmailKey(id.Email); how == "at first sign-in" && user.Email == nil && bad == nil {
+		if err := id.confirm(tx, user); err != nil {
+			return none, err
+		}
+	}
 	if user, err = s.attributes(ctx, tx, c, id, user); err != nil {
 		return none, err
 	}
@@ -451,7 +463,9 @@ func (s *Service) adopt(ctx context.Context, tx *db.Tx, c Connection, id Identit
 		return user, "", errNoAccount
 	}
 	user = directory.User{Kind: "human", Name: id.Name, Language: id.Language}
-	if email != "" {
+	// An address that nobody vouches for is not taken from whoever it belongs to. The person confirms it like one they type
+	// themselves. A directory is the organization's own.
+	if email != "" && (verified || id.confirm == nil) {
 		user.Email, user.EmailVerified = &id.Email, verified
 	}
 	// Usernames are looked at beforehand because a failed insert would end the transaction.

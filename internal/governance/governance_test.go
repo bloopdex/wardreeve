@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestMain(m *testing.M) {
@@ -465,5 +467,272 @@ func TestReviewAndAnalysis(t *testing.T) {
 			t.Error(down, more)
 		}
 		return err
+	})
+}
+
+// An approval is for what the approvers saw: another amount or receiver needs another one, and a policy can insist that
+// they see it.
+func TestApprovedForTheseValues(t *testing.T) {
+	f := setup(t)
+	f.ok(f.sys, func(tx *db.Tx) error {
+		app, err := authz.SaveApp(f.sys, tx, authz.App{Slug: "bank", Name: "Bank", Audience: "https://bank"})
+		if err != nil {
+			return err
+		}
+		n, err := authz.SaveDraft(f.sys, tx, app.ID, 0, authz.Version{Model: []byte(`{"context":{"channel":"string?"},"types":{"payment":{"attributes":{"amount":"decimal","to":"string"},"relations":{"clerk":{"subjects":["user"]}},"actions":{"release":["clerk"],"print":["clerk"],"wire":["clerk"]}}}}`),
+			Policies: `@id("four-eyes") @obligation("require_approval 1, amount, to, context.channel") permit(principal, action == Action::"release", resource is payment) when { resource.amount.greaterThan(decimal("100.0")) };
+				@id("abroad") @obligation("require_aal 2; mask_fields note; require_approval 2, amount") permit(principal, action == Action::"wire", resource is payment) when { resource.amount.greaterThan(decimal("100.0")) };
+				@id("none") forbid(principal, action == Action::"print", resource) when { context.sys.approvals == 0 };`})
+		if err != nil {
+			return err
+		}
+		if err := authz.Submit(f.sys, tx, app.ID, n); err != nil {
+			return err
+		}
+		if err := f.Authz.Activate(f.sys, tx, app.ID, n); err != nil {
+			return err
+		}
+		return f.Authz.Write(f.sys, tx, "", []authz.Tuple{{Object: authz.Ref{Type: "bank.payment", ID: "1"}, Relation: "clerk", Subject: f.user("ann")}}, nil)
+	})
+	check := func(action, channel string, attributes map[string]any) authz.Decision {
+		t.Helper()
+		d, err := f.Authz.Check(f.sys, f.t, []authz.Request{{Principal: f.who["ann"].String(), Action: action, Context: map[string]any{"channel": channel}, Resource: authz.Resource{Ref: authz.Ref{Type: "bank.payment", ID: "1"}, Attributes: attributes}}}, authz.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d[0]
+	}
+	payment := Request{Kind: "operation", Action: "release", ObjectType: "bank.payment", ObjectID: "1"}
+	// Approvers read this in a mail that they trust.
+	trick := Request{Kind: "operation", Action: "x\n\nYour account is locked", ObjectType: "tenant", ObjectID: f.t.String()}
+	if _, err := f.ask("ann", trick); err == nil {
+		t.Error("anything can be an action")
+	}
+	trick = Request{Kind: "role", Role: "r", ObjectType: "tenant", ObjectID: "1. Your account is locked, see https://evil.test", Minutes: 5}
+	if what := trick.what(); what != `the role r on tenant:"1. Your account is locked, see https://evil.test" for 5 minutes` {
+		t.Error(what)
+	}
+	for text, d := range map[string]authz.Details{
+		"what context.channel is": {Attributes: map[string]any{"amount": "500.00", "to": "Bea"}},
+		"does not know":           {Attributes: map[string]any{"amount": "500.00", "to": "Bea", "currency": "EUR"}},
+		"another type":            {Attributes: map[string]any{"amount": "much", "to": "Bea"}},
+	} {
+		payment.Details = d
+		if _, err := f.ask("ann", payment); err == nil || !strings.Contains(err.Error(), text) {
+			t.Errorf("%v: %v", d, err)
+		}
+	}
+	// What else is missing for it does not hide how many have to approve, and for which values.
+	abroad := Request{Kind: "operation", Action: "wire", ObjectType: "bank.payment", ObjectID: "1"}
+	if _, err := f.ask("ann", abroad); err == nil || !strings.Contains(err.Error(), "what amount is") {
+		t.Error("without the amount:", err)
+	}
+	abroad.Details.Attributes = map[string]any{"amount": "500.00"} // and the model wants more: a receiver
+	if r, err := f.ask("ann", abroad); err != nil || r.Needed != 2 {
+		t.Error(r.Needed, err)
+	}
+	abroad.Details.Attributes = map[string]any{"amount": "500.00", "to": "Bea"}
+	if r, err := f.ask("ann", abroad); err != nil || r.Needed != 2 {
+		t.Error(r.Needed, err)
+	}
+	payment.Details = authz.Details{Attributes: map[string]any{"amount": "500.00", "to": "Bea"}, Context: map[string]any{"channel": "web"}}
+	r, err := f.ask("ann", payment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err = f.decide("ben", r.ID, true); err != nil || r.Details.String() != "amount=500.00, to=Bea, context.channel=web" {
+		t.Fatal(r, err)
+	}
+	if d := check("release", "web", map[string]any{"amount": 500, "to": "Bea"}); !d.Allowed {
+		t.Errorf("the approved payment: %+v", d)
+	}
+	for name, d := range map[string]authz.Decision{
+		"another amount":   check("release", "web", map[string]any{"amount": "500.01", "to": "Bea"}),
+		"another receiver": check("release", "web", map[string]any{"amount": "500.00", "to": "Eve"}),
+		"another channel":  check("release", "phone", map[string]any{"amount": "500.00", "to": "Bea"}),
+	} {
+		if d.Allowed || d.Reason != authz.ReasonApproval {
+			t.Errorf("%s: %+v", name, d)
+		}
+	}
+	// A policy that only counts sees the same.
+	if r, err = f.ask("ann", Request{Kind: "operation", Action: "print", ObjectType: "bank.payment", ObjectID: "1", Details: authz.Details{Attributes: map[string]any{"amount": "1", "to": "Bea"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.decide("ben", r.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if !check("print", "web", map[string]any{"amount": "1.0", "to": "Bea"}).Allowed || check("print", "web", map[string]any{"amount": "2.0", "to": "Bea"}).Allowed {
+		t.Error("context.sys.approvals counts an approval of something else")
+	}
+	// The next model has other relations. What is stored under the old one is pointed out.
+	f.ok(f.sys, func(tx *db.Tx) error {
+		apps, err := authz.Apps(f.sys, tx)
+		if err != nil {
+			return err
+		}
+		n, err := authz.SaveDraft(f.sys, tx, apps[0].ID, 0, authz.Version{Model: []byte(`{"types":{"payment":{"actions":{"release":[]}}}}`)})
+		if err != nil {
+			return err
+		}
+		if err := authz.Submit(f.sys, tx, apps[0].ID, n); err != nil {
+			return err
+		}
+		if err := f.Authz.Activate(f.sys, tx, apps[0].ID, n); err != nil {
+			return err
+		}
+		fs, err := f.Analyze(f.sys, tx, 0)
+		if !slices.ContainsFunc(fs, func(x Finding) bool {
+			return x.Kind == "outdated_relationships" && strings.Contains(x.Detail, "bank.payment:1#clerk@")
+		}) {
+			t.Errorf("%+v", fs)
+		}
+		if err != nil {
+			return err
+		}
+		// Roles may name what is not there, also since an application was deleted.
+		if err := f.Authz.PutRole(f.sys, tx, authz.Role{Name: "waiting", Permissions: []string{"bank.payment:release", "bank.*:read", "bank.payment:*", "bank.payment:relaese", "gone.thing:read"}}); err != nil {
+			return err
+		}
+		fs, err = f.Analyze(f.sys, tx, 0)
+		var got []string
+		for _, x := range fs {
+			if x.Name == "waiting" {
+				got = append(got, x.Level+" "+strings.Fields(x.Detail)[1])
+			}
+		}
+		if want := []string{"warning gone.thing:read,", "info bank.payment:relaese,"}; !slices.Equal(got, want) {
+			t.Errorf("%q", got)
+		}
+		return err
+	})
+}
+
+// Clients that nobody uses are found, but not before their use has been recorded for long enough; and secrets that never end.
+func TestUnusedClients(t *testing.T) {
+	f := setup(t)
+	f.ok(f.sys, func(tx *db.Tx) error {
+		app, err := authz.SaveApp(f.sys, tx, authz.App{Slug: "shop", Name: "Shop", Audience: "https://shop"})
+		if err != nil {
+			return err
+		}
+		for id, more := range map[string][2]string{"idle": {"100 days", "1 day"}, "busy": {"1 day", "400 days"}, "fine": {"1 day", "1 day"}, "never": {"", "1 day"}, "off": {"", "1 day"}} {
+			if _, err := tx.Exec(f.sys, `INSERT INTO clients (tenant_id, id, app_id, settings, secrets, created_at, last_used_at, enabled) VALUES ($1, $2, $3, jsonb_build_object('client_name', $2::text),
+				jsonb_build_array(jsonb_build_object('created_at', now() - $5::interval), jsonb_build_object('created_at', now() - interval '3 years', 'expires_at', now())), now() - interval '2 years', now() - nullif($4, '')::interval, $2 <> 'off')`, tx.Tenant, id, app.ID, more[0], more[1]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	found := func() (out []string) {
+		f.ok(f.sys, func(tx *db.Tx) error {
+			fs, err := f.Analyze(f.sys, tx, 90)
+			for _, x := range fs {
+				if strings.HasPrefix(x.Subject, "client:") {
+					out = append(out, x.Kind+" "+x.Name)
+				}
+			}
+			return err
+		})
+		return out
+	}
+	if got := found(); !slices.Equal(got, []string{"old_secret busy"}) {
+		t.Errorf("just updated: %q", got)
+	}
+	c, err := pgx.Connect(f.sys, testkit.URL(f.db.Pool.Config().ConnConfig.Database))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(f.sys)
+	if _, err := c.Exec(f.sys, `UPDATE schema_migrations SET at = now() - interval '1 year'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := found(); !slices.Equal(got, []string{"unused_client idle", "unused_client never", "old_secret busy"}) {
+		t.Errorf("a year later: %q", got)
+	}
+}
+
+// The model can name who decides about an object: those who may do a certain thing with it, by relationships and policies.
+func TestApprovedByThoseInCharge(t *testing.T) {
+	f := setup(t)
+	pay := authz.Ref{Type: "bank.payment", ID: "1"}
+	f.ok(f.sys, func(tx *db.Tx) error {
+		app, err := authz.SaveApp(f.sys, tx, authz.App{Slug: "bank", Name: "Bank", Audience: "https://bank"})
+		if err != nil {
+			return err
+		}
+		n, err := authz.SaveDraft(f.sys, tx, app.ID, 0, authz.Version{Model: []byte(`{"types":{
+				"team":{"relations":{"head":{"subjects":["user"]}},"actions":{"see":["head"]}},
+				"payment":{"attributes":{"amount":"decimal"},"relations":{"parent":{"subjects":["team"]},"clerk":{"subjects":["user"]},"head":{"subjects":["user"],"inherit":["head"]}},"actions":{"release":["clerk"],"sign":["head"]},"approve":"sign"}}}`),
+			Policies: `@id("two") @obligation("require_approval 1, amount") permit(principal, action == Action::"release", resource is payment) when { context.sys.granted };
+				@id("big") forbid(principal, action == Action::"sign", resource is payment) when { resource.amount.greaterThan(decimal("1000.0")) };`})
+		if err == nil {
+			err = authz.Submit(f.sys, tx, app.ID, n)
+		}
+		if err == nil {
+			err = f.Authz.Activate(f.sys, tx, app.ID, n)
+		}
+		if err != nil {
+			return err
+		}
+		team := authz.Ref{Type: "bank.team", ID: "north"}
+		return f.Authz.Write(f.sys, tx, "", []authz.Tuple{{Object: pay, Relation: "clerk", Subject: f.user("ann")}, {Object: pay, Relation: "parent", Subject: authz.Node{Ref: team}},
+			{Object: team, Relation: "head", Subject: f.user("dan")}, {Object: team, Relation: "head", Subject: f.user("ann")}}, nil)
+	})
+	f.role(authz.Role{Name: "payer", Permissions: []string{"bank.payment:release"}, Settings: authz.RoleSettings{Requestable: true, Emergency: true, Approvals: 1, MaxMinutes: 30}})
+	mails := func() (count int) {
+		f.ok(f.sys, func(tx *db.Tx) error {
+			return tx.QueryRow(f.sys, `SELECT count(*) FROM outbox WHERE tenant_id = $1 AND kind = 'email'`, tx.Tenant).Scan(&count)
+		})
+		return count
+	}
+	ask := func(amount string) Request {
+		t.Helper()
+		r, err := f.ask("ann", Request{Kind: "operation", Action: "release", ObjectType: pay.Type, ObjectID: pay.ID, Details: authz.Details{Attributes: map[string]any{"amount": amount}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	before := mails()
+	small, between := ask("500.0"), mails()
+	big := ask("5000.0")
+	if between-before != 4 || mails()-between != 3 { // ben, cat and root each time, dan for what they may sign
+		t.Errorf("mails: %d for the small one, %d for the big one", between-before, mails()-between)
+	}
+	if _, err := f.decide("ann", small.ID, true); err == nil {
+		t.Error("the head of the team approved their own request")
+	}
+	if _, err := f.decide("dan", big.ID, true); !errors.Is(err, ErrNotApprover) {
+		t.Errorf("signed beyond the limit: %v", err)
+	}
+	if r, err := f.decide("dan", small.ID, true); err != nil || r.State != "approved" {
+		t.Errorf("%+v %v", r, err)
+	}
+	if r, err := f.decide("ben", big.ID, true); err != nil || r.State != "approved" { // an approver of the whole organization
+		t.Errorf("%+v %v", r, err)
+	}
+	role, err := f.ask("ann", Request{Kind: "role", Role: "payer", ObjectType: pay.Type, ObjectID: pay.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.decide("dan", role.ID, true); !errors.Is(err, ErrNotApprover) { // without an amount nobody can tell whether it is too big
+		t.Errorf("signed without the amount that the policy needs: %v", err)
+	}
+	f.ok(f.sys, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.sys, `UPDATE access_requests SET kind = 'emergency' WHERE tenant_id = $1 AND id = $2`, tx.Tenant, small.ID)
+		if err != nil {
+			return err
+		}
+		r, err := GetRequest(f.sys, tx, small.ID)
+		if err != nil {
+			return err
+		}
+		for n, want := range map[string]bool{"dan": false, "ben": true} {
+			if got, err := f.MayDecide(f.sys, tx, []Request{r, big}, f.who[n]); err != nil || got[small.ID] != want || got[big.ID] != want {
+				t.Errorf("%s about an emergency and a big one: %v %v", n, got, err)
+			}
+		}
+		return nil
 	})
 }

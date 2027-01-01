@@ -2,6 +2,7 @@ package api
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 	"time"
 
@@ -178,11 +179,13 @@ func (s *Server) access() []Route {
 			if err := c.mayAssign(in.Scope); err != nil {
 				return none{}, err
 			}
-			found, err := authz.Find(c, c.Tx, authz.Filter{Object: in.Scope, Relation: "role." + in.Role, Subject: in.Subject.Ref, Limit: 1})
+			found, err := authz.Find(c, c.Tx, authz.Filter{Object: in.Scope, Relation: "role." + in.Role, Subject: in.Subject.Ref})
 			if err != nil {
 				return none{}, err
 			}
-			if len(found) == 0 {
+			if !slices.ContainsFunc(found, func(t authz.Tuple) bool { // exactly this one, or the log would say that something ended
+				return t.Object == in.Scope && t.Relation == "role."+in.Role && t.Subject == in.Subject
+			}) {
 				return none{}, db.ErrNotFound
 			}
 			return none{}, c.OAuth.Authz.Unassign(c, c.Tx, in)
@@ -229,8 +232,9 @@ func (s *Server) access() []Route {
 			return all(s.Gov.Analyze(c, c.Tx, days))
 		}),
 
-		route("GET", "/api/v1/requests", "", "Requests for access that you may decide about", func(c *Call, in struct {
+		route("GET", "/api/v1/requests", "", "Requests for access that you may decide about, or all if you may see who has what", func(c *Call, in struct {
 			State     string    `query:"state"`
+			Mine      bool      `query:"mine"`      // only those that you may decide about
 			Unchecked bool      `query:"unchecked"` // emergency access nobody has looked at
 			After     uuid.UUID `query:"after"`
 			Limit     int       `query:"limit"`
@@ -239,6 +243,7 @@ func (s *Server) access() []Route {
 			if err != nil {
 				return out, err
 			}
+			seeAll = seeAll && !in.Mine
 			out.Items = []governance.Request{}
 			var about []authz.Ref
 			// Those that are not for the caller are passed over, and do not take the place of others. One answer looks at
@@ -250,15 +255,15 @@ func (s *Server) access() []Route {
 					return out, err
 				}
 				more, seen = len(rs) == max(n, 100), seen+len(rs)
-				for _, r := range rs {
-					ok := seeAll
-					if !ok {
-						if ok, err = s.Gov.MayDecide(c, c.Tx, r, c.Caller.User); err != nil {
-							return out, err
-						}
+				may := map[uuid.UUID]bool{}
+				if !seeAll {
+					if may, err = s.Gov.MayDecide(c, c.Tx, rs, c.Caller.User); err != nil {
+						return out, err
 					}
+				}
+				for _, r := range rs {
 					in.After = r.ID
-					if ok {
+					if seeAll || may[r.ID] {
 						out.Items = append(out.Items, r)
 						about = append(about, authz.Ref{Type: r.ObjectType, ID: r.ObjectID})
 						if len(out.Items) == n {

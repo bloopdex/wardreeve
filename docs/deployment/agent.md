@@ -15,6 +15,8 @@ not need it; [measure first](../performance.md).
 | Access was given | The next check permits | As soon as the change has arrived | Refused until it is back |
 | A person was suspended or deleted | The next check refuses | As soon as the change has arrived | Not noticed until the maximum age |
 | A session was ended, but the person may still sign in | Noticed at once | As soon as the change has arrived: tokens of that session go to the server, which refuses them | Not noticed until the maximum age |
+| What an application was given was taken back: the person withdrew their consent or has a new password, or a refresh token was used twice | Noticed at once | The same. **Until 1.0.0-beta.5 only when its tokens had run out** | Not noticed until the maximum age |
+| A client was switched off, or gave back one access token | Noticed at once | **Not noticed until its access tokens run out**, 5 minutes unless the client was set to more | The same |
 | The question demands a certain state (`min_revision`) | Answered from it | If the copy is older, the server answers | Refused as `stale` if the copy is older |
 | After the maximum age | – | – | **Refuses everything**, as `stale` |
 
@@ -64,6 +66,7 @@ You need a running server and an application with an active policy.
 
 3. Give its address to the client library: `Agent` in Go, `agent` in TypeScript and Python, `withAgent` in Java. `check` and
    `checkAll` then ask the agent, everything else goes to the server. Without a library, send `POST /api/v1/check` to it exactly as to the server.
+   The libraries send nothing that goes to this machine through a proxy. Node does if you set `NODE_USE_ENV_PROXY`: then set `NO_PROXY=localhost,127.0.0.1` too.
 
 4. Check: `curl http://127.0.0.1:8181/readyz` answers 200, and the console shows it as *current* under *Status*.
 

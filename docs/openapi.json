@@ -243,6 +243,9 @@
      "action": {
       "type": "string"
      },
+     "details": {
+      "$ref": "#/components/schemas/Details"
+     },
      "kind": {
       "type": "string"
      },
@@ -695,6 +698,10 @@
      },
      "enabled": {
       "type": "boolean"
+     },
+     "last_used_at": {
+      "format": "date-time",
+      "type": "string"
      },
      "secrets": {
       "items": {
@@ -1193,6 +1200,19 @@
     ],
     "type": "object"
    },
+   "Details": {
+    "properties": {
+     "attributes": {
+      "additionalProperties": {},
+      "type": "object"
+     },
+     "context": {
+      "additionalProperties": {},
+      "type": "object"
+     }
+    },
+    "type": "object"
+   },
    "Diff": {
     "properties": {
      "added": {
@@ -1552,6 +1572,12 @@
    },
    "Findings": {
     "properties": {
+     "hints": {
+      "items": {
+       "$ref": "#/components/schemas/AuthzProblem"
+      },
+      "type": "array"
+     },
      "ok": {
       "type": "boolean"
      },
@@ -1581,6 +1607,7 @@
      "ok",
      "problems",
      "outcomes",
+     "hints",
      "policies",
      "schema"
     ],
@@ -1766,6 +1793,15 @@
      "compared": {
       "type": "integer"
      },
+     "examples": {
+      "items": {
+       "$ref": "#/components/schemas/Tuple"
+      },
+      "type": "array"
+     },
+     "misfits": {
+      "type": "integer"
+     },
      "note": {
       "type": "string"
      },
@@ -1777,6 +1813,7 @@
      "compared",
      "skipped",
      "changes",
+     "misfits",
      "note"
     ],
     "type": "object"
@@ -2585,6 +2622,10 @@
      },
      "enabled": {
       "type": "boolean"
+     },
+     "last_used_at": {
+      "format": "date-time",
+      "type": "string"
      },
      "secrets": {
       "items": {
@@ -3768,6 +3809,9 @@
       "format": "date-time",
       "type": "string"
      },
+     "details": {
+      "$ref": "#/components/schemas/Details"
+     },
      "expires_at": {
       "format": "date-time",
       "type": "string"
@@ -4507,6 +4551,9 @@
      "client_uri": {
       "type": "string"
      },
+     "document_refused": {
+      "type": "string"
+     },
      "document_until": {
       "format": "date-time",
       "type": "string"
@@ -4831,6 +4878,9 @@
      "id": {
       "type": "string"
      },
+     "kind": {
+      "type": "string"
+     },
      "name": {
       "type": "string"
      },
@@ -4842,6 +4892,7 @@
      "id",
      "username",
      "name",
+     "kind",
      "conditional"
     ],
     "type": "object"
@@ -6681,6 +6732,9 @@
          "client_uri": {
           "type": "string"
          },
+         "document_refused": {
+          "type": "string"
+         },
          "document_until": {
           "format": "date-time",
           "type": "string"
@@ -7862,6 +7916,231 @@
      }
     ],
     "summary": "Add and remove relationships in one step",
+    "tags": [
+     "applications"
+    ],
+    "x-permission": "depends on the objects named in the request"
+   }
+  },
+  "/api/v1/applications/{app}/requests": {
+   "post": {
+    "operationId": "post_applications_app_requests",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "action": {
+          "type": "string"
+         },
+         "details": {
+          "$ref": "#/components/schemas/Details"
+         },
+         "minutes": {
+          "type": "integer"
+         },
+         "reason": {
+          "type": "string"
+         },
+         "resource": {
+          "$ref": "#/components/schemas/Ref"
+         },
+         "token": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Request"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "authz.check"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Ask for the approval of an operation, for the person whose token the application has",
+    "tags": [
+     "applications"
+    ],
+    "x-permission": "depends on the objects named in the request"
+   }
+  },
+  "/api/v1/applications/{app}/requests/{id}": {
+   "get": {
+    "operationId": "get_applications_app_requests_id",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Request"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "authz.check"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "What became of a request for an operation",
+    "tags": [
+     "applications"
+    ],
+    "x-permission": "depends on the objects named in the request"
+   }
+  },
+  "/api/v1/applications/{app}/requests/{id}/use": {
+   "post": {
+    "operationId": "post_applications_app_requests_id_use",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "action": {
+          "type": "string"
+         },
+         "context": {
+          "additionalProperties": {},
+          "type": "object"
+         },
+         "principal": {
+          "type": "string"
+         },
+         "resource": {
+          "$ref": "#/components/schemas/Resource"
+         },
+         "token": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "authz.check"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Use up an approval, just before doing what was approved. Send the same question as to check. It works once, and only for that: whoever gets 409 must not do it",
     "tags": [
      "applications"
     ],
@@ -9551,6 +9830,52 @@
      "connections"
     ],
     "x-permission": "tenant:connections.write"
+   }
+  },
+  "/api/v1/connections/{id}/sessions": {
+   "delete": {
+    "operationId": "delete_connections_id_sessions",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Sign out everybody who came through a provider, and end the tokens from it. Switch the provider off first",
+    "tags": [
+     "connections"
+    ],
+    "x-permission": "tenant:settings.write"
    }
   },
   "/api/v1/connections/{id}/test": {
@@ -12912,6 +13237,9 @@
          "action": {
           "type": "string"
          },
+         "details": {
+          "$ref": "#/components/schemas/Details"
+         },
          "kind": {
           "type": "string"
          },
@@ -13640,6 +13968,14 @@
      },
      {
       "in": "query",
+      "name": "mine",
+      "required": false,
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
       "name": "unchecked",
       "required": false,
       "schema": {
@@ -13696,7 +14032,7 @@
       "session": []
      }
     ],
-    "summary": "Requests for access that you may decide about",
+    "summary": "Requests for access that you may decide about, or all if you may see who has what",
     "tags": [
      "requests"
     ]

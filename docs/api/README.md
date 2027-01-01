@@ -81,7 +81,8 @@ Wardreeve tells your systems what happens: [webhooks](webhooks.md), and the [cat
 ## SCIM
 
 `/scim/v2` with an API token of the scope `scim`: users and groups, create, replace, patch, delete, filters with `eq`, and paging.
-Setting `active` to `false` ends all sessions and tokens in the same transaction. SCIM manages what it created; to change
+A token with this scope reads the names, addresses and phone numbers of everybody, not only of those it created.
+Setting `active` to `false` ends all sessions and tokens in the same transaction. **The other system has the last word about the people it manages**: when it sends `active: true`, somebody whom you suspended here is active again. Suspend them there. SCIM manages what it created; to change
 other people, whoever made the token needs `tenant:users.write` as well. **If you give a role to a group that SCIM manages, you hand
 membership in it, and so the role, to the other system.** Bulk, sorting and ETags are not supported, and
 `ServiceProviderConfig` says so.

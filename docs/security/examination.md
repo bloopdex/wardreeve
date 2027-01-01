@@ -11,7 +11,7 @@ Everything that somebody outside needs to examine Wardreeve, in one place. **Nob
 | `client/`, `sdk/`: libraries for six languages | Fieldnote, the application used for tests |
 | `Dockerfile`, `deploy/`, `.github/workflows/`: how it is built and run | |
 
-About 1.0.0-beta.5, which is published, or a newer commit: say which one you read. The [changelog](../../CHANGELOG.md) names every defect in security that was corrected since, so that you need not find them again.
+About 1.0.0-beta.5, which is published, or a newer commit: say which one you read. What `main` has beyond it, such as approvals for exact values, is under *Unreleased* in the changelog, and is the youngest and least tried. The [changelog](../../CHANGELOG.md) names every defect in security that was corrected since, so that you need not find them again.
 
 ## To get it running
 
@@ -35,8 +35,9 @@ Each can be done alone. The questions are those that we would ask; yours may be 
 
 | Package | Where | Questions |
 |---|---|---|
-| Penetration test | A running server | Can a stranger, a member, an administrator of one tenant get what they should not? Second factor, recovery, invitation, step-up, linking, device codes |
+| Penetration test | A running server | Can a stranger, a member, an administrator of one tenant get what they should not? Can the administrator of one tenant stop the server for the others? Second factor, recovery, invitation, step-up, linking, device codes |
 | Threat model | `threat-model.md` | Which threat is missing? Which test proves less than it says? |
+| Approvals | `internal/governance/requests.go` | Can somebody get an approval that the approvers did not mean: other values, another object, a second time, from somebody who may not? |
 | Authorization | `internal/authz` | Can a denial be lost: by limits, missing attributes, deadlines, expired relationships, revisions? Do lists say what checks say? |
 | OpenID Connect, OAuth | `internal/oauth`, `internal/federation` | Mix-up, codes, refresh rotation, exchange, DPoP, PAR, back-channel logout, client keys at addresses |
 | WebAuthn | `internal/authn` | User verification, counters, related origins, passkeys on pages of applications |
@@ -49,7 +50,7 @@ Each can be done alone. The questions are those that we would ask; yours may be 
 
 ## Evidence that is there
 
-Results of each kind of test with date and version: [test evidence](../product-evolution/TEST-EVIDENCE.md). Conformance: [record](conformance.md). Every claim there can be run again with the commands in [testing](../testing.md).
+Attacks that were tried, with what stopped them: [scenarios](../security-evolution/ATTACK-SCENARIO-CATALOG.md). Results of each kind of test with date and version: [1.0.0-beta.5](../product-evolution/TEST-EVIDENCE.md), [since then](../security-evolution/SECURITY-TEST-EVIDENCE.md). What we know and did not solve: [deferred](../security-evolution/DEFERRED-SECURITY-FINDINGS.md). Conformance: [record](conformance.md). Every claim there can be run again with the commands in [testing](../testing.md).
 
 ## Tell us
 

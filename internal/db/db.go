@@ -359,6 +359,13 @@ func (t *Tx) Savepoint(ctx context.Context, fn func(*Tx) error) error {
 	return err
 }
 
+// Note writes something that is nice to know and never worth a failure: a database that only reads still answers.
+func (t *Tx) Note(ctx context.Context, sql string, args ...any) {
+	if err := t.Savepoint(ctx, func(tx *Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+		slog.WarnContext(ctx, "not noted", "error", err)
+	}
+}
+
 // Change records one entry of the change feed under the transaction's revision.
 func (t *Tx) Change(ctx context.Context, kind string, data any) error {
 	if t.Revision == 0 {

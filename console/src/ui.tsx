@@ -1,7 +1,7 @@
 // The parts pages are made of: actions, menus, dialogs, forms, tables, and the words for states.
 // docs/design/README.md says when which is used.
 import { Component, Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { Problem, Store, at, busy, canAll, get, lower, me, p, plain, refresh, signIn, technical, tenant, unsaved, useData, wrong, type Loaded, type Paged } from './lib';
+import { Problem, Store, at, busy, canAll, get, lower, me, p, plain, refresh, signIn, technical, tenant, unsaved, useData, wrong, type Loaded, type Paged, local } from './lib';
 import { Icon, type IconName } from './icons';
 import { Select, type Common, type Source } from './select';
 import { locale, rtl, tr, trn } from './i18n.ts';
@@ -55,7 +55,6 @@ export type Field = {
 };
 const val = (o: Option) => typeof o === 'object' ? o.value : o;
 const lab = (o: Option) => typeof o === 'object' ? o.label : o;
-const local = (d: string | Date) => { const t = new Date(d); return new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 
 /** What is wrong with fields, by their name. It stands below each, and the first of them gets the focus. */
 class Invalid extends Problem {
@@ -393,7 +392,7 @@ type Tone = 'good' | 'bad' | 'warn' | undefined;
 const tones: Record<string, Tone> = { active: 'good', approved: 'good', allow: 'good', published: 'good', success: 'good', ok: 'good', current: 'good', on: 'good', deny: 'bad', denied: 'bad', failure: 'bad', rejected: 'bad', refused: 'bad', suspended: 'bad', silent: 'bad', critical: 'bad', high: 'bad', invited: 'warn', pending: 'warn', review: 'warn', indeterminate: 'warn', warning: 'warn', behind: 'warn' };
 const says: Record<string, string> = {
   active: tr`Active`, approved: tr`Approved`, published: tr`Published`, success: tr`Success`, ok: tr`Success`, current: tr`Current`, on: tr`On`, allow: tr`Allowed`, deny: tr`Denied`, denied: tr`Denied`, indeterminate: tr`No decision`, failure: tr`Failure`, rejected: tr`Rejected`, refused: tr`Refused`,
-  suspended: tr`Suspended`, silent: tr`Silent`, critical: tr`Critical`, high: tr`High`, warning: tr`Warning`, info: tr`Note`, invited: tr`Invited`, pending: tr`Pending`, review: tr`In review`, behind: tr`Behind`, cancelled: tr`Cancelled`, draft: tr`Draft`, expired: tr`Expired`, next: tr`Next`, retired: tr`Retired`, revoked: tr`Revoked`,
+  suspended: tr`Suspended`, silent: tr`Silent`, critical: tr`Critical`, high: tr`High`, warning: tr`Warning`, info: tr`Note`, invited: tr`Invited`, pending: tr`Pending`, review: tr`In review`, behind: tr`Behind`, cancelled: tr`Cancelled`, draft: tr`Draft`, expired: tr`Expired`, next: tr`Next`, retired: tr`Retired`, revoked: tr`Revoked`, used: tr`Used`,
 };
 export const tone = (s: string) => tones[s];
 /** A property, or with a tone a state: a mark whose shape tells it too, and the word. */

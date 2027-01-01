@@ -8,11 +8,14 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Wardreeve\Browser;
 use Wardreeve\Client;
+use Wardreeve\Decision;
 use Wardreeve\Exchange;
 use Wardreeve\Json;
 use Wardreeve\Login;
 use Wardreeve\OAuthException;
+use Wardreeve\Objects;
 use Wardreeve\Question;
+use Wardreeve\Ref;
 use Wardreeve\Resource;
 use Wardreeve\TokenException;
 use Wardreeve\WardreeveException;
@@ -81,6 +84,28 @@ final class ContractTest extends TestCase
         if (!$x['ok']) $this->expectException($x['secret'] === 'whsec_' ? \InvalidArgumentException::class : WebhookException::class);
         $e = Webhook::read(Json::text($x, 'secret'), static fn (string $name) => Json::text($x['headers'], $name), Json::text($x, 'body'));
         self::assertSame(['e1', 'user.created', 'Ulf Ü 日本'], [$e['id'], $e['type'], Json::text($e['data'], 'name')]);
+    }
+
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function visible(): array { return Cases::of('visible'); }
+
+    /** @param array{ok: bool, decision: array<string, mixed>, record: array<string, mixed>, want: mixed} $x */
+    #[DataProvider('visible')]
+    public function testVisible(array $x): void
+    {
+        if (!$x['ok']) $this->expectException(\LogicException::class);
+        self::assertEquals($x['want'], Decision::of($x['decision'])->visible($x['record']));
+    }
+
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function lists(): array { return Cases::of('lists'); }
+
+    /** @param array{list: array<string, mixed>, object: array{type: string, id: string}, inside: ?list<array{type: string, id: string}>, want: string} $x */
+    #[DataProvider('lists')]
+    public function testLists(array $x): void
+    {
+        $inside = array_map(static fn (array $r) => new Ref($r['type'], $r['id']), $x['inside'] ?? []);
+        self::assertSame(['yes' => true, 'no' => false, 'ask' => null][$x['want']], Objects::of($x['list'])->allows(new Ref($x['object']['type'], $x['object']['id']), ...$inside));
     }
 
     /** @param \Closure(): mixed $f */

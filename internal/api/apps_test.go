@@ -3,9 +3,12 @@ package api
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +16,8 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/oauth"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 )
 
@@ -111,6 +116,9 @@ func TestDecisions(t *testing.T) {
 	f.no(sp, svc, "GET", "/api/v1/users", nil, 403, "")
 
 	f.ok(sp, svc, "DELETE", "/api/v1/applications/docs/objects/document/2", nil)
+	if a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/audit?type=relationships.changed&limit=1", nil); !strings.Contains(a.raw, "docs.document:2#") {
+		t.Error("what went with the object is not in the log:", a.raw)
+	}
 	if got := allowed(f.ok(sp, svc, "POST", "/api/v1/check", m{"requests": []any{q(ulf, "write", "docs.document", "2")}})); got != "-" {
 		t.Error("a forgotten object still permits")
 	}
@@ -179,6 +187,20 @@ func TestAuthZEN(t *testing.T) {
 	}
 	if a := f.ok(sp, svc, "POST", "/access/v1/search/subject", z("read", "1")); len(a.body["results"].([]any)) != 2 || !strings.Contains(a.raw, ulf) { // and the owner of the tenant
 		t.Error(a.raw)
+	}
+	// Whoever is refused, because the standard has no words to say what the application can do, is not in a list either.
+	vs := "/api/v1/applications/docs/versions"
+	next := fmt.Sprint(vs, "/", f.ok(sp, sp.ownerSID, "POST", vs, m{"model": json.RawMessage(model), "policies": `@id("masked") @obligation("mask_fields iban") permit (principal, action == Action::"read", resource is document);`}).body["version"])
+	f.ok(sp, sp.ownerSID, "POST", next+"/submit", nil)
+	f.ok(sp, sp.ownerSID, "POST", next+"/activate", nil)
+	if a := f.ok(sp, svc, "POST", "/access/v1/evaluation", z("read", "1")); a.body["decision"] != false {
+		t.Error(a.raw)
+	}
+	for _, what := range []string{"action", "resource", "subject"} {
+		a := f.ok(sp, svc, "POST", "/access/v1/search/"+what, z("read", "1"))
+		if more, said := a.body["context"].(m); len(a.body["results"].([]any)) != 0 || said && more["complete"] != false {
+			t.Errorf("%s: %s", what, a.raw)
+		}
 	}
 	if a := f.ok(sp, "", "GET", "/.well-known/authzen-configuration", nil); a.str("access_evaluation_endpoint") != sp.site.Base+"/access/v1/evaluation" {
 		t.Error(a.raw)
@@ -335,6 +357,15 @@ func TestPolicyLifecycle(t *testing.T) {
 	third := f.person(sp, "tara")
 	f.assign(sp, third, "owner", sp.tenant())
 	f.ok(sp, f.login(sp, third, 2), "POST", vs+"/3/approve", nil)
+	if a := f.call(sp, o, "POST", "/api/v1/applications/docs/relations", m{"remove": []any{tuple("docs.document:1", "role.admin", "user:"+sp.user.ID.String())}}); a.status != 400 || !strings.Contains(a.raw, "assignments") {
+		t.Error("a role is taken away like a relationship:", a.raw)
+	}
+	// What somebody has read under a number may have been thrown away meanwhile. Another text does not get that number.
+	f.ok(sp, o, "POST", vs, m{"model": mod, "policies": ""})
+	f.ok(sp, o, "DELETE", vs+"/4", nil)
+	if a := f.ok(sp, o, "POST", vs, m{"model": mod, "policies": ""}); a.body["version"] != 5.0 {
+		t.Error("a number is given again:", a.raw)
+	}
 	// Four eyes can only be switched off by who could have set the application up.
 	dev := f.person(sp, "dev")
 	f.assign(sp, dev, "app_admin", authz.Ref{Type: "application", ID: sp.app.ID.String()})
@@ -502,6 +533,89 @@ func TestDelegateByName(t *testing.T) {
 	}
 }
 
+// Whoever is being signed out leaves nothing behind that lets them in again, not even in the same moment.
+func TestNothingIsLeftBehind(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	share := m{"actions": []string{"read"}, "object_type": "docs.document", "object_id": "1", "expires_at": time.Now().Add(time.Hour)}
+	key := m{"name": "x", "scopes": []string{"authz.check"}, "days": 1}
+	f.ok(sp, sp.userSID, "POST", "/api/v1/me/delegations", share)
+	if m := f.lastMail(sp); m.To != "ulf@acme.test" || !strings.Contains(m.Body, "lets its holder use") {
+		t.Error("the person is not told:", m.To, m.Body)
+	}
+	kept := f.ok(sp, sp.userSID, "POST", "/api/v1/me/delegations", m{"delegatee": "olga", "actions": []string{"read"}, "object_type": "docs.document", "object_id": "1", "expires_at": time.Now().Add(time.Hour)}).str("id")
+	left := func() (out []string) {
+		f.in(sp, func(tx *db.Tx) (err error) {
+			out, err = db.Column[string](f.ctx, tx, `SELECT id::text FROM delegations WHERE tenant_id = $1 AND delegator_id = $2 AND revoked_at IS NULL
+				UNION ALL SELECT 'token' FROM api_tokens WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
+				UNION ALL SELECT purpose FROM one_time_tokens WHERE tenant_id = $1 AND user_id = $2 AND consumed_at IS NULL`, tx.Tenant, sp.user.ID)
+			return err
+		})
+		return out
+	}
+	strong := f.login(sp, sp.user, 2)
+	if f.ok(sp, strong, "POST", "/api/v1/me/tokens", key); len(left()) != 3 {
+		t.Fatal(left())
+	}
+	got := make(chan answer, 3)
+	f.in(sp, func(tx *db.Tx) error {
+		if err := session.EndUser(f.ctx, tx, sp.user.ID, "test", uuid.Nil); err != nil {
+			return err
+		}
+		go func() { got <- f.call(sp, strong, "POST", "/api/v1/me/tokens", key) }()
+		go func() { got <- f.call(sp, strong, "PUT", "/api/v1/me/email", m{"email": "thief@other.test"}) }()
+		go func() { got <- f.call(sp, strong, "POST", "/api/v1/me/delegations", share) }()
+		time.Sleep(500 * time.Millisecond)
+		return nil
+	})
+	for range 3 {
+		if a := <-got; a.status != 401 {
+			t.Error(a.status, a.raw)
+		}
+	}
+	if l := left(); !slices.Equal(l, []string{kept}) {
+		t.Error("what somebody was given in person stays, nothing else:", l, kept)
+	}
+	// The same if the account is not ended, but deleted.
+	f.assign(sp, sp.user, "admin", sp.tenant())
+	admin := f.login(sp, sp.user, 2)
+	f.in(sp, func(tx *db.Tx) error {
+		if err := f.OAuth.Authn.Dir.DeleteUser(authz.AsSystem(f.ctx), tx, sp.user.ID); err != nil {
+			return err
+		}
+		go func() { got <- f.call(sp, admin, "POST", "/api/v1/users", m{"username": "friend"}) }()
+		time.Sleep(500 * time.Millisecond)
+		return nil
+	})
+	if a := <-got; a.status != 401 {
+		t.Error("somebody who is deleted leaves an account behind:", a.status, a.raw)
+	}
+}
+
+// Many changes at once with one API token wait for each other and for nothing else: one that waits for the tenant holds
+// nothing that the one before it still needs.
+func TestOneTokenManyChanges(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	key := "auth Bearer " + f.ok(sp, sp.ownerSID, "POST", "/api/v1/me/tokens", m{"name": "x", "scopes": []string{"admin"}, "days": 1}).str("token")
+	got := make(chan answer, 1)
+	f.in(sp, func(tx *db.Tx) error {
+		if err := tx.BumpRevision(f.ctx); err != nil {
+			return err
+		}
+		go func() { got <- f.call(sp, key, "POST", "/api/v1/users", m{"username": "u"}) }()
+		time.Sleep(500 * time.Millisecond)
+		_, err := tx.Exec(f.ctx, `SELECT 1 FROM api_tokens WHERE tenant_id = $1 FOR SHARE NOWAIT`, tx.Tenant)
+		return err
+	})
+	if a := <-got; a.status != 201 {
+		t.Error(a.status, a.raw)
+	}
+	if a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/me/tokens", nil); !strings.Contains(a.raw, "last_used_at") {
+		t.Error("nobody sees that the token is used:", a.raw)
+	}
+}
+
 // The account page leads back only to an application of this tenant, and tells nothing else about it.
 func TestHomeOfClient(t *testing.T) {
 	f := setup(t)
@@ -561,4 +675,137 @@ func TestClaimsNeedARight(t *testing.T) {
 	f.no(sp, sid, "PATCH", path, m{"settings": m{"claims": m{"pay": "salary"}}}, 403, "")
 	f.ok(sp, sp.ownerSID, "PATCH", path, m{"settings": m{"claims": m{"pay": "salary"}}})
 	f.ok(sp, sid, "PATCH", path, m{"settings": m{"client_name": "Web"}})
+}
+
+// An application asks for the approval of an operation, for the person who is there, and learns what became of it.
+func TestApplicationAsksForApproval(t *testing.T) {
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	const docs = "/api/v1/applications/docs"
+	f.ok(sp, o, "PATCH", docs, m{"audience": "https://docs.test"})
+	n := f.ok(sp, o, "POST", docs+"/versions", m{"note": "", "model": json.RawMessage(model), "policies": `@id("two") @obligation("require_approval 1") permit (principal, action == Action::"read", resource is document);`}).body["version"].(float64)
+	f.ok(sp, o, "POST", fmt.Sprintf("%s/versions/%v/submit", docs, n), nil)
+	f.ok(sp, o, "POST", fmt.Sprintf("%s/versions/%v/activate", docs, n), nil)
+	svc := f.service(sp, "docs", "authz.check")
+	token := func(audience string) (tok string) {
+		f.in(sp, func(tx *db.Tx) (err error) {
+			now := time.Now().Unix()
+			tok, err = f.OAuth.Keys.Sign(f.ctx, tx, "ES256", "at+jwt", oauth.Claims{Issuer: sp.site.Issuer(), Subject: sp.user.ID.String(), Audience: audience, Client: uuid.NewString(), Issued: now, Expires: now + 60, ID: uuid.NewString()})
+			return err
+		})
+		return tok
+	}
+	res := m{"type": "docs.document", "id": "1"}
+	may := func() bool {
+		about := q(sp.user.ID.String(), "read", "docs.document", "1")
+		return f.ok(sp, svc, "POST", "/api/v1/check", m{"requests": []any{about}}).body["decisions"].([]any)[0].(m)["allowed"].(bool)
+	}
+	if may() {
+		t.Fatal("allowed without an approval")
+	}
+	body := m{"token": token("https://docs.test"), "action": "read", "resource": res, "reason": "the auditor asks"}
+	with := func(k string, v any) m { c := maps.Clone(body); c[k] = v; return c }
+	f.no(sp, svc, "POST", docs+"/requests", with("token", ""), 400, "invalid")
+	f.no(sp, svc, "POST", docs+"/requests", with("token", token("https://other.test")), 400, "invalid_subject_token")
+	f.no(sp, svc, "POST", docs+"/requests", with("resource", m{"type": "other.document", "id": "1"}), 400, "invalid")
+	f.no(sp, svc, "POST", docs+"/requests", with("resource", sp.tenant()), 400, "invalid")
+	r := f.ok(sp, svc, "POST", docs+"/requests", body)
+	at := docs + "/requests/" + r.str("id")
+	if s := f.ok(sp, svc, "GET", at, nil).str("state"); s != "pending" || may() {
+		t.Error(s)
+	}
+	f.no(sp, svc, "POST", "/api/v1/requests/"+r.str("id")+"/decide", m{"approve": true}, 403, "")
+	f.ok(sp, o, "POST", "/api/v1/requests/"+r.str("id")+"/decide", m{"approve": true})
+	if s := f.ok(sp, svc, "GET", at, nil).str("state"); s != "approved" || !may() {
+		t.Error(s)
+	}
+	// An approval is used once, also when several ask at the same moment.
+	does := m{"token": body["token"], "action": "read", "resource": m{"type": "docs.document", "id": "1", "attributes": m{"class": "x"}}}
+	for name, x := range map[string]m{"another action": {"action": "write"}, "another object": {"resource": m{"type": "docs.document", "id": "2"}}, "another person": {"token": "", "principal": uuid.NewString()}} {
+		b := maps.Clone(does)
+		maps.Copy(b, x)
+		if r := f.call(sp, svc, "POST", at+"/use", b); r.status != 409 {
+			t.Errorf("an approval is used up for %s: %d", name, r.status)
+		}
+	}
+	codes := make(chan int)
+	for range 5 {
+		go func() { codes <- f.call(sp, svc, "POST", at+"/use", does).status }()
+	}
+	got := map[int]int{}
+	for range 5 {
+		got[<-codes]++
+	}
+	if got[204] != 1 || got[409] != 4 || may() {
+		t.Error("used", got)
+	}
+	// Requests that are not for an operation of the application are nobody's business there.
+	f.ok(sp, o, "PUT", "/api/v1/roles/handy", m{"description": "", "permissions": []string{"tenant:audit.read"}, "includes": []string{}, "settings": m{"requestable": true, "max_minutes": 30, "approvals": 1}})
+	other := f.ok(sp, f.login(sp, f.person(sp, "nora"), 2), "POST", "/api/v1/me/requests", m{"kind": "role", "role": "handy", "object": sp.tenant(), "reason": "the audit"})
+	f.no(sp, svc, "GET", docs+"/requests/"+other.str("id"), nil, 404, "not_found")
+	f.no(sp, svc, "POST", docs+"/requests/"+other.str("id")+"/use", does, 404, "not_found")
+}
+
+// The guide for approvals, done as it says: docs/authorization/policies.md.
+func TestGuideForApprovals(t *testing.T) {
+	raw, err := os.ReadFile("../../docs/authorization/policies.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, guide, _ := strings.Cut(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n## Approvals\n")
+	block := func(kind string) string {
+		_, s, _ := strings.Cut(guide, "```"+kind+"\n")
+		s, _, _ = strings.Cut(s, "```")
+		return s
+	}
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	const bank = "/api/v1/applications/bank"
+	f.ok(sp, o, "POST", "/api/v1/applications", m{"slug": "bank", "name": "Bank", "audience": "https://bank.test"})
+	n := f.ok(sp, o, "POST", bank+"/versions", m{"model": json.RawMessage(`{"types": {"team": {"relations": {"head": {"subjects": ["user"]}}, "actions": {"see": ["head"]}}, ` + block("json") + `}}`),
+		"policies": block("cedar") + `@id("large") forbid (principal, action == Action::"sign", resource is payment) when { resource.amount.greaterThan(decimal("1000.0")) };`}).body["version"].(float64)
+	f.ok(sp, o, "POST", fmt.Sprintf("%s/versions/%v/submit", bank, n), nil)
+	f.ok(sp, o, "POST", fmt.Sprintf("%s/versions/%v/activate", bank, n), nil)
+	clara, hana, hugo := f.person(sp, "clara"), f.person(sp, "hana"), f.person(sp, "hugo")
+	tuple := func(typ, id, rel, subject string, who any) m {
+		return m{"object": m{"type": "bank." + typ, "id": id}, "relation": rel, "subject": m{"type": subject, "id": who}}
+	}
+	f.ok(sp, o, "POST", bank+"/relations", m{"add": []m{tuple("team", "a", "head", "user", hana.ID), tuple("team", "a", "head", "user", hugo.ID),
+		tuple("payment", "1", "clerk", "user", clara.ID), tuple("payment", "1", "parent", "bank.team", "a")}})
+	svc := f.service(sp, "bank", "authz.check")
+	about := func(amount string) m {
+		return m{"principal": clara.ID, "action": "release", "resource": m{"type": "bank.payment", "id": "1", "attributes": m{"amount": amount}}}
+	}
+	may := func(amount string) string {
+		d := f.ok(sp, svc, "POST", "/api/v1/check", m{"requests": []any{about(amount)}}).body["decisions"].([]any)[0].(m)
+		return fmt.Sprint(d["allowed"], " ", d["reason"])
+	}
+	if s := may("500.00"); s != "false approval_required" {
+		t.Fatal(s)
+	}
+	token := ""
+	f.in(sp, func(tx *db.Tx) (err error) {
+		now := time.Now().Unix()
+		token, err = f.OAuth.Keys.Sign(f.ctx, tx, "ES256", "at+jwt", oauth.Claims{Issuer: sp.site.Issuer(), Subject: clara.ID.String(), Audience: "https://bank.test", Client: uuid.NewString(), Issued: now, Expires: now + 60, ID: uuid.NewString()})
+		return err
+	})
+	ask := func(amount string) string {
+		return f.ok(sp, svc, "POST", bank+"/requests", m{"token": token, "action": "release", "resource": m{"type": "bank.payment", "id": "1"}, "details": m{"attributes": m{"amount": amount}}, "reason": "rent for May", "minutes": 60}).str("id")
+	}
+	id := ask("500.00")
+	for _, head := range []directory.User{hana, hugo} {
+		if s := may("500.00"); s != "false approval_required" {
+			t.Error(s)
+		}
+		f.ok(sp, f.login(sp, head, 2), "POST", "/api/v1/requests/"+id+"/decide", m{"approve": true})
+	}
+	if a, b := may("500.00"), may("50000.00"); !strings.HasPrefix(a, "true") || b != "false approval_required" {
+		t.Error(a, b)
+	}
+	f.no(sp, svc, "POST", bank+"/requests/"+id+"/use", about("50000.00"), 409, "")
+	f.ok(sp, svc, "POST", bank+"/requests/"+id+"/use", about("500.00"))
+	if s := may("500.00"); s != "false approval_required" {
+		t.Error(s)
+	}
+	f.no(sp, f.login(sp, hana, 2), "POST", "/api/v1/requests/"+ask("5000.00")+"/decide", m{"approve": true}, 403, "")
 }

@@ -16,11 +16,13 @@ import binascii
 import hmac
 import json
 import random
+import re
 import secrets
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit
 
@@ -32,6 +34,7 @@ from ._own import Account, Attempt, Browser, Opened, Provider, SignIn, Stage, ch
 __all__ = ["Account", "Attempt", "Browser", "Client", "Decision", "Exchange", "Identity", "Login", "OAuthError", "Objects", "Obligation", "Opened", "Provider", "Question", "Ref", "Resource", "SignIn", "Stage", "Subject", "TokenError", "Tuple", "WardreeveError", "confirm"]
 
 _SKEW = 30  # seconds that clocks may differ
+_dots = re.compile(r"(^|/)(\.|%2e){1,2}([/?#]|\Z)", re.IGNORECASE)  # steps in a path that lead to another address: what belongs there is an ID, and no ID looks like them
 
 
 class WardreeveError(Exception):
@@ -126,11 +129,11 @@ class Resource:
 class Question:
     action: str
     resource: Resource
-    token: str | None = None  # the person's access token: identity and sign-in are taken from it
+    token: str | None = field(default=None, repr=False)  # the person's access token: identity and sign-in are taken from it
     principal: str | None = None  # or the ID of a user or service
     context: Mapping[str, Any] | None = None
     supports: Iterable[str] | None = None  # kinds of obligations this application carries out
-    capability: str | None = None
+    capability: str | None = field(default=None, repr=False)
     on_behalf_of: str | None = None
     explain: bool | None = None
 
@@ -155,11 +158,25 @@ class Decision:
     policy_version: int = 0
     explanation: Any = None
 
+    def visible(self, record: Mapping[str, Any]) -> dict[str, Any]:
+        """What the obligations mask_fields and limit_fields leave of a record: hidden fields are None, and if only
+        some may be shown, the others are missing. Name both kinds in supports. Only fields at the top are looked at.
+        A refusal raises ValueError."""
+        if self.allowed is not True:
+            raise ValueError("wardreeve: a refusal shows nothing")
+        # more than one of a kind, if several permits let a request through
+        only, hidden = ([o.args for o in self.obligations if o.kind == kind] for kind in ("limit_fields", "mask_fields"))
+        if [] in hidden:
+            raise ValueError("wardreeve: the decision does not say which fields to hide")
+        # [] in only: two policies have no field in common, so nothing is left
+        return {k: None if any(k in h for h in hidden) else v for k, v in record.items() if all(k in o for o in only)}
+
 
 @dataclass(frozen=True)
 class Objects:
-    """A filter for the application's own query: all, or inside one of under, or one of ids; without
-    except_. Check the conditional ones one by one."""
+    """A filter for the application's own query: one of ids; or all, or inside one of under, but then
+    neither one of except_ nor inside one. Check the conditional ones one by one, also if all or under
+    would include them. allows does this for one object."""
 
     all: bool
     all_conditional: bool
@@ -170,6 +187,23 @@ class Objects:
     except_: list[Ref]
     complete: bool
     revision: str
+
+    def allows(self, object: Ref, *inside: Ref) -> bool | None:
+        """Whether an object is in the list. inside names everything that it lies in, also the outer
+        containers. None: only check can tell."""
+        under, maybe, refused = (any(x in inside for x in refs) for refs in (self.under, self.under_conditional, self.except_))
+        if object.id in self.ids:
+            return None if refused or maybe else True  # perhaps Wardreeve did not know that it lies there
+        if object.id in self.conditional_ids or not self.complete:
+            return None
+        if refused or object in self.except_:
+            return None if under or maybe else False  # what it lies in disagrees
+        return None if maybe or self.all_conditional else self.all or under
+
+
+def _objects(o: Any) -> Objects:
+    refs = {k: [Ref(r["type"], r["id"]) for r in o.get(k) or []] for k in ("under", "under_conditional", "except")}
+    return Objects(o["all"], o["all_conditional"], o["ids"] or [], o["conditional_ids"] or [], refs["under"], refs["under_conditional"], refs["except"], o["complete"], o["revision"])
 
 
 @dataclass(frozen=True)
@@ -196,9 +230,9 @@ class Login:
     """A sign-in on its way. Keep it for this one browser, on the server or in an encrypted cookie, and
     give it to finish. Whoever can change it can sign a person in to someone else's account."""
 
-    state: str
-    nonce: str
-    verifier: str
+    state: str = field(repr=False)
+    nonce: str = field(repr=False)
+    verifier: str = field(repr=False)
     redirect: str
     strong: bool = False
     after: int = 0
@@ -279,7 +313,8 @@ class Client:
         self._agent_token, self._api_token = agent_token, api_token
         self._id, self._secret, self._scopes = client_id, client_secret, " ".join(scopes)
         self._attempts, self._request_id, self._observe = attempts, request_id, observe
-        self._http = httpx.Client(timeout=timeout, follow_redirects=False)
+        # http is only this machine: what goes there goes through no proxy. And no cookie of one person goes along with another.
+        self._http = httpx.Client(timeout=timeout, follow_redirects=False, mounts={"http://": None}, cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])))
         self._lock = threading.Lock()
         self._token, self._until = "", 0.0
         self._keys_lock = threading.Lock()
@@ -308,8 +343,7 @@ class Client:
     def list_objects(self, question: Question) -> Objects:
         """Which objects of a type may somebody act on? The ID in the resource is ignored."""
         o, _ = self._send(True, "POST", "/api/v1/list-objects", _lean(question))
-        refs = {k: [Ref(r["type"], r["id"]) for r in o.get(k) or []] for k in ("under", "under_conditional", "except")}
-        return Objects(o["all"], o["all_conditional"], o["ids"] or [], o["conditional_ids"] or [], refs["under"], refs["under_conditional"], refs["except"], o["complete"], o["revision"])
+        return _objects(o)
 
     def write(self, app: str, add: Iterable[Tuple] = (), remove: Iterable[Tuple] = ()) -> str:
         """Adds and removes relationships in one step and returns the revision, for check_all. Writing
@@ -337,6 +371,8 @@ class Client:
 
     def account(self, token: str, browser: Browser | None = None) -> Account:
         """The account of the person whose access token this is, for the application's own account pages."""
+        if not token:
+            raise ValueError("wardreeve: an account needs the person's access token")
         browser = browser or Browser()
         extra = {k: v for k, v in (("X-Browser-IP", browser.ip), ("X-Browser-Agent", browser.user_agent), ("Accept-Language", browser.languages)) if v}
         return Account(browser, lambda method, path, body: self._send(method not in ("POST", "PATCH"), method, path, body, by=token, extra=extra)[0])
@@ -344,6 +380,8 @@ class Client:
     # ---------------------------------------------------------------- transport
 
     def _send(self, again: bool, method: str, path: str, body: Any = None, agent: str = "", by: str | None = None, extra: Mapping[str, str] | None = None) -> tuple[Any, str]:
+        if _dots.search(path):
+            raise ValueError(f"wardreeve: {path.rpartition('/')[2]!r} is not an ID")
         renewed, n = False, 0
         while True:
             n += 1

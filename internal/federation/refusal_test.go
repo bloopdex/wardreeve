@@ -172,6 +172,7 @@ func TestMetadataRefused(t *testing.T) {
 		`{"issuer":"SELF","authorization_endpoint":"SELF/a","token_endpoint":"http://169.254.169.254/","jwks_uri":"SELF/k"}`,
 		`{"issuer":"SELF","authorization_endpoint":"javascript:alert(1)","token_endpoint":"SELF/t","jwks_uri":"SELF/k"}`,
 		`{"issuer":"SELF","authorization_endpoint":"SELF/a","token_endpoint":"SELF/t"}`,
+		`{"issuer":"SELF","authorization_endpoint":"SELF/a?` + strings.Repeat("x", 10<<10) + `","token_endpoint":"SELF/t","jwks_uri":"SELF/k"}`, // it stays in memory
 	} {
 		doc = bad
 		if _, err := s.discover(t.Context(), idp.URL); err == nil {

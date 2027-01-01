@@ -74,6 +74,9 @@ func (s *Server) scim() {
 				if err == nil {
 					status, out, err = fn(c, r, body)
 				}
+				if err == nil && r.Method != "GET" {
+					err = c.hold()
+				}
 				return err
 			}, nil)
 			if err != nil {
@@ -116,7 +119,7 @@ func (s *Server) scim() {
 			return 0, nil, err
 		}
 		n := u
-		n.Name, n.Email, n.Phone, n.ExternalID, n.Status = "", nil, nil, nil, "active"
+		n.Name, n.Email, n.Phone, n.ExternalID = "", nil, nil, nil // not active: who was suspended stays so until the other system says otherwise
 		if err := fillUser(&n, b); err != nil {
 			return 0, nil, err
 		}
@@ -144,6 +147,7 @@ func (s *Server) scim() {
 		} else if err := c.scimForeign(); err != nil {
 			return 0, nil, err
 		}
+		c.gone = u.ID == c.Caller.User
 		return 204, nil, c.OAuth.Authn.Dir.DeleteUser(ctx, c.Tx, u.ID)
 	})
 

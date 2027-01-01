@@ -94,12 +94,13 @@ the same way, for your pipeline.
 
 | Part | Meaning |
 |---|---|
-| `attributes` of a type | `string`, `long`, `bool`, `user` or `set<string>`; `?` makes it optional. The application sends the values with the request. A missing, unknown or wrongly typed one makes the answer *indeterminate* |
+| `attributes` of a type | `string`, `long`, `decimal` (up to four places), `bool`, `datetime` (`2027-01-31T08:00:00Z` or `2027-01-31`), `ip`, `user` or `set<string>`; `?` makes it optional. The application sends the values with the request. A missing, unknown or wrongly typed one makes the answer *indeterminate* |
 | `relations` | `subjects` lists what may stand on the other side: `user`, `user:*` (everybody), `group#member`, another type, or another type's relation |
 | `implies` | Whoever has this relation has those too, on the same object |
 | `inherit` | Whoever has one of these relations on a `parent` has this one here |
 | `actions` | Each action with the relations that grant it. An empty list: only roles and policies grant it |
-| `principal` | Attributes of people that policies may read. They come from the directory, never from the caller |
+| `approve` | One of the actions. Whoever may do it to an object also decides about requests for that object, besides those with *requests: approve* ([approvals](policies.md#approvals)) |
+| `principal` | Attributes of people that policies may read. They come from the directory, never from the caller. `principal.username` and `principal.groups`, the names of the groups, are always there: `principal.groups.contains("finance")`. `Group::"…"` and `User::"…"` take the ID, not the name; *Check* says so |
 | `context` | Values that the application may send |
 
 Relations only add up. Intersection and exclusion belong in policies, because relationship engines have had
@@ -113,9 +114,11 @@ relations, and `user`, `group`, `tenant` and `application` as names of types.
 
 - **`context.sys`**, which nobody can send: `granted` (a relation or role gives this action), `denied`,
   `relations`, `roles`, `aal`, `amr`, `auth_age`, `risk`, `approvals`, `emergency`, `delegated`,
-  `client`, `now`, `hour`, `weekday` (1 is Monday; in the time zone of the tenant).
+  `client`, `time`, `now` (the same in seconds since 1970), `hour`, `weekday` (1 is Monday; in the time zone of the tenant).
 - **Two policies that are always there:** `sys.grant` permits when `context.sys.granted`; `sys.denied`
   forbids when `context.sys.denied`.
+- **A policy sees the groups and attributes of `principal` only.** Of anybody else, such as `resource.owner`, it can ask whether they are `principal`, and nothing more; *Check* refuses the rest. If a rule depends on the department of the owner, the
+  application sends that as an attribute of the resource.
 - **Annotations:** `@id`, `@message` (shown on refusal), `@description`, `@obligation`. Others are errors.
 
 At most 1000 policies and 512 KiB per application. `TestCompileFindsMistakes` covers what is found
@@ -177,10 +180,13 @@ forbid that does not name it: `unless { context.sys.emergency }`.
 | `require_aal N` | Wardreeve | The session needs level N; otherwise `step_up_required` |
 | `reauthenticate SECONDS` | Wardreeve | The last sign-in must be that recent. Without a session it never is |
 | `require_approval N` | Wardreeve | N other people approved this action on this object, in Wardreeve |
+| `require_approval N, amount, context.channel` | Wardreeve | The same, and for exactly these values: who asks has to name them in `details`, the approvers see them, and with another amount the approval does not count (`TestApprovedForTheseValues`). Lists leave such objects out |
 | `audit` | Wardreeve | The permit is recorded in the audit log in the same transaction, or there is no permit |
 | `mask_fields A,B`, `limit_fields A,B` | Application | Hide these fields, or show only these |
 | `no_export`, `rate N/SECONDS`, `expires_in SECONDS` | Application | As named |
 | `x_...` | Application | Your own |
+
+Two policies that ask for approvals ask together for the larger number and all the values. How an application asks for an approval and uses it up: [approvals](policies.md#approvals).
 
 Wardreeve cannot see whether an application carries out its part. The caller names the kinds it supports, and
 an unnamed one turns the permit into a refusal.
@@ -213,11 +219,23 @@ a delegation was used.
 
 ## Lists
 
-`list-objects` collects candidates from relationships and roles, and then runs the ordinary check on each,
-so a list never shows more than a check allows (`TestDatabaseAgreesWithReference`). The answer works as a filter for
-the application's own query: all objects of the type, or those inside certain containers (`under`), or certain
-`ids`, minus `except`. What depends on attributes that only the application has is listed apart as
-`conditional`: check it again with the attributes. Above 5000 candidates `complete` is `false`, and the
+`list-objects` collects candidates from relationships, roles and the objects that policies name, and then runs the ordinary check on each,
+so a list never shows more than a check allows (`TestDatabaseAgreesWithReference`, `TestListsKeepToPolicies`). The answer works as a filter for
+the application's own query. An object is in it if
+
+1. it is one of `ids`, or
+2. `all` is true, or it lies inside one of `under`, and **neither it nor anything it lies in is one of `except`**.
+
+What depends on attributes that only the application has is listed apart as `conditional_ids`, `under_conditional` and `all_conditional`:
+check these again with the attributes, also where `all` or `under` would include them. Every library does this for one object with
+[`allows`](../../sdk/README.md#what-they-do), which answers yes, no, or that only a check can tell. In SQL, with the folder as a column:
+
+```sql
+WHERE id = ANY(:ids) OR (:all OR folder_id = ANY(:under_folders)) AND id <> ALL(:except_documents) AND (folder_id = ANY(:except_folders)) IS NOT TRUE
+```
+
+(`IS NOT TRUE`, because a document without a folder would be left out otherwise.) An application that keeps folders inside folders itself has to compare with all of them, not only with the nearest. If it does not tell Wardreeve about folders by relationships, `except` counts for `ids`, too: Wardreeve could not know where these
+objects lie. A policy that asks for two places at once (`resource in … && resource in …`) makes its objects conditional. So does an obligation whose kind you do not name in `supports`, where a check would be refused. With `on_behalf_of` or a capability, the list is what those who delegated may do as far as they delegated it. Above 5000 candidates `complete` is `false`, and the
 list, also `except`, is only a part: do not show it. Read a page from your own database then, and ask `check` about its objects in one request.
 
 `list-subjects` answers who may do something to one object, and names policies that may let in others.
@@ -257,5 +275,8 @@ for a single harmless read, in its own code; Wardreeve offers no switch for it.
 ## Limits
 
 10000 memberships per person, 100 ancestors per object, 5 levels of delegation, 200 questions per check, 20
-parents in a request, 1000 relationships per change, 5000 candidates per list. Beyond a limit the answer is a
+parents in a request (things of the same application, or groups if the model has them as `parent`), 1000 relationships per change, 5000 candidates per list. Beyond a limit the answer is a
 refusal, or says that it is incomplete; it is never silently shortened.
+
+Policies of one application: 512 KiB, 1000 policies, 1000 joined or nested conditions in one (less if many are like
+that), 32 parts in a path. A version beyond that cannot be saved.

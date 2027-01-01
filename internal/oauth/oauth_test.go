@@ -189,6 +189,23 @@ func TestLoginAndConsent(t *testing.T) {
 	if r := f.authorize(f.public, "redirect_uri", "https://spa.test/cb", "scope", "openid offline_access"); !strings.HasPrefix(r.Body.String(), "CONSENT") {
 		t.Error("larger scope without consent")
 	}
+	// The same words at another application are another question, which says where.
+	f.do(func(tx *db.Tx) error {
+		_, err := authz.SaveApp(f.ctx, tx, authz.App{Slug: "stock", Name: "Stock", Audience: "https://stock.test"})
+		return err
+	})
+	f.change(&f.public, func(s *Settings) { s.Resources = []string{"https://stock.test"} })
+	there := append(spa, "resource", "https://stock.test")
+	r := f.authorize(f.public, there...)
+	if p := strings.Fields(r.Body.String()); len(p) != 4 || p[3] != "Stock" {
+		t.Error("the page for another application:", r.Body)
+	}
+	if r := answer(r, "allow", me, own...); r.Q.Get("code") == "" {
+		t.Error(r.Header(), r.Body)
+	}
+	if r := f.authorize(f.public, there...); r.Q.Get("code") == "" {
+		t.Error("asked again for the other application")
+	}
 	if r := f.authorize(f.public, "redirect_uri", "http://127.0.0.1:4321/cb", "scope", "openid"); !strings.HasPrefix(r.Body.String(), "CONSENT") {
 		t.Error("a local program got a code without a question", r.Header())
 	}
@@ -341,6 +358,78 @@ func TestRefresh(t *testing.T) {
 	f.refresh(str(n.J, "refresh_token")).want(t, 400, "invalid_grant")
 }
 
+// Somebody takes their access away in the very moment in which an application is given some that outlasts the session.
+func TestNothingIsGivenWhileItEnds(t *testing.T) {
+	f := setup(t)
+	scopes := []string{"openid", "offline_access"}
+	give := func(tx *db.Tx) (grant, error) {
+		return f.grantFor(f.ctx, tx, f.client, f.sess, scopes, f.app.Audience, f.site.Issuer())
+	}
+	left := func() (n int) {
+		f.do(func(tx *db.Tx) error {
+			return tx.QueryRow(f.ctx, `SELECT count(*) FROM grants WHERE tenant_id = $1 AND revoked_at IS NULL`, tx.Tenant).Scan(&n)
+		})
+		return n
+	}
+	for name, end := range map[string]func(tx *db.Tx) error{
+		"everything of a person": func(tx *db.Tx) error { return session.EndUser(f.ctx, tx, f.user.ID, "test", uuid.Nil) },
+		"this session":           func(tx *db.Tx) error { return session.Expel(f.ctx, tx, "test", f.sess.ID) },
+		"everybody":              func(tx *db.Tx) error { _, err := session.EndEverybody(f.ctx, tx, uuid.Nil, true); return err },
+	} {
+		// The application was first.
+		f.login(1)
+		ended := make(chan error, 1)
+		f.do(func(tx *db.Tx) error {
+			if _, err := give(tx); err != nil {
+				return err
+			}
+			go func() { ended <- f.DB.InTenant(f.ctx, f.site.Tenant.ID, end) }()
+			select {
+			case err := <-ended:
+				t.Errorf("%s: the end does not wait: %v", name, err)
+				ended <- err
+			case <-time.After(300 * time.Millisecond):
+			}
+			return nil
+		})
+		if err := <-ended; err != nil || left() != 0 {
+			t.Errorf("%s: %d left, %v", name, left(), err)
+		}
+		// The end was first.
+		f.login(1)
+		given := make(chan error, 1)
+		f.do(func(tx *db.Tx) error {
+			if err := end(tx); err != nil {
+				return err
+			}
+			go func() {
+				given <- f.DB.InTenant(f.ctx, f.site.Tenant.ID, func(tx *db.Tx) error { _, err := give(tx); return err })
+			}()
+			time.Sleep(300 * time.Millisecond)
+			return nil
+		})
+		if err := <-given; err == nil || left() != 0 {
+			t.Errorf("%s, and then something is given: %d left, %v", name, left(), err)
+		}
+	}
+	// Using a dead token again and again is not a change that others have to wait for.
+	f.login(1)
+	old := f.redeem(f.code(f.client, "scope", "openid offline_access"))
+	f.refresh(str(old.J, "refresh_token")).want(t, 200, "")
+	at := func() (n int) {
+		f.do(func(tx *db.Tx) error {
+			return tx.QueryRow(f.ctx, `SELECT revision FROM tenants WHERE id = $1`, tx.Tenant).Scan(&n)
+		})
+		return n
+	}
+	f.refresh(str(old.J, "refresh_token")).want(t, 400, "invalid_grant")
+	before := at()
+	f.refresh(str(old.J, "refresh_token")).want(t, 400, "invalid_grant")
+	if at() != before {
+		t.Error("a replay counts as a change")
+	}
+}
+
 func TestClientAuthentication(t *testing.T) {
 	f := setup(t)
 	try := func(v url.Values, head ...string) reply {
@@ -393,17 +482,43 @@ func TestClientAuthentication(t *testing.T) {
 	}
 	wrong, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	use(sign(wrong, nil)).want(t, 401, "invalid_client")
+	// Whoever fails all the time does not fill the log.
+	failures := func() (n int) {
+		f.do(func(tx *db.Tx) error {
+			return tx.QueryRow(f.ctx, `SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND type = 'client.authentication_failed'`, tx.Tenant).Scan(&n)
+		})
+		return n
+	}
+	before := failures()
+	f.Record = func(string) bool { return false }
+	use(sign(wrong, nil)).want(t, 401, "invalid_client")
+	f.Record = func(string) bool { return true }
+	use(sign(wrong, nil)).want(t, 401, "invalid_client")
+	if n := failures() - before; n != 1 {
+		t.Errorf("%d recorded, want 1", n)
+	}
 
 	// A workload of another platform
-	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(set) }))
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n := f.DB.Pool.Stat().AcquiredConns(); n > 0 { // somebody else's server could be slow
+			t.Errorf("%d connections to the database wait for somebody else's server", n)
+		}
+		json.NewEncoder(w).Encode(set)
+	}))
 	defer idp.Close()
+	asked := false
+	down := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
+	defer down.Close()
 	job, _ := f.add(Settings{Name: "Job", Auth: "private_key_jwt", Grants: []string{grantClient}, Scopes: []string{"orders.read"},
-		Workloads: []Workload{{Issuer: "https://ci.test", JWKSURI: idp.URL, Audience: f.site.Base, Subject: "repo:acme/shop:ref:main", Claims: map[string]string{"repository": "acme/shop"}}}})
+		Workloads: []Workload{{Issuer: "https://down.test", JWKSURI: down.URL, Audience: f.site.Base, Subject: "x"}, {Issuer: "https://ci.test", JWKSURI: idp.URL, Audience: f.site.Base, Subject: "repo:acme/shop:ref:main", Claims: map[string]string{"repository": "acme/shop"}}}})
 	ci := func(sub, repo, aud string) reply {
 		return f.post("/oauth/token", vals("client_id", job.ID, "grant_type", grantClient, "client_assertion_type", assertionType, "client_assertion",
 			signed(t, key, "JWT", map[string]any{"iss": "https://ci.test", "sub": sub, "repository": repo, "aud": aud, "exp": time.Now().Add(time.Minute).Unix()})))
 	}
 	ci("repo:acme/shop:ref:main", "acme/shop", f.site.Base).want(t, 200, "")
+	if asked {
+		t.Error("a platform that did not issue the token was asked for its keys")
+	}
 	ci("repo:acme/shop:ref:evil", "acme/shop", f.site.Base).want(t, 401, "invalid_client")
 	ci("repo:acme/shop:ref:main", "evil/shop", f.site.Base).want(t, 401, "invalid_client")
 	ci("repo:acme/shop:ref:main", "acme/shop", "https://other.test").want(t, 401, "invalid_client")
@@ -582,7 +697,7 @@ func TestDeviceFlow(t *testing.T) {
 	poll(d).want(t, 400, "slow_down")
 	f.do(func(tx *db.Tx) error {
 		r, err := FindDevice(f.ctx, tx, str(d.J, "user_code"))
-		if err == nil && (r.Client.ID != f.client.ID || len(r.Scopes) != 2) {
+		if err == nil && (r.Client.ID != f.client.ID || len(r.Scopes) != 2 || r.In != f.app.Name) {
 			t.Errorf("%+v", r)
 		}
 		return err

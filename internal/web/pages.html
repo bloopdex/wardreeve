@@ -166,7 +166,7 @@
 {{else if eq .Link "recover"}}{{t "You will choose a new way to sign in. All sessions of the account end."}}
 {{else if eq .Link "signup"}}{{if .Step.Tenant.Settings.Login.NoPassword}}{{t "Your account is created when you go on."}}{{else}}{{t "Go on, and sign in with the password you chose. That creates your account."}}{{end}}
 {{t "If it was not you who registered, close this page."}}
-{{else}}{{t "Confirm that this mailbox is yours."}}{{end}}</p>
+{{else}}{{t "Confirm that this mailbox and the account {0} are yours. If you do not know this account, close this page." (b .Login)}}{{end}}</p>
 <form method="post" action="{{.Base}}/link"><input type="hidden" name="token" value="{{.Token}}"><button class="primary wide">{{t "Continue"}}</button></form>
 {{template "foot" .}}{{end}}
 
@@ -200,7 +200,7 @@
 
 {{define "consent"}}{{template "head" .}}
 {{with .Consent}}
-<p>{{t "{0} wants to act for {1} in {2}:" (b .Client.Settings.Name) (b $.User.Username) (b .Client.AppName)}}</p>
+<p>{{t "{0} wants to act for {1} in {2}:" (b .Client.Settings.Name) (b $.User.Username) (b .In)}}</p>
 {{template "scopes" .Scopes}}
 {{with .Client.Learns .Scopes}}<p>{{t "It also learns from your profile: {0}." (list .)}}</p>{{end}}
 {{if .From}}<p>{{t "Nobody here has checked this program, and it chose its name itself. It is described at {0}. Refuse, unless you have just begun this there." (b .From)}}</p>{{end}}
@@ -223,7 +223,7 @@
 
 {{define "allow"}}{{template "head" .}}
 {{with .Device}}
-<p>{{t "{0} on another device wants to act for {1}:" (b .Client.Settings.Name) (b $.User.Username)}}</p>
+<p>{{t "{0} on another device wants to act for {1} in {2}:" (b .Client.Settings.Name) (b $.User.Username) (b .In)}}</p>
 {{template "scopes" .Scopes}}
 {{with .Client.Learns .Scopes}}<p>{{t "It also learns from your profile: {0}." (list .)}}</p>{{end}}
 <dl><dt>{{t "Code"}}</dt><dd><code>{{.Code}}</code></dd><dt>{{t "Asked from"}}</dt><dd>{{.IP}}</dd><dt>{{t "Program"}}</dt><dd>{{.Agent}}</dd></dl>

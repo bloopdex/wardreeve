@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { capital, api, at, can, canAll, change, get, go, issuer, kindWord, p, plain, refresh, slug as short, technical, useData, wrong, type Paged } from './lib';
 import type { App, Client, LoggedDecision, NewClient, Settings, Tuple } from './types';
-import { Scopes, Source } from './account';
+import { Scopes, Source, lasting } from './account';
 import { Connect } from './developers';
 import { reasonOf } from './explorer';
 import { Icon } from './icons';
@@ -136,7 +136,7 @@ function Clients({ app, may }: { app: App; may: May }) {
   const list = q.data.items, add = may('clients.write') && <Button tone="primary" icon="plus" onClick={() => newClient(app)}>{tr`Add client`}</Button>;
   return <Panel title={tr`Clients`} note={tr`A client is what connects: one for the website, one for the mobile app, one for a nightly job.`} actions={add}>
     <Table name={tr`Clients`} rows={list} text={c => c.settings.client_name} none={<Empty icon="keys" title={tr`No clients yet`} action={add}>{tr`The first client connects ${app.name} to Wardreeve.`}</Empty>} menu={c => [{ name: tr`Connect your code`, icon: 'terminal', to: at('apps', app.slug, 'clients', c.client_id) }, ...doings(app, c, may)]} cols={[[tr`Client`, c => <Lead note={kindOf(c.settings)}><Link to={['apps', app.slug, 'clients', c.client_id]}>{c.settings.client_name}</Link></Lead>, c => c.settings.client_name],
-      [tr`Authenticates with`, c => auths[c.settings.token_endpoint_auth_method] ?? c.settings.token_endpoint_auth_method], [tr`Status`, c => <Enabled c={c} />, c => +c.enabled], [tr`Created`, c => <When at={c.created_at} />, c => c.created_at]]} />
+      [tr`Authenticates with`, c => auths[c.settings.token_endpoint_auth_method] ?? c.settings.token_endpoint_auth_method], [tr`Status`, c => <Enabled c={c} />, c => +c.enabled], [tr`Last used`, c => <When at={c.last_used_at} />, c => c.last_used_at ?? ''], [tr`Created`, c => <When at={c.created_at} />, c => c.created_at]]} />
   </Panel>;
 }
 
@@ -192,7 +192,7 @@ function trusted(s: Settings): { what: string; who: string; rest: Partial<Settin
 function doings(app: App, c: Client, may: May) {
   const path = p`applications/${app.id}/clients/${c.client_id}`, name = c.settings.client_name;
   if (!may('clients.write')) return [];
-  return [c.enabled ? { name: tr`Disable`, icon: 'power' as const, run: () => sureThen(tr`Disable ${name}?`, tr`Its tokens stop working at once. You can enable it again.`, tr`Disable`, () => api('PATCH', path, { enabled: false }), tr`${name} is disabled.`) } : { name: tr`Enable`, icon: 'power' as const, run: () => act(() => api('PATCH', path, { enabled: true }), tr`${name} is enabled.`) },
+  return [c.enabled ? { name: tr`Disable`, icon: 'power' as const, run: () => sureThen(tr`Disable ${name}?`, <>{tr`Its tokens stop working at once. You can enable it again.`} {lasting}</>, tr`Disable`, () => api('PATCH', path, { enabled: false }), tr`${name} is disabled.`) } : { name: tr`Enable`, icon: 'power' as const, run: () => act(() => api('PATCH', path, { enabled: true }), tr`${name} is enabled.`) },
     { name: tr`Delete`, icon: 'trash' as const, danger: true, run: async () => { if (await sure(tr`Delete ${name}?`, tr`Whatever uses it stops working.`, 'Delete', () => api('DELETE', path), tr`The client was deleted.`)) { go('apps', app.slug, 'clients'); refresh(); } } }];
 }
 

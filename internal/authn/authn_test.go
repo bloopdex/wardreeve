@@ -186,42 +186,67 @@ func TestPasswordRules(t *testing.T) {
 	}
 }
 
+// Whoever floods one tenant, or brought passwords there that take long to compare, keeps nobody else from signing in.
+func TestHashesLeaveRoom(t *testing.T) {
+	h := NewHasher(4)
+	hold, busy := make(chan struct{}), uuid.New()
+	var wg sync.WaitGroup
+	var inside atomic.Int32
+	for range 20 {
+		wg.Go(func() {
+			if err := h.run(t.Context(), busy, argonMemory*4, func() { inside.Add(1); <-hold }); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	for inside.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	soon, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := h.run(soon, uuid.New(), argonMemory, func() {}); err != nil {
+		t.Error("another tenant:", err)
+	}
+	close(hold)
+	wg.Wait()
+}
+
 func TestHashes(t *testing.T) {
 	h := NewHasher(2)
 	ctx := context.Background()
-	a, err := h.Hash(ctx, "étude pathétique")
+	a, err := h.Hash(ctx, uuid.Nil, "étude pathétique")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, up, _ := h.Verify(ctx, a, "étude pathétique"); !ok || up {
+	if ok, up, _ := h.Verify(ctx, uuid.Nil, a, "étude pathétique"); !ok || up {
 		t.Error("the same password in another Unicode form does not match")
 	}
-	if ok, _, _ := h.Verify(ctx, a, "etude pathétique"); ok {
+	if ok, _, _ := h.Verify(ctx, uuid.Nil, a, "etude pathétique"); ok {
 		t.Error("a wrong password matches")
 	}
 	// Known answer from the Argon2 reference implementation, and an old bcrypt hash.
-	if ok, up, err := h.Verify(ctx, "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "password"); !ok || !up || err != nil {
+	if ok, up, err := h.Verify(ctx, uuid.Nil, "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "password"); !ok || !up || err != nil {
 		t.Errorf("argon2id reference vector: %v %v %v", ok, up, err)
 	}
 	old, _ := bcrypt.GenerateFromPassword([]byte("imported"), 10)
-	if ok, up, err := h.Verify(ctx, string(old), "imported"); !ok || !up || err != nil || CheckHash(string(old)) != nil {
+	if ok, up, err := h.Verify(ctx, uuid.Nil, string(old), "imported"); !ok || !up || err != nil || CheckHash(string(old)) != nil {
 		t.Errorf("bcrypt: %v %v %v", ok, up, err)
 	}
-	if ok, _, _ := h.Verify(ctx, string(old), "Imported"); ok {
+	if ok, _, _ := h.Verify(ctx, uuid.Nil, string(old), "Imported"); ok {
 		t.Error("bcrypt: a wrong password matches")
 	}
 	// Made with Python's hashlib. PBKDF2 also as passlib writes it: without "i=", and with dots.
 	for _, x := range []string{"$scrypt$ln=15,r=8,p=1$MDEyMzQ1Njc4OWFiY2RlZg$T2euJX5vg1zx2laQu3JFcA/dMnc3Qw8uBkuHZ06Q1lY", "$pbkdf2-sha256$i=27500$MDEyMzQ1Njc4OWFiY2RlZg$/AhKrlqolLAOKZzfEojSN3klwp0QyWEsZoW92ehFoV0",
 		"$pbkdf2-sha512$27500$MDEyMzQ1Njc4OWFiY2RlZg==$6hWxEazjJze9gZspEzbTQGx.WglceD28K.bmcPIdRBS9yoaAbq3ENmLh/zi1dFEtD1k1OwEyIHVm94g244nYhQ=="} {
-		if ok, up, err := h.Verify(ctx, x, "imported"); !ok || !up || err != nil {
+		if ok, up, err := h.Verify(ctx, uuid.Nil, x, "imported"); !ok || !up || err != nil {
 			t.Errorf("%s: %v %v %v", x[:16], ok, up, err)
 		}
-		if ok, _, _ := h.Verify(ctx, x, "Imported"); ok {
+		if ok, _, _ := h.Verify(ctx, uuid.Nil, x, "Imported"); ok {
 			t.Errorf("%s: a wrong password matches", x[:16])
 		}
 	}
 	// One that needs more memory than there is room for takes all of it, and does not wait for ever.
-	if ok, _, err := NewHasher(1).Verify(ctx, "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "password"); !ok || err != nil {
+	if ok, _, err := NewHasher(1).Verify(ctx, uuid.Nil, "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "password"); !ok || err != nil {
 		t.Errorf("a big hash with little room: %v %v", ok, err)
 	}
 	for _, bad := range []string{"", "x", "$argon2id$v=19$m=1048576,t=1,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "$argon2id$v=19$m=131072,t=9,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc",
@@ -232,7 +257,7 @@ func TestHashes(t *testing.T) {
 			t.Errorf("%q accepted", bad)
 		}
 	}
-	if ok, _, err := h.Verify(ctx, decoy, "x"); ok || err != nil {
+	if ok, _, err := h.Verify(ctx, uuid.Nil, decoy, "x"); ok || err != nil {
 		t.Error("the decoy hash cannot be checked", err)
 	}
 }
@@ -325,7 +350,7 @@ func TestPasswordSignIn(t *testing.T) {
 func TestRefusalsTakeEquallyLong(t *testing.T) {
 	f := setup(t, nil)
 	f.user("ana", goodPassword)
-	f.Outside = func(context.Context, uuid.UUID, string, string) (*Proven, error) {
+	f.Outside = func(context.Context, uuid.UUID, string, string, func(string) error) (*Proven, error) {
 		time.Sleep(300 * time.Millisecond)
 		return nil, nil
 	}
@@ -370,6 +395,37 @@ func TestOneFlowOneSession(t *testing.T) {
 			t.Fatalf("%d sessions from one sign-in", n.Load())
 		}
 	}
+}
+
+// A password that was long enough only beside a second factor is replaced once that one is gone.
+func TestShortPasswordAlone(t *testing.T) {
+	f := setup(t, nil)
+	u := f.user("ana", goodPassword)
+	next := f.totp(u)
+	const short = "nine lives"
+	f.do(func(tx *db.Tx) error { return f.SetPassword(f.ctx, tx, u, short, false) })
+	tok := f.begin(Flow{})
+	f.ok(f.Password(f.ctx, f.t, tok, "ana", short))
+	f.want(tok, "second")
+	f.ok(f.Code(f.ctx, f.t, tok, "totp", next()))
+	f.want(tok, "done")
+	f.do(func(tx *db.Tx) error {
+		fs, err := GetFactors(f.ctx, tx, u.ID)
+		if err != nil {
+			return err
+		}
+		return f.RemoveFactor(f.ctx, tx, u, "totp", fs.TOTPs[0].ID[:])
+	})
+	tok = f.begin(Flow{})
+	f.ok(f.Password(f.ctx, f.t, tok, "ana", short))
+	f.want(tok, "password")
+	if _, err := f.ChangePassword(f.ctx, f.t, tok, "ten more lives"); !errors.As(err, new(authz.Invalid)) {
+		t.Error("another short one:", err)
+	}
+	if _, err := f.ChangePassword(f.ctx, f.t, tok, goodPassword+" again"); err != nil {
+		t.Fatal(err)
+	}
+	f.want(tok, "done")
 }
 
 // AN-05: one code, many simultaneous uses, one success.
@@ -436,6 +492,18 @@ func TestPasskeys(t *testing.T) {
 	}
 	dev := &testkit.Authenticator{Origin: "https://id.test", RPID: "id.test", UV: true, Synced: true}
 	f.ok(reg(bob, dev))
+	// An answer with room for a key that takes minutes to check.
+	f.ok(f.DB.InTenant(f.ctx, f.t, func(tx *db.Tx) error {
+		opt, sess, err := f.BeginPasskey(f.ctx, tx, f.site, ana)
+		if err != nil {
+			return err
+		}
+		other := &testkit.Authenticator{Origin: "https://id.test", RPID: "id.test", UV: true}
+		if _, err := f.FinishPasskey(f.ctx, tx, f.site, ana, sess, "key", append(other.Register(opt), strings.Repeat(" ", maxAnswer)...)); err != ErrWrong {
+			t.Error("an endless answer was read:", err)
+		}
+		return nil
+	}))
 	in := func(a *testkit.Authenticator, fl Flow) (string, error) {
 		tok := f.begin(fl)
 		opt, err := f.PasskeyOptions(f.ctx, f.t, tok, f.site)
@@ -444,13 +512,19 @@ func TestPasskeys(t *testing.T) {
 		}
 		return tok, f.Passkey(f.ctx, f.t, tok, f.site, a.Sign(opt))
 	}
+	long := f.begin(Flow{})
+	opt, err := f.PasskeyOptions(f.ctx, f.t, long, f.site)
+	f.ok(err)
+	if err := f.Passkey(f.ctx, f.t, long, f.site, append(dev.Sign(opt), strings.Repeat(" ", maxAnswer)...)); err != ErrWrong {
+		t.Error("an endless answer was read:", err)
+	}
 	tok, err := in(dev, Flow{})
 	f.ok(err)
 	if st := f.want(tok, "done"); st.User.ID != bob.ID || st.Flow.AAL != 2 || !slices.Contains(st.Flow.AMR, "swk") {
 		t.Fatalf("%+v", st.Flow)
 	}
 	// Used once.
-	opt, _ := f.PasskeyOptions(f.ctx, f.t, tok, f.site)
+	opt, _ = f.PasskeyOptions(f.ctx, f.t, tok, f.site)
 	ans := dev.Sign(opt)
 	f.ok(f.Passkey(f.ctx, f.t, tok, f.site, ans))
 	if err := f.Passkey(f.ctx, f.t, tok, f.site, ans); err != ErrWrong {
@@ -575,6 +649,14 @@ func TestChangeEmail(t *testing.T) {
 	}
 	second, err := ask("Ana@Newer.example")
 	f.ok(err)
+	// Who gets this may not be who asked: mail and page say which account wants the address.
+	f.do(func(tx *db.Tx) error {
+		purpose, username, err := PeekLink(f.ctx, tx, second)
+		if all := f.inbox(); purpose != "verify" || username != "ana" || !strings.Contains(all[len(all)-1].Body, "your account ana at") {
+			t.Errorf("the account is not named: %q %q", purpose, username)
+		}
+		return err
+	})
 	f.ok(f.Recover(f.ctx, f.t, f.site, "ana", "")) // goes to the old address
 	recovery := f.lastLink()
 	if _, _, err := f.OpenLink(f.ctx, f.t, first, Flow{}); err == nil {
@@ -608,6 +690,43 @@ func TestChangeEmail(t *testing.T) {
 	})
 	if _, _, err := f.OpenLink(f.ctx, f.t, late, Flow{}); err == nil {
 		t.Error("the link undid what an administrator did")
+	}
+}
+
+// Somebody who was invited comes in another way. What the invitation could do, it cannot do past their second factor.
+func TestInvitationAfterArrival(t *testing.T) {
+	f := setup(t, nil)
+	email := "bob@example.com"
+	for _, opened := range []bool{false, true} {
+		var u directory.User
+		f.do(func(tx *db.Tx) (err error) {
+			if u, err = f.Dir.CreateUser(f.ctx, tx, directory.User{Username: "bob", Email: &email, Status: "invited"}); err != nil {
+				return err
+			}
+			_, err = f.Invite(f.ctx, tx, f.site, u)
+			return err
+		})
+		link, flow := f.lastLink(), ""
+		if opened {
+			var err error
+			flow, _, err = f.OpenLink(f.ctx, f.t, link, Flow{})
+			f.ok(err)
+		}
+		f.do(func(tx *db.Tx) (err error) {
+			u.Status, u.EmailVerified = "active", true // as when they come through a provider
+			u, err = f.Dir.UpdateUser(f.ctx, tx, u)
+			return err
+		})
+		f.totp(u)
+		if opened {
+			f.want(flow, "second")
+			if _, err := f.ChangePassword(f.ctx, f.t, flow, goodPassword); err != ErrFlow {
+				t.Error("a mailbox was enough:", err)
+			}
+		} else if _, _, err := f.OpenLink(f.ctx, f.t, link, Flow{}); err == nil {
+			t.Error("the invitation still works")
+		}
+		f.do(func(tx *db.Tx) error { return f.Dir.DeleteUser(f.ctx, tx, u.ID) })
 	}
 }
 
@@ -648,12 +767,53 @@ func TestBegunSignInsEnd(t *testing.T) {
 		return tok
 	}
 	other := f.begin(Flow{})
+	sql := func(q string, args ...any) {
+		f.do(func(tx *db.Tx) error { _, err := tx.Exec(f.ctx, q, append([]any{tx.Tenant}, args...)...); return err })
+	}
+	sql(`WITH a AS (INSERT INTO applications (tenant_id, slug, name, audience) VALUES ($1, 'docs', 'Docs', 'x') RETURNING id) INSERT INTO clients (tenant_id, id, app_id, settings) SELECT $1, 'web', id, '{}' FROM a`)
+	// All that lasts, one of each: what is made here and still there afterwards lets somebody in.
+	given := func() {
+		sql(`WITH s AS (INSERT INTO sessions (tenant_id, hash, user_id, amr, aal, idle_seconds, expires_at) VALUES ($1, uuidv7()::text::bytea, $2, '{pwd}', 1, 3600, now() + interval '1 day') RETURNING id),
+			g AS (INSERT INTO grants (tenant_id, client_id, user_id, session_id, scopes, offline, auth_time, aal, amr, expires_at) SELECT $1, 'web', $2, id, '{offline_access}', true, now(), 1, '{pwd}', now() + interval '1 day' FROM s),
+			t AS (INSERT INTO api_tokens (tenant_id, hash, user_id, name, scopes, expires_at) VALUES ($1, uuidv7()::text::bytea, $2, 'x', '{admin}', now() + interval '1 day'))
+			INSERT INTO delegations (tenant_id, delegator_id, token_hash, actions, object_type, object_id, expires_at) VALUES ($1, $2, uuidv7()::text::bytea, '{read}', 'docs.document', '*', now() + interval '1 day')`, u.ID)
+	}
+	left := func() (out []string) {
+		f.do(func(tx *db.Tx) (err error) {
+			out, err = db.Column[string](f.ctx, tx, `SELECT 'session' FROM sessions WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now()
+				UNION ALL SELECT 'offline' FROM grants WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
+				UNION ALL SELECT 'token' FROM api_tokens WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
+				UNION ALL SELECT 'capability' FROM delegations WHERE tenant_id = $1 AND delegator_id = $2 AND revoked_at IS NULL`, tx.Tenant, u.ID)
+			return err
+		})
+		return out
+	}
+	status := func(s string) {
+		f.do(func(tx *db.Tx) error {
+			now, err := directory.GetUser(f.ctx, tx, u.ID)
+			if err != nil {
+				return err
+			}
+			now.Status = s
+			_, err = f.Dir.UpdateUser(f.ctx, tx, now)
+			return err
+		})
+	}
 	for _, c := range []struct {
 		name string
 		end  func()
 	}{
-		{"signed out everywhere", func() { f.do(func(tx *db.Tx) error { return session.EndUser(f.ctx, tx, u.ID, "x", uuid.Nil, true) }) }},
+		{"suspended and back", func() { status("suspended"); status("active") }},
+		{"everybody, with tokens", func() {
+			f.do(func(tx *db.Tx) error { _, err := session.EndEverybody(f.ctx, tx, uuid.Nil, true); return err })
+			other = f.begin(Flow{})
+		}},
+		{"signed out everywhere", func() { f.do(func(tx *db.Tx) error { return session.EndUser(f.ctx, tx, u.ID, "x", uuid.Nil) }) }},
 		{"factors reset", func() { f.do(func(tx *db.Tx) error { return f.ResetFactors(f.ctx, tx, u) }) }},
+		{"everybody signed out", func() {
+			f.do(func(tx *db.Tx) error { _, err := session.EndEverybody(f.ctx, tx, uuid.Nil, false); return err })
+			other = f.begin(Flow{})
+		}},
 		{"recovered", func() {
 			f.ok(f.Recover(f.ctx, f.t, f.site, "ana@example.com", ""))
 			flow, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
@@ -665,7 +825,11 @@ func TestBegunSignInsEnd(t *testing.T) {
 		}},
 	} {
 		tok := begun()
+		given()
 		c.end()
+		if l := left(); c.name == "everybody signed out" && !slices.Equal(l, []string{"token", "capability"}) || c.name != "everybody signed out" && len(l) > 0 {
+			t.Errorf("%s: %v", c.name, l)
+		}
 		if _, _, err := f.EnrollTOTP(f.ctx, f.t, tok, f.site); err != ErrFlow {
 			t.Errorf("%s: the sign-in goes on: %v", c.name, err)
 		}
@@ -841,6 +1005,21 @@ func TestInviteAndSignUp(t *testing.T) {
 	if err := f.Password(f.ctx, f.t, tok, "yan@example.com", goodPassword); !errors.Is(err, directory.ErrTaken) {
 		t.Error("a name that is taken:", err)
 	}
+	// Nobody registers after it was closed, also not with a link from before.
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "late", "late@example.com", "", goodPassword, ""))
+	tok, _, err = f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
+	f.ok(err)
+	open := func(on bool) {
+		f.do(func(tx *db.Tx) error {
+			_, err := tx.Exec(f.ctx, `UPDATE tenants SET settings = jsonb_set(settings, '{login,sign_up}', to_jsonb($2::bool)) WHERE id = $1`, f.t, on)
+			return err
+		})
+	}
+	open(false)
+	if err := f.Password(f.ctx, f.t, tok, "late", goodPassword); err == nil || exists("late") {
+		t.Error("registered after it was closed:", err)
+	}
+	open(true)
 	// A known address gives the same answer and tells only its owner.
 	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed2", "new@example.com", "", goodPassword, ""))
 	all := f.inbox()
@@ -945,6 +1124,22 @@ func TestRiskAsksForMore(t *testing.T) {
 
 // An outsider who keeps guessing cannot lock out the browser the owner has used before.
 func TestStrangerCannotLockOut(t *testing.T) {
+	t.Run("codes", func(t *testing.T) {
+		f := setup(t, func(s *tenant.Settings) { s.Login.EmailCode = true })
+		code := f.totp(f.user("ana", goodPassword))
+		evil := f.begin(Flow{})
+		f.ok(f.SendCode(f.ctx, f.t, evil, "email", "ana"))
+		for range 8 {
+			for _, kind := range []string{"totp", "recovery", "email", "x"} {
+				if err := f.Code(f.ctx, f.t, evil, kind, "00000000"); err == nil {
+					t.Fatal(kind)
+				}
+			}
+		}
+		tok := f.begin(Flow{})
+		f.ok(f.Password(f.ctx, f.t, tok, "ana", goodPassword))
+		f.ok(f.Code(f.ctx, f.t, tok, "totp", code()))
+	})
 	f := setup(t, nil)
 	f.user("ana", goodPassword)
 	dev := fmt.Sprintf("%064s", "aa")

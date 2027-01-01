@@ -101,6 +101,9 @@ func SaveApp(ctx context.Context, tx *db.Tx, a App) (App, error) {
 		}
 		a, err = db.One[App](ctx, tx, `INSERT INTO applications (tenant_id, slug, name, audience, settings) VALUES ($1,$2,$3,$4,$5) RETURNING `+appColumns, tx.Tenant, a.Slug, a.Name, a.Audience, a.Settings)
 	} else {
+		if err := tx.BumpRevision(ctx); err != nil { // agents learn the audience with it
+			return a, err
+		}
 		a, err = db.One[App](ctx, tx, `UPDATE applications SET name = $3, audience = $4, settings = $5 WHERE tenant_id = $1 AND id = $2 RETURNING `+appColumns, tx.Tenant, a.ID, a.Name, a.Audience, a.Settings)
 	}
 	switch {

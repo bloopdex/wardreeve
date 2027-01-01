@@ -7,6 +7,8 @@ package io.github.bloopdex.wardreeve;
  * @param after seconds since 1970 after which the person must have signed in, or 0
  */
 public record Login(String state, String nonce, String verifier, String redirect, boolean strong, long after) {
+	@Override public String toString() { return "Login[]"; } // secrets do not belong in a log
+
 	/**
 	 * How a person signs in.
 	 *

@@ -41,6 +41,18 @@ An OpenID provider that sends *back-channel logout* messages can end sessions he
 session (in Keycloak: *Backchannel logout URL* and *Backchannel logout session required*). Then a sign-out there, by the person or an administrator, ends what they began here through this provider, and applications are told as after
 [any end](../adr/033-ends-reach-everybody.md). Access that an application was given for when nobody is there (`offline_access`) goes on, as the standard says. This is not the way to remove people who left: suspend them here, or let SCIM do it.
 
+## When a provider was taken over
+
+Whoever controls a provider can sign in as everybody who comes through it. *Identity providers*, the provider, *Switch off*, and tick *Sign out everybody who came through it*. In a script, in this order:
+
+```sh
+wardreeve api PATCH connections/ID '{"enabled": false}'
+wardreeve api DELETE connections/ID/sessions
+```
+
+Switched off, it vouches for nobody: a sign-in through it that is under way does not finish. The second call ends the sessions that came from it, and the tokens applications got in them, also those for when nobody is there, except
+your own. Passkeys, passwords and API tokens that somebody added to an account meanwhile stay: the audit log lists them (`credential.passkey_added`, `token.created` and others) for the time in question.
+
 ## The secret
 
 It is encrypted when you save it, and never shown again, not to you and not over the API: only whether there is one. *New client secret* replaces it. Change the address of the
@@ -85,6 +97,7 @@ The provider's buttons are yours to draw; `providers` in the first [stage](own-p
 | The provider says that the redirect address is wrong | It must be equal to the last character. Copy it from the page of the provider |
 | "Signing in with … did not work" | It took longer than 15 minutes, was opened in another browser, or the provider's answer was refused. The log of the server says which, under the ID on the page |
 | "There is already an account with this email address" | The provider does not speak for their domain, so it is not joined to the account. They sign in as usual and connect the provider on their account page |
+| New people have no address, and get a mail that asks for it | The provider does not say that it has checked the address (Microsoft Entra ID does not). Name the domains of your organization and switch on the trust for their addresses (`domains`, `trust_email`): then no question is asked |
 | "There is no account for you here" | *Only people who have an account* is on, and nobody with this identity is known |
 | It worked, and stopped | The secret has ended (Entra, Apple), or somebody withdrew it. *Check* on the provider's page tells most of it |
 | Active Directory finds nobody | *Look up a person* tries it without a password. Look at the filter and at where people are |

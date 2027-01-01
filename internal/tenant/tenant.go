@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
@@ -217,6 +219,9 @@ func Create(ctx context.Context, d *db.DB, k *keys.Service, slug, name string) (
 	if !slugRE.MatchString(slug) {
 		return Tenant{}, authz.Invalid{Msg: "a tenant's short name has 2 to 39 lower-case letters, digits and '-', starting with a letter"}
 	}
+	if err := CheckName(name); err != nil {
+		return Tenant{}, err
+	}
 	var t Tenant
 	err := d.InPlatform(ctx, func(tx pgx.Tx) (err error) {
 		t, err = db.One[Tenant](ctx, tx, `INSERT INTO tenants (slug, name) VALUES ($1, $2) RETURNING `+columns, slug, name)
@@ -283,17 +288,30 @@ func Get(ctx context.Context, tx *db.Tx) (Tenant, error) {
 	return db.One[Tenant](ctx, tx, `SELECT `+columns+` FROM tenants WHERE id = $1`, tx.Tenant)
 }
 
+// CheckName keeps the name fit for mails, which go to people who know nobody here.
+func CheckName(name string) error {
+	switch {
+	case strings.TrimSpace(name) == "":
+		return authz.Invalid{Msg: "a tenant needs a name"}
+	case utf8.RuneCountInString(name) > 100 || strings.ContainsFunc(name, unicode.IsControl) || strings.Contains(name, "://") || strings.Contains(strings.ToLower(name), "www."):
+		return authz.Invalid{Msg: "the name of an organization has at most 100 characters and no address of a web page: it stands in mails"}
+	}
+	return nil
+}
+
 // Update changes name and settings.
 func Update(ctx context.Context, tx *db.Tx, name string, s Settings) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	if strings.TrimSpace(name) == "" {
-		return authz.Invalid{Msg: "a tenant needs a name"}
-	}
 	old, err := Get(ctx, tx)
 	if err != nil {
 		return err
+	}
+	if name != old.Name {
+		if err := CheckName(name); err != nil {
+			return err
+		}
 	}
 	if err := tx.BumpRevision(ctx); err != nil {
 		return err

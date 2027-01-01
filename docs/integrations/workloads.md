@@ -77,6 +77,12 @@ The program sees only `invalid_client`. The [audit log](../administration/README
 
 Copy the subject from there only if you know that it is yours. For a public issuer such as GitHub, anybody can have a rightly signed token of their own arrive there.
 
+## What this does not do
+
+- **A platform's token can be shown again until it ends.** Platforms do not promise that each is used once, so Wardreeve does not ask for it. Whoever reads it from the log of a job can use it for some minutes: take the shortest life that the platform offers. A token that the program signs itself works once.
+- **Certificates are not looked up in lists of withdrawn ones.** They count until they expire or the client is changed or switched off. Use short ones.
+- A client that nobody uses any more is still a way in. *Applications* shows when each was last used, and *Insights* names those that were not for a long time.
+
 ## In the API
 
 `workloads` in the settings of the client, with `"token_endpoint_auth_method": "private_key_jwt"`; also in [files](../cli/README.md#common-tasks):

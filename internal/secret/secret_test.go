@@ -74,7 +74,7 @@ func TestFormatIsFrozen(t *testing.T) {
 const frozen = "01768578898740e4994bcadb317fad3645ddfd83bf55740b86408360149709d9229712de6a2696a0fc24d2ce52"
 
 func TestCodes(t *testing.T) {
-	if len(Digits(6)) != 6 || len(UserCode()) != 8 || len(RecoveryCode()) != 11 || len(Token()) != 43 {
+	if len(Digits(6)) != 6 || len(UserCode()) != 8 || len(RecoveryCode()) != 17 || len(Token()) != 43 {
 		t.Fatal("wrong length")
 	}
 	seen := map[byte]int{}

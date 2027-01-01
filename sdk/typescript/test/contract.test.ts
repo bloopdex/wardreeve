@@ -1,7 +1,7 @@
 // The cases that every client library must pass. Run: go run ./sdk/contract sdk/typescript npm test
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { webhook, WebhookError, Account, WardreeveError, Client, OAuthError, TokenError, type Exchange } from '../src/index.ts';
+import { allows, visible, webhook, WebhookError, Account, WardreeveError, Client, OAuthError, TokenError, type Exchange } from '../src/index.ts';
 
 const base = process.env['WARDREEVE_CONTRACT'];
 if (!base) throw new Error('WARDREEVE_CONTRACT is not set; see the first line of this file');
@@ -66,6 +66,15 @@ for (const x of cases.webhooks) test('webhook: ' + x.name, async () => {
   }
 });
 
+for (const x of cases.visible) test('visible: ' + x.name, () => {
+  const before = structuredClone(x.record);
+  if (x.ok) assert.deepEqual(visible(x.decision, x.record), x.want);
+  else assert.throws(() => visible(x.decision, x.record));
+  assert.deepEqual(x.record, before);
+});
+
+for (const x of cases.lists) test('list: ' + x.name, () => assert.equal(allows(x.list, x.object, ...x.inside ?? []), ({ yes: true, no: false } as Record<string, boolean>)[x.want]));
+
 test('what must be confirmed', () => {
   assert.equal(Account.confirm(new Error()), undefined);
   assert.equal(Account.confirm(new WardreeveError(403, { code: 'forbidden' })), undefined);
@@ -73,9 +82,13 @@ test('what must be confirmed', () => {
   assert.deepEqual(Account.confirm(new WardreeveError(403, { code: 'step_up_required', required: [{ kind: 'reauthenticate', args: ['3600'] }] })), { strong: false });
 });
 
-test('addresses', () => {
+test('addresses', async () => {
   for (const bad of ['', 'id.example.com', 'http://id.example.com/t/a', 'ftp://localhost']) assert.throws(() => new Client(bad, {}));
   assert.throws(() => new Client('https://id.example.com/t/a', { agent: 'http://agent:8181' }));
+  const c = new Client('https://id.example.com/t/a', { apiToken: 'agt_x' });
+  for (const id of ['.', '..']) await assert.rejects(c.account('t').endSession(id), /not an ID/); // would be the address above: your sessions, or you
+  for (const path of ['%2E%2e?x', '..\\tenant', '.\t./x']) await assert.rejects(c.do('DELETE', '/api/v1/me/sessions/' + path), /not an ID/);
+  assert.throws(() => c.account(''));
 });
 
 test('begin', async () => {

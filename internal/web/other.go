@@ -21,8 +21,11 @@ import (
 
 func (p *Pages) showLink(w http.ResponseWriter, r *http.Request, site oauth.Site) {
 	token := r.URL.Query().Get("token")
-	var purpose string
-	if err := p.in(r, site, func(tx *db.Tx) (err error) { purpose, err = authn.PeekLink(r.Context(), tx, token); return err }); err != nil {
+	var purpose, username string
+	if err := p.in(r, site, func(tx *db.Tx) (err error) {
+		purpose, username, err = authn.PeekLink(r.Context(), tx, token)
+		return err
+	}); err != nil {
 		p.fail(w, r, site, err)
 		return
 	}
@@ -31,7 +34,7 @@ func (p *Pages) showLink(w http.ResponseWriter, r *http.Request, site oauth.Site
 		p.Problem(w, r, site, http.StatusBadRequest, "This link cannot be used here.")
 		return
 	}
-	p.show(w, r, site, http.StatusOK, "link", view{Title: title, Token: token, Link: purpose, Step: signupStep(site)})
+	p.show(w, r, site, http.StatusOK, "link", view{Title: title, Token: token, Link: purpose, Login: username, Step: signupStep(site)})
 }
 
 func (p *Pages) openLink(w http.ResponseWriter, r *http.Request, site oauth.Site) {

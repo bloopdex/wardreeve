@@ -286,7 +286,7 @@ var about = []struct{ name, sql string }{
 	{"access_requests", `SELECT to_jsonb(t) - 'tenant_id' FROM access_requests t WHERE tenant_id = $1 AND requester_id = $2`},
 	{"permission_usage", `SELECT to_jsonb(t) - '{tenant_id,principal_id}'::text[] FROM permission_usage t WHERE tenant_id = $1 AND principal_id = $2`},
 	{"decisions", `SELECT jsonb_build_object('at', at, 'client', client_id, 'action', action, 'object', object, 'result', result, 'request', request) FROM decision_log WHERE tenant_id = $1 AND principal = $2::text ORDER BY id DESC LIMIT 100000`},
-	{"activity", `SELECT jsonb_build_object('at', e.at, 'type', e.type, 'outcome', e.outcome, 'details', CASE WHEN p.user_id = $2 THEN p.data END)
+	{"activity", `SELECT jsonb_build_object('at', e.at, 'type', e.type, 'outcome', e.outcome, 'details', CASE WHEN p.user_id = $2 THEN p.data - CASE WHEN e.actor = 'user:' || $2::text THEN '{}' ELSE '{ip,user_agent}' END::text[] END)
 		FROM audit_events e LEFT JOIN audit_personal p ON p.tenant_id = e.tenant_id AND p.event_id = e.id
 		WHERE e.tenant_id = $1 AND (e.target = 'user:' || $2::text OR e.actor = 'user:' || $2::text) ORDER BY e.id DESC LIMIT 100000`},
 }

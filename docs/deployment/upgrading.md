@@ -13,6 +13,49 @@ To go back, restore the backup with the old version. There is no way back withou
 while it runs, replaces it, and checks that sessions, passkeys, tokens, decisions and the audit log are still right. It also starts the new program on the old tables and the old one on the new, which both must
 refuse; lets something else use the tables during the update; kills the update in the middle; and counts the rows of every table before and after.
 
+## From 1.0.0-beta.5
+
+Nothing has to be done for people and applications. This is about the next version, which is not published yet.
+
+| What | What to do |
+|---|---|
+| Migrations 16 to 19 add columns for the values of an approval, for approvals that were used, for short passwords and for the last use of a client | `wardreeve migrate`. They take moments |
+| Models can name the types `decimal`, `datetime` and `ip`, an action in `approve`, and policies `context.sys.time` and values in `require_approval` | **Update all agents before you publish a version that uses them.** An agent of beta.5 refuses such a version, and with it every question about the application |
+| New recovery codes have 15 characters instead of 10. Codes that people printed go on working | Nothing. An application with pages of its own must not check the length of a code |
+| Whoever signs in with a password that is shorter than 15 characters and has no second factor (any more) has to choose a longer one, if it was set since this version. Older passwords are not known to be short and stay | Nothing. Applications with pages of their own see the stage `password`, as for a password that has expired |
+| A sign-in through a provider that is switched off meanwhile ends with an error | Nothing |
+| `GET /api/v1/clients` gives `last_used_at`. It is empty until a client is used for the first time after the update, and exact to the hour | Wait as long as `governance.stale_days` says before you conclude anything from it. *Insights* waits by itself |
+| The state of an access request can be `used` | Programs that list all states learn a new one |
+| Roles that name an application, type or action that does not exist are reported | Look at *Insights* once |
+| A policy can join or nest at most 1000 conditions, and a path has at most 32 parts. **A published version beyond that is no longer read, and every question about its application is refused** | Nothing for policies that people wrote. If a program writes yours, have it use sets with `contains`, or several policies, and publish that before the update |
+| `list-objects` names objects and folders that a policy refuses or permits by name | **Look at how your applications read the answer.** With `all` or `under`, what `except` names has to be left out, and everything inside it. Our examples to 1.0.0-beta.5 did not do that. Use `allows` of the library, or the [formula](../authorization/README.md#lists) |
+| A new password that the sign-in asks for ends offline access and API tokens of the person, and a session that is ended from a list takes its offline access along | People with API tokens for scripts make new ones after such a change. Use service accounts for what nobody should have to renew |
+| Tokens for delegations end with a new password, too, and people get a mail when one is made for them or when they let somebody act for them | Nothing |
+| `list-objects` has objects in `conditional_ids` if their policy has an obligation that is not in `supports` | Applications that hide or mask fields name what they do in `supports`, as in `check`. Otherwise their lists get shorter |
+| Migration 20 adds a column for the last number of a version | `wardreeve migrate`. It takes moments |
+| **New accounts from a provider have no address until the person confirms it**, if the provider does not say that it is verified. Accounts that exist stay as they are | Microsoft Entra and others do not say it. Name their domains and choose *trust* in the connection (`trust_email`), then it is as before. Otherwise people get a mail with a link |
+| `tenant:groups.write` is marked as sensitive | Look at who has it, if policies or relationships name groups |
+| A role on an object cannot be taken away through `relations` any more | Use `assignments/remove` |
+| `parents` of a question have to be things of the same application, or groups if the model has them as `parent` | Look at what your applications send, if they have several models. Others are refused as `invalid_request` |
+| People who allowed a program something at an application that is not its own are asked once more, by its name | Nothing |
+| A suspended person whose invitation was still open needs a new link afterwards | *Send a recovery link* |
+| A tenant with a host name of its own is found at the default port or at the port in `WARDREEVE_PUBLIC_URL`. Another port was taken from the request | Only if your proxy serves such names at another port than the rest: put both on one |
+| The libraries refuse an account without a token, and `.` or `..` as an ID | Nothing. It was a mistake before |
+| The mail `verify` names the account (`{username}`) | If your organization wrote its own text for it, add the name |
+| `restore`, `backup --check` and `backup --open` refuse a file that is not encrypted | For a dump of your own, made with `backup --plain`, with `pg_dump` or by `backup.sh` before beta.3: add `--plain`, also to `restore.sh` |
+| No object can have the ID `*` | Nothing, unless somebody wrote relationships to `*`: they open nothing in lists any more. Remove them with `DELETE /api/v1/applications/{app}/objects/{type}/*`, and give what counts for all at the application |
+| **A policy about groups or attributes of somebody else than `principal` can no longer be published, nor made active again.** One that is active goes on as before: it never applied | Look for `resource.owner in`, `resource.owner has` and the like, in prohibitions first. *Check* in the studio names them. Send what they need as an attribute |
+| `assignments/remove` answers 404 if exactly this assignment does not exist | Name the whole subject: for a group, `"relation": "member"` |
+| `at` in a scenario counts hours in the zone it is written in, no longer in UTC | Scenarios with `Z` stay as they are |
+| A `PUT` through SCIM without `active` leaves the status as it is | Nothing. Directories send it |
+| The name of an organization has at most 100 characters and no address of a web page | Nothing for the name you have, until you change it |
+| While servers of both versions run, one of beta.5 does not know `details` of a request nor that an approval is used | Let applications send `details` and call `use` only when no server of beta.5 runs any more |
+| An invitation ends when the account becomes active by another way, such as a provider | Nothing |
+| The mail to approvers has what people wrote in quotes; an `action` in a request has to be a name such as `release` | Nothing |
+| The description of a provider has at most 10 KiB, and a set of keys at an address at most 100 keys | Nothing. Those of large providers have 2 KiB and a handful of keys |
+| Failed proofs of clients are recorded up to `WARDREEVE_RATE_LIMIT` in a minute for each network; what comes after is in the log of the server | If you count them, count there as well |
+| The filter for a directory has at most 1000 bytes | Shorten it if it is longer. The connection works, but cannot be saved until then |
+
 ## From 1.0.0-beta.4
 
 Nothing has to be done for people and applications.

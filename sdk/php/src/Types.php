@@ -97,9 +97,37 @@ final readonly class Decision
         if (!\is_bool($d['allowed'] ?? null)) throw new WardreeveException('the answer has no verdict');
         return new self($d['allowed'], Json::text($d, 'result'), Json::text($d, 'reason'), Json::text($d, 'message'), Obligation::list($d['required'] ?? null), Obligation::list($d['obligations'] ?? null), Json::text($d, 'revision'), \is_int($d['policy_version'] ?? null) ? $d['policy_version'] : 0, \is_array($d['explanation'] ?? null) ? $d['explanation'] : null);
     }
+
+    /**
+     * @internal this permit, with the obligations of an earlier one
+     * @param list<Obligation> $earlier
+     */
+    public function after(array $earlier): self { return new self($this->allowed, $this->result, $this->reason, $this->message, $this->required, [...$earlier, ...$this->obligations], $this->revision, $this->policyVersion, $this->explanation); }
+
+    /**
+     * What the obligations mask_fields and limit_fields leave of a record: hidden fields are null, and if only some may be shown,
+     * the others are missing. Name both kinds in supports. Only fields at the top are looked at.
+     *
+     * @param array<string, mixed> $record
+     * @return array<string, mixed>
+     * @throws \LogicException for a refusal, which shows nothing
+     */
+    public function visible(array $record): array
+    {
+        if (!$this->allowed) throw new \LogicException('wardreeve: a refusal shows nothing');
+        foreach ($this->obligations as $o) {
+            if ($o->kind === 'limit_fields') $record = array_intersect_key($record, array_flip($o->args)); // no args: two policies have no field in common, so nothing is left
+        }
+        foreach ($this->obligations as $o) {
+            if ($o->kind !== 'mask_fields') continue;
+            if ($o->args === []) throw new \LogicException('wardreeve: the decision does not say which fields to hide');
+            foreach ($o->args as $field) if (\array_key_exists($field, $record)) $record[$field] = null;
+        }
+        return $record;
+    }
 }
 
-/** A filter for the application's own query: all, or inside one of under, or one of ids; without except. Check the conditional ones one by one. */
+/** A filter for the application's own query: one of ids; or all, or inside one of under, but then neither one of except nor inside one. Check the conditional ones one by one, also if all or under would include them. allows() does this for one object. */
 final readonly class Objects
 {
     /**
@@ -124,6 +152,23 @@ final readonly class Objects
         if (!\is_bool($o['complete'] ?? null)) throw new WardreeveException('the answer cannot be understood');
         $refs = static fn (string $name) => array_map(static fn (array $r) => new Ref(Json::text($r, 'type'), Json::text($r, 'id')), Json::list($o[$name] ?? null));
         return new self(($o['all'] ?? false) === true, ($o['all_conditional'] ?? false) === true, Json::strings($o['ids'] ?? null), Json::strings($o['conditional_ids'] ?? null), $refs('under'), $refs('under_conditional'), $refs('except'), $o['complete'], Json::text($o, 'revision'));
+    }
+
+    /**
+     * Whether an object is in the list. $inside names everything that it lies in, also the outer containers.
+     * @return ?bool null: only check() can tell
+     */
+    public function allows(Ref $object, Ref ...$inside): ?bool
+    {
+        $key = static fn (Ref $x) => "$x->type:$x->id"; // no type has a colon
+        $has = static fn (array $refs, array $of) => array_intersect(array_map($key, $refs), array_map($key, $of)) !== [];
+        $under = $has($this->under, $inside);
+        $maybe = $has($this->underConditional, $inside);
+        $refused = $has($this->except, $inside);
+        if (\in_array($object->id, $this->ids, true)) return $refused || $maybe ? null : true; // perhaps Wardreeve did not know that it lies there
+        if (\in_array($object->id, $this->conditionalIds, true) || !$this->complete) return null;
+        if ($refused || $has($this->except, [$object])) return $under || $maybe ? null : false; // what it lies in disagrees
+        return $maybe || $this->allConditional ? null : $this->all || $under;
     }
 }
 

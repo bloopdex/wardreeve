@@ -105,6 +105,7 @@ type Findings struct {
 	OK       bool               `json:"ok"`
 	Problems []authz.Problem    `json:"problems"`
 	Outcomes []authz.Outcome    `json:"outcomes"`
+	Hints    []authz.Problem    `json:"hints"` // what no scenario shows, and what has no effect
 	Policies []authz.PolicyInfo `json:"policies"`
 	Schema   string             `json:"schema"` // the model as a Cedar schema, for other tools
 }
@@ -114,7 +115,7 @@ func inspect(app string, n int, d Draft) (Findings, *authz.Set) {
 		d.Scenarios = json.RawMessage(`{"tests":[]}`)
 	}
 	set, outcomes, problems := authz.Inspect(app, n, d.Model, d.Policies, d.Scenarios)
-	f := Findings{OK: len(problems) == 0, Problems: problems, Outcomes: outcomes, Policies: []authz.PolicyInfo{}}
+	f := Findings{OK: len(problems) == 0, Problems: problems, Outcomes: outcomes, Hints: []authz.Problem{}, Policies: []authz.PolicyInfo{}}
 	if f.Problems == nil {
 		f.Problems = []authz.Problem{}
 	}
@@ -125,7 +126,7 @@ func inspect(app string, n int, d Draft) (Findings, *authz.Set) {
 		f.OK = f.OK && o.Passed
 	}
 	if set != nil {
-		f.Policies, f.Schema = set.Policies(), set.Model.CedarSchema()
+		f.Hints, f.Policies, f.Schema = set.Hints(outcomes), set.Policies(), set.Model.CedarSchema()
 	}
 	return f, set
 }

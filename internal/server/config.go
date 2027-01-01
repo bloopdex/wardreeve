@@ -39,7 +39,7 @@ var Settings = []struct{ Name, Default, Help string }{
 	{"BREACHED_PASSWORDS_URL", "", "List of passwords from data breaches to ask about new passwords, such as https://api.pwnedpasswords.com/range/ or a copy of your own. It learns five characters of a SHA-1 hash, never the password. Off when empty; a built-in list always applies."},
 	{"OUTBOUND_ALLOW", "", "Private networks that Wardreeve may call, for directories, providers and webhooks inside your own network."},
 	{"OUTBOUND_CA", "", "PEM file with certificate authorities of your own, trusted besides those of the system when Wardreeve calls providers, directories, webhooks and mail servers."},
-	{"RATE_LIMIT", "300", "Form posts per minute from one address on the sign-in pages. 0 switches it off."},
+	{"RATE_LIMIT", "300", "Form posts per minute from one address on the sign-in pages, and failed proofs of clients that are recorded. 0 switches it off."},
 	{"HASH_PARALLEL", "0", "Passwords hashed at the same time; each takes 32 MiB. 0 uses the number of processors."},
 	{"DATABASE_CONNECTIONS", "0", "Size of the connection pool. 0 uses four per processor."},
 	{"JOBS", "true", "Whether this instance also runs background work and delivery."},

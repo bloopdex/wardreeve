@@ -19,8 +19,10 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 )
@@ -64,9 +66,12 @@ func (s *Service) discover(ctx context.Context, issuer string) (metadata, error)
 			return m, err
 		}
 	}
+	if b, _ := json.Marshal(m); len(b) > 10<<10 { // it is kept in memory
+		return m, errors.New("the description of the provider is too long")
+	}
 	s.discovered.mu.Lock()
 	defer s.discovered.mu.Unlock()
-	if s.discovered.m == nil || len(s.discovered.m) > 10000 {
+	if s.discovered.m == nil || len(s.discovered.m) > 2000 {
 		s.discovered.m = map[string]cached{}
 	}
 	s.discovered.m[issuer] = cached{m, time.Now().Add(time.Hour)}
@@ -210,9 +215,18 @@ func (s *Service) Callback(ctx context.Context, t uuid.UUID, flow, slug string, 
 		if linked = f.Kind == "link"; linked {
 			linkTo = f.User
 		}
+		id.confirm = func(tx *db.Tx, u directory.User) error {
+			return s.Authn.ChangeEmail(ctx, tx, site, u, f.Client, id.Email)
+		}
 		user, err := s.resolve(ctx, tx, c, id, linkTo)
-		if err != nil || linked {
+		if err != nil {
 			return err
+		}
+		if linked {
+			if err := session.Hold(ctx, tx, f.Session); !errors.Is(err, db.ErrNotFound) {
+				return err
+			}
+			return authn.ErrFlow // the person has ended it meanwhile
 		}
 		f.UpstreamSession = id.Session
 		return s.Authn.Federated(ctx, tx, f, user, c.ID, level(c, id))

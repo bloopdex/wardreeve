@@ -151,13 +151,8 @@ func (a *app) list(w http.ResponseWriter, r *http.Request, who string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := []document{}
-	if may.All {
-		for _, d := range a.documents {
-			out = append(out, d)
-		}
-	}
-	for _, id := range may.IDs {
-		if d, ok := a.documents[id]; ok {
+	for id, d := range a.documents {
+		if yes, _ := may.Allows(client.Ref{Type: "docs.document", ID: id}); yes { // where policies need attributes, ask Check if it is not sure
 			out = append(out, d)
 		}
 	}

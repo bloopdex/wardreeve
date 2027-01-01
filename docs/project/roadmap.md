@@ -21,6 +21,7 @@ Versions follow [ADR-025](../adr/025-beta-until-examined.md): the number says ho
 | – | ~~Whatever a search for what is missing finds~~ | **Done in 1.0.0-beta.5:** [log](../product-completion/DISCOVERY-LOG.md), [assessment](../product-completion/COMPLETION-ASSESSMENT.md) | – |
 | – | ~~Languages, libraries for C# and PHP, another search~~ | **Done in 1.0.0-beta.5:** [plan](../product-evolution/EVOLUTION-PLAN.md), [assessment](../product-evolution/COMPLETION-ASSESSMENT.md) | – |
 | – | ~~Pages of applications, and a console by names~~ | **Done in 1.0.0-beta.4:** [report](application-owned-auth-report.md) | – |
+| – | ~~Authorization and security looked at anew~~ | **Done, not published:** [plan](../security-evolution/SECURITY-EVOLUTION-PLAN.md), [assessment](../security-evolution/COMPLETION-ASSESSMENT.md) | The owner: a version |
 | 2 | An outside examination of security | Report received; serious findings fixed and tested again | **The owner:** money or a volunteer |
 | 3 | A first real application | Runs for a month; what hurt is written down | **The owner** chooses it |
 | 4 | 1.0.0 | 2 and 3 done | |
@@ -34,7 +35,7 @@ Each with tasks and an end that can be checked: the [plan](feature-roadmap.md). 
 - [Further languages](../product-evolution/SDK-AND-INTEGRATION-ROADMAP.md).
 - Importers for OpenFGA models and Casbin policies that name what they cannot convert.
 - Several stages of approval.
-- [What was deferred](../product-evolution/DEFERRED-AND-REJECTED.md#deferred), with what would change the answer.
+- [What was deferred](../product-evolution/DEFERRED-AND-REJECTED.md#deferred), with what would change the answer; and [in security](../security-evolution/DEFERRED-SECURITY-FINDINGS.md).
 
 Not planned: a second database, a second engine inside the server, plugins, several writable regions, a disk cache for the agent, spans ([why](../adr/035-what-was-examined-and-left-out.md)). Reasons in the
 [decisions](../adr/INDEX.md).

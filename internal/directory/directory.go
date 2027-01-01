@@ -258,9 +258,9 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 		}
 	}
 	var out User
-	err = d.Authz.Guarded(ctx, tx, func() (err error) {
+	err = d.Authz.Guarded(ctx, tx, func() (err error) { // updated_at always grows: transactions can begin in the same microsecond
 		out, err = db.One[User](ctx, tx, `UPDATE users SET username = $3, username_key = $4, email = $5, email_key = $6, email_verified = $7, phone = $8, phone_verified = $9,
-			name = $10, status = $11, attributes = $12, external_id = $13, valid_until = $14, language = $15, warned_at = CASE WHEN status = $11 THEN warned_at END, updated_at = now() WHERE tenant_id = $1 AND id = $2 RETURNING `+userColumns,
+			name = $10, status = $11, attributes = $12, external_id = $13, valid_until = $14, language = $15, warned_at = CASE WHEN status = $11 THEN warned_at END, updated_at = greatest(now(), updated_at + interval '1 microsecond') WHERE tenant_id = $1 AND id = $2 RETURNING `+userColumns,
 			tx.Tenant, u.ID, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID, u.ValidUntil, u.Language)
 		return err
 	})
@@ -271,7 +271,13 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 		return u, err
 	}
 	if out.Status != "active" && (old.Status == "active" || old.ended()) { // the job that ends accounts comes here with the second
-		if err := session.EndUser(ctx, tx, u.ID, "suspended", uuid.Nil, true); err != nil {
+		if err := session.EndUser(ctx, tx, u.ID, "suspended", uuid.Nil); err != nil {
+			return u, err
+		}
+	}
+	if old.Status == "invited" && out.Status != "invited" {
+		// They are here, by whichever way. The invitation would let whoever reads the mailbox choose how to sign in.
+		if _, err := tx.Exec(ctx, `UPDATE one_time_tokens SET consumed_at = now() WHERE tenant_id = $1 AND user_id = $2 AND purpose = 'invite' AND consumed_at IS NULL`, tx.Tenant, u.ID); err != nil {
 			return u, err
 		}
 	}
@@ -322,7 +328,7 @@ func (d *Directory) DeleteUser(ctx context.Context, tx *db.Tx, id uuid.UUID) err
 	if err := d.Authz.MayStop(ctx, tx, id); err != nil {
 		return err
 	}
-	if err := session.EndUser(ctx, tx, id, "deleted", uuid.Nil, true); err != nil {
+	if err := session.EndUser(ctx, tx, id, "deleted", uuid.Nil); err != nil {
 		return err
 	}
 	if err := d.Authz.RemoveObject(ctx, tx, authz.Ref{Type: "user", ID: id.String()}); err != nil {

@@ -1,10 +1,13 @@
 package authz
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -32,6 +35,7 @@ func NewEngine(d *db.DB) *Engine { return &Engine{DB: d, log: make(chan logged, 
 
 type setKey struct {
 	tenant, app uuid.UUID
+	epoch       int // a tenant that came back from an export may have another text under the same number
 	version     int
 }
 
@@ -40,6 +44,7 @@ type Options struct {
 	MinRevision string          // refuse as stale if the data is older
 	Sets        map[string]*Set // preview: evaluate these instead of the active versions, by application slug
 	listing     bool
+	could       bool
 }
 
 type tenantRow struct {
@@ -128,7 +133,7 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 		fail(Indeterminate, ReasonStale, "data is at "+rev+", asked for "+opt.MinRevision, rev)
 		return out, nil
 	}
-	en := env{now: time.Now(), zone: zone(t.Settings.Timezone), listing: opt.listing}
+	en := env{now: time.Now(), zone: zone(t.Settings.Timezone), listing: opt.listing, could: opt.could}
 
 	sets, apps, err := e.active(ctx, tx, reqs, opt)
 	if err != nil {
@@ -148,7 +153,11 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 		if r.Explain {
 			out[i].Explanation = &Explanation{Source: "central"}
 		}
-		if err := errors.Join(r.Resource.check(), checkParents(r.Resource.Parents)); err != nil {
+		err := checkParents(r.Resource, sets)
+		if !opt.listing || r.Resource.ID != unknown {
+			err = errors.Join(r.Resource.check(), err)
+		}
+		if err != nil {
 			out[i] = out[i].with(Indeterminate, ReasonInvalid, err.Error())
 			continue
 		}
@@ -163,7 +172,7 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 		}
 		ways := []part{{req: i, who: r.Principal, first: true}}
 		if r.Capability != "" || r.OnBehalfOf != "" {
-			chains, err := e.chains(ctx, tx, r)
+			chains, err := e.chains(ctx, tx, r, false)
 			if err != nil {
 				return nil, err
 			}
@@ -204,29 +213,39 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 				d.Explanation.Delegation = p.via
 			}
 			way = d
-		} else if way.Allowed && !d.Allowed && d.Reason != ReasonNoMatch {
+		} else if (way.Allowed || en.listing && way.Reason == ReasonNoMatch) && !d.Allowed && d.Reason != ReasonNoMatch {
 			// Those acting for someone else need no permission of their own, but a prohibition or an
 			// unanswerable question about them still refuses.
 			way = d
+		} else if way.Allowed && d.unsure {
+			way.Obligations = nil
+			way = way.with(conditional, "", "")
 		}
 		// A delegation that no longer helps must not hide another one that does. Without any, the first one's reason counts.
-		if last := j+1 == len(parts) || parts[j+1].first; last && (out[p.req].Result == "" || way.Allowed && !out[p.req].Allowed) {
+		if last := j+1 == len(parts) || parts[j+1].first; last && (out[p.req].Result == "" || !out[p.req].Allowed && (way.Allowed || way.Result == conditional)) {
 			out[p.req] = way
 		}
 	}
 	return out, nil
 }
 
-func checkParents(ps []Ref) error {
-	if len(ps) > 20 {
+// checkParents looks at the containers that the application names. They are its own, or groups if its model puts any type
+// into groups: who has access to those of others is not its business.
+func checkParents(r Resource, sets map[string]*Set) error {
+	if len(r.Parents) > 20 {
 		return errors.New("more than 20 parents")
 	}
-	for _, p := range ps {
+	app, _, owned := strings.Cut(r.Type, ".")
+	for _, p := range r.Parents {
 		if err := p.check(); err != nil {
 			return err
 		}
-		if !strings.Contains(p.Type, ".") && p.Type != "group" {
-			return fmt.Errorf("%s cannot be a parent", p.Type)
+		own := owned && strings.HasPrefix(p.Type, app+".")
+		if set := sets[app]; p.Type == "group" && set != nil {
+			own = slices.ContainsFunc(slices.Collect(maps.Values(set.Model.Types)), func(t Type) bool { return slices.Contains(t.Relations["parent"].Subjects, "group") })
+		}
+		if !own {
+			return fmt.Errorf("%s cannot be a parent of %s", p.Type, r.Type)
 		}
 	}
 	return nil
@@ -239,10 +258,63 @@ func zone(name string) *time.Location {
 	return time.UTC
 }
 
+// Without answers as far as that is possible without attributes and context. It is no permit.
+func (e *Engine) Without(ctx context.Context, tx *db.Tx, r Request) (Decision, error) {
+	ds, err := e.CheckTx(ctx, tx, []Request{r}, Options{listing: true})
+	if err != nil {
+		return Decision{}, err
+	}
+	ds[0].Allowed = false
+	return ds[0], nil
+}
+
+// Covers reports whether an approval for these details is one for the question.
+func (e *Engine) Covers(ctx context.Context, tx *db.Tx, d Details, r Request) (bool, error) {
+	sets, _, err := e.active(ctx, tx, []Request{r}, Options{})
+	app, _, _ := strings.Cut(r.Resource.Type, ".")
+	return err == nil && (d.Empty() || sets[app] != nil && sets[app].same(r.Resource.Type, d, r)), err
+}
+
+// CheckDetails reports values that the model does not know or that are of another type.
+func (e *Engine) CheckDetails(ctx context.Context, tx *db.Tx, typ string, d Details) error {
+	if d.Empty() {
+		return nil
+	}
+	if len(d.Attributes)+len(d.Context) > 50 || len(mustJSON(d)) > 8<<10 {
+		return invalid("details are at most 50 values in 8 KiB")
+	}
+	sets, _, err := e.active(ctx, tx, []Request{{Resource: Resource{Ref: Ref{Type: typ}}}}, Options{})
+	if err != nil {
+		return err
+	}
+	app, _, _ := strings.Cut(typ, ".")
+	s := sets[app]
+	// Compared with themselves as they will be read from the database.
+	var stored Details
+	if s == nil || json.Unmarshal(mustJSON(d), &stored) != nil || !s.same(typ, stored, Request{Resource: Resource{Attributes: d.Attributes}, Context: d.Context}) {
+		return invalid("details has a name that the model does not know, or a value of another type")
+	}
+	return nil
+}
+
+// ApproveWith is the action whose holders decide about requests for objects of a type, as the active model says. Mostly none.
+func (e *Engine) ApproveWith(ctx context.Context, tx *db.Tx, typ string) (string, error) {
+	app, name, owned := strings.Cut(typ, ".")
+	if !owned {
+		return "", nil
+	}
+	sets, _, err := e.active(ctx, tx, []Request{{Resource: Resource{Ref: Ref{Type: typ}}}}, Options{})
+	if err != nil || sets[app] == nil {
+		return "", err
+	}
+	return sets[app].Model.Types[name].Approve, nil
+}
+
 type appRow struct {
 	ID            uuid.UUID
 	Slug          string
 	ActiveVersion *int
+	Epoch         int
 }
 
 func (e *Engine) active(ctx context.Context, tx *db.Tx, reqs []Request, opt Options) (map[string]*Set, map[string]uuid.UUID, error) {
@@ -256,7 +328,7 @@ func (e *Engine) active(ctx context.Context, tx *db.Tx, reqs []Request, opt Opti
 	if len(slugs) == 0 {
 		return sets, ids, nil
 	}
-	rows, err := db.All[appRow](ctx, tx, `SELECT id, slug, active_version FROM applications WHERE tenant_id = $1 AND slug = ANY($2)`, tx.Tenant, slugs)
+	rows, err := db.All[appRow](ctx, tx, `SELECT id, slug, active_version, (SELECT epoch FROM tenants WHERE id = $1) AS epoch FROM applications WHERE tenant_id = $1 AND slug = ANY($2)`, tx.Tenant, slugs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -265,7 +337,7 @@ func (e *Engine) active(ctx context.Context, tx *db.Tx, reqs []Request, opt Opti
 		if s := opt.Sets[a.Slug]; s != nil {
 			sets[a.Slug] = s
 		} else if a.ActiveVersion != nil {
-			if sets[a.Slug], err = e.set(ctx, tx, a.ID, a.Slug, *a.ActiveVersion); err != nil {
+			if sets[a.Slug], err = e.set(ctx, tx, a); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -273,9 +345,22 @@ func (e *Engine) active(ctx context.Context, tx *db.Tx, reqs []Request, opt Opti
 	return sets, ids, nil
 }
 
-// set returns a compiled version.
-func (e *Engine) set(ctx context.Context, tx *db.Tx, app uuid.UUID, slug string, version int) (*Set, error) {
-	key := setKey{tx.Tenant, app, version}
+// Active returns the version of an application that decides now, or nil.
+func (e *Engine) Active(ctx context.Context, tx *db.Tx, a App) (*Set, error) {
+	if a.ActiveVersion == nil {
+		return nil, nil
+	}
+	var epoch int
+	if err := tx.QueryRow(ctx, `SELECT epoch FROM tenants WHERE id = $1`, tx.Tenant).Scan(&epoch); err != nil {
+		return nil, err
+	}
+	return e.set(ctx, tx, appRow{a.ID, a.Slug, a.ActiveVersion, epoch})
+}
+
+// set returns the compiled version that is active.
+func (e *Engine) set(ctx context.Context, tx *db.Tx, a appRow) (*Set, error) {
+	app, slug, version := a.ID, a.Slug, *a.ActiveVersion
+	key := setKey{tx.Tenant, app, a.Epoch, version}
 	if s, ok := e.sets.Load(key); ok {
 		return s.(*Set), nil
 	}
@@ -307,16 +392,16 @@ const kept = 4 // versions of one application: the active one, and some that are
 // fill the memory that all tenants share.
 func (e *Engine) keep(key setKey, s *Set) {
 	e.sets.Store(key, s)
-	var others []int
+	var others []setKey
 	e.sets.Range(func(k, _ any) bool {
 		if x := k.(setKey); x.tenant == key.tenant && x.app == key.app && x != key {
-			others = append(others, x.version)
+			others = append(others, x)
 		}
 		return true
 	})
-	slices.Sort(others)
+	slices.SortFunc(others, func(a, b setKey) int { return cmp.Or(a.epoch-b.epoch, a.version-b.version) })
 	for i := range len(others) - (kept - 1) {
-		e.sets.Delete(setKey{key.tenant, key.app, others[i]})
+		e.sets.Delete(others[i])
 	}
 }
 
@@ -342,8 +427,8 @@ const (
 )
 
 // chains finds the delegations the request can rely on, newest first, each with everything it was derived from.
-// Every link must be live and cover the request.
-func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request) ([][]delegation, error) {
+// Every link must be live and cover the request; with every also those for other objects of the type, for lists.
+func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) ([][]delegation, error) {
 	const cols = `id, parent_id AS parent, delegator_id AS delegator, delegatee_id AS delegatee, actions, object_type, object_id,
 		revoked_at IS NULL AND not_before <= now() AND expires_at > now() AS live`
 	var starts []delegation
@@ -351,26 +436,34 @@ func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request) ([][]delegati
 	if r.Capability != "" {
 		starts, err = db.All[delegation](ctx, tx, `SELECT `+cols+` FROM delegations WHERE tenant_id = $1 AND token_hash = $2`, tx.Tenant, hashToken(r.Capability))
 	} else if id, perr := uuid.Parse(r.Principal); perr == nil {
-		starts, err = db.All[delegation](ctx, tx, `SELECT `+cols+` FROM delegations WHERE tenant_id = $1 AND delegatee_id = $2
-			AND object_type = $3 AND object_id IN ('*', $4) AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 100`,
-			tx.Tenant, id, r.Resource.Type, r.Resource.ID)
+		// Anybody can delegate to anybody, so only what matters here counts towards the limit.
+		starts, err = db.All[delegation](ctx, tx, `SELECT `+cols+` FROM delegations d WHERE tenant_id = $1 AND delegatee_id = $2
+			AND object_type = $3 AND ($7 OR object_id IN ('*', $4)) AND actions && ARRAY['*', $5] AND revoked_at IS NULL AND not_before <= now() AND expires_at > now()
+			AND EXISTS (WITH RECURSIVE up(parent, who) AS (SELECT d.parent_id, d.delegator_id
+				UNION SELECT p.parent_id, p.delegator_id FROM up JOIN delegations p ON p.tenant_id = $1 AND p.id = up.parent)
+				SELECT 1 FROM up WHERE who::text = $6)
+			ORDER BY created_at DESC LIMIT 100`, tx.Tenant, id, r.Resource.Type, r.Resource.ID, r.Action, r.OnBehalfOf, every)
 	}
 	if err != nil {
 		return nil, err
 	}
 	var out [][]delegation
 	for _, d := range starts {
+		on := r.Resource.Ref
+		if every {
+			on.ID = d.ObjectID
+		}
 		list := []delegation{d}
-		ok := d.covers(r.Action, r.Resource.Ref)
+		ok := d.covers(r.Action, on)
 		for ok && d.Parent != nil {
 			if d, err = db.One[delegation](ctx, tx, `SELECT `+cols+` FROM delegations WHERE tenant_id = $1 AND id = $2`, tx.Tenant, *d.Parent); err != nil {
 				return nil, err
 			}
 			list = append(list, d)
-			ok = len(list) <= maxChain && d.covers(r.Action, r.Resource.Ref)
+			ok = len(list) <= maxChain && d.covers(r.Action, on)
 		}
 		if ok && (r.OnBehalfOf == "" || slices.ContainsFunc(list, func(d delegation) bool { return d.Delegator.String() == r.OnBehalfOf })) {
-			if out = append(out, list); len(out) == maxWays {
+			if out = append(out, list); len(out) == maxWays && !every {
 				break
 			}
 		}

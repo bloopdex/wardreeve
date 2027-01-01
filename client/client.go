@@ -16,9 +16,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,13 +81,17 @@ func New(issuer string, o Options) (*Client, error) {
 			return nil, fmt.Errorf("wardreeve: %q is not an https address", s)
 		}
 	}
-	if o.HTTP == nil {
-		o.HTTP = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }} // tokens go nowhere else
+	own := http.Client{Timeout: 10 * time.Second}
+	if o.HTTP != nil {
+		own = *o.HTTP
 	}
-	if o.HTTP.Transport == nil {
-		own := *o.HTTP
-		own.Transport, o.HTTP = transport(), &own
+	if own.Transport == nil {
+		own.Transport = transport()
 	}
+	if own.CheckRedirect == nil {
+		own.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse } // tokens go nowhere else
+	}
+	o.HTTP = &own
 	if o.Attempts == 0 {
 		o.Attempts = 3
 	}
@@ -155,6 +162,11 @@ type Question struct {
 	Explain    bool           `json:"explain,omitempty"`
 }
 
+// String leaves out the tokens, which do not belong in a log.
+func (q Question) String() string {
+	return fmt.Sprintf("Question[%s, %s, %v]", q.Principal, q.Action, q.Resource)
+}
+
 // Obligation is a condition of a permit.
 type Obligation struct {
 	Kind string   `json:"kind"`
@@ -201,6 +213,31 @@ func (d Decision) Obligation(kind string) ([]string, bool) {
 	return nil, false
 }
 
+// Visible returns what the obligations mask_fields and limit_fields leave of a record: hidden fields are null, and if only
+// some may be shown, the others are missing. Name both kinds in Question.Supports. Only fields at the top are looked at. A
+// refusal shows nothing: it is an error.
+func (d Decision) Visible(record map[string]any) (map[string]any, error) {
+	if !d.Allowed {
+		return nil, errors.New("wardreeve: a refusal shows nothing")
+	}
+	out := maps.Clone(record)
+	for _, o := range d.Obligations { // more than one of a kind, if several permits let a request through
+		switch {
+		case o.Kind == "limit_fields": // none at all, if two policies have no field in common
+			maps.DeleteFunc(out, func(k string, _ any) bool { return !slices.Contains(o.Args, k) })
+		case o.Kind == "mask_fields" && len(o.Args) == 0:
+			return nil, errors.New("wardreeve: the decision does not say which fields to hide")
+		case o.Kind == "mask_fields":
+			for _, k := range o.Args {
+				if _, ok := out[k]; ok {
+					out[k] = nil
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
 // Check asks one question.
 func (c *Client) Check(ctx context.Context, q Question) (Decision, error) {
 	ds, err := c.CheckAll(ctx, "", q)
@@ -232,8 +269,8 @@ func (c *Client) CheckAll(ctx context.Context, minRevision string, qs ...Questio
 }
 
 // Objects tells which objects of a type somebody may act on. It doubles as a filter for the
-// application's own query: All, or inside one of Under, or one of IDs; without Except. Check
-// objects in the conditional lists one by one.
+// application's own query: one of IDs; or All, or inside one of Under, but then neither one of Except nor inside one.
+// Check the conditional ones one by one, also if All or Under would include them. Allows does this for one object.
 type Objects struct {
 	All         bool     `json:"all"`
 	AllIf       bool     `json:"all_conditional"`
@@ -244,6 +281,29 @@ type Objects struct {
 	Except      []Ref    `json:"except"`
 	Complete    bool     `json:"complete"`
 	Revision    string   `json:"revision"`
+}
+
+// Allows says whether an object is in the list. inside names everything that it lies in, also the outer containers. If it is
+// not sure, only Check can tell. A sure no can be too strict, never a yes, for an object in several containers that only
+// the application knows.
+func (o Objects) Allows(object Ref, inside ...Ref) (yes, sure bool) {
+	in := func(list []Ref) bool {
+		return slices.ContainsFunc(list, func(x Ref) bool { return slices.Contains(inside, x) })
+	}
+	switch under, maybe := in(o.Under), in(o.UnderIf); {
+	case slices.Contains(o.IDs, object.ID):
+		// Wardreeve looked at it, but perhaps did not know that it lies in something that matters.
+		sure = !in(o.Except) && !maybe
+		return sure, sure
+	case slices.Contains(o.Conditional, object.ID) || !o.Complete:
+		return false, false
+	case slices.Contains(o.Except, object) || in(o.Except):
+		return false, !under && !maybe // or what it lies in disagrees
+	case maybe || o.AllIf:
+		return false, false
+	default:
+		return o.All || under, true
+	}
 }
 
 // ListObjects answers "which objects may they act on?" The ID in the resource is ignored.
@@ -301,7 +361,13 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) (revi
 	return c.send(ctx, method != http.MethodPost && method != http.MethodPatch, method, path, in, out)
 }
 
+// dots are steps in a path that lead to another address: what belongs there is an ID, and no ID looks like them.
+var dots = regexp.MustCompile(`(?i)(^|/)(\.|%2e){1,2}([/?#]|$)`)
+
 func (c *Client) send(ctx context.Context, again bool, method, path string, in, out any) (string, error) {
+	if dots.MatchString(path) {
+		return "", fmt.Errorf("wardreeve: %q is not an ID", path[strings.LastIndex(path, "/")+1:])
+	}
 	var body []byte
 	if in != nil {
 		var err error
@@ -432,6 +498,9 @@ type Tokens struct {
 	RefreshToken string `json:"refresh_token,omitempty"`
 	IDToken      string `json:"id_token,omitempty"`
 }
+
+// String leaves out the tokens, which do not belong in a log.
+func (t Tokens) String() string { return "Tokens[" + t.Scope + "]" }
 
 // OAuthError is a refusal by the token endpoint.
 type OAuthError struct {

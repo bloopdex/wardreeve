@@ -67,7 +67,7 @@ func New(allow []netip.Prefix, plainHTTP bool, roots ...*x509.CertPool) *Client 
 }
 
 var reserved = func() (out []netip.Prefix) {
-	for _, s := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
+	for _, s := range []string{"::/96", "::ffff:0:0:0/96", "fec0::/10", "0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
 		"64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20", "5f00::/16"} {
 		out = append(out, netip.MustParsePrefix(s))
 	}
@@ -129,6 +129,9 @@ func (c *Client) Do(req *http.Request) (int, http.Header, []byte, error) {
 		req.Header.Set("Traceparent", parent[:36]+hex.EncodeToString(span)+parent[len(parent)-3:])
 	}
 	res, err := c.HTTP.Do(req)
+	if errors.Is(err, ErrBlocked) {
+		err = ErrBlocked // not which one: whoever typed the name in does not learn what it is inside
+	}
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -164,14 +167,30 @@ type jwksEntry struct {
 	good time.Time // of the last success
 }
 
+// Whoever names an address also decides what is kept of it in memory, for everybody: so few sets, and little of each.
+const maxKeySets, maxKeys = 2000, 100
+
+// lean keeps what checking a signature needs.
+func lean(set jose.JSONWebKeySet) (out jose.JSONWebKeySet) {
+	for _, k := range set.Keys {
+		if len(out.Keys) < maxKeys && len(k.KeyID) <= 500 && k.IsPublic() {
+			out.Keys = append(out.Keys, jose.JSONWebKey{Key: k.Key, KeyID: k.KeyID, Algorithm: k.Algorithm, Use: k.Use})
+		}
+	}
+	return out
+}
+
 // Keys returns the key set at an address. It is refreshed after ten minutes, and sooner, but at
 // most every 30 seconds, when it lacks kid. A set older than a day is not used.
 func (c *Client) Keys(ctx context.Context, address, kid string) (jose.JSONWebKeySet, error) {
 	c.mu.Lock()
 	e := c.jwks[address]
 	if e == nil {
-		if len(c.jwks) > 10000 {
-			clear(c.jwks)
+		for other := range c.jwks {
+			if len(c.jwks) < maxKeySets {
+				break
+			}
+			delete(c.jwks, other)
 		}
 		e = &jwksEntry{}
 		c.jwks[address] = e
@@ -185,7 +204,7 @@ func (c *Client) Keys(ctx context.Context, address, kid string) (jose.JSONWebKey
 		var set jose.JSONWebKeySet
 		err := c.JSON(context.WithoutCancel(ctx), address, &set) // for everybody who comes in the next 30 seconds; it has its own time limit
 		if err == nil {
-			e.keys, e.good = set, time.Now()
+			e.keys, e.good = lean(set), time.Now()
 		} else if time.Since(e.good) > 24*time.Hour {
 			return set, err
 		}

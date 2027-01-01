@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -57,7 +58,7 @@ func clientCert(ctx context.Context) *x509.Certificate {
 
 // authenticate finds out which client sent the form. The method must be the registered one, and
 // only one may be used.
-func (s *Server) authenticate(ctx context.Context, tx *db.Tx, r *http.Request, site Site) (Client, error) {
+func (s *Server) authenticate(ctx context.Context, tx *db.Tx, r *http.Request, site Site, fetched map[string]jose.JSONWebKeySet) (Client, error) {
 	id, method, cred := r.PostForm.Get("client_id"), "none", ""
 	methods := 0
 	if user, pw, ok := r.BasicAuth(); ok {
@@ -90,6 +91,10 @@ func (s *Server) authenticate(ctx context.Context, tx *db.Tx, r *http.Request, s
 		return Client{}, fail("invalid_request", "Use one method of client authentication.")
 	}
 	refused := func(why string) (Client, error) {
+		if s.Record != nil && !s.Record(audit.IP(ctx)) { // nobody fills the log, which cannot be emptied
+			slog.WarnContext(ctx, "client refused, and not recorded because there were many", "tenant", tx.Tenant, "client", printable(id), "ip", audit.IP(ctx), "why", why)
+			return Client{}, fail("invalid_client", "Client authentication failed.")
+		}
 		if err := audit.Record(ctx, tx, audit.Event{Type: "client.authentication_failed", Actor: "client:unproven", Target: "client:" + printable(id), Outcome: "refused", Data: map[string]any{"why": why}}); err != nil {
 			return Client{}, err
 		}
@@ -120,7 +125,7 @@ func (s *Server) authenticate(ctx context.Context, tx *db.Tx, r *http.Request, s
 	case "client_secret_basic", "client_secret_post":
 		ok = c.secretMatches(cred)
 	case "private_key_jwt":
-		if err := s.checkAssertion(ctx, tx, c, site, assertion); err != nil {
+		if err := s.checkAssertion(ctx, tx, c, site, assertion, fetched); err != nil {
 			return refused("assertion: " + err.Error())
 		}
 		ok = true
@@ -133,6 +138,9 @@ func (s *Server) authenticate(ctx context.Context, tx *db.Tx, r *http.Request, s
 	}
 	if !ok {
 		return refused("credentials")
+	}
+	if c.LastUsedAt == nil || time.Since(*c.LastUsedAt) > time.Hour { // of many at once one writes it, and nobody waits
+		tx.Note(ctx, `UPDATE clients SET last_used_at = now() WHERE tenant_id = $1 AND id = (SELECT id FROM clients WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE SKIP LOCKED)`, tx.Tenant, c.ID)
 	}
 	return c, nil
 }
@@ -214,8 +222,50 @@ func (a assertionClaims) timely(longest time.Duration) error {
 	return nil
 }
 
+// fetchKeys reads the keys that an assertion may need before there is a transaction: somebody else's server can take ten
+// seconds, and a connection to the database would wait for it.
+func (s *Server) fetchKeys(ctx context.Context, site Site, id, assertion string) (map[string]jose.JSONWebKeySet, error) {
+	jws, err := jose.ParseSignedCompact(assertion, asymmetric)
+	if err != nil || len(jws.Signatures) != 1 {
+		return nil, nil // checkAssertion says so
+	}
+	var c Client
+	err = s.DB.InTenant(ctx, site.Tenant.ID, func(tx *db.Tx) (err error) {
+		c, err = GetClient(ctx, tx, id)
+		return err
+	})
+	if errors.Is(err, db.ErrNotFound) || err == nil && (!c.Enabled || c.Settings.Auth != "private_key_jwt") {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	// The issuer is not proven yet. It only says whose server to ask, so that one that is down does not hold up the others.
+	var claims assertionClaims
+	json.Unmarshal(jws.UnsafePayloadWithoutVerification(), &claims)
+	var from, others []string
+	for _, w := range append([]Workload{{Issuer: c.ID, JWKSURI: c.Settings.JWKSURI}}, c.Settings.Workloads...) {
+		if w.Issuer == claims.Iss {
+			from = append(from, w.JWKSURI)
+		}
+		others = append(others, w.JWKSURI)
+	}
+	if from == nil { // somebody entered the wrong issuer: the log can only say so about a token with a right signature
+		from = others
+	}
+	got := map[string]jose.JSONWebKeySet{}
+	for _, uri := range from {
+		if uri == "" || ctx.Err() != nil {
+			continue
+		}
+		if set, err := s.Net.Keys(ctx, uri, jws.Signatures[0].Header.KeyID); err == nil {
+			got[uri] = set
+		}
+	}
+	return got, nil
+}
+
 // checkAssertion accepts the client's own signed JWT, or a token of a trusted workload issuer.
-func (s *Server) checkAssertion(ctx context.Context, tx *db.Tx, c Client, site Site, token string) error {
+func (s *Server) checkAssertion(ctx context.Context, tx *db.Tx, c Client, site Site, token string, fetched map[string]jose.JSONWebKeySet) error {
 	jws, err := jose.ParseSignedCompact(token, asymmetric)
 	if err != nil || len(jws.Signatures) != 1 {
 		return errors.New("not a signed token")
@@ -223,8 +273,8 @@ func (s *Server) checkAssertion(ctx context.Context, tx *db.Tx, c Client, site S
 	kid := jws.Signatures[0].Header.KeyID
 	verify := func(set *jose.JSONWebKeySet, uri string) ([]byte, error) {
 		if uri != "" {
-			got, err := s.Net.Keys(ctx, uri, kid)
-			if err != nil {
+			got, ok := fetched[uri]
+			if !ok {
 				return nil, errors.New("key set not available")
 			}
 			set = &got

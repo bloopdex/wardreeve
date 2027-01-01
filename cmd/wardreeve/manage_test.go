@@ -374,9 +374,22 @@ func TestBackupAndRestore(t *testing.T) {
 	for _, half := range []string{dump[:len(dump)/2], dump[:len(dump)-100], sealed} {
 		cut := filepath.Join(t.TempDir(), "half")
 		os.WriteFile(cut, []byte(half), 0o600)
-		if out, code := i.wardreeve("backup", "--check", cut); code != 1 || strings.Contains(out, "is complete") {
+		if out, code := i.wardreeve("backup", "--check", "--plain", cut); code != 1 || strings.Contains(out, "is complete") {
 			t.Errorf("a dump of %d bytes, of %d: %d %s", len(half), len(dump), code, out)
 		}
+	}
+	// What is not encrypted may be anybody's. It is restored only if somebody says that it is theirs.
+	plain := filepath.Join(t.TempDir(), "plain")
+	os.WriteFile(plain, []byte(dump), 0o600)
+	if out, code := i.wardreeve("backup", "--check", plain); code != 1 || !strings.Contains(out, "--plain") {
+		t.Errorf("checked: %d %s", code, out)
+	}
+	i.must("backup", "--check", "--plain", plain)
+	if out, _, code := i.apart(dump, "backup", "--open"); code == 0 || out != "" {
+		t.Error("opened what was never closed")
+	}
+	if out, _, _ := i.apart(dump, "backup", "--open", "--plain"); out != dump {
+		t.Error("a dump of one's own is not passed on")
 	}
 	// In a directory it names the files itself, and removes only its own.
 	kept := t.TempDir()
@@ -397,7 +410,7 @@ func TestBackupAndRestore(t *testing.T) {
 	broken := filepath.Join(t.TempDir(), "broken.dump")
 	altered := bytes.Clone(raw)
 	altered[len(raw)/2] ^= 1
-	for _, bad := range [][]byte{raw[:len(raw)/50], raw[:len(raw)-1], altered, []byte("hello")} {
+	for _, bad := range [][]byte{[]byte(dump), raw[:len(raw)/50], raw[:len(raw)-1], altered, []byte("hello")} {
 		os.WriteFile(broken, bad, 0o600)
 		if out, code := i.wardreeve("restore", broken); code != 1 || !strings.Contains(out, "Nothing was changed") {
 			t.Errorf("a broken file of %d bytes: %d %s", len(bad), code, out)

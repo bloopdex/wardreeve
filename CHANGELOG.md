@@ -5,6 +5,80 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+The next version is not published. What is here is about approvals, what policies can say, and who is still able to get in. Five migrations, which only add ([upgrade guide](docs/deployment/upgrading.md#from-100-beta5)).
+
+### Security
+
+- **A list could show what a policy refuses** (all versions to 1.0.0-beta.5). If somebody may act on everything, or on everything in a folder, and a policy excludes an object or a folder *by name* (`resource == document::"7"`, `resource in folder::"legal"`), `list-objects` answered *all* without naming the exception.
+  An application that uses the answer as a filter then lists it; opening it was refused. Medium severity, and only with such a policy. The other way round, what a policy permits by name was missing. **Correct your application, too, if it does not look at `except`:** the examples that came with the libraries did not.
+  The same was true for lists with `on_behalf_of` or a capability: what was denied to the person who delegated was missing as an exception.
+  The libraries have `allows` for it now ([how to read the answer](docs/authorization/README.md#lists)).
+- **Access that somebody got with an old password could outlive the password** (all versions to 1.0.0-beta.5). When the sign-in itself asked for a new one, because the old one had leaked, was temporary or too old, the sessions ended, but not access of applications for when nobody is there (`offline_access`) and API tokens. They end now, as they always did on the account page and after a recovery. Medium severity.
+- **Ending a session from the list of sessions ends everything that came from it** (all versions to 1.0.0-beta.5: an application in it kept its `offline_access`). Whoever ends a session that they do not know expects that. Signing out leaves that access, as the standard says. Medium severity.
+- Agents learn when what an application was given is taken back: a withdrawn consent, a refresh token that was used twice, a new password. Until 1.0.0-beta.5 they answered for its access tokens until these ran out, after 5 minutes unless a client was set to more. Low severity.
+- **What was given in the very moment in which everything ended could stay** (all versions to 1.0.0-beta.5): an API token, `offline_access` or a token for a delegation, if the request for it crossed *End all other sessions*, a new password or a suspension. One waits for the other now. Medium severity.
+- **Lists know two more things that `check` refuses** (all versions to 1.0.0-beta.5): with `on_behalf_of`, a policy that forbids something to the one who acts, depending on an attribute; and an obligation such as `mask_fields` that the application does not name in `supports`. Such objects are in `conditional_ids` now, and the searches of AuthZEN leave them out. Medium severity.
+  If objects move to `conditional_ids` that were in `ids` before, add `supports` to the question, and carry the obligation out.
+- Tokens that let their holder use a part of somebody's access end with the other tokens of the person, and there is a mail when one is made or when somebody else may act for you. Low severity.
+- **An invitation could get past a second factor** (all versions to 1.0.0-beta.5). If somebody was invited, came through a provider instead and set up a second factor, whoever read their mailbox could still open the invitation, for 72 hours, and choose a new way to sign in. It ends with the arrival now. Medium severity.
+- **Where a second person approves policies, the approval could count for a text that they had not read** (all versions to 1.0.0-beta.5): the number of a version that was thrown away was given to the next one. Medium severity.
+- **Strangers could use up the guesses for somebody's authenticator app** (all versions to 1.0.0-beta.5) where codes by mail are allowed, and keep them out if they have no passkey. Each kind of code has its own count now. Medium severity.
+- **An address that a provider does not vouch for no longer belongs to the new account until it is confirmed** (all versions to 1.0.0-beta.5). Whoever registered at an open provider with an address of somebody else kept them from registering. Medium severity with such a provider. **If you use Microsoft Entra, look at the [upgrade guide](docs/deployment/upgrading.md#from-100-beta5).**
+- Guesses at the password of somebody in a directory count for the person, not for each spelling of their name. Medium severity if the directory takes different spellings for one person.
+- Low severity, all versions to 1.0.0-beta.5: an account elsewhere could still be connected up to 15 minutes after the session was ended; a link for registering worked after registration was closed; somebody with a role for a while could end what others have for good; roles on objects could be taken away with the right to write relationships.
+- **An application could ask who has access to something of another one** (all versions to 1.0.0-beta.5), by naming it in `parents`, and so learn names and groups that are not its business. Containers have to be its own, or groups if its model puts things into groups; others are `invalid_request`. Medium severity where applications do not trust each other.
+- The page on which people allow a program names the application that the access is for, if that is not the program's own, and asks for each of them. Low severity, all versions to 1.0.0-beta.5.
+- If two rules of a library guard one address, the decision has the obligations of both, and `visible` follows all of them. Low severity, all versions to 1.0.0-beta.5.
+- **Libraries: an ID that is `..` or `.` is refused** (Python to 1.0.0-beta.5; Go if you gave it an HTTP client of your own). `end_session("..")` was sent to the address that deletes the account, where people are allowed to do that. If your application passes on IDs that a browser sends, **update the library.** Medium severity.
+- **Libraries for Python, PHP and .NET: nothing that goes to an agent on the same machine goes through a proxy** (to 1.0.0-beta.5). With `HTTP_PROXY` set and no `NO_PROXY`, the proxy saw the tokens, and its answers were believed. Medium severity with such a proxy. Until you update, set `NO_PROXY=localhost,127.0.0.1`.
+- Low severity, libraries to 1.0.0-beta.5: an account without a token acted as the application (refused now); Go followed redirects with an HTTP client of your own; Python, Java and Go printed secrets of a sign-in when it was logged; Java answered *not signed in* instead of *not now* while the keys could not be read.
+- The mail and the page that confirm an address name the account, so that nobody confirms somebody else's. Low severity; medium where anybody can register and applications trust the address.
+- In the console only accounts of programs are called by their name. Somebody who registered as `client-…` could appear as another person (all versions to 1.0.0-beta.5). Low severity; medium where anybody can register.
+- A port that somebody writes into a request gets into no link any more, for tenants with a host name of their own. Low severity.
+- The question before an approval says what it is for, and the ones before an account is suspended or a client disabled say which tokens go on for some minutes.
+- **No object can have the ID `*`** (all versions to 1.0.0-beta.5). A relationship or role at `docs.document:*` opened one object in `check`, but all of them in `list-objects`. Medium severity where people choose IDs, or where somebody took `*` for a wildcard. What counts for all objects is given at the application.
+- **A policy that asks for groups or attributes of anybody but `principal` is refused when it is checked, submitted, published or made active again** (all versions to 1.0.0-beta.5 took it). `resource.owner in Group::"…"` and `resource.owner has department` were always false, so a prohibition with them never applied. Medium severity with such a policy. **Look through the policies that you have published:** they go on deciding as before. Send what the rule needs as an attribute of the resource.
+- **`wardreeve restore`, `backup --check` and `backup --open` take a file that is not encrypted only with `--plain`** (1.0.0-beta.3 to beta.5). Whoever could write where the backups are could put a file of their own there. Low severity.
+- Two changes of one person at the same moment could still overwrite each other (1.0.0-beta.5; before, they did so more often), if three requests met and two of them began in the same microsecond. Low severity.
+- Low severity, all versions to 1.0.0-beta.5: the ID of a person in capitals in an attribute was taken for somebody else; `assignments/remove` with half of an assignment said that it was done; what went with a deleted object was not in the audit log; a tenant that was deleted and imported again could be decided by a policy from before, until a restart; the name of an organization
+  could carry a link into mails; the download of one's own data had the network address of administrators; the failure of a webhook said which inner address a name has; a change through SCIM could cross the end of its token, and a `PUT` without `active` brought a suspended person back.
+- The catalog of permissions says what *manage groups* and *manage people* do not check: access that comes from policies, relationships and attributes instead of roles.
+- The audit log says what a role allows besides its permissions, and which scopes a client got.
+- **A provider that was switched off or removed could still finish sign-ins that were under way**, for up to 15 minutes (all versions to 1.0.0-beta.5). Whoever switches a provider off because it was taken over expects that it is over. Low severity: it needs control of a provider that
+  was trusted a moment before. Now it lets nobody in from that moment, and one more step ends the sessions and tokens that came from it ([how](docs/authentication/providers.md#when-a-provider-was-taken-over)).
+- **The author of a policy could stop the server for every organization on it** (all versions to 1.0.0-beta.5): a text with conditions nested without end ended the process or kept it busy for minutes. Medium severity: it needs the right to write policies in one of the organizations, and takes nothing but availability.
+  It matters where people who do not trust each other share a server. There are limits now: 1000 joined or nested conditions in a policy, 32 parts in a path.
+- **Whoever may set up connections could do the same with the filter of a directory** (all versions to 1.0.0-beta.5), or connect a directory that answers with gigabytes. Medium severity, for the same reason. A filter has at most 1000 bytes.
+- **Approvers can no longer be misled by a value.** A text such as `x, amount=5` looked in the mail and on the page like a second value. It stands in quotes now, and large amounts are written out instead of `1.25e+07`. Not in any published version.
+- **Whoever has an account could keep the server busy with a passkey** (all versions to 1.0.0-beta.5): one with an RSA key of more than a million bits was accepted, and each sign-in with it took 20 seconds of a processor. Medium severity: nothing but availability, but any member could do it, and anybody where a tenant lets people register. An answer of an authenticator
+  has at most 16 KiB now.
+- **One organization could take memory, connections and processors from the others** on the same server (all versions to 1.0.0-beta.5), if it meant to. Medium severity where organizations that do not trust each other share a server, none where there is only one:
+  - Keys and descriptions that other servers publish were kept in memory without an end: up to 1 MiB for each of 10,000 addresses. Now 2000, each with at most 100 keys and nothing but the keys.
+  - While Wardreeve waited for the keys of a client on a slow server, for up to 10 seconds, a connection to the database waited too. The keys are read before.
+  - Comparing passwords has places for all. One organization gets at most three quarters of them.
+  - An answer of a directory ends after 8 MiB or 20 seconds, and the regular comparison with a directory keeps one person in memory at a time, not all.
+- Whoever fails to prove a client all the time no longer fills the audit log: after as many failures in a minute as `WARDREEVE_RATE_LIMIT` says, they are only in the log of the server. Low severity.
+- A notice of a provider that somebody signed out is remembered for a day at most, whatever end it names, and one that is older is refused (only 1.0.0-beta.5). Low severity.
+- Any member could make a colleague's delegations useless by giving them a hundred others (all versions to 1.0.0-beta.5): only the newest were looked at. It took access away and gave none. Low severity.
+- What people write in a request stands in quotes in the mail to the approvers, and an action has to look like one. Until 1.0.0-beta.5 a member could send up to 50 approvers a mail with paragraphs of their own, as often as they liked: requests that are withdrawn count towards the limit now. Low severity.
+- A directory that is switched off while it checks a password connects and creates no account any more (to 1.0.0-beta.5). It let nobody in. Low severity.
+- An agent looks at policies as they were understood, not at their text, to know what it has to leave to the server. A name written with escapes was overlooked.
+- Recovery codes have about 74 bits instead of 50. NIST SP 800-63B-4 asks for 64. Old codes work until they are replaced, and stay under a slow hash.
+- People get a mail when their recovery codes are replaced.
+- A password that was allowed to be short because there was a second factor has to be replaced at the next sign-in when that factor is gone.
+- An approval is not used up, and the operation refused, when the person who asked or too many of those who approved were suspended since.
+
+### Added
+
+- **Approvals for exact values.** `require_approval 2, amount` makes an approval count only for the amount that the approvers saw.
+- **Applications ask for approvals** for the person who is there, learn what became of them, and use them up, once ([guide](docs/authorization/policies.md#approvals)).
+- **Whoever is in charge of an object decides about requests for it**, when the model names an action with `approve`. No role in Wardreeve is needed; what waits is on the account page.
+- Attributes and context can be amounts (`decimal`), times (`datetime`) and network addresses (`ip`), and policies can compare the time of the question (`context.sys.time`) with them.
+- `visible` in all six libraries does what `mask_fields` and `limit_fields` ask of an application.
+- A version says what its scenarios leave open, which relations lead to nothing, and how many stored relationships its model would not accept.
+- *Insights* finds clients that nobody uses, secrets older than a year that never end, roles with permissions for something that is not there, and relationships that no longer fit. Clients show when they were last used.
+- `GET /api/v1/requests?mine=true`: only what the caller may decide about.
+
 ## [1.0.0-beta.5] - 2027-01-01
 
 **Update soon if other people can reach your server:** this version corrects defects in security that are in every version before it, each with an [advisory](https://github.com/bloopdex/wardreeve/security/advisories?state=published).

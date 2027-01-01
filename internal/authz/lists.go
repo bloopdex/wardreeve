@@ -22,7 +22,7 @@ const (
 )
 
 // ObjectList answers "which objects of this type may the principal do this to?" It doubles as a
-// filter for the application's own queries: all, or in one of Under, or one of IDs; minus Except.
+// filter for the application's own queries: one of IDs; or all, or in one of Under, but then neither one of Except nor in one.
 type ObjectList struct {
 	All         bool     `json:"all"`             // every object of the type, also those Wardreeve has never heard of
 	AllIf       bool     `json:"all_conditional"` // the same, subject to a check with attributes
@@ -30,7 +30,7 @@ type ObjectList struct {
 	Conditional []string `json:"conditional_ids"`
 	Under       []Ref    `json:"under"` // everything inside these containers
 	UnderIf     []Ref    `json:"under_conditional"`
-	Except      []Ref    `json:"except"`   // objects or containers that are refused although All or Under would include them
+	Except      []Ref    `json:"except"`   // objects or containers that are refused although All or Under would include them, and containers that a policy refuses
 	Complete    bool     `json:"complete"` // false: too many candidates; treat the list as a sample
 	Revision    string   `json:"revision"`
 }
@@ -73,11 +73,36 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 	}
 	climb(name)
 	usT, usR, impT, impR, impI := set.closure()
+	// Who counts: for a delegation, everybody in the chains that lead to an answer.
+	who := []string{r.Principal}
+	named := slices.Clone(set.named)
+	if r.Capability != "" || r.OnBehalfOf != "" {
+		chains, err := e.chains(ctx, tx, r, true)
+		if err != nil {
+			return out, err
+		}
+		for _, ds := range chains {
+			for _, d := range ds {
+				who = append(who, d.Delegator.String()) // the others are the next one's delegator, or the principal
+			}
+			if ds[0].ObjectID != "*" {
+				named = append(named, Ref{ds[0].ObjectType, ds[0].ObjectID})
+			}
+		}
+		who, out.Complete = uniq(who), len(chains) < 100
+	}
+	// An object that a policy mentions may be refused or permitted although nothing else says so.
+	var namedT, namedI []string
+	for _, x := range named {
+		if slices.Contains(types, x.Type) {
+			namedT, namedI = append(namedT, x.Type), append(namedI, x.ID)
+		}
+	}
 	refs, err := db.All[Ref](ctx, tx, `WITH RECURSIVE
 		us(t, r) AS (SELECT * FROM unnest($3::text[], $4::text[])),
 		imp(t, r, i) AS (SELECT * FROM unnest($5::text[], $6::text[], $7::text[])),
 		mem(t, i, r) AS (
-		  SELECT * FROM (VALUES ('user', $2::text, ''), ('user', '*', '')) v
+		  (SELECT 'user', unnest($2::text[]), '' UNION ALL SELECT 'user', '*', '')
 		  UNION
 		  SELECT n.* FROM mem CROSS JOIN LATERAL (
 		    SELECT x.object_type, x.object_id, x.relation FROM us JOIN tuples x
@@ -87,12 +112,13 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 		    SELECT mem.t, mem.i, imp.i FROM imp WHERE imp.t = mem.t AND imp.r = mem.r) n),
 		m AS MATERIALIZED (SELECT * FROM mem LIMIT $9),
 		obj(t, i) AS (
+		  (SELECT * FROM unnest($11::text[], $12::text[]) UNION ALL
 		  SELECT x.object_type, x.object_id FROM m JOIN tuples x ON x.tenant_id = $1 AND x.subject_type = m.t AND x.subject_id = m.i AND x.subject_rel = m.r
-		     AND x.object_type = ANY($8::text[]) AND (x.expires_at IS NULL OR x.expires_at > now())
+		     AND x.object_type = ANY($8::text[]) AND (x.expires_at IS NULL OR x.expires_at > now()))
 		  UNION
 		  SELECT x.object_type, x.object_id FROM obj JOIN tuples x ON x.tenant_id = $1 AND x.subject_type = obj.t AND x.subject_id = obj.i AND x.subject_rel = ''
 		     AND x.relation = 'parent' AND x.object_type = ANY($8::text[]) AND (x.expires_at IS NULL OR x.expires_at > now()))
-		SELECT t AS type, i AS id FROM obj LIMIT $10`, tx.Tenant, r.Principal, usT, usR, impT, impR, impI, types, maxMemberships, maxCandidates+1)
+		SELECT t AS type, i AS id FROM obj LIMIT $10`, tx.Tenant, who, usT, usR, impT, impR, impI, types, maxMemberships*len(who), maxCandidates+1, namedT, namedI)
 	if err != nil {
 		return out, err
 	}
@@ -100,13 +126,13 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 		refs, out.Complete = refs[:maxCandidates], false
 	}
 	slices.SortFunc(refs, func(a, b Ref) int { return strings.Compare(a.String(), b.String()) })
-	// "*" stands for an object nothing is known about, alone or inside each container.
-	r.Resource = Resource{Ref: Ref{typ, "*"}}
+	// First an object nothing is known about, alone and then inside each container.
+	r.Resource = Resource{Ref: Ref{typ, unknown}}
 	reqs := []Request{r}
 	for _, o := range refs {
 		r.Resource = Resource{Ref: o}
 		if o.Type != typ {
-			r.Resource = Resource{Ref: Ref{typ, "*"}, Parents: []Ref{o}}
+			r.Resource = Resource{Ref: Ref{typ, unknown}, Parents: []Ref{o}}
 		}
 		reqs = append(reqs, r)
 	}
@@ -133,11 +159,11 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 			out.UnderIf, covered = append(out.UnderIf, o), true
 		}
 	}
-	if covered {
-		for i, o := range refs {
-			if !ds[i+1].Allowed && ds[i+1].Result != conditional {
-				out.Except = append(out.Except, o)
-			}
+	for i, o := range refs {
+		// A container that is not merely granted to nobody matters to an object in it also if the object itself is in the list:
+		// perhaps only the application knows that it lies there.
+		if d := ds[i+1]; !d.Allowed && d.Result != conditional && (covered || o.Type != typ && (d.Reason != ReasonNoMatch || slices.Contains(named, o))) {
+			out.Except = append(out.Except, o)
 		}
 	}
 	return out, nil
@@ -156,11 +182,13 @@ type SubjectEntry struct {
 	ID          string `json:"id"`
 	Username    string `json:"username"`
 	Name        string `json:"name"`
+	Kind        string `json:"kind"` // human or service
 	Conditional bool   `json:"conditional"`
 }
 
-// ListSubjects builds a SubjectList of at most limit users.
-func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit int) (SubjectList, error) {
+// ListSubjects builds a SubjectList of at most limit users. could also names those who would have to do something first, such
+// as signing in again; otherwise everybody in it who is not conditional is permitted at once.
+func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit int, could bool) (SubjectList, error) {
 	out := SubjectList{Users: []SubjectEntry{}, Policies: []string{}, Complete: true}
 	app, name, owned := strings.Cut(r.Resource.Type, ".")
 	implicit := []Ref{{"tenant", tx.Tenant.String()}}
@@ -175,6 +203,9 @@ func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit i
 		}
 		if _, ok := set.Model.Types[name].Actions[r.Action]; !ok {
 			return out, invalid("the model has no %s with action %q", r.Resource.Type, r.Action)
+		}
+		if err := checkParents(r.Resource, sets); err != nil {
+			return out, Invalid{err.Error()}
 		}
 		implicit = append(implicit, Ref{"application", ids[app].String()})
 		for _, p := range set.Policies() {
@@ -216,12 +247,12 @@ func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit i
 		out.Everyone = true
 		users = slices.Delete(users, i, i+1)
 	}
-	names, err := db.All[SubjectEntry](ctx, tx, `SELECT id::text, username, name, false AS conditional FROM users WHERE tenant_id = $1 AND id = ANY($2)`, tx.Tenant, db.UUIDs(users))
+	names, err := db.All[SubjectEntry](ctx, tx, `SELECT id::text, username, name, kind, false AS conditional FROM users WHERE tenant_id = $1 AND id = ANY($2)`, tx.Tenant, db.UUIDs(users))
 	if err != nil {
 		return out, err
 	}
 	// Sign-in strength, approvals and obligations do not matter for the question "who could".
-	couldStill := []string{ReasonStepUp, ReasonReauth, ReasonApproval, ReasonUnsupported}
+	couldStill := []string{ReasonStepUp, ReasonReauth, ReasonApproval}
 	listing := len(r.Resource.Attributes) == 0 && len(r.Context) == 0
 	for part := range slices.Chunk(names, checkChunk) {
 		var reqs []Request
@@ -229,14 +260,14 @@ func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit i
 			r.Principal = u.ID
 			reqs = append(reqs, r)
 		}
-		ds, err := e.CheckTx(ctx, tx, reqs, Options{listing: listing})
+		ds, err := e.CheckTx(ctx, tx, reqs, Options{listing: listing, could: could})
 		if err != nil {
 			return out, err
 		}
 		for i, d := range ds {
 			out.Revision = d.Revision
 			part[i].Conditional = d.Result == conditional
-			if d.Allowed || part[i].Conditional || slices.Contains(couldStill, d.Reason) {
+			if d.Allowed || part[i].Conditional || could && slices.Contains(couldStill, d.Reason) {
 				out.Users = append(out.Users, part[i])
 			}
 		}
@@ -276,7 +307,11 @@ func (e *Engine) Delegate(ctx context.Context, tx *db.Tx, d Delegation) (Delegat
 	if len(d.Actions) == 0 || len(d.Actions) > 100 || !strings.Contains(d.ObjectType, ".") {
 		return d, "", invalid("a delegation names actions and an application type")
 	}
-	if err := (Ref{d.ObjectType, d.ObjectID}).check(); err != nil {
+	on := Ref{d.ObjectType, d.ObjectID}
+	if on.ID == "*" {
+		on.ID = "any"
+	}
+	if err := on.check(); err != nil {
 		return d, "", Invalid{err.Error()}
 	}
 	if !d.ExpiresAt.After(d.NotBefore) || time.Until(d.ExpiresAt) > 366*24*time.Hour {

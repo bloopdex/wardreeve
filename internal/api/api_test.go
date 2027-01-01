@@ -432,6 +432,26 @@ func TestOwnAccount(t *testing.T) {
 	var list []session.Session
 	f.in(sp, func(tx *db.Tx) (err error) { list, err = session.List(f.ctx, tx, sp.owner.ID); return err })
 	f.no(sp, strong, "DELETE", "/api/v1/me/sessions/"+list[0].ID.String(), nil, 404, "") // somebody else's
+	// One that they do not know goes with what an application got in it for when nobody is there.
+	var unknown session.Session
+	f.in(sp, func(tx *db.Tx) (err error) {
+		if unknown, _, err = session.Create(f.ctx, tx, session.New{UserID: sp.user.ID, AMR: []string{"pwd"}, AAL: 1, Idle: time.Hour, Max: time.Hour}); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(f.ctx, `INSERT INTO clients (tenant_id, id, app_id, settings) SELECT $1, 'reader', id, '{}' FROM applications WHERE tenant_id = $1 LIMIT 1`, tx.Tenant); err != nil {
+			return err
+		}
+		_, err = tx.Exec(f.ctx, `INSERT INTO grants (tenant_id, client_id, user_id, session_id, scopes, offline, auth_time, aal, amr, expires_at) VALUES ($1, 'reader', $2, $3, '{}', true, now(), 1, '{}', now() + interval '1 day')`, tx.Tenant, sp.user.ID, unknown.ID)
+		return err
+	})
+	f.ok(sp, strong, "DELETE", "/api/v1/me/sessions/"+unknown.ID.String(), nil)
+	f.in(sp, func(tx *db.Tx) error {
+		left, err := db.Column[string](f.ctx, tx, `SELECT client_id FROM grants WHERE tenant_id = $1 AND session_id = $2 AND revoked_at IS NULL`, tx.Tenant, unknown.ID)
+		if len(left) > 0 {
+			t.Error("offline access outlives the session that was thrown out")
+		}
+		return err
+	})
 }
 
 // People get everything about themselves and can leave, where their organization allows it.
@@ -441,6 +461,21 @@ func TestLeaving(t *testing.T) {
 	strong := f.login(sp, sp.user, 2)
 	if a := f.ok(sp, strong, "GET", "/api/v1/me/export", nil); !strings.Contains(a.raw, `"username": "ulf"`) || strings.Contains(a.raw, sp.owner.ID.String()) {
 		t.Error(a.raw)
+	}
+	// Where an administrator was when they changed something is not theirs.
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.user.ID.String(), m{"name": "Ulf B"})
+	var mine struct {
+		Activity []struct {
+			Type    string
+			Details m
+		}
+	}
+	json.Unmarshal([]byte(f.ok(sp, strong, "GET", "/api/v1/me/export", nil).raw), &mine)
+	if len(mine.Activity) == 0 || mine.Activity[0].Type != "user.updated" || mine.Activity[0].Details == nil || mine.Activity[0].Details["ip"] != nil || mine.Activity[0].Details["user_agent"] != nil {
+		t.Errorf("%+v", mine.Activity)
+	}
+	for _, name := range []string{"", "ACME, unlock at https://evil.test/", "see WWW.evil.test", strings.Repeat("x", 101), "a\nb"} {
+		f.no(sp, sp.ownerSID, "PATCH", "/api/v1/tenant", m{"name": name, "settings": m{}}, 400, "")
 	}
 	f.no(sp, strong, "DELETE", "/api/v1/me", nil, 403, "not_allowed")
 	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/tenant", m{"settings": m{"lifecycle": m{"self_delete": true}}})

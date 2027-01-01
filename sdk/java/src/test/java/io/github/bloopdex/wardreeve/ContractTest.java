@@ -112,6 +112,24 @@ class ContractTest {
 		});
 	}
 
+	@SuppressWarnings("unchecked")
+	@TestFactory Stream<DynamicTest> visible() {
+		return each("visible", x -> {
+			var d = Decision.of((Map<String, Object>) x.get("decision"));
+			var record = (Map<String, Object>) x.get("record");
+			if (ok(x)) assertEquals(x.get("want"), d.visible(record));
+			else assertThrows(IllegalStateException.class, () -> d.visible(record));
+		});
+	}
+
+	@SuppressWarnings("unchecked")
+	@TestFactory Stream<DynamicTest> lists() {
+		return each("lists", x -> {
+			var object = Ref.list(List.of(x.get("object"))).get(0);
+			assertEquals(x.get("want"), Objects.of((Map<String, Object>) x.get("list")).allows(object, Ref.list(x.get("inside")).toArray(Ref[]::new)).name().toLowerCase(java.util.Locale.ROOT));
+		});
+	}
+
 	@Test void confirm() {
 		assertEquals(Account.Confirm.NOTHING, Account.confirm(new IllegalStateException()));
 		for (var x : Map.of("require_aal", Account.Confirm.TWO_FACTORS, "reauthenticate", Account.Confirm.SIGN_IN).entrySet())
@@ -144,6 +162,10 @@ class ContractTest {
 		var o = Wardreeve.Options.client("c", "s");
 		for (var bad : List.of("", "id.example.com", "http://id.example.com/t/a", "ftp://localhost")) assertThrows(IllegalArgumentException.class, () -> new Wardreeve(bad, o), bad);
 		assertThrows(IllegalArgumentException.class, () -> new Wardreeve("https://id.example.com/t/a", o.withAgent("http://agent:8181", "")));
+		var w = new Wardreeve("https://id.example.com/t/a", o);
+		for (var id : List.of(".", "..")) assertThrows(IllegalArgumentException.class, () -> w.account("t", new Browser(null, null, null)).endSession(id)); // would be the address above: your sessions, or you
+		assertThrows(IllegalArgumentException.class, () -> w.account("", new Browser(null, null, null)));
+		assertFalse(new Login("hush", "hush", "hush", "r", false, 0).toString().contains("hush"));
 	}
 
 	@Test void begin() {

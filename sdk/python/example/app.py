@@ -85,7 +85,8 @@ def signed_out(logout_token: Annotated[str, Form()]) -> Response:
 @app.get("/documents")
 def list_documents(who: Person) -> list[dict[str, str]]:
     may = wardreeve.list_objects(Question("read", Resource("docs.document", "*"), principal=who))
-    return list(documents.values()) if may.all else [documents[i] for i in may.ids if i in documents]
+    # where policies need attributes, ask check if allows is None
+    return [d for i, d in documents.items() if may.allows(Ref("docs.document", i))]
 
 
 @app.post("/documents", status_code=201)

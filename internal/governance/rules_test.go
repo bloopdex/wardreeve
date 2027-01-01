@@ -38,11 +38,15 @@ func TestRequestRules(t *testing.T) {
 		{"too long an operation", "7 days", Request{Kind: "operation", Action: "keys.write", Minutes: 60*24*7 + 1}},
 		{"too many approvals", "at most 10", Request{Kind: "operation", Action: "keys.write", Needed: 11}},
 		{"another kind", "kind is", Request{Kind: "x"}},
+		{"values for a role", "only an operation", Request{Kind: "role", Role: "helper", Details: authz.Details{Attributes: map[string]any{"amount": "5.00"}}}},
 		{"no object", "", Request{Kind: "role", Role: "helper", ObjectType: "Tenant!", ObjectID: "1"}},
 		{"an application that does not exist", "does not exist", Request{Kind: "operation", Action: "x", ObjectType: "nope.doc", ObjectID: "1"}},
 	} {
 		_, err := f.ask("ann", c.r)
 		refused(c.what, c.why, err)
+	}
+	if s := (Request{Kind: "operation", Action: "release", ObjectType: "bank.payment", ObjectID: "1", Details: authz.Details{Attributes: map[string]any{"amount": "5.00"}}}).what(); !strings.Contains(s, "bank.payment:1 (") || !strings.Contains(s, "5.00") {
+		t.Error("the approvers do not read what it is about:", s)
 	}
 	_, err := f.ask("root", Request{Kind: "operation", Action: "keys.write"})
 	refused("what one may do already", "already allowed", err)
@@ -61,8 +65,8 @@ func TestRequestRules(t *testing.T) {
 	may := func(n string, want bool) {
 		t.Helper()
 		f.ok(f.sys, func(tx *db.Tx) error {
-			ok, err := f.MayDecide(f.sys, tx, r, f.who[n])
-			if ok != want {
+			got, err := f.MayDecide(f.sys, tx, []Request{r}, f.who[n])
+			if ok := got[r.ID]; ok != want {
 				t.Errorf("%s may decide: %v", n, ok)
 			}
 			return err
@@ -130,6 +134,16 @@ func TestRequestsInARow(t *testing.T) {
 	}
 	if err == nil {
 		t.Errorf("%d requests are waiting", maxWaiting+1)
+	}
+	// Nor as many as somebody likes, one after the other.
+	for n := range maxWaiting + 1 {
+		r, err := f.ask("ann", Request{Kind: "role", Role: "helper"})
+		if (err == nil) != (n < maxWaiting) {
+			t.Fatal("after", n, "that were withdrawn:", err)
+		}
+		if err == nil {
+			f.ok(f.sys, func(tx *db.Tx) error { return f.End(f.sys, tx, r.ID, f.who["ann"]) })
+		}
 	}
 }
 

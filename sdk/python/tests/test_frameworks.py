@@ -50,7 +50,7 @@ def document(key: str) -> Resource:
 
 
 def fastapi(wardreeve: Client) -> Get:
-    from fastapi import Depends, FastAPI
+    from fastapi import APIRouter, Depends, FastAPI
     from fastapi.testclient import TestClient
 
     # ---
@@ -64,6 +64,14 @@ def fastapi(wardreeve: Client) -> Get:
         return {"id": id, "sub": access.claims["sub"], "must": [o.kind for o in access.decision.obligations]}
 
     # ---
+    may_list = Authorize(Bearer(wardreeve), "list", lambda r: document(r.path_params["id"]), supports=["mask"])
+    router = APIRouter(dependencies=[Depends(may_list)])
+
+    @router.get("/both/{id}")
+    def both(id: str, access: Annotated[Access, Depends(may_read)]) -> list[str]:
+        return [o.kind for o in access.decision.obligations]
+
+    app.include_router(router)
     return lambda path, headers: TestClient(app).get(path, headers=headers)
 
 
@@ -74,6 +82,13 @@ def flask(wardreeve: Client) -> Get:
     from wardreeve_client.flask import requires
 
     app = flask.Flask(__name__)
+
+    @app.get("/both/<id>")
+    @requires(wardreeve, "read", lambda id: document(id), supports=["mask"])
+    @requires(wardreeve, "list", lambda id: document(id), supports=["mask"])
+    @requires(wardreeve)
+    def both(id: str) -> list[str]:
+        return [o.kind for o in flask.g.wardreeve.decision.obligations]
 
     @app.get("/documents/<id>")
     @requires(wardreeve, "read", lambda id: document(id), supports=["mask"])
@@ -145,6 +160,12 @@ class Frameworks(unittest.TestCase):
         for name, start in {"fastapi": fastapi, "flask": flask, "django": django, "django, async": lambda w: django(w, True), "starlette": starlette}.items():
             with self.subTest(name):
                 self.behaves(start)
+
+    def test_two_guards(self) -> None:
+        Decisions.answer = {"allowed": True, "result": "allow", "reason": "permitted", "obligations": [{"kind": "mask"}]}
+        for start in (flask, fastapi):
+            r = start(connect(GOOD["issuer"]))("/both/7", {"Authorization": "Bearer " + GOOD["token"]})
+            self.assertEqual(r.json(), ["mask", "mask"], start)
 
     def behaves(self, start: Callable[[Client], Get]) -> None:
         get = start(connect(GOOD["issuer"]))

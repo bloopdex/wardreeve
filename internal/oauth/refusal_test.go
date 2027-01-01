@@ -111,6 +111,19 @@ func TestDisabledClient(t *testing.T) {
 func TestSecretsRunOut(t *testing.T) {
 	f := setup(t)
 	old := f.auth()
+	used := func() (at *time.Time) {
+		f.do(func(tx *db.Tx) error { c, err := GetClient(f.ctx, tx, f.client.ID); at = c.LastUsedAt; return err })
+		return at
+	}
+	f.post("/oauth/introspect", vals("token", "x"), "Authorization", "Basic eDp5").want(t, 401, "invalid_client")
+	f.post("/oauth/introspect", vals("token", "x"), basic(f.client.ID, "wrong")...).want(t, 401, "invalid_client")
+	if at := used(); at != nil {
+		t.Error("used by somebody who could not prove it:", at)
+	}
+	f.post("/oauth/introspect", vals("token", "x"), old...).want(t, 200, "")
+	if at := used(); at == nil || time.Since(*at) > time.Minute {
+		t.Error("the use is not recorded:", at)
+	}
 	f.do(func(tx *db.Tx) error { _, err := f.RotateSecret(f.ctx, tx, f.client.ID, time.Hour); return err })
 	f.post("/oauth/introspect", vals("token", "x"), old...).want(t, 200, "")
 	f.do(func(tx *db.Tx) error {

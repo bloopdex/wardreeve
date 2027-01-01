@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bloopdex/wardreeve/internal/authz"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/scrypt"
@@ -39,26 +40,34 @@ const (
 
 // Hasher limits how many hashes run at once. Each needs 32 MiB, so an unlimited burst of sign-ins
 // would exhaust memory. A hash from another system that needs more takes the place of several.
+// One tenant gets at most three quarters of the places, so that the others go on while somebody floods it.
 type Hasher struct {
-	room *semaphore.Weighted
-	size int64
+	room  *semaphore.Weighted
+	share int64
+	of    sync.Map // tenant -> *semaphore.Weighted
 }
 
 func NewHasher(parallel int) *Hasher {
 	n := int64(max(1, parallel))
-	return &Hasher{semaphore.NewWeighted(n), n}
+	return &Hasher{room: semaphore.NewWeighted(n), share: max(1, n-max(1, n/4))}
 }
 
 // ErrBusy means that no hashing slot became free in time.
 var ErrBusy = errors.New("too many sign-ins at the moment")
 
 // run waits for room for so many KiB.
-func (h *Hasher) run(ctx context.Context, memory uint32, fn func()) error {
-	places := min(h.size, int64(memory+argonMemory-1)/argonMemory)
-	if h.room.Acquire(ctx, max(1, places)) != nil {
-		return ErrBusy
+func (h *Hasher) run(ctx context.Context, tenant uuid.UUID, memory uint32, fn func()) error {
+	places := max(1, min(h.share, int64(memory+argonMemory-1)/argonMemory))
+	mine, ok := h.of.Load(tenant)
+	if !ok {
+		mine, _ = h.of.LoadOrStore(tenant, semaphore.NewWeighted(h.share))
 	}
-	defer h.room.Release(max(1, places))
+	for _, room := range []*semaphore.Weighted{mine.(*semaphore.Weighted), h.room} {
+		if room.Acquire(ctx, places) != nil {
+			return ErrBusy
+		}
+		defer room.Release(places)
+	}
 	fn()
 	return nil
 }
@@ -66,10 +75,10 @@ func (h *Hasher) run(ctx context.Context, memory uint32, fn func()) error {
 func prepared(password string) []byte { return []byte(norm.NFKC.String(password)) }
 
 // Hash makes a PHC string.
-func (h *Hasher) Hash(ctx context.Context, password string) (out string, err error) {
+func (h *Hasher) Hash(ctx context.Context, tenant uuid.UUID, password string) (out string, err error) {
 	salt := make([]byte, 16)
 	rand.Read(salt)
-	err = h.run(ctx, argonMemory, func() {
+	err = h.run(ctx, tenant, argonMemory, func() {
 		key := argon2.IDKey(prepared(password), salt, argonPasses, argonMemory, argonLanes, 32)
 		out = fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s", argonMemory, argonPasses, argonLanes, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key))
 	})
@@ -78,12 +87,12 @@ func (h *Hasher) Hash(ctx context.Context, password string) (out string, err err
 
 // Verify compares a password with a stored hash: Argon2id, or another kind from an imported account.
 // upgrade reports that the hash should be replaced by a current one.
-func (h *Hasher) Verify(ctx context.Context, hash, password string) (ok, upgrade bool, err error) {
+func (h *Hasher) Verify(ctx context.Context, tenant uuid.UUID, hash, password string) (ok, upgrade bool, err error) {
 	k, err := parseHash(hash)
 	if err != nil {
 		return false, false, err
 	}
-	err = h.run(ctx, k.memory, func() { ok = k.matches(password) })
+	err = h.run(ctx, tenant, k.memory, func() { ok = k.matches(password) })
 	return ok, k.weaker, err
 }
 

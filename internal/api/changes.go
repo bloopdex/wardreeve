@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/oauth"
 )
 
 // Two people who change the same thing at the same time must not undo each other's work without noticing.
@@ -95,6 +96,9 @@ func etag(v any) (string, error) {
 	switch x := v.(type) {
 	case directory.User:
 		x.LastLoginAt = nil
+		v = x
+	case oauth.Client:
+		x.LastUsedAt = nil
 		v = x
 	case Webhook:
 		x.Failing = 0

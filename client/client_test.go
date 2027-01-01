@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -100,6 +101,31 @@ func TestContract(t *testing.T) {
 			t.Errorf("webhook: %s: %+v %v", x.Name, e, err)
 		}
 	}
+	for _, x := range cs.Visible {
+		var d client.Decision
+		raw, _ := json.Marshal(x.Decision)
+		if err := json.Unmarshal(raw, &d); err != nil {
+			t.Fatal(err)
+		}
+		got, err := d.Visible(x.Record)
+		if (err == nil) != x.OK || !maps.Equal(got, x.Want) || len(x.Record) != 3 || x.Record["iban"] == nil {
+			t.Errorf("visible: %s: %v %v", x.Name, got, err)
+		}
+	}
+	for _, x := range cs.Lists {
+		var o client.Objects
+		var object client.Ref
+		var inside []client.Ref
+		for from, to := range map[any]any{&x.List: &o, &x.Object: &object, &x.Inside: &inside} {
+			raw, _ := json.Marshal(from)
+			if err := json.Unmarshal(raw, to); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if yes, sure := o.Allows(object, inside...); yes != (x.Want == "yes") || sure != (x.Want != "ask") {
+			t.Errorf("list: %s: %v %v", x.Name, yes, sure)
+		}
+	}
 	for _, x := range cs.Calls {
 		var heard []client.Exchange
 		c := connect(x.Issuer, x.Agent, func(_ context.Context, e client.Exchange) { heard = append(heard, e) })
@@ -179,5 +205,63 @@ func TestDescribe(t *testing.T) {
 	c, _ = client.New("https://id.example.com/t/a", client.Options{Audience: "app:docs", Described: true})
 	if _, _, err := c.Describe(); err == nil {
 		t.Error("a name is not an address")
+	}
+}
+
+// What the browser sends as an ID is no step to another address, such as from one session to the whole account, and a redirect takes no token along.
+func TestNothingGoesElsewhere(t *testing.T) {
+	asked := ""
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked += r.Method + " " + r.URL.Path + "\n"
+		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+	}))
+	defer s.Close()
+	c, err := client.New(s.URL, client.Options{APIToken: "agt_x", HTTP: &http.Client{}, Attempts: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := c.Account("token", client.Browser{})
+	for _, id := range []string{".", ".."} {
+		if a.EndSession(t.Context(), id) == nil || c.Forget(t.Context(), "docs", "document", id) == nil {
+			t.Error(id, "is an ID")
+		}
+	}
+	if _, err := c.Do(t.Context(), "DELETE", "/api/v1/me/sessions/%2E%2e?x", nil, nil); err == nil || asked != "" {
+		t.Error(err, asked)
+	}
+	if err := a.EndSession(t.Context(), "..."); err == nil || asked != "DELETE /api/v1/me/sessions/...\n" {
+		t.Error("followed a redirect:", err, asked)
+	}
+	for _, x := range []any{client.Question{Token: "hush"}, client.Tokens{AccessToken: "hush"}, client.Login{State: "hush"}, client.Attempt{Flow: "hush"}, client.DeviceCode{DeviceCode: "hush"}} {
+		if s := fmt.Sprintf("%v %+v", x, x); strings.Contains(s, "hush") {
+			t.Error(s)
+		}
+	}
+}
+
+// Two rules guard one address: what each permit asks for reaches the handler.
+func TestObligationsAddUp(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		field := "iban"
+		if strings.Contains(string(body), `"list"`) {
+			field = "salary"
+		}
+		fmt.Fprintf(w, `{"decisions":[{"allowed":true,"obligations":[{"kind":"mask_fields","args":[%q]}]}]}`, field)
+	}))
+	defer s.Close()
+	c, err := client.New("https://id.test/t/acme", client.Options{Agent: s.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := func(*http.Request) (client.Resource, error) { return client.Resource{Type: "hr.person", ID: "1"}, nil }
+	var got map[string]any
+	show := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got, err = client.DecisionFrom(r.Context()).Visible(map[string]any{"iban": "x", "salary": 1, "name": "n"})
+	})
+	w := httptest.NewRecorder()
+	c.Authorize("read", one, c.Authorize("list", one, show, "mask_fields"), "mask_fields").ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	if w.Code != 200 || err != nil || got["iban"] != nil || got["salary"] != nil || got["name"] != "n" {
+		t.Error(w.Code, w.Body, got, err)
 	}
 }

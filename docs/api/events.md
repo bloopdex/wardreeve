@@ -73,6 +73,7 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `access.requested` | Access was requested | A request, or emergency access that was taken at once. |
 | `access.decided` | A request was decided | Somebody approved or refused it. More approvals may be needed. |
 | `access.granted` | Requested access began **!** | All approvals were there, or it was an emergency. |
+| `access.used` | An approval was used | The application carried out what was approved, and the approval counts no more. |
 | `access.ended` | Requested access ended early | It was withdrawn or ended before its time. |
 | `access.reviewed` | Emergency access was reviewed | Somebody closed the look back at it. |
 | `review.started` | An access review began | It lists existing access for somebody to confirm. |
@@ -121,6 +122,7 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `connection.updated` | An identity provider was changed **!** | Its settings or secret. The secret itself is never told. |
 | `connection.secret_expiring` | The secret of an identity provider is about to expire **!** | Each week in the month before the day that was entered for it. Afterwards nobody can sign in through the provider. |
 | `connection.deleted` | An identity provider was removed **!** | Accounts stay, but nobody signs in through it any more. |
+| `connection.signed_out` | Everybody who came through an identity provider was signed out **!** | Their sessions and the tokens from them ended at once, except those of whoever did it. |
 | `identity.linked` | An external account was linked **!** | To an account here, by the person or at a first sign-in. |
 | `identity.unlinked` | An external account was unlinked **!** |  |
 | `identity.failed` | A provider's answer was refused **!** | The provider could not be reached, or its answer was not valid. |

@@ -17,7 +17,8 @@ Maven Central: end all tokens and sessions, change the password, look at what wa
 
 **If somebody's installation was attacked:** the [audit log](../administration/README.md#audit-log) and its checkpoints tell what was done; suspend the account, end its sessions, rotate the signing
 keys and client secrets that it could read, and keep a copy of the database before cleaning up. If nobody knows whose sessions or tokens were taken, sign out everybody: *Sessions*, *Sign out everybody*, or `wardreeve session end --everybody --api-tokens`.
-It holds at once here. Applications and agents are told in the background, up to 10,000 sessions a minute, and what checks access tokens by itself believes one until it runs out, after five minutes unless a client was set to more. Passwords, passkeys and
+If it was an identity provider, [switch it off and sign out those who came through it](../authentication/providers.md#when-a-provider-was-taken-over).
+It holds at once here. Applications and agents are told in the background, up to 10,000 sessions a minute, and what checks access tokens by itself believes one until it runs out, after five minutes unless a client was set to more; so do agents for what an application got without its person, if their session was over before. Passwords, passkeys and
 client secrets stay as they are: change those that were taken as well.
 
 ## Severity, with examples from this product

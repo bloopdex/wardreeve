@@ -153,6 +153,7 @@ func (s *Server) me() []Route {
 				}
 			}
 			// Everybody may give up what they hold, whatever it is. The last owner still cannot.
+			c.gone = true
 			return none{}, c.OAuth.Authn.Dir.DeleteUser(authz.AsSystem(c), c.Tx, u.ID)
 		}, manage, fresh),
 		route("PUT", "/api/v1/me/email", "", "Change your address. It counts once the link that is sent there was opened; until then the old one stays", func(c *Call, in struct {
@@ -199,7 +200,7 @@ func (s *Server) me() []Route {
 				if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, false); err != nil {
 					return err
 				}
-				if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.keep(), true); err != nil {
+				if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.keep()); err != nil {
 					return err
 				}
 				return c.OAuth.Authn.Notify(c, c.Tx, u, "The password of your account was changed.")
@@ -290,7 +291,10 @@ func (s *Server) me() []Route {
 				return codes{}, err
 			}
 			list, err := c.OAuth.Authn.NewRecoveryCodes(c, c.Tx, u)
-			return codes{list}, err
+			if err != nil {
+				return codes{}, err
+			}
+			return codes{list}, c.OAuth.Authn.Notify(c, c.Tx, u, "The recovery codes of your account were replaced. The old ones no longer work.")
 		}, manage),
 
 		route("GET", "/api/v1/me/sessions", "", "Your sessions", func(c *Call, _ none) (Page[session.Session], error) {
@@ -300,7 +304,7 @@ func (s *Server) me() []Route {
 			return none{}, c.endSession(c.Caller.User, in.ID)
 		}, scope(oauth.ScopeAccount)),
 		route("DELETE", "/api/v1/me/sessions", "", "End all your other sessions and every token", func(c *Call, _ none) (none, error) {
-			return none{}, session.EndUser(c, c.Tx, c.Caller.User, "signed_out_everywhere", c.keep(), true)
+			return none{}, session.EndUser(c, c.Tx, c.Caller.User, "signed_out_everywhere", c.keep())
 		}, scope(oauth.ScopeAccount)),
 		route("GET", "/api/v1/me/applications", "", "The organization's own applications that you may sign in to, with where to go", func(c *Call, _ none) (Page[MyApplication], error) {
 			return all(c.myApplications(s.OAuth.Authz))
@@ -439,8 +443,13 @@ func (s *Server) me() []Route {
 				}
 				in.DelegateeID = &u.ID
 			}
-			out.Delegation, out.Token, err = c.OAuth.Authz.Delegate(c, c.Tx, in.Delegation)
-			return out, err
+			if out.Delegation, out.Token, err = c.OAuth.Authz.Delegate(c, c.Tx, in.Delegation); err != nil {
+				return out, err
+			}
+			if out.Token != "" {
+				return out, c.Notify("A token was made that lets its holder use part of your access.")
+			}
+			return out, c.Notify("Somebody else may now use part of your access.")
 		}, scope(oauth.ScopeManage), fresh, created),
 		route("DELETE", "/api/v1/me/delegations/{id}", "", "End a delegation you gave", func(c *Call, in byID) (none, error) {
 			return none{}, c.OAuth.Authz.RevokeDelegation(c, c.Tx, in.ID, c.Caller.User)
@@ -464,19 +473,20 @@ func (s *Server) me() []Route {
 			return page(rs, n, func(r governance.Request) string { return r.ID.String() }), err
 		}),
 		route("POST", "/api/v1/me/requests", "", "Ask for access, or take emergency access", func(c *Call, in Ask) (governance.Request, error) {
-			return c.Gov.Ask(c, c.Tx, governance.Request{Kind: in.Kind, RequesterID: c.Caller.User, Role: in.Role, Action: in.Action, ObjectType: in.Object.Type, ObjectID: in.Object.ID, Reason: in.Reason, Minutes: in.Minutes})
+			return c.Gov.Ask(c, c.Tx, governance.Request{Kind: in.Kind, RequesterID: c.Caller.User, Role: in.Role, Action: in.Action, ObjectType: in.Object.Type, ObjectID: in.Object.ID, Details: in.Details, Reason: in.Reason, Minutes: in.Minutes})
 		}, fresh, created),
 	}
 }
 
 // Ask is a request for access.
 type Ask struct {
-	Kind    string    `json:"kind"` // role, operation or emergency
-	Role    string    `json:"role,omitempty"`
-	Action  string    `json:"action,omitempty"`
-	Object  authz.Ref `json:"object"`
-	Reason  string    `json:"reason"`
-	Minutes int       `json:"minutes,omitempty"`
+	Kind    string        `json:"kind"` // role, operation or emergency
+	Role    string        `json:"role,omitempty"`
+	Action  string        `json:"action,omitempty"`
+	Object  authz.Ref     `json:"object"`
+	Details authz.Details `json:"details,omitzero"` // for an operation: the values it is asked for; the approval counts only for the same
+	Reason  string        `json:"reason"`
+	Minutes int           `json:"minutes,omitempty"`
 }
 
 type PasskeyStart struct {
@@ -693,7 +703,7 @@ func (c *Call) endSession(user, id uuid.UUID) error {
 	if len(n) == 0 {
 		return db.ErrNotFound
 	}
-	return session.End(c, c.Tx, "ended", id)
+	return session.Expel(c, c.Tx, "ended", id)
 }
 
 // ---------------------------------------------------------------- API tokens

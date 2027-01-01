@@ -1,6 +1,6 @@
 // The policy studio: versions of an application's model and policies, from a draft to the active one.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { word, api, get, go, lines, p, plain, refresh, suggest, useData, wrong, type Paged } from './lib';
+import { word, api, get, go, lines, p, plain, refresh, suggest, tuple, useData, wrong, type Paged } from './lib';
 import type { App, Diff, Findings, Impact, Model, PolicyInfo, Version as Raw } from './types';
 import { Conditions, Decision, TryVersion, reasonOf } from './explorer';
 import { Party, Thing, refOf } from './names';
@@ -213,6 +213,7 @@ function Result({ found: { f, broken } }: { found: { f?: Findings; broken?: stri
     {f.ok ? <p className="notice">{trn(f.outcomes.length, 'No problems found. {0} of # scenario pass.', 'No problems found. {0} of # scenarios pass.', passed)}</p> : <p className="error">{tr`This version cannot be submitted yet.`}</p>}
     {f.problems.length > 0 && <ul className="problems">{f.problems.map((x, i) => <li key={i}>{x.policy && <><code>{x.policy}</code> </>}{x.line && <strong>{tr`line ${x.line}:`}{' '}</strong>}{x.message}</li>)}</ul>}
     {f.outcomes.length > 0 && <><h3>{tr`Scenarios`}</h3>{[f.outcomes.filter(o => !o.passed), f.outcomes.filter(o => o.passed)].map((l, i) => { const list = l.map(o => <More key={o.name} open={!o.passed} label={<><Tag tone={o.passed ? 'good' : 'bad'}>{o.passed ? tr`Passed` : tr`Failed`}</Tag> {o.name}</>}>{o.problem && <p>{o.problem}</p>}<Decision d={o.decision} /></More>); return i && l.length > 8 ? <More key={i} label={tr`${l.length} passed`}><div className="tall">{list}</div></More> : list; })}</>}
+    {f.hints.length > 0 && <More label={trn(f.hints.length, '# hint', '# hints')}><ul>{f.hints.map((x, i) => <li key={i}>{x.policy && <><code>{x.policy}</code> </>}{x.message}</li>)}</ul></More>}
     {f.policies.length > 0 && <><h3>{tr`What the policies say`}</h3>{f.policies.map(x => <PolicyCard key={x.id} of={x} />)}</>}
   </>;
 }
@@ -249,4 +250,5 @@ function Difference({ d, with: n }: { d: Diff; with: string }) {
 }
 const Effect = ({ i }: { i: Impact }) => <>
   <p className={i.changes.length ? 'warning' : 'notice'}>{trn(i.compared, '# recorded request was evaluated again. {0} would get a different answer.{1}', '# recorded requests were evaluated again. {0} would get a different answer.{1}', i.changes.length, i.skipped ? ' ' + tr`${i.skipped} could not be compared.` : '')}</p>{i.note && <p className="small">{i.note}</p>}
+  {i.misfits > 0 && <><p className="warning">{trn(i.misfits, '# stored relationship does not fit the model of this version. It is kept, and still counts if the model knows its relation.', '# stored relationships do not fit the model of this version. They are kept, and still count if the model knows their relation.')}</p><ul>{i.examples?.map(t => <li key={tuple(t)}><code>{tuple(t)}</code></li>)}</ul></>}
   {i.changes.length > 0 && <Table name={tr`Changes`} rows={i.changes} cols={[[tr`Person or service`, c => <Party of={refOf(c.principal) ? c.principal : 'user:' + c.principal} />], [tr`Action`, c => plain(c.action)], [tr`Object`, c => refOf(c.resource) ? <Thing of={refOf(c.resource)!} /> : c.resource], [tr`Now`, c => <State of={c.before} />], [tr`With this version`, c => <State of={c.after} />], [tr`Reason`, c => reasonOf(c.reason)]]} />}</>;

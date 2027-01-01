@@ -317,7 +317,7 @@ func (s *Server) login() []Route {
 			}
 			f := authn.Flow{Own: true, Client: cl.ID, App: cl.AppName, Device: in.Browser.device()}
 			if err := c.OAuth.DB.InTenant(c, c.Site.Tenant.ID, func(tx *db.Tx) (err error) {
-				if out.Purpose, err = authn.PeekLink(c, tx, in.Token); err != nil || !in.Open || out.Purpose == "verify" {
+				if out.Purpose, _, err = authn.PeekLink(c, tx, in.Token); err != nil || !in.Open || out.Purpose == "verify" {
 					return err
 				}
 				f.Want, f.MinAAL, err = c.OAuth.Want(c, tx, c.Site, cl, in.values())
@@ -348,7 +348,7 @@ func (s *Server) login() []Route {
 					return err
 				}
 				// Access while the person is away ends here as well: they are leaving this application.
-				if _, err := tx.Exec(c, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND session_id = $2 AND client_id = $3 AND revoked_at IS NULL`, tx.Tenant, in.Session, cl.ID); err != nil {
+				if _, err := session.TakeBack(c, tx, "g.session_id = $2 AND g.client_id = $3", in.Session, cl.ID); err != nil {
 					return err
 				}
 				return session.End(c, tx, "signed_out", ids...)

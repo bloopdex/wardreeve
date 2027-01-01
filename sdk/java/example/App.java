@@ -4,6 +4,7 @@ import io.github.bloopdex.wardreeve.Wardreeve;
 import io.github.bloopdex.wardreeve.WardreeveException;
 import io.github.bloopdex.wardreeve.Identity;
 import io.github.bloopdex.wardreeve.Login;
+import io.github.bloopdex.wardreeve.Objects;
 import io.github.bloopdex.wardreeve.Question;
 import io.github.bloopdex.wardreeve.Ref;
 import io.github.bloopdex.wardreeve.Resource;
@@ -101,8 +102,8 @@ public class App {
 			}
 			case "GET /documents" -> {
 				var may = WARDREEVE.listObjects(Question.by(person(x), "read", new Resource("docs.document", "*")));
-				var ids = may.all() ? List.copyOf(DOCUMENTS.keySet()) : may.ids();
-				send(x, 200, ids.stream().filter(DOCUMENTS::containsKey).map(App::document).collect(Collectors.joining(",", "[", "]")));
+				// where policies need attributes, check those that are ASK
+				send(x, 200, DOCUMENTS.keySet().stream().filter(id -> may.allows(new Ref("docs.document", id)) == Objects.Answer.YES).map(App::document).collect(Collectors.joining(",", "[", "]")));
 			}
 			case "POST /documents" -> {
 				var who = person(x);

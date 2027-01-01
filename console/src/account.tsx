@@ -1,7 +1,7 @@
 // What people do with their own account.
 import { useEffect, useState, type ReactNode } from 'react';
 import { ask as passkey, known, reason } from '../../internal/web/static/passkey.js';
-import { word, capital, api, base, can, download, get, kindWord, me, p, plain, refresh, speak, useData, words, wrong, type Paged } from './lib';
+import { word, capital, api, base, can, download, get, kindWord, legible, me, p, plain, refresh, speak, useData, words, wrong, type Paged } from './lib';
 import { Brand } from './brands';
 import { Events, device } from './events';
 import { Icon, type IconName } from './icons';
@@ -130,10 +130,28 @@ export function Source({ of }: { of?: string }) {
   return <>{of === 'scim' ? tr`Your directory (SCIM)` : plain(words(of))}</>;
 }
 
+/** What is said before access is taken away: not every application asks. */
+export const lasting = tr`Applications that do not ask this server accept a token that they have until it expires, usually for a few minutes.`;
+
+/** The values that an approval is for, as in “amount = 500”. */
+const valuesOf = (d: NonNullable<Request['details']>) => [d.attributes, d.context].flatMap(x => Object.entries(x ?? {}).map(([k, v]) => `${plain(k)} = ${legible(v)}`)).join(comma);
+
+/** What a request is for. */
+const What = ({ of: r }: { of: Request }) => { const on = <Thing of={{ type: r.object_type, id: r.object_id }} />; return <Lead note={r.kind === 'operation' ? <>{tr`on ${on}`}</> : <>{on}{r.minutes ? ' · ' + duration(r.minutes) : ''}</>}>{r.kind === 'operation' ? plain(r.action ?? '') : <RoleName of={r.role ?? ''} />}{r.kind === 'emergency' && <> <Tag tone="bad">{tr`Emergency`}</Tag></>}</Lead>; };
+
 export const Requests = ({ list, actions, none }: { list: Request[]; actions: (r: Request) => ReactNode; none: ReactNode }) => <Table name={tr`Requests`} rows={list} none={none} cols={[
   [tr`Requested by`, r => <Lead mark={<Avatar name={r.requester} />}>{r.requester}<ID of={r.requester_id} /></Lead>],
-  [tr`Access`, r => { const on = <Thing of={{ type: r.object_type, id: r.object_id }} />; return <Lead note={r.kind === 'operation' ? <>{tr`on ${on}`}</> : <>{on}{r.minutes ? ' · ' + duration(r.minutes) : ''}</>}>{r.kind === 'operation' ? plain(r.action ?? '') : <RoleName of={r.role ?? ''} />}{r.kind === 'emergency' && <> <Tag tone="bad">{tr`Emergency`}</Tag></>}</Lead>; }],
-  [tr`Reason`, r => r.reason], [tr`Status`, r => <Lead note={r.state === 'pending' ? trn(r.needed, '{0} of # approval', '{0} of # approvals', r.approvals) : r.expires_at && <>{tr`until ${<When at={r.expires_at} />}`}</>}><State of={r.state} /></Lead>], ['', r => <div className="row">{actions(r)}</div>]]} />;
+  [tr`Access`, r => <What of={r} />],
+  [tr`Reason`, r => r.details ? <Lead note={tr`only for ${valuesOf(r.details)}`}>{r.reason}</Lead> : r.reason], [tr`Status`, r => <Lead note={r.state === 'pending' ? trn(r.needed, '{0} of # approval', '{0} of # approvals', r.approvals) : r.expires_at && <>{tr`until ${<When at={r.expires_at} />}`}</>}><State of={r.state} /></Lead>], ['', r => <div className="row">{actions(r)}</div>]]} />;
+
+/** The two answers to a request that waits for somebody else than the one who asked. */
+export function Decide({ on: r }: { on: Request }) {
+  const decide = (r: Request, approve: boolean) => askThen({
+    title: approve ? tr`Approve this request?` : tr`Deny this request?`, text: <><What of={r} />{r.details && <p>{tr`only for ${valuesOf(r.details)}`}</p>}<p>{r.requester + ': ' + r.reason}</p></>, danger: !approve, submit: approve ? tr`Approve` : tr`Deny`,
+    form: [{ name: 'comment', label: tr`Comment (optional)`, max: 1000 }], run: v => api('POST', p`requests/${r.id}/decide`, { approve, comment: v.comment }), done: approve ? tr`The request was approved.` : tr`The request was denied.`,
+  });
+  return r.state === 'pending' && r.requester_id !== me().user.id && <><Button onClick={() => decide(r, false)}>{tr`Deny`}</Button><Button tone="primary" onClick={() => decide(r, true)}>{tr`Approve`}</Button></>;
+}
 
 const duration = (min: number) => min % 1440 === 0 ? trn(min / 1440, '# day', '# days') : min % 60 === 0 ? trn(min / 60, '# hour', '# hours') : trn(min, '# minute', '# minutes');
 
@@ -152,9 +170,9 @@ function OwnThing({ name, of }: { name: string; of: OwnObject[] }) {
 
 /** ask names a role, and perhaps the type and ID of a place: an application or a colleague can send such a link. */
 function Access({ ask: [verb, wantedRole, type, id] = [] }: { ask?: string[] }) {
-  const q = useData(() => Promise.all([get<Paged<Role>>('me/roles'), get<Paged<Request>>('me/requests'), get<MyDelegations>('me/delegations'), get<Places>('me/places')]));
+  const q = useData(() => Promise.all([get<Paged<Role>>('me/roles'), get<Paged<Request>>('me/requests'), get<MyDelegations>('me/delegations'), get<Places>('me/places'), get<Paged<Request>>('requests', { state: 'pending', mine: true })]));
   if (!q.data) return <Wait on={q} />;
-  const [roles, requests, delegations, places] = q.data;
+  const [roles, requests, delegations, places, waiting] = q.data;
   const demand = (emergency: boolean) => askThen({
     title: emergency ? tr`Use emergency access` : tr`Request access`, danger: emergency, submit: emergency ? tr`Get access now` : tr`Send request`,
     text: emergency ? tr`You get the role at once. The administrators are told, and someone will look at what you did.` : tr`You hold the role for a limited time once it is approved.`,
@@ -175,6 +193,7 @@ function Access({ ask: [verb, wantedRole, type, id] = [] }: { ask?: string[] }) 
   };
   return <>
     {verb === 'ask' && roles.items.some(r => r.name === wantedRole && r.settings.requestable) && <p className="notice">{tr`You were invited to request the role “${roles.items.find(r => r.name === wantedRole)!.settings.title || word(wantedRole!)}”.`}{' '}<Button tone="primary" onClick={() => demand(false)}>{tr`Request it`}</Button></p>}
+    {waiting.items.length > 0 && <Panel title={tr`Waiting for your decision`} note={tr`What others want to do with something that you are in charge of.`}><Requests list={waiting.items} none="" actions={r => <Decide on={r} />} /></Panel>}
     <Panel title={tr`Your roles`}><Table name={tr`Your roles`} rows={me().roles} none={tr`You hold no administrative role.`} cols={[[tr`Role`, r => <span className="name"><RoleName of={r.role} /></span>], [tr`Applies to`, r => r.scope.type === 'tenant' ? tr`The whole organization` : <Mine of={r.scope} places={places} />]]} /></Panel>
     <Panel title={tr`Your requests`} note={tr`Roles you asked for. You hold them for a limited time.`} actions={<>{roles.items.some(r => r.settings.emergency) && can('tenant:emergency.use') && <Button tone="danger" onClick={() => demand(true)}>{tr`Emergency access`}</Button>}{roles.items.some(r => r.settings.requestable) && <Button icon="plus" onClick={() => demand(false)}>{tr`Request access`}</Button>}</>}>
       <Requests list={requests.items} none={tr`You have not requested anything.`} actions={r => ['pending', 'approved'].includes(r.state) && <Button onClick={() => act(() => api('POST', p`requests/${r.id}/end`))}>{r.state === 'pending' ? tr`Withdraw` : tr`Give back`}</Button>} />
@@ -195,7 +214,7 @@ const Consents = () => <Load of={() => get<Paged<Consented>>('me/consents')}>{r 
   <Table name={tr`Applications`} rows={r.items} none={<Empty icon="apps" title={tr`No application has access`}>{tr`Applications that ask to act for you appear here once you allow it.`}</Empty>} cols={[[tr`Application`, c => <Lead mark={<Avatar name={c.name} kind="app" />} note={<>{hostOf(c.client_id) && tr`Described at ${hostOf(c.client_id)}` + ' · '}{tr`Since ${<When at={c.granted_at} />}`}</>}>{c.name}</Lead>], [tr`May`, c => <Scopes of={c.scopes} />],
     ['', c => <Button tone="danger" onClick={() => sureThen(tr`Withdraw this access?`, tr`${c.name} can no longer act for you, and asks again next time.`, tr`Withdraw`, () => api('DELETE', p`me/consents/${c.client_id}`), tr`The access was withdrawn.`)}>{tr`Withdraw`}</Button>]]} />}</Load>;
 
-const allowances: Record<string, string> = { openid: tr`Know who you are`, profile: tr`See your name`, email: tr`See your email address`, phone: tr`See your phone number`, groups: tr`See your groups`, roles: tr`See your roles`, offline_access: tr`Stay connected while you are away`, account: tr`See your account`, 'account.manage': tr`Change your account` };
+const allowances: Record<string, string> = { openid: tr`Know who you are`, profile: tr`See your name`, email: tr`See your email address`, phone: tr`See your phone number`, groups: tr`See your groups`, roles: tr`See your roles`, offline_access: tr`Stay connected while you are away`, account: tr`See your account and its activity, change your name, and end your sessions`, 'account.manage': tr`Change how you sign in: password, passkeys, authenticator apps and connected accounts` };
 /** What an application or a token may do. A scope of the application's own stands as it is. */
 export const Scopes = ({ of }: { of: string[] }) => <>{of.map(s => <Tag key={s}>{allowances[s] ?? (scopeNames as Record<string, string>)[s] ?? s}</Tag>)}</>;
 const scopeNames = { admin: tr`Manage this organization with all the rights of the account`, 'authz.check': tr`Ask for decisions`, 'authz.write': tr`Change relationships`, 'authz.sync': tr`Copy what decisions need`, scim: tr`Provision people and groups (SCIM)`, 'clients.register': tr`Register clients`, login: tr`Sign people in on its own pages` };

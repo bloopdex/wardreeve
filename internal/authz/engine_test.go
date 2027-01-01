@@ -461,7 +461,7 @@ func TestEngineAgreesWithReference(t *testing.T) {
 
 // Whoever publishes a version every hour does not fill the memory of a server that all tenants share.
 func TestFewVersionsAreKept(t *testing.T) {
-	e, one, other := &Engine{}, setKey{uuid.New(), uuid.New(), 0}, setKey{uuid.New(), uuid.New(), 1}
+	e, one, other := &Engine{}, setKey{uuid.New(), uuid.New(), 0, 0}, setKey{uuid.New(), uuid.New(), 0, 1}
 	e.keep(other, &Set{})
 	for i := range 100 {
 		one.version = i
@@ -476,5 +476,73 @@ func TestFewVersionsAreKept(t *testing.T) {
 	}
 	if _, ok := e.sets.Load(other); !ok {
 		t.Error("that of another application is gone")
+	}
+}
+
+// Amounts, times and addresses are compared as what they are, not as text.
+func TestTypedAttributes(t *testing.T) {
+	m, err := UnmarshalModel([]byte(`{"types":{
+		"decimal":{"actions":{"see":[]}},
+		"contract":{"attributes":{"amount":"decimal","ends":"datetime?"},"relations":{"clerk":{"subjects":["user"]}},"actions":{"sign":["clerk"]}}},
+		"context":{"ip":"ip?"},"principal":{"limit":"decimal?"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, problems := Compile("app", 1, m, `
+		@id("limit") forbid(principal, action, resource is contract) unless { principal has limit && resource.amount.lessThanOrEqual(principal.limit) };
+		@id("ended") forbid(principal, action, resource is contract) when { resource has ends && resource.ends < context.sys.time };
+		@id("office") forbid(principal, action, resource is contract) unless { context has ip && context.ip.isInRange(ip("10.0.0.0/8")) };`)
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	suite := Suite{Users: map[string]*Principal{"ana": {Attributes: map[string]any{"limit": 999.95}}}, Tuples: []string{"app.contract:1#clerk@user:ana"}}
+	for name, c := range map[string]struct {
+		amount, ends, ip any
+		want             string
+	}{
+		"all is well":             {"999.95", "2027-06-01", "10.1.2.3", Allow},
+		"a whole number":          {json.Number("7"), nil, "10.1.2.3", Allow},
+		"a cent too much":         {"999.96", nil, "10.1.2.3", Deny},
+		"text would say less":     {"1000.5", nil, "10.1.2.3", Deny},
+		"ended":                   {"1.0", "2026-12-31T23:59:59+01:00", "10.1.2.3", Deny},
+		"written in two families": {"1.0", nil, "::ffff:10.1.2.3", Allow},
+		"from elsewhere":          {"1.0", nil, "192.0.2.1", Deny},
+		"elsewhere, two families": {"1.0", nil, "::ffff:192.0.2.1", Deny},
+		"no address":              {"1.0", nil, nil, Deny},
+		"not an address":          {"1.0", nil, "10.1.2.3/8", Indeterminate},
+		"not an amount":           {"1,5", nil, "10.1.2.3", Indeterminate},
+		"too exact":               {"1.00001", nil, "10.1.2.3", Indeterminate},
+		"not a time":              {"1.0", "soon", "10.1.2.3", Indeterminate},
+		"yes is not an amount":    {true, nil, "10.1.2.3", Indeterminate},
+	} {
+		suite.Tests = []Scenario{{Name: name, Principal: "ana", Action: "sign", At: new(time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)), Context: map[string]any{"ip": c.ip},
+			Resource: Resource{Ref: Ref{"app.contract", "1"}, Attributes: map[string]any{"amount": c.amount, "ends": c.ends}}}}
+		out, err := suite.Run(set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := out[0].Decision; d.Result != c.want {
+			t.Errorf("%s: %+v", name, d)
+		}
+	}
+	if s, problems := Compile("app", 1, m, `forbid(principal, action, resource is contract) when { resource.amount > 5 };`); s != nil || len(problems) == 0 {
+		t.Error("an amount was compared with a whole number")
+	}
+}
+
+// What a version leaves unproven, or has in vain, is pointed out.
+func TestHints(t *testing.T) {
+	set, outs, problems := Inspect("app", 1, []byte(`{"types":{"folder":{"relations":{"parent":{"subjects":["folder"]},"reader":{"subjects":["user"]},"fan":{"subjects":["user"]},"boss":{"subjects":["user"],"implies":["reader"]},"heir":{"subjects":["user"],"inherit":["heir"]}},"actions":{"read":["reader"]}}}}`),
+		`@id("shown") permit(principal, action, resource) when { principal.username == "ann" }; @id("dark") forbid(principal in Group::"vips", action, resource) when { context.sys.risk > 50 };`,
+		[]byte(`{"users":{"ann":{}},"tests":[{"name":"ann reads","principal":"ann","action":"read","resource":{"type":"app.folder","id":"1"},"expect":"allow"}]}`))
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	var got []string
+	for _, h := range set.Hints(outs) {
+		got = append(got, h.Policy+" "+h.Message)
+	}
+	if want := []string{"dark no scenario shows this policy deciding", `dark "vips" is not an ID, so this matches nobody: ask for principal.groups.contains(NAME) or principal.username`, " folder.fan allows nothing: no action, other relation or policy uses it"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }

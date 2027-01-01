@@ -9,6 +9,7 @@ import (
 
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/governance"
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/google/uuid"
 )
@@ -160,6 +161,18 @@ type LoggedDecision struct {
 	Request   map[string]any `json:"request,omitempty"`
 }
 
+// operation finds a request for an operation of the application in the path.
+func (c *Call) operation(id uuid.UUID) (governance.Request, error) {
+	if err := c.appRight(oauth.ScopeCheck, "application:decisions.check", c.App); err != nil {
+		return governance.Request{}, err
+	}
+	r, err := governance.GetRequest(c, c.Tx, id)
+	if err == nil && (r.Kind != "operation" || !strings.HasPrefix(r.ObjectType, c.App.Slug+".")) {
+		err = db.ErrNotFound
+	}
+	return r, err
+}
+
 func (s *Server) decisions() []Route {
 	return []Route{
 		route("POST", "/api/v1/check", "body", "Decide up to 200 questions from one consistent state", func(c *Call, in struct {
@@ -189,7 +202,7 @@ func (s *Server) decisions() []Route {
 			if err != nil {
 				return authz.SubjectList{}, err
 			}
-			return s.OAuth.Authz.ListSubjects(c, c.Tx, r, limited(in.Limit))
+			return s.OAuth.Authz.ListSubjects(c, c.Tx, r, limited(in.Limit), true)
 		}, scope(oauth.ScopeCheck), snap),
 		route("GET", "/api/v1/applications/{app}/permissions", "body", "The actions someone may do on one object", func(c *Call, in struct {
 			App       string `path:"app"`
@@ -224,6 +237,55 @@ func (s *Server) decisions() []Route {
 			}
 			return out, err
 		}, scope(oauth.ScopeCheck), snap),
+		route("POST", "/api/v1/applications/{app}/requests", "body", "Ask for the approval of an operation, for the person whose token the application has", func(c *Call, in struct {
+			App      string        `path:"app"`
+			Token    string        `json:"token"` // the access token the person sent to the application: nobody asks in the name of somebody who is not there
+			Action   string        `json:"action"`
+			Resource authz.Ref     `json:"resource"`
+			Details  authz.Details `json:"details,omitzero"` // the values it is asked for; the approval counts only for the same
+			Reason   string        `json:"reason"`           // for those who decide
+			Minutes  int           `json:"minutes,omitempty"`
+		}) (governance.Request, error) {
+			if !strings.HasPrefix(in.Resource.Type, c.App.Slug+".") {
+				return governance.Request{}, bad("the resource must be of a type of this application, such as %s.document", c.App.Slug)
+			}
+			if in.Token == "" {
+				return governance.Request{}, bad("token is missing: send the person's access token")
+			}
+			r, err := c.ask(Question{Token: in.Token, Action: in.Action, Resource: authz.Resource{Ref: in.Resource}}, map[string]authz.App{})
+			if err != nil {
+				return governance.Request{}, err
+			}
+			who, err := uuid.Parse(r.Principal)
+			if err != nil {
+				return governance.Request{}, bad("the token is not a person's")
+			}
+			return s.Gov.Ask(c, c.Tx, governance.Request{Kind: "operation", RequesterID: who, Action: in.Action, ObjectType: in.Resource.Type, ObjectID: in.Resource.ID, Details: in.Details, Reason: in.Reason, Minutes: in.Minutes})
+		}, scope(oauth.ScopeCheck), created),
+		route("GET", "/api/v1/applications/{app}/requests/{id}", "body", "What became of a request for an operation", func(c *Call, in struct {
+			App string    `path:"app"`
+			ID  uuid.UUID `path:"id"`
+		}) (governance.Request, error) {
+			return c.operation(in.ID)
+		}, scope(oauth.ScopeCheck)),
+		route("POST", "/api/v1/applications/{app}/requests/{id}/use", "body", "Use up an approval, just before doing what was approved. Send the same question as to check. It works once, and only for that: whoever gets 409 must not do it", func(c *Call, in struct {
+			App       string         `path:"app"`
+			ID        uuid.UUID      `path:"id"`
+			Token     string         `json:"token,omitempty"`     // the person's access token
+			Principal string         `json:"principal,omitempty"` // or their ID
+			Action    string         `json:"action"`
+			Resource  authz.Resource `json:"resource"`
+			Context   map[string]any `json:"context,omitempty"`
+		}) (none, error) {
+			if _, err := c.operation(in.ID); err != nil {
+				return none{}, err
+			}
+			r, err := c.ask(Question{Token: in.Token, Principal: in.Principal, Action: in.Action, Resource: in.Resource, Context: in.Context}, map[string]authz.App{})
+			if err != nil {
+				return none{}, err
+			}
+			return none{}, s.Gov.Use(c, c.Tx, in.ID, r)
+		}, scope(oauth.ScopeCheck)),
 		route("GET", "/api/v1/applications/{app}/decisions", "application:decisions.explain", "The decision log: refusals, and permits if the tenant records them", func(c *Call, in struct {
 			App       string    `path:"app"`
 			Principal string    `query:"principal"`

@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
@@ -26,6 +27,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/argon2"
+	"golang.org/x/text/unicode/norm"
 	"rsc.io/qr"
 )
 
@@ -39,7 +41,7 @@ type Proven struct {
 type Service struct {
 	// Outside checks a password that Wardreeve does not hold, against the tenant's LDAP directories.
 	// It returns nil if none of them accepts it.
-	Outside func(ctx context.Context, tenant uuid.UUID, login, password string) (*Proven, error)
+	Outside func(ctx context.Context, tenant uuid.UUID, login, password string, count func(entry string) error) (*Proven, error)
 
 	DB   *db.DB
 	Box  *secret.Box
@@ -78,6 +80,7 @@ type Factors struct {
 	Passkeys     []Passkey  `json:"passkeys"`
 	TOTPs        []TOTP     `json:"totps"`
 	RecoveryLeft int        `json:"recovery_codes_left"`
+	Short        bool       `json:"-"` // the password was accepted only because there was a second factor
 }
 
 // Second reports whether the user has a real second factor. A recovery code alone is not one.
@@ -113,12 +116,13 @@ func GetFactors(ctx context.Context, tx *db.Tx, user uuid.UUID) (f Factors, err 
 	pw, err := db.All[struct {
 		MustChange bool
 		ChangedAt  time.Time
-	}](ctx, tx, `SELECT must_change, changed_at FROM passwords WHERE tenant_id = $1 AND user_id = $2`, tx.Tenant, user)
+		Short      bool
+	}](ctx, tx, `SELECT must_change, changed_at, short FROM passwords WHERE tenant_id = $1 AND user_id = $2`, tx.Tenant, user)
 	if err != nil {
 		return f, err
 	}
 	if len(pw) > 0 {
-		f.Password, f.MustChange, f.PasswordAt = true, pw[0].MustChange, &pw[0].ChangedAt
+		f.Password, f.MustChange, f.PasswordAt, f.Short = true, pw[0].MustChange, &pw[0].ChangedAt, pw[0].Short
 	}
 	if f.Passkeys, err = db.All[Passkey](ctx, tx, `SELECT id, name, coalesce((credential->'flags'->>'backupEligible')::bool, false) AS synced, created_at, last_used_at
 		FROM passkeys WHERE tenant_id = $1 AND user_id = $2 ORDER BY created_at`, tx.Tenant, user); err != nil {
@@ -176,18 +180,25 @@ func (s *Service) SetPassword(ctx context.Context, tx *db.Tx, user directory.Use
 		if err != nil {
 			return err
 		}
-		if same, _, err := s.Hash.Verify(ctx, old[0], password); err != nil {
+		if same, _, err := s.Hash.Verify(ctx, tx.Tenant, old[0], password); err != nil {
 			return err
 		} else if same {
 			return authz.Invalid{Msg: "This is your current password. Choose another one."}
 		}
 	}
-	hash, err := s.Hash.Hash(ctx, password)
+	hash, err := s.Hash.Hash(ctx, tx.Tenant, password)
 	if err != nil {
 		return err
 	}
-	return StoreHash(ctx, tx, user.ID, hash, mustChange)
+	if err := StoreHash(ctx, tx, user.ID, hash, mustChange); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE passwords SET short = $3 WHERE tenant_id = $1 AND user_id = $2`, tx.Tenant, user.ID, utf8.RuneCountInString(norm.NFKC.String(password)) < alone)
+	return err
 }
+
+// alone is the shortest password that is enough without a second factor, unless a tenant says otherwise.
+const alone = 15
 
 // MinPassword is the shortest password a user may choose (AN-02).
 func MinPassword(s tenant.Settings, f Factors) int {
@@ -197,13 +208,13 @@ func MinPassword(s tenant.Settings, f Factors) int {
 	if s.Login.MFA == "all" || f.Second() {
 		return 8
 	}
-	return 15
+	return alone
 }
 
 // StoreHash saves a password hash, for example from another system.
 func StoreHash(ctx context.Context, tx *db.Tx, user uuid.UUID, hash string, mustChange bool) error {
 	_, err := tx.Exec(ctx, `INSERT INTO passwords (tenant_id, user_id, hash, must_change) VALUES ($1,$2,$3,$4)
-		ON CONFLICT (tenant_id, user_id) DO UPDATE SET hash = $3, must_change = $4, changed_at = now()`, tx.Tenant, user, hash, mustChange)
+		ON CONFLICT (tenant_id, user_id) DO UPDATE SET hash = $3, must_change = $4, short = false, changed_at = now()`, tx.Tenant, user, hash, mustChange)
 	if err != nil {
 		return err
 	}
@@ -342,7 +353,7 @@ func (s *Service) NewRecoveryCodes(ctx context.Context, tx *db.Tx, user director
 	return codes, audit.Record(ctx, tx, audit.Event{Type: "credential.recovery_codes_made", Target: "user:" + user.ID.String()})
 }
 
-// Codes have about 50 bits, few enough to try them all against a plain hash from a stolen database.
+// Codes had about 50 bits until 1.0.0-beta.5, few enough to try them all against a plain hash from a stolen database.
 // The user as salt lets one hash find the row. Spaces, dashes and case do not matter.
 func recoveryHash(user uuid.UUID, code string) []byte {
 	return argon2.IDKey([]byte(strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(code))), append([]byte("recovery"), user[:]...), 1, 8<<10, 1, 32)
@@ -412,6 +423,10 @@ func (s *Service) BeginPasskey(ctx context.Context, tx *db.Tx, site Site, user d
 	return opt, session, err
 }
 
+// maxAnswer bounds what an authenticator answers, and with it the size of the keys and signatures that are checked: the
+// library takes an RSA key of any size, and a large one takes minutes.
+const maxAnswer = 16 << 10
+
 // FinishPasskey verifies the browser's answer and stores the passkey.
 func (s *Service) FinishPasskey(ctx context.Context, tx *db.Tx, site Site, user directory.User, session json.RawMessage, name string, response []byte) (uv bool, err error) {
 	rp, err := site.rp()
@@ -421,6 +436,9 @@ func (s *Service) FinishPasskey(ctx context.Context, tx *db.Tx, site Site, user 
 	var sess webauthn.SessionData
 	if err := json.Unmarshal(session, &sess); err != nil {
 		return false, err
+	}
+	if len(response) > maxAnswer {
+		return false, ErrWrong
 	}
 	parsed, err := protocol.ParseCredentialCreationResponseBytes(response)
 	if err != nil {
@@ -481,6 +499,9 @@ func (s *Service) checkPasskey(ctx context.Context, tx *db.Tx, site Site, sessio
 	}
 	var sess webauthn.SessionData
 	if json.Unmarshal(session, &sess) != nil {
+		return none(ErrWrong)
+	}
+	if len(response) > maxAnswer {
 		return none(ErrWrong)
 	}
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(response)

@@ -185,7 +185,7 @@ func (e *Engine) PutRole(ctx context.Context, tx *db.Tx, r Role) error {
 				return err
 			}
 		}
-		return audit.Record(ctx, tx, audit.Event{Type: "role.saved", Target: "role:" + r.Name, Data: map[string]any{"permissions": r.Permissions, "includes": r.Includes}})
+		return audit.Record(ctx, tx, audit.Event{Type: "role.saved", Target: "role:" + r.Name, Data: map[string]any{"permissions": r.Permissions, "includes": r.Includes, "settings": r.Settings}})
 	})
 }
 
@@ -260,6 +260,20 @@ func (a Assignment) tuple() Tuple {
 	return Tuple{Object: a.Scope, Relation: "role." + a.Role, Subject: a.Subject, ExpiresAt: a.ExpiresAt, Source: a.Source}
 }
 
+// reach tells how far a change to one relationship reaches: to the end of what there is or of what is added, whichever is
+// later; nil if that has no end. What the caller says about the end of something they take away does not count.
+func reach(ctx context.Context, tx *db.Tx, t Tuple, add bool) (*time.Time, error) {
+	at, err := db.Column[*time.Time](ctx, tx, `SELECT expires_at FROM tuples WHERE tenant_id = $1 AND object_type = $2 AND object_id = $3 AND relation = $4 AND subject_type = $5 AND subject_id = $6 AND subject_rel = $7`,
+		tx.Tenant, t.Object.Type, t.Object.ID, t.Relation, t.Subject.Type, t.Subject.ID, t.Subject.Rel)
+	switch {
+	case err != nil || len(at) == 0 && !add:
+		return nil, err
+	case len(at) == 0 || add && at[0] != nil && (t.ExpiresAt == nil || t.ExpiresAt.After(*at[0])):
+		return t.ExpiresAt, nil
+	}
+	return at[0], nil
+}
+
 // Assign and Unassign change role assignments. The caller has checked the actor's permission to
 // assign on the scope; that the actor holds what it gives is checked here.
 func (e *Engine) Assign(ctx context.Context, tx *db.Tx, a Assignment) error {
@@ -305,7 +319,11 @@ func (e *Engine) assign(ctx context.Context, tx *db.Tx, a Assignment, add bool) 
 			return err
 		}
 	}
-	if err := e.MayGive(ctx, tx, role.Effective, a.Scope, a.ExpiresAt); err != nil {
+	until, err := reach(ctx, tx, t, add)
+	if err != nil {
+		return err
+	}
+	if err := e.MayGive(ctx, tx, role.Effective, a.Scope, until); err != nil {
 		return err
 	}
 	event := "role.assigned"

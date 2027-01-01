@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -34,6 +35,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/keys"
 	"github.com/bloopdex/wardreeve/internal/safehttp"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/go-jose/go-jose/v4"
@@ -121,6 +123,7 @@ type provider struct {
 	unsigned   bool
 	nonce      string
 	auth       string
+	during     func() // the exchange of a code
 }
 
 func newProvider(t *testing.T) *provider {
@@ -141,6 +144,9 @@ func newProvider(t *testing.T) *provider {
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		p.auth = r.Header.Get("Authorization")
+		if p.during != nil {
+			p.during()
+		}
 		if len(r.FormValue("code_verifier")) < 43 {
 			t.Error("no PKCE verifier")
 		}
@@ -166,7 +172,15 @@ func (f *fix) signIn(p *provider, kind string, user uuid.UUID, change func(url.V
 	f.Helper()
 	var flow string
 	f.do(func(tx *db.Tx) (err error) {
-		flow, err = f.Authn.Begin(f.ctx, tx, authn.Flow{Kind: kind, User: user})
+		in := authn.Flow{Kind: kind, User: user}
+		if kind == "link" { // somebody who is signed in
+			sess, _, err := session.Create(f.ctx, tx, session.New{UserID: user, AMR: []string{"pwd"}, AAL: 1, Idle: time.Hour, Max: time.Hour})
+			if err != nil {
+				return err
+			}
+			in.Session = sess.ID
+		}
+		flow, err = f.Authn.Begin(f.ctx, tx, in)
 		return err
 	})
 	to, err := f.Start(f.ctx, f.t, flow, "corp", f.site, "")
@@ -290,9 +304,20 @@ func TestLinking(t *testing.T) {
 	if _, err := come("d", "boss@corp.test", true); err != errExists {
 		t.Error("an administrator was linked without asking:", err)
 	}
-	// Signed in, the person can connect it.
+	// Signed in, the person can connect it, but not any more once they have ended that session.
 	p.claims = map[string]any{"sub": "d"}
 	p.claims["email"] = "boss@corp.test"
+	if _, _, err := f.signIn(p, "link", boss.ID, func(url.Values) {
+		f.do(func(tx *db.Tx) error {
+			ids, err := db.Column[uuid.UUID](f.ctx, tx, `SELECT id FROM sessions WHERE tenant_id = $1 AND user_id = $2`, tx.Tenant, boss.ID)
+			for _, id := range ids {
+				err = errors.Join(err, session.Expel(f.ctx, tx, "x", id))
+			}
+			return err
+		})
+	}); err != authn.ErrFlow {
+		t.Error("connected although the session has ended:", err)
+	}
 	if _, _, err := f.signIn(p, "link", boss.ID, nil); err != nil {
 		t.Error(err)
 	}
@@ -302,6 +327,21 @@ func TestLinking(t *testing.T) {
 	p.claims = map[string]any{"sub": "b", "email": "x@corp.test"}
 	if _, _, err := f.signIn(p, "link", boss.ID, nil); err == nil {
 		t.Error("an identity moved to another account")
+	}
+	// Nobody takes an address with one that the provider does not vouch for. It waits for whoever opens the link.
+	if u, err := come("h", "dora@corp.test", false); err != nil {
+		t.Error(err)
+	} else {
+		f.do(func(tx *db.Tx) error {
+			if got, err := directory.GetUser(f.ctx, tx, u); err != nil || got.Email != nil {
+				t.Errorf("%+v %v", got, err)
+			}
+			to, err := authn.PendingEmail(f.ctx, tx, u)
+			if to != "dora@corp.test" {
+				t.Error("no question whether the address is theirs:", to)
+			}
+			return err
+		})
 	}
 	// A provider speaks only for its domains.
 	mail := "zoe@elsewhere.test"
@@ -605,6 +645,15 @@ func TestLDAPEncrypted(t *testing.T) {
 		if id, err := f.Test(f.ctx, f.t, c.ID, "ann"); err != nil || id == nil || id.Username != "ann" {
 			t.Errorf("%s: %+v %v", how, id, err)
 		}
+		// What is counted lies above the encryption: below it, the directory decides when we write.
+		if line, err := f.reach(&l); err != nil {
+			t.Error(err)
+		} else {
+			if _, ok := line.Conn.(*tls.Conn); !ok {
+				t.Errorf("%s: %T", how, line.Conn)
+			}
+			line.Close()
+		}
 		var flow string
 		f.do(func(tx *db.Tx) (err error) {
 			flow, err = f.Authn.Begin(f.ctx, tx, authn.Flow{Kind: "login"})
@@ -671,6 +720,101 @@ func TestLDAPEncrypted(t *testing.T) {
 	})
 }
 
+// Neither a filter nor the answers of a directory take the server away from others.
+func TestHostileDirectory(t *testing.T) {
+	f := setup(t)
+	l := LDAP{URL: "ldaps://ldap.test", BindDN: "cn=reader", BaseDN: "dc=corp", Filter: "(" + strings.Repeat("!", 3<<20) + "(uid={login}))"}
+	if err := l.check(f.Net); err == nil {
+		t.Error("a filter with three million levels was accepted")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	sent := make(chan int64, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		c.Read(make([]byte, 1000))
+		c.Write([]byte{0x04, 0x84, 0x7f, 0xff, 0xff, 0xf0}) // a text of almost 2 GiB
+		c.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		n, _ := io.Copy(c, io.LimitReader(zeros{}, 1<<30))
+		sent <- n
+	}()
+	l.URL, l.Filter = "ldap://"+ln.Addr().String(), ""
+	if _, err := f.search(&l, "x"); err == nil {
+		t.Error("a bind without an answer worked")
+	}
+	if n := <-sent; n > 64<<20 {
+		t.Errorf("%d MiB were read", n>>20)
+	}
+}
+
+// Nor do many messages of a size that is allowed.
+func TestTalkativeDirectory(t *testing.T) {
+	f := setup(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	sent := make(chan int64, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		c.Read(make([]byte, 1000))
+		c.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		// An answer to a question that nobody asked, with a text of a megabyte.
+		body := append([]byte{0x02, 0x01, 0x63, 0x78, 0x83, 0x10, 0x00, 0x05, 0x04, 0x83, 0x10, 0x00, 0x00}, make([]byte, 1<<20)...)
+		message := append([]byte{0x30, 0x83, byte(len(body) >> 16), byte(len(body) >> 8), byte(len(body))}, body...)
+		n := int64(0)
+		for range 500 {
+			k, err := c.Write(message)
+			if n += int64(k); err != nil {
+				break
+			}
+		}
+		sent <- n
+	}()
+	if _, err := f.search(&LDAP{URL: "ldap://" + ln.Addr().String(), BindDN: "cn=reader", BaseDN: "dc=corp"}, "x"); err == nil {
+		t.Error("a bind without an answer worked")
+	}
+	if n := <-sent; n > 64<<20 {
+		t.Errorf("%d MiB were read", n>>20)
+	}
+	// One connection asks about everybody, so what counts is each answer.
+	here, there := net.Pipe()
+	defer there.Close()
+	line := &short{Conn: here}
+	go func() {
+		for question := make([]byte, 1); ; {
+			if _, err := there.Read(question); err != nil {
+				return
+			}
+			there.Write(make([]byte, 5<<20))
+		}
+	}()
+	for range 4 {
+		if _, err := line.Write([]byte{0}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(line, make([]byte, 5<<20)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
 func TestLDAP(t *testing.T) {
 	f := setup(t)
 	at := ldapServer(t)
@@ -700,6 +844,29 @@ func TestLDAP(t *testing.T) {
 			t.Error(name, u, err)
 		}
 	}
+	// However a directory lets one person be called, guesses at them count together.
+	many := c
+	names := *c.Settings.LDAP
+	names.Filter, many.Settings.LDAP = "(|(uid={login})(cn={login})(sn={login}))", &names
+	f.save(many, "reader-password")
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `DELETE FROM throttles WHERE tenant_id = $1`, tx.Tenant)
+		return err
+	})
+	slowed := false
+	for i := range 9 {
+		var flow string
+		f.do(func(tx *db.Tx) (err error) {
+			flow, err = f.Authn.Begin(f.ctx, tx, authn.Flow{Kind: "login"})
+			return err
+		})
+		err := f.Authn.Password(f.ctx, f.t, flow, []string{"ann", "Ann Archer", "Archer"}[i%3], "guess")
+		slowed = slowed || errors.As(err, new(authn.ErrThrottled))
+	}
+	if !slowed {
+		t.Error("each name has guesses of its own")
+	}
+	f.save(c, "reader-password")
 	ann, err := in("ann", "ann-directory-password")
 	if err != nil {
 		t.Fatal(err)

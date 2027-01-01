@@ -240,7 +240,7 @@ func upgrade(t *testing.T, before, after string) {
 		if had0["schema_migrations"] >= 4 {
 			mode = "ROW EXCLUSIVE" // as every writer does: change 5 only adds tables, which waits for nobody who reads
 		}
-		if _, err := tx.Exec(t.Context(), "LOCK TABLE tenants IN "+mode+" MODE"); err != nil {
+		if _, err := tx.Exec(t.Context(), "LOCK TABLE tenants, passwords IN "+mode+" MODE"); err != nil {
 			t.Fatal(err)
 		}
 		if out, err := command(after, "WARDREEVE_", "migrate").CombinedOutput(); err == nil || !bytes.Contains(out, []byte("Nothing was changed")) {
@@ -293,6 +293,10 @@ func upgrade(t *testing.T, before, after string) {
 	stop()
 	serve(after, "WARDREEVE_")
 	works("after") // with the session from before
+	var draft struct{ Version int }
+	if olga.do("acme", "POST", "/api/v1/applications/docs/versions", m{"model": json.RawMessage(docsModel), "policies": docsPolicies}, &draft); draft.Version != 2 {
+		t.Error("the next draft has the number", draft.Version)
+	}
 	fresh := i.person()
 	fresh.key = olga.key
 	fresh.open("/t/acme/login").passkey().lands("/t/acme/console/")

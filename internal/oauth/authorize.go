@@ -51,6 +51,7 @@ type Consent struct {
 	ID      string // to be posted back as rid, with the user's ID as user, and answer=allow or deny
 	Client  Client
 	Session session.Session
+	In      string // the application that the access is for, which need not be the client's own
 	Scopes  []string
 	Host    string // where the browser goes afterwards
 	From    string // the host that describes the client, if nobody has registered it
@@ -393,7 +394,7 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 	if err := s.assigned(ctx, tx, c, req.Audience, *sess); err != nil {
 		return outcome{}, err
 	}
-	ask, err := s.needsConsent(ctx, tx, c, *req, *sess)
+	ask, err := s.needsConsent(ctx, tx, site, c, *req, *sess)
 	if err != nil {
 		return outcome{}, err
 	}
@@ -405,7 +406,7 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 		}
 		return outcome{}, fail("access_denied", "The person refused.")
 	case answer == "allow" && id != "":
-		if err := saveConsent(ctx, tx, c, *sess, req.Scopes); err != nil {
+		if err := saveConsent(ctx, tx, c, *sess, consentTo(site, c, *req)); err != nil {
 			return outcome{}, err
 		}
 	case silent:
@@ -414,8 +415,12 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 		if err := wait(); err != nil {
 			return outcome{}, err
 		}
+		in, err := nameOf(ctx, tx, c, req.Audience)
+		if err != nil {
+			return outcome{}, err
+		}
 		u, _ := url.Parse(req.Redirect)
-		page := &Consent{ID: id, Client: c, Session: *sess, Scopes: req.Scopes, Host: u.Scheme + "://" + u.Host}
+		page := &Consent{ID: id, Client: c, In: in, Session: *sess, Scopes: req.Scopes, Host: u.Scheme + "://" + u.Host}
 		if published(c.ID) {
 			d, _ := url.Parse(c.ID)
 			page.From = d.Host
@@ -512,6 +517,11 @@ func (s *Server) Answer(ctx context.Context, tx *db.Tx, site Site, c Client, wan
 
 // grantFor records that the person of a session authorized a client.
 func (s *Server) grantFor(ctx context.Context, tx *db.Tx, c Client, sess session.Session, scopes []string, aud, iss string) (grant, error) {
+	if err := session.Hold(ctx, tx, sess.ID); err == db.ErrNotFound {
+		return grant{}, fail("login_required", "The person has to sign in.")
+	} else if err != nil {
+		return grant{}, err
+	}
 	g, err := s.newGrant(ctx, tx, c, grant{UserID: sess.UserID, SessionID: ptr(sess.ID), Scopes: scopes, Audience: []string{aud}, Offline: slices.Contains(scopes, ScopeOffline), AuthTime: sess.AuthTime, AAL: sess.AAL, AMR: sess.AMR, Data: grantData{Iss: iss}})
 	if err != nil {
 		return g, err
@@ -597,7 +607,32 @@ func (s *Server) assigned(ctx context.Context, tx *db.Tx, c Client, aud string, 
 	return nil
 }
 
-func (s *Server) needsConsent(ctx context.Context, tx *db.Tx, c Client, req request, sess session.Session) (bool, error) {
+// nameOf says which application an audience is: one that is registered here, or the organization's account itself.
+func nameOf(ctx context.Context, tx *db.Tx, c Client, aud string) (string, error) {
+	if aud == c.Audience {
+		return c.AppName, nil
+	}
+	name, err := db.Column[string](ctx, tx, `SELECT coalesce((SELECT name FROM applications WHERE tenant_id = $1 AND audience = $2), (SELECT name FROM tenants WHERE id = $1))`, tx.Tenant, aud)
+	if err != nil || len(name) == 0 {
+		return "", err
+	}
+	return name[0], nil
+}
+
+// consentTo is what a person allows, as it is remembered: scopes at another application than the client's own
+// carry its address, because the same word can mean more there.
+func consentTo(site Site, c Client, req request) []string {
+	if req.Audience == c.Audience || req.Audience == site.API() {
+		return req.Scopes
+	}
+	out := make([]string, len(req.Scopes))
+	for i, x := range req.Scopes {
+		out[i] = x + " " + req.Audience
+	}
+	return out
+}
+
+func (s *Server) needsConsent(ctx context.Context, tx *db.Tx, site Site, c Client, req request, sess session.Session) (bool, error) {
 	if slices.Contains(req.Prompt, "consent") {
 		return true, nil
 	}
@@ -613,7 +648,7 @@ func (s *Server) needsConsent(ctx context.Context, tx *db.Tx, c Client, req requ
 		return true, nil
 	}
 	given, err := db.Column[string](ctx, tx, `SELECT unnest(scopes) FROM consents WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3`, tx.Tenant, sess.UserID, c.ID)
-	return slices.ContainsFunc(req.Scopes, func(x string) bool { return !slices.Contains(given, x) }), err
+	return slices.ContainsFunc(consentTo(site, c, req), func(x string) bool { return !slices.Contains(given, x) }), err
 }
 
 func saveConsent(ctx context.Context, tx *db.Tx, c Client, sess session.Session, scopes []string) error {
@@ -642,7 +677,7 @@ func WithdrawConsent(ctx context.Context, tx *db.Tx, user uuid.UUID, client stri
 	if _, err := tx.Exec(ctx, `DELETE FROM consents WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3`, tx.Tenant, user, client); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3 AND revoked_at IS NULL`, tx.Tenant, user, client); err != nil {
+	if _, err := session.TakeBack(ctx, tx, "g.user_id = $2 AND g.client_id = $3", user, client); err != nil {
 		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{Type: "consent.withdrawn", Target: "client:" + client})
