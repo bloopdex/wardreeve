@@ -19,8 +19,10 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/i18n"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 )
@@ -212,6 +214,14 @@ func (s *Service) Callback(ctx context.Context, t uuid.UUID, flow, slug string, 
 		linkTo := uuid.Nil
 		if linked = f.Kind == "link"; linked {
 			linkTo = f.User
+			if err := session.Hold(ctx, tx, f.Session); errors.Is(err, db.ErrNotFound) { // the person has ended it meanwhile
+				return authn.ErrFlow
+			} else if err != nil {
+				return err
+			}
+		}
+		id.confirm = func(tx *db.Tx, u directory.User) error {
+			return s.Authn.ChangeEmail(ctx, tx, site, u, f.Client, id.Email)
 		}
 		user, err := s.resolve(ctx, tx, c, id, linkTo)
 		if err != nil || linked {

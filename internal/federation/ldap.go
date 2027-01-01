@@ -293,8 +293,9 @@ func (s *Service) directories(ctx context.Context, t uuid.UUID) (cs []Connection
 	return cs, secrets, err
 }
 
-// Outside checks a password against the tenant's directories; it is authn.Service.Outside.
-func (s *Service) Outside(ctx context.Context, t uuid.UUID, login, password string) (*authn.Proven, error) {
+// Outside checks a password against the tenant's directories; it is authn.Service.Outside. count is asked before a password is
+// tried for an entry that was found.
+func (s *Service) Outside(ctx context.Context, t uuid.UUID, login, password string, count func(entry string) error) (*authn.Proven, error) {
 	// An empty password would make a bind anonymous, and an anonymous bind succeeds (RFC 4513 §5.1.2).
 	if login = strings.TrimSpace(login); login == "" || password == "" || len(login) > 256 {
 		return nil, nil
@@ -308,8 +309,10 @@ func (s *Service) Outside(ctx context.Context, t uuid.UUID, login, password stri
 		if mail && len(c.Settings.Domains) > 0 && !slices.Contains(c.Settings.Domains, domain) {
 			continue
 		}
-		id, err := s.bind(c, secrets[i], login, password)
-		if err != nil { // one unreachable directory must not stop people from the others
+		id, err := s.bind(c, secrets[i], login, password, func(dn string) error { return count(c.ID.String() + dn) })
+		if errors.As(err, new(authn.ErrThrottled)) {
+			return nil, err
+		} else if err != nil { // one unreachable directory must not stop people from the others
 			slog.WarnContext(ctx, "directory not usable", "connection", c.ID, "error", err)
 			s.trouble(ctx, t, c, "directory", err)
 			continue
@@ -331,7 +334,7 @@ func (s *Service) Outside(ctx context.Context, t uuid.UUID, login, password stri
 	return nil, nil
 }
 
-func (s *Service) bind(c Connection, secret, login, password string) (*Identity, error) {
+func (s *Service) bind(c Connection, secret, login, password string, count func(dn string) error) (*Identity, error) {
 	l := c.Settings.LDAP
 	conn, err := s.search(l, secret)
 	if err != nil {
@@ -340,6 +343,9 @@ func (s *Service) bind(c Connection, secret, login, password string) (*Identity,
 	defer conn.Close()
 	e, err := entry(conn, c, strings.ReplaceAll(l.Filter, "{login}", ldap.EscapeFilter(login)))
 	if err != nil || e == nil || disabled(e) {
+		return nil, err
+	}
+	if err := count(e.DN); err != nil {
 		return nil, err
 	}
 	user, err := s.dial(l) // its own connection, so the search account stays bound for the group search

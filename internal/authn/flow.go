@@ -198,9 +198,13 @@ func (s *Service) next(ctx context.Context, tx *db.Tx, f Flow) (st Step, err err
 		}
 		return st, nil
 	case "invite":
-		st.Name = "password"
-		if set.Login.NoPassword {
+		switch {
+		case second && f.AAL < 2: // they came in another way meanwhile, and the mailbox alone must not get past that
+			st.Name = "second"
+		case set.Login.NoPassword:
 			st.Name = "enroll"
+		default:
+			st.Name = "password"
 		}
 		return st, nil
 	}
@@ -435,7 +439,15 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 	}
 	if s.Outside != nil && hash == decoy && !noPassword {
 		// No password here: a company directory may know the person.
-		if who, err := s.Outside(ctx, t, login, password); err != nil {
+		entry := ""
+		count := func(name string) error { return nil }
+		if user.ID == uuid.Nil { // the directory may take many spellings for one person, who is not to be guessed at with each
+			count = func(name string) error {
+				entry = "pw:?" + hex.EncodeToString(secret.Hash(name)[:12])
+				return reserve(ctx, s.DB, t, entry, 5)
+			}
+		}
+		if who, err := s.Outside(ctx, t, login, password, count); err != nil {
 			return err
 		} else if who != nil {
 			return s.With(ctx, t, token, func(tx *db.Tx, f *Flow) error {
@@ -445,7 +457,7 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 				if err := s.Federated(ctx, tx, f, user, who.Connection, who.Level); err != nil {
 					return err
 				}
-				if err := clear(ctx, tx, key); err != nil {
+				if err := clear(ctx, tx, key, entry); err != nil {
 					return err
 				}
 				return forgive(ctx, tx, from)
@@ -637,19 +649,25 @@ func (s *Service) SendCode(ctx context.Context, t uuid.UUID, token, kind, login 
 	})
 }
 
-// Code checks a code: totp, recovery, email or sms.
+var codes = []string{"totp", "recovery", "email", "sms"}
+
+// Code checks a code of one of these kinds.
 func (s *Service) Code(ctx context.Context, t uuid.UUID, token, kind, code string) error {
+	if !slices.Contains(codes, kind) {
+		return ErrWrong
+	}
 	var user uuid.UUID
 	if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		f, _, err := load(ctx, tx, token)
-		if user = f.User; f.Code != nil && user == uuid.Nil {
+		if user = f.User; f.Code != nil && user == uuid.Nil && (kind == "email" || kind == "sms") { // an app and recovery codes are a second factor only
 			user = f.Code.User
 		}
 		return err
 	}); err != nil {
 		return err
 	}
-	key := "code:" + user.String()
+	// Each kind has its own count: whoever can have codes sent must not use up the guesses for the app, nor get new ones for it.
+	key := "code:" + kind + ":" + user.String()
 	if user != uuid.Nil {
 		if err := reserve(ctx, s.DB, t, key, 5); err != nil {
 			return err
@@ -661,7 +679,7 @@ func (s *Service) Code(ctx context.Context, t uuid.UUID, token, kind, code strin
 		switch kind {
 		case "totp", "recovery":
 			if f.User == uuid.Nil || len(f.AMR) == 0 {
-				return ErrWrong // a second factor only
+				return ErrWrong
 			}
 			if kind == "totp" {
 				ok, _, err = s.useTOTP(ctx, tx, f.User, code, true)
@@ -771,7 +789,11 @@ func (s *Service) settled(ctx context.Context, tx *db.Tx, f *Flow, user director
 	if err := voidLinks(ctx, tx, user.ID, "recover", "invite"); err != nil { // others that were asked for
 		return err
 	}
-	if err := clear(ctx, tx, "pw:"+user.ID.String(), "code:"+user.ID.String()); err != nil {
+	keys := []string{"pw:" + user.ID.String()}
+	for _, kind := range codes {
+		keys = append(keys, "code:"+kind+":"+user.ID.String())
+	}
+	if err := clear(ctx, tx, keys...); err != nil {
 		return err
 	}
 	*f = Flow{Kind: "login", ReturnTo: f.ReturnTo, Hint: user.Username, Device: f.Device, Own: f.Own, Want: f.Want, Client: f.Client, App: f.App, MinAAL: f.MinAAL}

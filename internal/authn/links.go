@@ -461,6 +461,11 @@ func (s *Service) join(ctx context.Context, tx *db.Tx, f *Flow, d signup) (u dir
 	if c.RowsAffected() == 0 {
 		return u, ErrFlow
 	}
+	if t, err := tenant.Get(ctx, tx); err != nil {
+		return u, err
+	} else if !t.Settings.Login.SignUp {
+		return u, authz.Invalid{Msg: "Registration is closed."}
+	}
 	f.SignUp = nil
 	err = tx.Savepoint(ctx, func(tx *db.Tx) (err error) { // a name that was taken meanwhile is an answer, and not a failure
 		if u, err = s.Dir.CreateUser(ctx, tx, directory.User{Username: d.Username, Email: &d.Email, EmailVerified: true, Name: d.Name, Language: d.Language}); err != nil || d.Hash == "" {

@@ -35,6 +35,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/keys"
 	"github.com/bloopdex/wardreeve/internal/safehttp"
 	"github.com/bloopdex/wardreeve/internal/secret"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/go-jose/go-jose/v4"
@@ -171,7 +172,15 @@ func (f *fix) signIn(p *provider, kind string, user uuid.UUID, change func(url.V
 	f.Helper()
 	var flow string
 	f.do(func(tx *db.Tx) (err error) {
-		flow, err = f.Authn.Begin(f.ctx, tx, authn.Flow{Kind: kind, User: user})
+		in := authn.Flow{Kind: kind, User: user}
+		if kind == "link" { // somebody who is signed in
+			sess, _, err := session.Create(f.ctx, tx, session.New{UserID: user, AMR: []string{"pwd"}, AAL: 1, Idle: time.Hour, Max: time.Hour})
+			if err != nil {
+				return err
+			}
+			in.Session = sess.ID
+		}
+		flow, err = f.Authn.Begin(f.ctx, tx, in)
 		return err
 	})
 	to, err := f.Start(f.ctx, f.t, flow, "corp", f.site, "")
@@ -295,9 +304,20 @@ func TestLinking(t *testing.T) {
 	if _, err := come("d", "boss@corp.test", true); err != errExists {
 		t.Error("an administrator was linked without asking:", err)
 	}
-	// Signed in, the person can connect it.
+	// Signed in, the person can connect it, but not any more once they have ended that session.
 	p.claims = map[string]any{"sub": "d"}
 	p.claims["email"] = "boss@corp.test"
+	if _, _, err := f.signIn(p, "link", boss.ID, func(url.Values) {
+		f.do(func(tx *db.Tx) error {
+			ids, err := db.Column[uuid.UUID](f.ctx, tx, `SELECT id FROM sessions WHERE tenant_id = $1 AND user_id = $2`, tx.Tenant, boss.ID)
+			for _, id := range ids {
+				err = errors.Join(err, session.Expel(f.ctx, tx, "x", id))
+			}
+			return err
+		})
+	}); err != authn.ErrFlow {
+		t.Error("connected although the session has ended:", err)
+	}
 	if _, _, err := f.signIn(p, "link", boss.ID, nil); err != nil {
 		t.Error(err)
 	}
@@ -307,6 +327,21 @@ func TestLinking(t *testing.T) {
 	p.claims = map[string]any{"sub": "b", "email": "x@corp.test"}
 	if _, _, err := f.signIn(p, "link", boss.ID, nil); err == nil {
 		t.Error("an identity moved to another account")
+	}
+	// Nobody takes an address with one that the provider does not vouch for. It waits for whoever opens the link.
+	if u, err := come("h", "dora@corp.test", false); err != nil {
+		t.Error(err)
+	} else {
+		f.do(func(tx *db.Tx) error {
+			if got, err := directory.GetUser(f.ctx, tx, u); err != nil || got.Email != nil {
+				t.Errorf("%+v %v", got, err)
+			}
+			to, err := authn.PendingEmail(f.ctx, tx, u)
+			if to != "dora@corp.test" {
+				t.Error("no question whether the address is theirs:", to)
+			}
+			return err
+		})
 	}
 	// A provider speaks only for its domains.
 	mail := "zoe@elsewhere.test"
@@ -809,6 +844,29 @@ func TestLDAP(t *testing.T) {
 			t.Error(name, u, err)
 		}
 	}
+	// However a directory lets one person be called, guesses at them count together.
+	many := c
+	names := *c.Settings.LDAP
+	names.Filter, many.Settings.LDAP = "(|(uid={login})(cn={login})(sn={login}))", &names
+	f.save(many, "reader-password")
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `DELETE FROM throttles WHERE tenant_id = $1`, tx.Tenant)
+		return err
+	})
+	slowed := false
+	for i := range 9 {
+		var flow string
+		f.do(func(tx *db.Tx) (err error) {
+			flow, err = f.Authn.Begin(f.ctx, tx, authn.Flow{Kind: "login"})
+			return err
+		})
+		err := f.Authn.Password(f.ctx, f.t, flow, []string{"ann", "Ann Archer", "Archer"}[i%3], "guess")
+		slowed = slowed || errors.As(err, new(authn.ErrThrottled))
+	}
+	if !slowed {
+		t.Error("each name has guesses of its own")
+	}
+	f.save(c, "reader-password")
 	ann, err := in("ann", "ann-directory-password")
 	if err != nil {
 		t.Fatal(err)

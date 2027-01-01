@@ -275,6 +275,12 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 			return u, err
 		}
 	}
+	if old.Status == "invited" && out.Status != "invited" {
+		// They are here, by whichever way. The invitation would let whoever reads the mailbox choose how to sign in.
+		if _, err := tx.Exec(ctx, `UPDATE one_time_tokens SET consumed_at = now() WHERE tenant_id = $1 AND user_id = $2 AND purpose = 'invite' AND consumed_at IS NULL`, tx.Tenant, u.ID); err != nil {
+			return u, err
+		}
+	}
 	if moved {
 		// Links and codes sent to the old address must not work any more.
 		if _, err := tx.Exec(ctx, `UPDATE one_time_tokens SET consumed_at = now() WHERE tenant_id = $1 AND user_id = $2 AND consumed_at IS NULL`, tx.Tenant, u.ID); err != nil {

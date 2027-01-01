@@ -350,7 +350,7 @@ func TestPasswordSignIn(t *testing.T) {
 func TestRefusalsTakeEquallyLong(t *testing.T) {
 	f := setup(t, nil)
 	f.user("ana", goodPassword)
-	f.Outside = func(context.Context, uuid.UUID, string, string) (*Proven, error) {
+	f.Outside = func(context.Context, uuid.UUID, string, string, func(string) error) (*Proven, error) {
 		time.Sleep(300 * time.Millisecond)
 		return nil, nil
 	}
@@ -679,6 +679,43 @@ func TestChangeEmail(t *testing.T) {
 	}
 }
 
+// Somebody who was invited comes in another way. What the invitation could do, it cannot do past their second factor.
+func TestInvitationAfterArrival(t *testing.T) {
+	f := setup(t, nil)
+	email := "bob@example.com"
+	for _, opened := range []bool{false, true} {
+		var u directory.User
+		f.do(func(tx *db.Tx) (err error) {
+			if u, err = f.Dir.CreateUser(f.ctx, tx, directory.User{Username: "bob", Email: &email, Status: "invited"}); err != nil {
+				return err
+			}
+			_, err = f.Invite(f.ctx, tx, f.site, u)
+			return err
+		})
+		link, flow := f.lastLink(), ""
+		if opened {
+			var err error
+			flow, _, err = f.OpenLink(f.ctx, f.t, link, Flow{})
+			f.ok(err)
+		}
+		f.do(func(tx *db.Tx) (err error) {
+			u.Status, u.EmailVerified = "active", true // as when they come through a provider
+			u, err = f.Dir.UpdateUser(f.ctx, tx, u)
+			return err
+		})
+		f.totp(u)
+		if opened {
+			f.want(flow, "second")
+			if _, err := f.ChangePassword(f.ctx, f.t, flow, goodPassword); err != ErrFlow {
+				t.Error("a mailbox was enough:", err)
+			}
+		} else if _, _, err := f.OpenLink(f.ctx, f.t, link, Flow{}); err == nil {
+			t.Error("the invitation still works")
+		}
+		f.do(func(tx *db.Tx) error { return f.Dir.DeleteUser(f.ctx, tx, u.ID) })
+	}
+}
+
 // Of several recovery links the first that is used up ends the others.
 func TestRecoveryEndsOtherLinks(t *testing.T) {
 	f := setup(t, nil)
@@ -913,6 +950,21 @@ func TestInviteAndSignUp(t *testing.T) {
 	if err := f.Password(f.ctx, f.t, tok, "yan@example.com", goodPassword); !errors.Is(err, directory.ErrTaken) {
 		t.Error("a name that is taken:", err)
 	}
+	// Nobody registers after it was closed, also not with a link from before.
+	f.ok(f.SignUp(f.ctx, f.t, f.site, "late", "late@example.com", "", goodPassword, ""))
+	tok, _, err = f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})
+	f.ok(err)
+	open := func(on bool) {
+		f.do(func(tx *db.Tx) error {
+			_, err := tx.Exec(f.ctx, `UPDATE tenants SET settings = jsonb_set(settings, '{login,sign_up}', to_jsonb($2::bool)) WHERE id = $1`, f.t, on)
+			return err
+		})
+	}
+	open(false)
+	if err := f.Password(f.ctx, f.t, tok, "late", goodPassword); err == nil || exists("late") {
+		t.Error("registered after it was closed:", err)
+	}
+	open(true)
 	// A known address gives the same answer and tells only its owner.
 	f.ok(f.SignUp(f.ctx, f.t, f.site, "zed2", "new@example.com", "", goodPassword, ""))
 	all := f.inbox()
@@ -1017,6 +1069,22 @@ func TestRiskAsksForMore(t *testing.T) {
 
 // An outsider who keeps guessing cannot lock out the browser the owner has used before.
 func TestStrangerCannotLockOut(t *testing.T) {
+	t.Run("codes", func(t *testing.T) {
+		f := setup(t, func(s *tenant.Settings) { s.Login.EmailCode = true })
+		code := f.totp(f.user("ana", goodPassword))
+		evil := f.begin(Flow{})
+		f.ok(f.SendCode(f.ctx, f.t, evil, "email", "ana"))
+		for range 8 {
+			for _, kind := range []string{"totp", "recovery", "email", "x"} {
+				if err := f.Code(f.ctx, f.t, evil, kind, "00000000"); err == nil {
+					t.Fatal(kind)
+				}
+			}
+		}
+		tok := f.begin(Flow{})
+		f.ok(f.Password(f.ctx, f.t, tok, "ana", goodPassword))
+		f.ok(f.Code(f.ctx, f.t, tok, "totp", code()))
+	})
 	f := setup(t, nil)
 	f.user("ana", goodPassword)
 	dev := fmt.Sprintf("%064s", "aa")

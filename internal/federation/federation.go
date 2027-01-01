@@ -311,6 +311,8 @@ type Identity struct {
 	Attributes    map[string]any `json:"attributes"`
 	MFA           bool           `json:"mfa"`
 	Session       string         `json:"-"` // what the provider calls the session there
+
+	confirm func(tx *db.Tx, u directory.User) error // asks for the address of a new account; nil where the source is trusted
 }
 
 // Link is an outside identity of a user.
@@ -412,6 +414,11 @@ func (s *Service) resolve(ctx context.Context, tx *db.Tx, c Connection, id Ident
 			}
 		}
 	}
+	if _, bad := directory.EmailKey(id.Email); how == "at first sign-in" && user.Email == nil && bad == nil {
+		if err := id.confirm(tx, user); err != nil {
+			return none, err
+		}
+	}
 	if user, err = s.attributes(ctx, tx, c, id, user); err != nil {
 		return none, err
 	}
@@ -456,7 +463,9 @@ func (s *Service) adopt(ctx context.Context, tx *db.Tx, c Connection, id Identit
 		return user, "", errNoAccount
 	}
 	user = directory.User{Kind: "human", Name: id.Name, Language: id.Language}
-	if email != "" {
+	// An address that nobody vouches for is not taken from whoever it belongs to. The person confirms it like one they type
+	// themselves. A directory is the organization's own.
+	if email != "" && (verified || id.confirm == nil) {
 		user.Email, user.EmailVerified = &id.Email, verified
 	}
 	// Usernames are looked at beforehand because a failed insert would end the transaction.

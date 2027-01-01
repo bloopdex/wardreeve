@@ -41,7 +41,7 @@ type Proven struct {
 type Service struct {
 	// Outside checks a password that Wardreeve does not hold, against the tenant's LDAP directories.
 	// It returns nil if none of them accepts it.
-	Outside func(ctx context.Context, tenant uuid.UUID, login, password string) (*Proven, error)
+	Outside func(ctx context.Context, tenant uuid.UUID, login, password string, count func(entry string) error) (*Proven, error)
 
 	DB   *db.DB
 	Box  *secret.Box
