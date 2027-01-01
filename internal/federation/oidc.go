@@ -214,18 +214,19 @@ func (s *Service) Callback(ctx context.Context, t uuid.UUID, flow, slug string, 
 		linkTo := uuid.Nil
 		if linked = f.Kind == "link"; linked {
 			linkTo = f.User
-			if err := session.Hold(ctx, tx, f.Session); errors.Is(err, db.ErrNotFound) { // the person has ended it meanwhile
-				return authn.ErrFlow
-			} else if err != nil {
-				return err
-			}
 		}
 		id.confirm = func(tx *db.Tx, u directory.User) error {
 			return s.Authn.ChangeEmail(ctx, tx, site, u, f.Client, id.Email)
 		}
 		user, err := s.resolve(ctx, tx, c, id, linkTo)
-		if err != nil || linked {
+		if err != nil {
 			return err
+		}
+		if linked {
+			if err := session.Hold(ctx, tx, f.Session); !errors.Is(err, db.ErrNotFound) {
+				return err
+			}
+			return authn.ErrFlow // the person has ended it meanwhile
 		}
 		f.UpstreamSession = id.Session
 		return s.Authn.Federated(ctx, tx, f, user, c.ID, level(c, id))

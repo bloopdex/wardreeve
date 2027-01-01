@@ -107,7 +107,7 @@ export const some = (w: string) => lang !== 'en' ? w : (/^[aeiou]/.test(w) ? 'an
 /** Words that begin a line. */
 export const capital = (s: string) => s && s[0]!.toLocaleUpperCase(locale) + s.slice(1);
 /** What somebody is called. The account of a client has an ID for its username, and the client's name. */
-export const called = (u: { username: string; name?: string }) => u.name && /^client-[0-9a-f-]{36}$/.test(u.username) ? u.name : u.username;
+export const called = (u: { username: string; name?: string; kind: string }) => u.kind === 'service' && u.name && /^client-[0-9a-f-]{36}$/.test(u.username) ? u.name : u.username;
 export const isID = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s) || /^[\w-]{30,}$/.test(s);
 /** What to call something without a name. An ID that nobody can read is cut to what tells two of them apart. */
 export function nameless(r: Ref, gone?: boolean): string {

@@ -51,6 +51,8 @@ func TestRequestsRefused(t *testing.T) {
 		"given a forbidden parent":      {Request{Action: "read", Resource: Resource{Ref: Ref{"app.folder", "1"}, Parents: []Ref{{"app.folder", "vault"}}}}, ReasonForbidden},
 		"too many parents":              {Request{Action: "read", Resource: Resource{Ref: Ref{"app.folder", "x"}, Parents: many}}, ReasonInvalid},
 		"parent of another kind":        {Request{Action: "read", Resource: Resource{Ref: Ref{"app.folder", "x"}, Parents: []Ref{{"user", u}}}}, ReasonInvalid},
+		"parent of another application": {Request{Action: "read", Resource: Resource{Ref: Ref{"app.folder", "x"}, Parents: []Ref{{"other.folder", "1"}}}}, ReasonInvalid},
+		"parent is a group":             {Request{Action: "read", Resource: Resource{Ref: Ref{"app.document", "x"}, Parents: []Ref{{"group", u}}}}, ReasonInvalid},
 		"unknown type":                  {Request{Action: "read", Resource: Resource{Ref: Ref{"app.nothing", "1"}}}, ReasonInvalid},
 		"system facts":                  {Request{Action: "read", Resource: Resource{Ref: Ref{"app.folder", "1"}}, Context: map[string]any{"sys": map[string]any{"aal": 2}}}, ReasonInvalid},
 	} {
@@ -64,6 +66,12 @@ func TestRequestsRefused(t *testing.T) {
 	if d := ask(Request{Action: "delete", Resource: doc("o")}); !d.Allowed {
 		t.Errorf("a permit by place: %+v", d)
 	}
+	f.do(func(tx *db.Tx) error {
+		if _, err := f.e.ListSubjects(f.sys, tx, Request{Action: "read", Resource: Resource{Ref: Ref{"app.folder", "x"}, Parents: []Ref{{"other.folder", "1"}}}}, 100, true); err == nil {
+			t.Error("tells who has access to something of another application")
+		}
+		return nil
+	})
 	// A tenant that is switched off answers no, whatever was granted.
 	if d := ask(Request{Action: "read", Resource: Resource{Ref: Ref{"app.folder", "1"}}}); !d.Allowed {
 		t.Fatalf("%+v", d)

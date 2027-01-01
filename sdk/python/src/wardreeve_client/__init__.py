@@ -16,11 +16,13 @@ import binascii
 import hmac
 import json
 import random
+import re
 import secrets
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit
 
@@ -32,6 +34,7 @@ from ._own import Account, Attempt, Browser, Opened, Provider, SignIn, Stage, ch
 __all__ = ["Account", "Attempt", "Browser", "Client", "Decision", "Exchange", "Identity", "Login", "OAuthError", "Objects", "Obligation", "Opened", "Provider", "Question", "Ref", "Resource", "SignIn", "Stage", "Subject", "TokenError", "Tuple", "WardreeveError", "confirm"]
 
 _SKEW = 30  # seconds that clocks may differ
+_dots = re.compile(r"(^|/)(\.|%2e){1,2}([/?#]|\Z)", re.IGNORECASE)  # steps in a path that lead to another address: what belongs there is an ID, and no ID looks like them
 
 
 class WardreeveError(Exception):
@@ -126,11 +129,11 @@ class Resource:
 class Question:
     action: str
     resource: Resource
-    token: str | None = None  # the person's access token: identity and sign-in are taken from it
+    token: str | None = field(default=None, repr=False)  # the person's access token: identity and sign-in are taken from it
     principal: str | None = None  # or the ID of a user or service
     context: Mapping[str, Any] | None = None
     supports: Iterable[str] | None = None  # kinds of obligations this application carries out
-    capability: str | None = None
+    capability: str | None = field(default=None, repr=False)
     on_behalf_of: str | None = None
     explain: bool | None = None
 
@@ -161,12 +164,12 @@ class Decision:
         A refusal raises ValueError."""
         if self.allowed is not True:
             raise ValueError("wardreeve: a refusal shows nothing")
-        found = {o.kind: o.args for o in self.obligations}
-        only, hidden = found.get("limit_fields"), found.get("mask_fields")
-        if hidden == []:
+        # more than one of a kind, if several permits let a request through
+        only, hidden = ([o.args for o in self.obligations if o.kind == kind] for kind in ("limit_fields", "mask_fields"))
+        if [] in hidden:
             raise ValueError("wardreeve: the decision does not say which fields to hide")
-        # only == []: two policies have no field in common, so nothing is left
-        return {k: None if hidden and k in hidden else v for k, v in record.items() if only is None or k in only}
+        # [] in only: two policies have no field in common, so nothing is left
+        return {k: None if any(k in h for h in hidden) else v for k, v in record.items() if all(k in o for o in only)}
 
 
 @dataclass(frozen=True)
@@ -227,9 +230,9 @@ class Login:
     """A sign-in on its way. Keep it for this one browser, on the server or in an encrypted cookie, and
     give it to finish. Whoever can change it can sign a person in to someone else's account."""
 
-    state: str
-    nonce: str
-    verifier: str
+    state: str = field(repr=False)
+    nonce: str = field(repr=False)
+    verifier: str = field(repr=False)
     redirect: str
     strong: bool = False
     after: int = 0
@@ -310,7 +313,8 @@ class Client:
         self._agent_token, self._api_token = agent_token, api_token
         self._id, self._secret, self._scopes = client_id, client_secret, " ".join(scopes)
         self._attempts, self._request_id, self._observe = attempts, request_id, observe
-        self._http = httpx.Client(timeout=timeout, follow_redirects=False)
+        # http is only this machine: what goes there goes through no proxy. And no cookie of one person goes along with another.
+        self._http = httpx.Client(timeout=timeout, follow_redirects=False, mounts={"http://": None}, cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])))
         self._lock = threading.Lock()
         self._token, self._until = "", 0.0
         self._keys_lock = threading.Lock()
@@ -367,6 +371,8 @@ class Client:
 
     def account(self, token: str, browser: Browser | None = None) -> Account:
         """The account of the person whose access token this is, for the application's own account pages."""
+        if not token:
+            raise ValueError("wardreeve: an account needs the person's access token")
         browser = browser or Browser()
         extra = {k: v for k, v in (("X-Browser-IP", browser.ip), ("X-Browser-Agent", browser.user_agent), ("Accept-Language", browser.languages)) if v}
         return Account(browser, lambda method, path, body: self._send(method not in ("POST", "PATCH"), method, path, body, by=token, extra=extra)[0])
@@ -374,6 +380,8 @@ class Client:
     # ---------------------------------------------------------------- transport
 
     def _send(self, again: bool, method: str, path: str, body: Any = None, agent: str = "", by: str | None = None, extra: Mapping[str, str] | None = None) -> tuple[Any, str]:
+        if _dots.search(path):
+            raise ValueError(f"wardreeve: {path.rpartition('/')[2]!r} is not an ID")
         renewed, n = False, 0
         while True:
             n += 1

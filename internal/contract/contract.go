@@ -261,6 +261,10 @@ func New(base string) *Server {
 	view("some fields only", true, m{"id": "1", "salary": 100}, m{"kind": "limit_fields", "args": []string{"id", "salary"}})
 	view("both", true, m{"id": "1", "salary": nil}, m{"kind": "limit_fields", "args": []string{"id", "salary"}}, m{"kind": "mask_fields", "args": []string{"salary"}})
 	view("two policies that have no field in common", true, m{}, m{"kind": "limit_fields"})
+	view("two permits, each with its own", true, m{"salary": nil, "id": nil}, m{"kind": "limit_fields", "args": []string{"id", "salary"}}, m{"kind": "mask_fields", "args": []string{"id"}},
+		m{"kind": "limit_fields", "args": []string{"salary", "iban", "id"}}, m{"kind": "mask_fields", "args": []string{"salary"}})
+	view("two permits that have no field in common", true, m{}, m{"kind": "limit_fields", "args": []string{"id"}}, m{"kind": "limit_fields", "args": []string{"salary"}})
+	view("hidden, but one does not say what", true, nil, m{"kind": "mask_fields", "args": []string{"id"}}, m{"kind": "mask_fields"})
 	view("hidden, but not what", true, nil, m{"kind": "mask_fields"})
 	view("refused", false, nil)
 

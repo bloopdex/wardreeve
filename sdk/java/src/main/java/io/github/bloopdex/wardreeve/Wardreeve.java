@@ -4,6 +4,8 @@ import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.KeySourceException;
+import com.nimbusds.jose.jwk.JWKMatcher;
+import com.nimbusds.jose.jwk.JWKSelector;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
 import com.nimbusds.jose.jwk.source.RateLimitReachedException;
@@ -21,6 +23,8 @@ import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URLDecoder;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -39,6 +43,7 @@ import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -127,7 +132,13 @@ public final class Wardreeve {
 		try {
 			// A withdrawn key stops working after ten minutes; invented key IDs cause one request in 30 seconds;
 			// while the server is away, the known keys do for an hour.
-			keys = JWKSourceBuilder.create(URI.create(this.issuer + "/oauth/jwks").toURL(), new DefaultResourceRetriever(ms, ms, 1 << 20)).cache(600_000, ms * 2L).rateLimited(30_000).outageTolerant(3_600_000).build();
+			keys = JWKSourceBuilder.create(URI.create(this.issuer + "/oauth/jwks").toURL(), new DefaultResourceRetriever(ms, ms, 1 << 20) {
+				@Override protected HttpURLConnection openHTTPConnection(URL url) throws IOException {
+					var c = super.openHTTPConnection(url);
+					c.setInstanceFollowRedirects(false);
+					return c;
+				}
+			}).cache(600_000, ms * 2L).rateLimited(30_000).outageTolerant(3_600_000).build();
 		} catch (MalformedURLException e) {
 			throw new IllegalArgumentException(e);
 		}
@@ -185,7 +196,10 @@ public final class Wardreeve {
 	public SignIn signIn(Browser browser) { return new SignIn(this, browser); }
 
 	/** The account of the person whose access token this is, for the application's own account pages. */
-	public Account account(String token, Browser browser) { return new Account(this, token, browser); }
+	public Account account(String token, Browser browser) {
+		if (token == null || token.isEmpty()) throw new IllegalArgumentException("wardreeve: an account needs the person's access token");
+		return new Account(this, token, browser);
+	}
 
 	Map<String, Object> as(String token, Browser browser, String method, String path, Map<String, Object> body) { return send(!method.equals("POST") && !method.equals("PATCH"), method, path, body, new By(issuer, token, browser)).body; }
 
@@ -222,7 +236,11 @@ public final class Wardreeve {
 		if (o.observer != null) o.observer.accept(e);
 	}
 
+	/** Steps in a path that lead to another address: what belongs there is an ID, and no ID looks like them. */
+	private static final Pattern DOTS = Pattern.compile("(^|/)(\\.|%2e){1,2}([/?#]|$)", Pattern.CASE_INSENSITIVE);
+
 	private Answer send(boolean again, String method, String path, Map<String, Object> body, By by) {
+		if (DOTS.matcher(path).find()) throw new IllegalArgumentException("wardreeve: \"" + path.substring(path.lastIndexOf('/') + 1) + "\" is not an ID");
 		boolean renewed = false;
 		for (int n = 1;; n++) {
 			var token = by == null || by.token == null ? access() : by.token;
@@ -309,7 +327,14 @@ public final class Wardreeve {
 			var c = p.process(jwt, null);
 			if (jwt.getHeader().getKeyID() == null || c.getAudience().size() != 1 || c.getIssueTime().getTime() / 1000 > System.currentTimeMillis() / 1000 + SKEW) throw new WardreeveException.Token();
 			return c;
-		} catch (RateLimitReachedException | ParseException | BadJOSEException e) {
+		} catch (RateLimitReachedException e) {
+			try {
+				keys.get(new JWKSelector(new JWKMatcher.Builder().build()), null);
+			} catch (KeySourceException none) { // not an unknown key: there are none at all, and the server was just asked in vain
+				throw new WardreeveException("the signing keys cannot be fetched", none);
+			}
+			throw new WardreeveException.Token();
+		} catch (ParseException | BadJOSEException e) {
 			throw new WardreeveException.Token();
 		} catch (KeySourceException e) {
 			throw new WardreeveException("the signing keys cannot be fetched", e);

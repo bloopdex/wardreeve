@@ -293,6 +293,10 @@ func upgrade(t *testing.T, before, after string) {
 	stop()
 	serve(after, "WARDREEVE_")
 	works("after") // with the session from before
+	var draft struct{ Version int }
+	if olga.do("acme", "POST", "/api/v1/applications/docs/versions", m{"model": json.RawMessage(docsModel), "policies": docsPolicies}, &draft); draft.Version != 2 {
+		t.Error("the next draft has the number", draft.Version)
+	}
 	fresh := i.person()
 	fresh.key = olga.key
 	fresh.open("/t/acme/login").passkey().lands("/t/acme/console/")

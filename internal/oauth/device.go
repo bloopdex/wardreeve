@@ -29,6 +29,7 @@ type deviceData struct {
 // DeviceRequest is what the confirmation page shows.
 type DeviceRequest struct {
 	Client Client
+	In     string // the application that the access is for
 	Code   string
 	Scopes []string
 	IP     string // where the device asked from
@@ -112,7 +113,11 @@ func FindDevice(ctx context.Context, tx *db.Tx, code string) (DeviceRequest, err
 	if err != nil {
 		return DeviceRequest{}, err
 	}
-	return DeviceRequest{Client: c, Code: p[:4] + "-" + p[4:], Scopes: d.Data.Scopes, IP: d.Data.IP, Agent: d.Data.Agent, AAL: need}, nil
+	in, err := nameOf(ctx, tx, c, d.Data.Audience)
+	if err != nil {
+		return DeviceRequest{}, err
+	}
+	return DeviceRequest{Client: c, In: in, Code: p[:4] + "-" + p[4:], Scopes: d.Data.Scopes, IP: d.Data.IP, Agent: d.Data.Agent, AAL: need}, nil
 }
 
 // AnswerDevice lets the person of a session allow or refuse a waiting device. The page always

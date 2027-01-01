@@ -325,24 +325,22 @@ func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, 
 	})
 }
 
-// PeekLink tells what a link is for without using it up. Mail scanners open links, so only a
-// button on the page redeems.
-func PeekLink(ctx context.Context, tx *db.Tx, token string) (string, error) {
-	p, err := db.Column[string](ctx, tx, `SELECT purpose FROM one_time_tokens WHERE tenant_id = $1 AND hash = $2 AND consumed_at IS NULL AND expires_at > now()`, tx.Tenant, secret.Hash(token))
-	if err != nil {
-		return "", err
+// PeekLink tells what a link is for, and for whose account if there is one, without using it up. Mail scanners
+// open links, so only a button on the page redeems.
+func PeekLink(ctx context.Context, tx *db.Tx, token string) (purpose, username string, err error) {
+	p, err := db.One[struct{ Purpose, Username string }](ctx, tx, `SELECT purpose, coalesce(u.username, '') AS username FROM one_time_tokens t LEFT JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.user_id
+		WHERE t.tenant_id = $1 AND t.hash = $2 AND t.consumed_at IS NULL AND t.expires_at > now()`, tx.Tenant, secret.Hash(token))
+	if err == db.ErrNotFound {
+		err = authz.Invalid{Msg: "This link has expired or was already used."}
 	}
-	if len(p) == 0 {
-		return "", authz.Invalid{Msg: "This link has expired or was already used."}
-	}
-	return p[0], nil
+	return p.Purpose, p.Username, err
 }
 
 // OpenLink redeems a link. For an invitation, recovery or registration it returns a flow to go on with,
 // and a text that says what was done, if anything was. in describes the flow as far as the caller knows it.
 func (s *Service) OpenLink(ctx context.Context, t uuid.UUID, token string, in Flow) (flow, done string, err error) {
 	err = s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
-		purpose, err := PeekLink(ctx, tx, token)
+		purpose, _, err := PeekLink(ctx, tx, token)
 		if err != nil {
 			return err
 		}

@@ -4551,6 +4551,9 @@
      "client_uri": {
       "type": "string"
      },
+     "document_refused": {
+      "type": "string"
+     },
      "document_until": {
       "format": "date-time",
       "type": "string"
@@ -4875,6 +4878,9 @@
      "id": {
       "type": "string"
      },
+     "kind": {
+      "type": "string"
+     },
      "name": {
       "type": "string"
      },
@@ -4886,6 +4892,7 @@
      "id",
      "username",
      "name",
+     "kind",
      "conditional"
     ],
     "type": "object"
@@ -6723,6 +6730,9 @@
           "type": "string"
          },
          "client_uri": {
+          "type": "string"
+         },
+         "document_refused": {
           "type": "string"
          },
          "document_until": {

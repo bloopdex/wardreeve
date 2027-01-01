@@ -2,6 +2,7 @@
 
 import os
 import unittest
+import unittest.mock
 
 import httpx
 
@@ -124,6 +125,17 @@ class Contract(unittest.TestCase):
         for bad in ("", "id.example.com", "http://id.example.com/t/a", "ftp://localhost"):
             self.assertRaises(ValueError, Client, bad)
         self.assertRaises(ValueError, Client, "https://id.example.com/t/a", agent="http://agent:8181")
+        c = Client("https://id.example.com/t/a", api_token="agt_x")
+        for id in (".", ".."):  # would be the address above: your sessions, or you
+            self.assertRaises(ValueError, c.account("t").end_session, id)
+        self.assertRaises(ValueError, c.account, "")
+        self.assertRaises(ValueError, c.do, "DELETE", "/api/v1/me/sessions/%2E%2e?x")
+
+    def test_this_machine_needs_no_proxy(self):
+        with unittest.mock.patch.dict("os.environ", {"HTTP_PROXY": "http://proxy.test:1", "HTTPS_PROXY": "http://proxy.test:1", "ALL_PROXY": "http://proxy.test:1"}):
+            h = Client("https://id.example.com/t/a")._http
+        self.assertIs(h._transport_for_url(httpx.URL("http://127.0.0.1:8181/")), h._transport)
+        self.assertIsNot(h._transport_for_url(httpx.URL("https://id.example.com/")), h._transport)
 
     def test_begin(self):
         url, login = connect("https://id.example.com/t/a").begin("https://app.test/callback", strong=True)

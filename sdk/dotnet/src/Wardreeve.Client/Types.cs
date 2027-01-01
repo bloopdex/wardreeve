@@ -92,10 +92,11 @@ public sealed record Decision
     {
         ArgumentNullException.ThrowIfNull(record);
         if (!Allowed) throw new InvalidOperationException("a refusal shows nothing");
-        var only = Obligations.FirstOrDefault(o => o.Kind == "limit_fields")?.Args; // empty: two policies have no field in common, so nothing is left
-        var hidden = Obligations.FirstOrDefault(o => o.Kind == "mask_fields")?.Args;
-        if (hidden is { Count: 0 }) throw new InvalidOperationException("the decision does not say which fields to hide");
-        return record.Where(x => only is null || only.Contains(x.Key)).ToDictionary(x => x.Key, x => hidden is not null && hidden.Contains(x.Key) ? null : x.Value);
+        // More than one of a kind, if several permits let a request through.
+        var only = Obligations.Where(o => o.Kind == "limit_fields").ToList(); // one without Args: two policies have no field in common, so nothing is left
+        var hidden = Obligations.Where(o => o.Kind == "mask_fields").ToList();
+        if (hidden.Any(o => o.Args.Count == 0)) throw new InvalidOperationException("the decision does not say which fields to hide");
+        return record.Where(x => only.All(o => o.Args.Contains(x.Key))).ToDictionary(x => x.Key, x => hidden.Any(o => o.Args.Contains(x.Key)) ? null : x.Value);
     }
 }
 

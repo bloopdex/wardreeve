@@ -144,6 +144,14 @@ func TestRouting(t *testing.T) {
 			t.Errorf("%s: issuer %q, want %q", target, got, want)
 		}
 	}
+	// Nor does a port that somebody wrote: behind a proxy of its own, links would lead there.
+	if got := func() string {
+		var v struct{ Issuer string }
+		json.Unmarshal(get(a, "http://login.other.test/.well-known/openid-configuration", func(r *http.Request) { r.Host = "login.other.test:4444" }).Body.Bytes(), &v)
+		return v.Issuer
+	}(); got != "http://login.other.test" {
+		t.Error("the address has a port that somebody chose:", got)
+	}
 	// A name in the Host header must not turn up in links of another tenant.
 	if w := get(a, base+"/t/acme/login", func(r *http.Request) { r.Host = "evil.test" }); w.Code != 404 {
 		t.Errorf("a foreign host name: %d", w.Code)

@@ -30,6 +30,9 @@ type Attempt struct {
 	Strong   bool   `json:"strong,omitempty"`
 }
 
+// String leaves out the secrets, which do not belong in a log.
+func (Attempt) String() string { return "Attempt[]" }
+
 // Stage is where such a sign-in stands, for the application's page to show.
 type Stage struct {
 	Attempt       Attempt    `json:"-"`

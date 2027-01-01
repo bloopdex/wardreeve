@@ -162,6 +162,10 @@ class ContractTest {
 		var o = Wardreeve.Options.client("c", "s");
 		for (var bad : List.of("", "id.example.com", "http://id.example.com/t/a", "ftp://localhost")) assertThrows(IllegalArgumentException.class, () -> new Wardreeve(bad, o), bad);
 		assertThrows(IllegalArgumentException.class, () -> new Wardreeve("https://id.example.com/t/a", o.withAgent("http://agent:8181", "")));
+		var w = new Wardreeve("https://id.example.com/t/a", o);
+		for (var id : List.of(".", "..")) assertThrows(IllegalArgumentException.class, () -> w.account("t", new Browser(null, null, null)).endSession(id)); // would be the address above: your sessions, or you
+		assertThrows(IllegalArgumentException.class, () -> w.account("", new Browser(null, null, null)));
+		assertFalse(new Login("hush", "hush", "hush", "r", false, 0).toString().contains("hush"));
 	}
 
 	@Test void begin() {

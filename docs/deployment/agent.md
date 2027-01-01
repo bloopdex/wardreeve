@@ -66,6 +66,7 @@ You need a running server and an application with an active policy.
 
 3. Give its address to the client library: `Agent` in Go, `agent` in TypeScript and Python, `withAgent` in Java. `check` and
    `checkAll` then ask the agent, everything else goes to the server. Without a library, send `POST /api/v1/check` to it exactly as to the server.
+   The libraries send nothing that goes to this machine through a proxy. Node does if you set `NODE_USE_ENV_PROXY`: then set `NO_PROXY=localhost,127.0.0.1` too.
 
 4. Check: `curl http://127.0.0.1:8181/readyz` answers 200, and the console shows it as *current* under *Status*.
 

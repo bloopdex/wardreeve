@@ -290,9 +290,7 @@ func (s *Server) caller(ctx context.Context, tx *db.Tx, r *http.Request, site oa
 			return Caller{}, elsewhere{t[0].ID, t[0].UserID}
 		}
 		if t[0].Stale {
-			if _, err := tx.Exec(ctx, `UPDATE api_tokens SET last_used_at = now() WHERE tenant_id = $1 AND id = $2`, tx.Tenant, t[0].ID); err != nil {
-				return Caller{}, err
-			}
+			tx.Note(ctx, `UPDATE api_tokens SET last_used_at = now() WHERE tenant_id = $1 AND id = (SELECT id FROM api_tokens WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE SKIP LOCKED)`, tx.Tenant, t[0].ID)
 		}
 		return Caller{User: t[0].UserID, Scopes: t[0].Scopes, Token: t[0].ID}, nil
 	}
@@ -385,23 +383,25 @@ func (c *Call) recent() error {
 	return p
 }
 
-// hold keeps what the caller came with from ending before their change is made. Otherwise somebody whose access is just being
-// taken away could leave something behind that nobody sees, such as an API token.
-func (c *Call) hold() (err error) {
-	one := func(table string, id uuid.UUID) error {
-		_, err := db.One[struct{ ID uuid.UUID }](c, c.Tx, `SELECT id FROM `+table+` WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL FOR SHARE`, c.Tx.Tenant, id)
-		return err
-	}
+// hold makes sure, when a change is made, that what the caller came with has not been ended meanwhile, and keeps it until the
+// change is there. Otherwise somebody whose access is just being taken away could leave something behind that nobody sees, such
+// as an API token. It comes last: whoever takes access away has the tenant's row before these. What the change itself ended
+// does not count.
+func (c *Call) hold() error {
+	table, id := "", uuid.Nil
 	switch w := c.Caller; {
 	case w.Sess != nil:
-		err = session.Hold(c, c.Tx, w.Sess.ID)
+		table, id = "sessions", w.Sess.ID
 	case w.Token != uuid.Nil:
-		err = one("api_tokens", w.Token)
+		table, id = "api_tokens", w.Token
 	case w.Grant != uuid.Nil:
-		err = one("grants", w.Grant)
+		table, id = "grants", w.Grant
+	default:
+		return nil
 	}
-	if err == db.ErrNotFound {
-		return problem(401, "invalid_token", "Sign in, or send a valid access token.")
+	over, err := db.Column[bool](c, c.Tx, `SELECT coalesce(revoked_at <> now(), false) OR expires_at <= clock_timestamp() AND revoked_at IS NULL FROM `+table+` WHERE tenant_id = $1 AND id = $2 FOR SHARE`, c.Tx.Tenant, id)
+	if err == nil && len(over) == 1 && over[0] {
+		err = problem(401, "invalid_token", "Sign in, or send a valid access token.")
 	}
 	return err
 }
@@ -415,11 +415,6 @@ func (c *Call) allowed(rt *Route) error {
 	admin := slices.Contains(c.Caller.Scopes, oauth.ScopeAdmin)
 	if !slices.Contains(c.Caller.Scopes, want) && !admin {
 		return problem(403, "insufficient_scope", "The access token needs the scope "+want+".")
-	}
-	if rt.Method != http.MethodGet && !rt.Snap {
-		if err := c.hold(); err != nil {
-			return err
-		}
 	}
 	// The scope admin alone is not enough: an administrator's token must not become a way to sign in as them.
 	if c.Caller.Sess == nil && (rt.Browser || rt.Scope == oauth.ScopeManage && !admin) && !(rt.Scope == oauth.ScopeManage && c.Caller.Own && slices.Contains(c.Caller.Scopes, oauth.ScopeManage)) {
@@ -542,8 +537,10 @@ func (s *Server) serve(rt *Route, w http.ResponseWriter, r *http.Request) {
 		if out, err = rt.run(c, in); err != nil {
 			return err
 		}
-		revision, err = c.revision()
-		return err
+		if revision, err = c.revision(); err != nil || rt.Method == http.MethodGet || rt.Snap {
+			return err
+		}
+		return c.hold()
 	}, func(c *Call) (err error) {
 		if rt.NoTx {
 			c.Tx = nil
@@ -619,10 +616,10 @@ func (c *Call) begin(fn func() error) error {
 	defer func() { c.Tx = nil }()
 	return c.OAuth.DB.InTenant(c, c.Site.Tenant.ID, func(tx *db.Tx) error {
 		c.Tx = tx
-		if err := c.hold(); err != nil { // it may have taken a while
+		if err := fn(); err != nil {
 			return err
 		}
-		return fn()
+		return c.hold()
 	})
 }
 

@@ -31,9 +31,11 @@ class Bearer:
     def __call__(self, request: Request) -> Access:
         return self._admit(request)
 
+    # What a router asks for and what the endpoint asks for come one after the other: the last has the obligations of all.
     def _admit(self, request: Request, action: str = "", resource: Resource | None = None, supports: Iterable[str] = ()) -> Access:
         try:
-            return admit(self.client, request.headers.get("Authorization"), action, resource, supports, described=self.described)
+            request.state.wardreeve = admit(self.client, request.headers.get("Authorization"), action, resource, supports, described=self.described)._after(getattr(request.state, "wardreeve", None))
+            return request.state.wardreeve  # type: ignore[no-any-return]
         except Refusal as e:
             raise HTTPException(e.status, e.detail, e.headers) from e
 

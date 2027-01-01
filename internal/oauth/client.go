@@ -64,8 +64,9 @@ type Settings struct {
 	AccessMinutes    int                 `json:"access_token_minutes,omitempty"`
 	RefreshIdleHours int                 `json:"refresh_idle_hours,omitempty"`
 	RefreshMaxDays   int                 `json:"refresh_max_days,omitempty"`
-	Resources        []string            `json:"resources,omitempty"`      // audiences besides the client's own application
-	DocumentUntil    *time.Time          `json:"document_until,omitempty"` // of a client that describes itself: when its document is read again
+	Resources        []string            `json:"resources,omitempty"`        // audiences besides the client's own application
+	DocumentUntil    *time.Time          `json:"document_until,omitempty"`   // of a client that describes itself: when its document is read again
+	DocumentRefused  string              `json:"document_refused,omitempty"` // why what it says now is not accepted
 }
 
 // Workload lets a process prove itself with a token from another issuer instead of a secret, for

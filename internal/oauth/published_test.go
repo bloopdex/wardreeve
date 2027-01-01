@@ -101,7 +101,7 @@ func TestPublishedClient(t *testing.T) {
 		t.Error("not announced")
 	}
 	r := f.stranger(p.id())
-	if !strings.HasPrefix(r.Body.String(), "CONSENT") || !strings.HasSuffix(strings.TrimSpace(r.Body.String()), "openid,tools.use") {
+	if !strings.HasPrefix(r.Body.String(), "CONSENT") || !strings.HasSuffix(strings.TrimSpace(r.Body.String()), "openid,tools.use Shop") {
 		t.Fatal(r.Code, r.Body, r.Q)
 	}
 	// Its home page may be shown, but Wardreeve leads nobody there by itself, such as after a new password.
@@ -221,6 +221,34 @@ func TestPublishedClientRefusals(t *testing.T) {
 		}
 	}
 	p.head["Content-Type"] = "application/cimd+json"
+	// The same for one that was known. What it said before does not count any more, also not for whoever comes again at once.
+	p.status, f.attempts.at = 200, nil
+	if r := f.stranger(p.id()); !strings.HasPrefix(r.Body.String(), "CONSENT") {
+		t.Fatal(r.Code, r.Body)
+	}
+	old := func() {
+		f.do(func(tx *db.Tx) error {
+			_, err := tx.Exec(f.ctx, `UPDATE clients SET settings = settings || '{"document_until": "2026-01-01T00:00:00Z"}' WHERE tenant_id = $1 AND id = $2`, tx.Tenant, p.id())
+			return err
+		})
+		f.attempts.at = nil
+	}
+	old()
+	p.status = 404
+	for range 2 {
+		if r := f.stranger(p.id()); r.Code != 401 {
+			t.Error("a document that is gone:", r.Code, r.Body)
+		}
+	}
+	p.status, f.attempts.at = 200, nil
+	if r := f.stranger(p.id()); !strings.HasPrefix(r.Body.String(), "CONSENT") {
+		t.Error("it is back:", r.Code, r.Body)
+	}
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `DELETE FROM clients WHERE tenant_id = $1 AND id = $2`, tx.Tenant, p.id())
+		return err
+	})
+	f.attempts.at = nil
 	p.status = 500
 	f.attempts.at = nil
 	if r := f.stranger(p.id()); r.Code != 503 {
@@ -312,7 +340,7 @@ func TestPublishedClientChanges(t *testing.T) {
 }
 
 func TestPublishedNames(t *testing.T) {
-	for in, want := range map[string]string{"Helper": "Helper", " a\n\tb\u202e\u200bc ": "a b c", strings.Repeat("ä", 30): strings.Repeat("ä", 24) + "…", " ": ""} {
+	for in, want := range map[string]string{"Helper": "Helper", " a\n\tb\u202e\u200bc ": "a b c", "\u3164a\u00adb\u2800\U000e0041": "a b", strings.Repeat("ä", 30): strings.Repeat("ä", 24) + "…", " ": ""} {
 		if got := clean(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}

@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { relationWord, word, api, at, called, can, canAll, get, go, newcomers, p, plain, refresh, useData, type Newcomer, type Paged } from './lib';
 import type { AssignmentRow, Delegation, Factors, Group, ImportedItem, Member, Session, SessionRow, User, UserAccess, UserImported } from './types';
-import { Confirmed, Delegations, Device, Methods, Sessions, Source, Tokens, languageField } from './account';
+import { Confirmed, Delegations, Device, Methods, Sessions, Source, Tokens, languageField, lasting } from './account';
 import { Events } from './events';
 import { ID, Named, RoleName, Thing, Values } from './names';
 import { Facets, groups, people, useModels, Value, type Common } from './select';
@@ -89,7 +89,7 @@ function doings(u: User): Action[] {
       if (now && now !== true) await askThen({ title: tr`Edit ${name}`, form: userForm(now, service), run: v => api('PATCH', path, clean(v), undefined, now), done: tr`The changes were saved.` });
     } },
     u.status === 'suspended' ? { name: tr`Activate`, icon: 'power', run: () => act(() => api('PATCH', path, { status: 'active' }), tr`The account is active.`) }
-      : { name: tr`Suspend`, icon: 'power', run: () => sureThen(tr`Suspend ${name}?`, tr`All sessions and tokens end at once. The account and its access stay until you activate it again.`, tr`Suspend`, () => api('PATCH', path, { status: 'suspended' }), tr`${name} is suspended.`) },
+      : { name: tr`Suspend`, icon: 'power', run: () => sureThen(tr`Suspend ${name}?`, <>{tr`All sessions and tokens end at once. The account and its access stay until you activate it again.`} {lasting}</>, tr`Suspend`, () => api('PATCH', path, { status: 'suspended' }), tr`${name} is suspended.`) },
     { name: u.valid_until ? tr`Change the end date` : tr`Set an end date`, icon: 'clock', run: () => askThen({ title: tr`End of ${name}`, text: tr`The account is suspended then, by itself, and all its sessions end. For contractors, guests and trials.`, form: [{ name: 'valid_until', label: tr`Ends on`, type: 'when', value: u.valid_until, help: tr`Empty: the account has no end.` }], run: v => api('PATCH', path, { valid_until: v.valid_until ?? null }), done: tr`The changes were saved.` }) },
     { name: tr`Delete`, icon: 'trash', danger: true, run: async () => { if (await sure(tr`Delete ${name}?`, tr`The account, its access and its personal data are erased for good.`, 'Delete', () => api('DELETE', path), tr`${name} was deleted.`)) { go(service ? 'services' : 'users'); refresh(); } } },
   ];

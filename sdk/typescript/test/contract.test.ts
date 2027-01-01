@@ -82,9 +82,13 @@ test('what must be confirmed', () => {
   assert.deepEqual(Account.confirm(new WardreeveError(403, { code: 'step_up_required', required: [{ kind: 'reauthenticate', args: ['3600'] }] })), { strong: false });
 });
 
-test('addresses', () => {
+test('addresses', async () => {
   for (const bad of ['', 'id.example.com', 'http://id.example.com/t/a', 'ftp://localhost']) assert.throws(() => new Client(bad, {}));
   assert.throws(() => new Client('https://id.example.com/t/a', { agent: 'http://agent:8181' }));
+  const c = new Client('https://id.example.com/t/a', { apiToken: 'agt_x' });
+  for (const id of ['.', '..']) await assert.rejects(c.account('t').endSession(id), /not an ID/); // would be the address above: your sessions, or you
+  await assert.rejects(c.do('DELETE', '/api/v1/me/sessions/%2E%2e?x'), /not an ID/);
+  assert.throws(() => c.account(''));
 });
 
 test('begin', async () => {

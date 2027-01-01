@@ -116,7 +116,7 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 	}
 	var waiting, withdrawn int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state = 'pending' AND expires_at > now()), count(*) FILTER (WHERE state = 'cancelled' AND created_at > now() - interval '1 hour')
-		FROM access_requests WHERE tenant_id = $1 AND requester_id = $2`, tx.Tenant, r.RequesterID).Scan(&waiting, &withdrawn); err != nil {
+		FROM access_requests WHERE tenant_id = $1 AND requester_id = $2 AND (state = 'pending' OR state = 'cancelled' AND created_at > now() - interval '1 hour')`, tx.Tenant, r.RequesterID).Scan(&waiting, &withdrawn); err != nil {
 		return r, err
 	}
 	if waiting >= maxWaiting && r.Kind != "emergency" { // each one writes to up to 50 people

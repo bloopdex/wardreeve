@@ -554,10 +554,6 @@ func TestConsoleTrouble(t *testing.T) {
 	b.click("Add user")
 	b.sees("Invitation link")
 	b.js("read the invitation", `return !!document.querySelector('dialog[open] pre')`)
-	ada, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`document.querySelector('dialog[open] pre').innerText`))
-	if err != nil {
-		t.Fatal(err)
-	}
 	b.click("Close")
 	b.sees("invited")
 
@@ -568,6 +564,14 @@ func TestConsoleTrouble(t *testing.T) {
 	b.click("Suspend")
 	b.menu("More actions for ada", "Activate")
 	b.sees("The account is active")
+	b.menu("Manage", "Send a recovery link") // the invitation ended with the suspension
+	b.sees("Recovery link")
+	b.js("read the link", `return !!document.querySelector('dialog[open] pre')`)
+	ada, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`document.querySelector('dialog[open] pre').innerText`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.click("Close")
 	b.open("users")
 	b.sees("ada")
 

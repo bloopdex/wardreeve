@@ -180,7 +180,7 @@ final class Client
                 $text .= $part;
                 return \strlen($text) > 64 << 20 ? 0 : \strlen($part);
             },
-        ] + ($body === null ? [] : [\CURLOPT_POSTFIELDS => $body]) + ($this->authorities === '' ? [] : [\CURLOPT_CAINFO => $this->authorities]));
+        ] + (str_starts_with($url, 'http:') ? [\CURLOPT_PROXY => ''] : []) /* only this machine */ + ($body === null ? [] : [\CURLOPT_POSTFIELDS => $body]) + ($this->authorities === '' ? [] : [\CURLOPT_CAINFO => $this->authorities]));
         if (curl_exec($this->curl) === false) throw new ConnectionException('the server cannot be reached: ' . curl_error($this->curl));
         return [(int) curl_getinfo($this->curl, \CURLINFO_RESPONSE_CODE), $got, $text];
     }
@@ -194,6 +194,8 @@ final class Client
      */
     private function send(bool $again, string $method, string $path, array|object|null $body = null, ?string $base = null, #[\SensitiveParameter] ?string $by = null, array $headers = []): Answer
     {
+        // Steps in a path that lead to another address: what belongs there is an ID, and no ID looks like them.
+        if (preg_match('~(^|/)(\.|%2e){1,2}([/?#]|$)~iD', $path)) throw new \InvalidArgumentException('wardreeve: "' . substr((string) strrchr($path, '/'), 1) . '" is not an ID');
         $renewed = false;
         $raw = $body === null ? null : Json::write($body);
         for ($n = 1;; ++$n) {

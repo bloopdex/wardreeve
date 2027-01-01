@@ -28,14 +28,15 @@ View = TypeVar("View", bound=Callable[..., Any])
 
 def requires(client: Client, action: str = "", of: Callable[..., Resource] | None = None, supports: Iterable[str] = (), *, described: bool = False) -> Callable[[View], View]:
     """Lets a request through if whoever makes it may do action on the resource that of makes from the arguments of the
-    view. supports names the obligations that the view carries out, from request.wardreeve.decision."""
+    view. supports names the obligations that the view carries out, from request.wardreeve.decision.
+    Under several of these it holds the innermost permit, with the obligations of all."""
     kinds = list(supports)
     if bool(action) != (of is not None):
         raise ValueError("wardreeve: an action needs a resource, and a resource an action")
 
     def refused(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse | None:
         try:
-            request.wardreeve = admit(client, request.headers.get("Authorization"), action, of(request, *args, **kwargs) if of else None, kinds, described=described)
+            request.wardreeve = admit(client, request.headers.get("Authorization"), action, of(request, *args, **kwargs) if of else None, kinds, described=described)._after(getattr(request, "wardreeve", None))
         except Refusal as e:
             return HttpResponse(e.body, status=e.status, headers=e.headers, content_type="application/problem+json")
         return None

@@ -182,6 +182,7 @@ type SubjectEntry struct {
 	ID          string `json:"id"`
 	Username    string `json:"username"`
 	Name        string `json:"name"`
+	Kind        string `json:"kind"` // human or service
 	Conditional bool   `json:"conditional"`
 }
 
@@ -202,6 +203,9 @@ func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit i
 		}
 		if _, ok := set.Model.Types[name].Actions[r.Action]; !ok {
 			return out, invalid("the model has no %s with action %q", r.Resource.Type, r.Action)
+		}
+		if err := checkParents(r.Resource, sets); err != nil {
+			return out, Invalid{err.Error()}
 		}
 		implicit = append(implicit, Ref{"application", ids[app].String()})
 		for _, p := range set.Policies() {
@@ -243,7 +247,7 @@ func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit i
 		out.Everyone = true
 		users = slices.Delete(users, i, i+1)
 	}
-	names, err := db.All[SubjectEntry](ctx, tx, `SELECT id::text, username, name, false AS conditional FROM users WHERE tenant_id = $1 AND id = ANY($2)`, tx.Tenant, db.UUIDs(users))
+	names, err := db.All[SubjectEntry](ctx, tx, `SELECT id::text, username, name, kind, false AS conditional FROM users WHERE tenant_id = $1 AND id = ANY($2)`, tx.Tenant, db.UUIDs(users))
 	if err != nil {
 		return out, err
 	}

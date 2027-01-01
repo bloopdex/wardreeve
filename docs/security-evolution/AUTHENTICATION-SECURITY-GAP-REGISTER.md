@@ -32,6 +32,14 @@ The comparison with NIST SP 800-63B-4, OAuth and WebAuthn, point by point, is in
 | AUG-26 | Connecting an account went on after the session had ended | beta.1 | Low | It needs the session to the end | `TestLinking` |
 | AUG-27 | Each spelling of a name had guesses of its own, if the directory took them for one person | beta.1 | Medium if it does | The entry counts | `TestLDAP` |
 | AUG-28 | A link for registering worked for a day after registration was closed | beta.1 | Low | It says that registration is closed | `TestInviteAndSignUp` |
+| AUG-29 | The page for consent named the client's own application, also when the access was for another one; what was allowed for one counted for both | beta.1 | Low: an administrator has to allow the client both | It names the other one, which is asked about by itself | `TestLoginAndConsent` |
+| AUG-30 | A refused change of a published client's description was forgotten after the answer, so the old one worked again for some seconds | beta.3 | Low | The refusal is kept | `TestPublishedClientRefusals` |
+| AUG-31 | `..` as an ID led the library for Python to another address, in the worst case the one that deletes the account; the one for Go with a client of one's own | beta.1 | Medium where people may delete their accounts | Refused in all six | `TestNothingGoesElsewhere` and its like |
+| AUG-32 | An account without a token acted as the application, in four libraries | beta.3 | Low | Refused | The same |
+| AUG-33 | Secrets in what Python, Java and Go print of a sign-in or a question | beta.1 | Low | Left out | `TestNothingGoesElsewhere`, `ContractTest` |
+| AUG-34 | Mail and page for confirming an address did not say for which account | beta.1 | Low, Medium where anybody can register | They name it | `TestChangeEmail` |
+| AUG-35 | A port in the address of a request got into mailed links, for tenants with a host name of their own | beta.1 | Low | The port of the configuration | `TestRouting` |
+| AUG-36 | The list of allowed applications said *see your account* for what also changes the name and ends sessions; two questions in the console promised that all tokens end at once | beta.1 | Low: untrue | The words of the page for consent; what stays valid, and how long | Read |
 
 AUG-09 to AUG-14, AUG-16 and the rest of AUG-04 were found by a reader without our assumptions, in code that is older than this cycle and that our own passes had gone through more than once. So were AUG-20 to AUG-28, by two others.
 

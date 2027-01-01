@@ -36,6 +36,13 @@ Nothing has to be done for people and applications. This is about the next versi
 | **New accounts from a provider have no address until the person confirms it**, if the provider does not say that it is verified. Accounts that exist stay as they are | Microsoft Entra and others do not say it. Name their domains and choose *trust* in the connection (`trust_email`), then it is as before. Otherwise people get a mail with a link |
 | `tenant:groups.write` is marked as sensitive | Look at who has it, if policies or relationships name groups |
 | A role on an object cannot be taken away through `relations` any more | Use `assignments/remove` |
+| `parents` of a question have to be things of the same application, or groups if the model has them as `parent` | Look at what your applications send, if they have several models. Others are refused as `invalid_request` |
+| People who allowed a program something at an application that is not its own are asked once more, by its name | Nothing |
+| A suspended person whose invitation was still open needs a new link afterwards | *Send a recovery link* |
+| A tenant with a host name of its own is found at the default port or at the port in `WARDREEVE_PUBLIC_URL`. Another port was taken from the request | Only if your proxy serves such names at another port than the rest: put both on one |
+| The libraries refuse an account without a token, and `.` or `..` as an ID | Nothing. It was a mistake before |
+| The mail `verify` names the account (`{username}`) | If your organization wrote its own text for it, add the name |
+| While servers of both versions run, one of beta.5 does not know `details` of a request nor that an approval is used | Let applications send `details` and call `use` only when no server of beta.5 runs any more |
 | An invitation ends when the account becomes active by another way, such as a provider | Nothing |
 | The mail to approvers has what people wrote in quotes; an `action` in a request has to be a name such as `release` | Nothing |
 | The description of a provider has at most 10 KiB, and a set of keys at an address at most 100 keys | Nothing. Those of large providers have 2 KiB and a handful of keys |

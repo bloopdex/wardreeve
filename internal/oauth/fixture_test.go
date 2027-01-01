@@ -56,7 +56,7 @@ func (p *pages) SignIn(w http.ResponseWriter, r *http.Request, site Site, f auth
 	http.Error(w, "SIGNIN", 200)
 }
 func (p *pages) Consent(w http.ResponseWriter, r *http.Request, site Site, c Consent) {
-	http.Error(w, "CONSENT "+c.ID+" "+strings.Join(c.Scopes, ","), 200)
+	http.Error(w, "CONSENT "+c.ID+" "+strings.Join(c.Scopes, ",")+" "+c.In, 200)
 }
 func (p *pages) SignOut(w http.ResponseWriter, r *http.Request, site Site, o SignOut) {
 	w.Write([]byte("SIGNOUT ask=" + o.Ask.Encode() + " next=" + o.Next + " frames=" + strings.Join(o.Frames, " ")))

@@ -189,6 +189,23 @@ func TestLoginAndConsent(t *testing.T) {
 	if r := f.authorize(f.public, "redirect_uri", "https://spa.test/cb", "scope", "openid offline_access"); !strings.HasPrefix(r.Body.String(), "CONSENT") {
 		t.Error("larger scope without consent")
 	}
+	// The same words at another application are another question, which says where.
+	f.do(func(tx *db.Tx) error {
+		_, err := authz.SaveApp(f.ctx, tx, authz.App{Slug: "stock", Name: "Stock", Audience: "https://stock.test"})
+		return err
+	})
+	f.change(&f.public, func(s *Settings) { s.Resources = []string{"https://stock.test"} })
+	there := append(spa, "resource", "https://stock.test")
+	r := f.authorize(f.public, there...)
+	if p := strings.Fields(r.Body.String()); len(p) != 4 || p[3] != "Stock" {
+		t.Error("the page for another application:", r.Body)
+	}
+	if r := answer(r, "allow", me, own...); r.Q.Get("code") == "" {
+		t.Error(r.Header(), r.Body)
+	}
+	if r := f.authorize(f.public, there...); r.Q.Get("code") == "" {
+		t.Error("asked again for the other application")
+	}
 	if r := f.authorize(f.public, "redirect_uri", "http://127.0.0.1:4321/cb", "scope", "openid"); !strings.HasPrefix(r.Body.String(), "CONSENT") {
 		t.Error("a local program got a code without a question", r.Header())
 	}
@@ -680,7 +697,7 @@ func TestDeviceFlow(t *testing.T) {
 	poll(d).want(t, 400, "slow_down")
 	f.do(func(tx *db.Tx) error {
 		r, err := FindDevice(f.ctx, tx, str(d.J, "user_code"))
-		if err == nil && (r.Client.ID != f.client.ID || len(r.Scopes) != 2) {
+		if err == nil && (r.Client.ID != f.client.ID || len(r.Scopes) != 2 || r.In != f.app.Name) {
 			t.Errorf("%+v", r)
 		}
 		return err

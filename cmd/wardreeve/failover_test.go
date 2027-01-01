@@ -389,7 +389,7 @@ func TestReadOnlyDatabase(t *testing.T) {
 		if err := c.QueryRow(t.Context(), "SELECT current_database()").Scan(&name); err != nil {
 			t.Fatal(err)
 		}
-		for _, q := range []string{"SET default_transaction_read_only = off", "ALTER DATABASE " + pgx.Identifier{name}.Sanitize() + " " + sql,
+		for _, q := range []string{"SET default_transaction_read_only = off", "UPDATE api_tokens SET last_used_at = NULL", "ALTER DATABASE " + pgx.Identifier{name}.Sanitize() + " " + sql,
 			"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()"} {
 			if _, err := c.Exec(t.Context(), q); err != nil {
 				t.Fatal(err)

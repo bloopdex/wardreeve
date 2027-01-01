@@ -42,6 +42,9 @@ type Login struct {
 	After    time.Time `json:"after,omitzero"` // the sign-in must be newer
 }
 
+// String leaves out the secrets, which do not belong in a log.
+func (Login) String() string { return "Login[]" }
+
 // Identity is the person who signed in.
 type Identity struct {
 	Issuer        string   `json:"iss"`
@@ -106,7 +109,7 @@ func (c *Client) Begin(o LoginOptions) (string, Login) {
 // Finish takes the query that the browser brought back and returns the person. Every error means
 // that nobody is signed in; an *OAuthError has the reason that the server gave.
 func (c *Client) Finish(ctx context.Context, l Login, q url.Values) (id Identity, t Tokens, err error) {
-	if l.State == "" || subtle.ConstantTimeCompare([]byte(l.State), []byte(q.Get("state"))) != 1 {
+	if l.State == "" || l.Nonce == "" || subtle.ConstantTimeCompare([]byte(l.State), []byte(q.Get("state"))) != 1 {
 		return id, t, errors.New("wardreeve: the answer does not belong to this sign-in")
 	}
 	if iss := q.Get("iss"); iss != c.issuer {

@@ -99,6 +99,12 @@ final readonly class Decision
     }
 
     /**
+     * @internal this permit, with the obligations of an earlier one
+     * @param list<Obligation> $earlier
+     */
+    public function after(array $earlier): self { return new self($this->allowed, $this->result, $this->reason, $this->message, $this->required, [...$earlier, ...$this->obligations], $this->revision, $this->policyVersion, $this->explanation); }
+
+    /**
      * What the obligations mask_fields and limit_fields leave of a record: hidden fields are null, and if only some may be shown,
      * the others are missing. Name both kinds in supports. Only fields at the top are looked at.
      *

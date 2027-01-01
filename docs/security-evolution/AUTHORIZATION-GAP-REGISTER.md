@@ -36,6 +36,12 @@ Found by the authors in this cycle. *Since* says in which published versions it 
 | AZG-30 | Roles on objects could be taken away with the right to write relationships | beta.1 | Low | Refused | `TestPolicyLifecycle` |
 | AZG-31 | The audit log did not say that a role can now be requested without approval, nor which scopes a client got | beta.1 | Low | Both events say it | Read |
 | AZG-32 | The catalog said that nobody can pass on *access* that they do not hold. That is true of roles, not of what policies and relationships give to groups | beta.1 | Medium: who believes it gives the right to manage groups away too easily | It says what is true, and marks the permission | `TestPermissionCatalog`, for the list |
+| AZG-33 | `parents` of a question could be things of another application, or any group. The answer, above all of `list-subjects`, told who has access to them | beta.1 | Medium: only applications can ask, and each sees what is not its own | Refused | `TestRequestsRefused` |
+| AZG-34 | With two rules for one address the libraries kept the obligations of the last one, and `visible` followed one of each kind | beta.1 (.NET: only the second half, and unpublished) | Low | They add up in all six, and in FastAPI between router and endpoint | The contract, `TestObligationsAddUp`, `test_two_guards`, `LaravelTest` |
+| AZG-35 | **Questions to the agent on the same machine went through `HTTP_PROXY`**, and the proxy's answer counted: Python, PHP, .NET | beta.1 (Python), beta.5 | Medium where such a variable is set | No proxy for this machine | `test_this_machine_needs_no_proxy`, `testThisMachineNeedsNoProxy` |
+| AZG-36 | The Go library followed redirects with an HTTP client of one's own, and so did the agent | beta.1 | Low | It does not | `TestNothingGoesElsewhere` |
+| AZG-37 | A person could appear in the console under the name of another | beta.1 | Low, Medium where anybody can register | Only programs are called by their name | `pure.test.ts` |
+| AZG-38 | The question before an approval repeated only the reason | beta.1 | Low | It says what for, with the values | Read |
 
 AZG-19 to AZG-23 were found by a reader without our assumptions, who read what we had written an hour before. AZG-25 and AZG-26 were found by another one, in what had been corrected after the first.
 

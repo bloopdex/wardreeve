@@ -1,10 +1,12 @@
 using System.Buffers.Text;
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -86,7 +88,7 @@ public sealed class WardreeveClient : IDisposable
         o = options;
         issuer = Address(options.Issuer);
         agent = options.Agent is null ? null : Address(options.Agent);
-        http = new HttpClient(options.Handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5), ConnectTimeout = options.Timeout }) { Timeout = System.Threading.Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 64 << 20 };
+        http = new HttpClient(options.Handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5), ConnectTimeout = options.Timeout, Proxy = new Outside() }) { Timeout = System.Threading.Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 64 << 20 };
     }
 
     /// <summary>The address of the tenant.</summary>
@@ -97,6 +99,17 @@ public sealed class WardreeveClient : IDisposable
 
     /// <summary>Closes the connections.</summary>
     public void Dispose() => http.Dispose();
+
+    /// <summary>The proxy of the system, but not for http: that is only this machine.</summary>
+    internal sealed class Outside : IWebProxy
+    {
+        public ICredentials? Credentials { get => HttpClient.DefaultProxy.Credentials; set { } }
+        public Uri? GetProxy(Uri destination) => IsBypassed(destination) ? null : HttpClient.DefaultProxy.GetProxy(destination);
+        public bool IsBypassed(Uri host) => host.Scheme == "http" || HttpClient.DefaultProxy.IsBypassed(host);
+    }
+
+    // Steps in a path that lead to another address: what belongs there is an ID, and no ID looks like them.
+    static readonly Regex Dots = new(@"(^|/)(\.|%2e){1,2}([/?#]|\z)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     static string Address(string s) =>
         Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Host != "" && (u.Scheme == "https" || (u.Scheme == "http" && (u.Host is "localhost" or "127.0.0.1" or "[::1]"))) ? s.TrimEnd('/') : throw new ArgumentException($"wardreeve: \"{s}\" is not an https address");
@@ -148,7 +161,11 @@ public sealed class WardreeveClient : IDisposable
     public SignIn SignIn(Browser browser) => new(this, browser);
 
     /// <summary>The account of the person whose access token this is, for the application's own account pages.</summary>
-    public Account Account(string token, Browser? browser = null) => new(this, token, browser ?? new Browser());
+    public Account Account(string token, Browser? browser = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(token);
+        return new(this, token, browser ?? new Browser());
+    }
 
     internal async Task<JsonElement?> AsAsync(string? token, Browser browser, HttpMethod method, string path, object? body, CancellationToken cancel) =>
         (await SendAsync(method != HttpMethod.Post && method != HttpMethod.Patch, method, path, body, new(issuer, token, browser), cancel).ConfigureAwait(false)).Body;
@@ -179,6 +196,7 @@ public sealed class WardreeveClient : IDisposable
 
     async Task<Answer> SendAsync(bool again, HttpMethod method, string path, object? body, By? by, CancellationToken cancel)
     {
+        if (Dots.IsMatch(path)) throw new ArgumentException($"wardreeve: \"{path[(path.LastIndexOf('/') + 1)..]}\" is not an ID", nameof(path));
         var renewed = false;
         for (var n = 1; ; n++)
         {

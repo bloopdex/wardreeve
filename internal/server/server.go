@@ -215,13 +215,17 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 		}
 		t, err = tenant.BySlug(r.Context(), a.DB, slug)
 	} else {
-		if h, _, e := net.SplitHostPort(host); e == nil {
+		h, port, e := net.SplitHostPort(host)
+		if e == nil {
 			name = h
 		}
 		if overdone() {
 			return
 		}
-		origin = a.Config.Public.Scheme + "://" + host
+		// The address goes into links that are mailed, and a proxy may pass on any port that somebody writes.
+		if origin = a.Config.Public.Scheme + "://" + name; port != "" && port == a.Config.Public.Port() {
+			origin += ":" + port
+		}
 		t, err = tenant.ByHost(r.Context(), a.DB, name)
 	}
 	if errors.Is(err, db.ErrNotFound) || err == nil && t.Status != "active" {

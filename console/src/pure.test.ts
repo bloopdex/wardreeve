@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brings, ceiling, chain, change, each, grants, kinds, kindWord, legible, lines, nameless, newcomers, obligation, partsOf, plain, proof, readable, readTuple, settingsOf, slug, suggest, tuple, withProof } from './pure.ts';
+import { called, brings, ceiling, chain, change, each, grants, kinds, kindWord, legible, lines, nameless, newcomers, obligation, partsOf, plain, proof, readable, readTuple, settingsOf, slug, suggest, tuple, withProof } from './pure.ts';
 
 test('a merge patch turns the old into the new', () => {
   const old = { a: 1, b: { c: 1, d: [1] }, e: 'x' }, now = { a: 1, b: { d: [2] }, f: null };
@@ -39,6 +39,12 @@ test('nothing is called by an ID that nobody can read', () => {
   assert.equal(nameless({ type: 'session', id }, true), 'a session');
   assert.equal(nameless({ type: 'request', id }), 'an access request');
   assert.deepEqual(readable('admin on tenant:' + id + ' was not used. See docs.document:a/b, or https://x.example:80/y.'), ['admin on ', { type: 'tenant', id }, ' was not used. See ', { type: 'docs.document', id: 'a/b' }, ', or https://x.example:80/y.']);
+});
+
+test('only the account of a client is called by its name', () => {
+  const username = 'client-0198c0de-0000-7000-8000-00000000ab12';
+  assert.equal(called({ username, name: 'Web shop', kind: 'service' }), 'Web shop');
+  assert.equal(called({ username, name: 'ada', kind: 'human' }), username);
 });
 
 test('a permission with a star gives the others', () => {

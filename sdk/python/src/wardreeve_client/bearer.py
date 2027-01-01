@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 from typing import Any
 
@@ -22,6 +22,13 @@ class Access:
     token: str = field(repr=False)
     claims: dict[str, Any]
     decision: Decision | None = None
+
+    def _after(self, before: object) -> Access:
+        """This one, with what the permit of a guard further out asks for."""
+        if not isinstance(before, Access) or before.decision is None:
+            return self
+        d = self.decision
+        return replace(self, decision=replace(d, obligations=[*before.decision.obligations, *d.obligations]) if d else before.decision)
 
 
 class Refusal(Exception):

@@ -60,6 +60,8 @@ final readonly class Authorize
     {
         try {
             $a = $this->bearer->authenticate((string) $request->headers->get('Authorization'));
+            $before = $request->attributes->get(Access::class); // from the same middleware further out
+            if ($before instanceof Access) $a = new Access($a->token, $a->who, $before->decision);
             if ($action !== '') {
                 $id = $request->route($key);
                 if ($id instanceof UrlRoutable) $id = $id->getRouteKey();

@@ -48,6 +48,7 @@ final class LaravelTest extends TestCase
         $router->get('/me', static fn (Request $r) => Authorize::access($r)->who->subject)->middleware('wardreeve');
         $router->get('/open', static fn (Request $r) => Authorize::access($r)->who->subject);
         $router->get('/documents/{id}', static fn (Request $r, string $id) => $id . Authorize::access($r)->decision?->obligations[0]->kind)->middleware('wardreeve:read,docs.document,id,mask');
+        $router->get('/both/{id}', static fn (Request $r) => implode(' ', array_map(static fn ($o) => $o->kind, Authorize::access($r)->decision->obligations ?? [])))->middleware(['wardreeve:read,docs.document,id,mask', 'wardreeve:list,docs.document,id,mask', 'wardreeve']);
         $router->bind('thing', static fn () => new Thing());
         $router->get('/models/{thing}', static fn () => 'ok')->middleware([SubstituteBindings::class, 'wardreeve:read,docs.document,thing']);
         $router->get('/forgotten', static fn () => 'never')->middleware('wardreeve:read,docs.document');
@@ -70,6 +71,7 @@ final class LaravelTest extends TestCase
         $this->get('/models/x', $token)->assertOk();
         self::assertStringContainsString('"id":"key-of-the-model"', self::stub()->heard('/api/v1/check')[1]['body']);
         $this->get('/forgotten', $token)->assertStatus(500);
+        $this->get('/both/7', $token)->assertOk()->assertSee('mask mask');
 
         self::stub()->answer('/api/v1/check', ['decisions' => [['allowed' => false, 'message' => 'Ask Olga.']]]);
         $this->get('/documents/7', $token)->assertStatus(403)->assertJson(['detail' => 'Ask Olga.']);

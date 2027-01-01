@@ -26,16 +26,14 @@ public record Decision(boolean allowed, String result, String reason, String mes
 	 */
 	public Map<String, Object> visible(Map<String, ?> record) {
 		if (!allowed) throw new IllegalStateException("a refusal shows nothing");
-		List<String> only = null, hidden = List.of();
-		for (var o : obligations) {
-			if (o.kind().equals("limit_fields")) only = o.args(); // empty: two policies have no field in common, so nothing is left
+		var out = new LinkedHashMap<String, Object>(record);
+		for (var o : obligations) { // more than one of a kind, if several permits let a request through
+			if (o.kind().equals("limit_fields")) out.keySet().retainAll(o.args()); // empty: two policies have no field in common, so nothing is left
 			if (o.kind().equals("mask_fields")) {
-				hidden = o.args();
-				if (hidden.isEmpty()) throw new IllegalStateException("the decision does not say which fields to hide");
+				if (o.args().isEmpty()) throw new IllegalStateException("the decision does not say which fields to hide");
+				out.replaceAll((k, v) -> o.args().contains(k) ? null : v);
 			}
 		}
-		var out = new LinkedHashMap<String, Object>();
-		for (var e : record.entrySet()) if (only == null || only.contains(e.getKey())) out.put(e.getKey(), hidden.contains(e.getKey()) ? null : e.getValue());
 		return out;
 	}
 }

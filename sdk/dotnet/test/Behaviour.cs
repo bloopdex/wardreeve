@@ -17,6 +17,15 @@ public class Behaviour
         Assert.Throws<ArgumentException>(() => new WardreeveClient(new() { Issuer = "https://id.example.com/t/a", Agent = bad }));
     }
 
+    [Fact] // They would be the address above: your sessions, or you.
+    public async Task IdsThatAreSteps()
+    {
+        using var w = new WardreeveClient(new() { Issuer = "https://id.example.com/t/a", ApiToken = "agt_x" });
+        foreach (var id in new[] { ".", ".." }) await Assert.ThrowsAsync<ArgumentException>(() => w.Account("t").EndSessionAsync(id, Stop));
+        await Assert.ThrowsAsync<ArgumentException>(() => w.CallAsync(HttpMethod.Delete, "/api/v1/me/sessions/%2E%2e?x", null, Stop));
+        Assert.Throws<ArgumentException>(() => w.Account(""));
+    }
+
     [Fact]
     public void Begin()
     {

@@ -228,13 +228,15 @@ func (c *Client) Authorize(action string, of func(*http.Request) (Resource, erro
 			http.Error(w, msg, status)
 			return
 		}
+		d.Obligations = slices.Concat(DecisionFrom(r.Context()).Obligations, d.Obligations)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), decisionKey{}, d)))
 	})
 }
 
 type decisionKey struct{}
 
-// DecisionFrom returns the permit under which Authorize let a request through.
+// DecisionFrom returns the permit under which Authorize let a request through. If one Authorize lies inside another, it
+// is the inner one's, with the obligations of both.
 func DecisionFrom(ctx context.Context) Decision {
 	d, _ := ctx.Value(decisionKey{}).(Decision)
 	return d

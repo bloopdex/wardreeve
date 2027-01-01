@@ -285,7 +285,8 @@ func EndUserBut(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep
 }
 
 // Hold keeps a session from ending until the transaction is over, and reports whether it has not ended yet. Whatever outlasts
-// a session is made under it: otherwise the person could end everything in the same moment, and miss it.
+// a session is made under it: otherwise the person could end everything in the same moment, and miss it. Who ends sessions
+// takes the tenant's row first, so whoever takes both does too, or comes here last.
 func Hold(ctx context.Context, tx *db.Tx, id uuid.UUID) error {
 	_, err := db.One[struct{ ID uuid.UUID }](ctx, tx, `SELECT s.id FROM sessions s WHERE s.tenant_id = $1 AND s.id = $2 AND `+current+` FOR SHARE`, tx.Tenant, id)
 	return err

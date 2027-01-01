@@ -643,6 +643,14 @@ func TestChangeEmail(t *testing.T) {
 	}
 	second, err := ask("Ana@Newer.example")
 	f.ok(err)
+	// Who gets this may not be who asked: mail and page say which account wants the address.
+	f.do(func(tx *db.Tx) error {
+		purpose, username, err := PeekLink(f.ctx, tx, second)
+		if all := f.inbox(); purpose != "verify" || username != "ana" || !strings.Contains(all[len(all)-1].Body, "your account ana at") {
+			t.Errorf("the account is not named: %q %q", purpose, username)
+		}
+		return err
+	})
 	f.ok(f.Recover(f.ctx, f.t, f.site, "ana", "")) // goes to the old address
 	recovery := f.lastLink()
 	if _, _, err := f.OpenLink(f.ctx, f.t, first, Flow{}); err == nil {
@@ -753,10 +761,47 @@ func TestBegunSignInsEnd(t *testing.T) {
 		return tok
 	}
 	other := f.begin(Flow{})
+	sql := func(q string, args ...any) {
+		f.do(func(tx *db.Tx) error { _, err := tx.Exec(f.ctx, q, append([]any{tx.Tenant}, args...)...); return err })
+	}
+	sql(`WITH a AS (INSERT INTO applications (tenant_id, slug, name, audience) VALUES ($1, 'docs', 'Docs', 'x') RETURNING id) INSERT INTO clients (tenant_id, id, app_id, settings) SELECT $1, 'web', id, '{}' FROM a`)
+	// All that lasts, one of each: what is made here and still there afterwards lets somebody in.
+	given := func() {
+		sql(`WITH s AS (INSERT INTO sessions (tenant_id, hash, user_id, amr, aal, idle_seconds, expires_at) VALUES ($1, uuidv7()::text::bytea, $2, '{pwd}', 1, 3600, now() + interval '1 day') RETURNING id),
+			g AS (INSERT INTO grants (tenant_id, client_id, user_id, session_id, scopes, offline, auth_time, aal, amr, expires_at) SELECT $1, 'web', $2, id, '{offline_access}', true, now(), 1, '{pwd}', now() + interval '1 day' FROM s),
+			t AS (INSERT INTO api_tokens (tenant_id, hash, user_id, name, scopes, expires_at) VALUES ($1, uuidv7()::text::bytea, $2, 'x', '{admin}', now() + interval '1 day'))
+			INSERT INTO delegations (tenant_id, delegator_id, token_hash, actions, object_type, object_id, expires_at) VALUES ($1, $2, uuidv7()::text::bytea, '{read}', 'docs.document', '*', now() + interval '1 day')`, u.ID)
+	}
+	left := func() (out []string) {
+		f.do(func(tx *db.Tx) (err error) {
+			out, err = db.Column[string](f.ctx, tx, `SELECT 'session' FROM sessions WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now()
+				UNION ALL SELECT 'offline' FROM grants WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
+				UNION ALL SELECT 'token' FROM api_tokens WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
+				UNION ALL SELECT 'capability' FROM delegations WHERE tenant_id = $1 AND delegator_id = $2 AND revoked_at IS NULL`, tx.Tenant, u.ID)
+			return err
+		})
+		return out
+	}
+	status := func(s string) {
+		f.do(func(tx *db.Tx) error {
+			now, err := directory.GetUser(f.ctx, tx, u.ID)
+			if err != nil {
+				return err
+			}
+			now.Status = s
+			_, err = f.Dir.UpdateUser(f.ctx, tx, now)
+			return err
+		})
+	}
 	for _, c := range []struct {
 		name string
 		end  func()
 	}{
+		{"suspended and back", func() { status("suspended"); status("active") }},
+		{"everybody, with tokens", func() {
+			f.do(func(tx *db.Tx) error { _, err := session.EndEverybody(f.ctx, tx, uuid.Nil, true); return err })
+			other = f.begin(Flow{})
+		}},
 		{"signed out everywhere", func() { f.do(func(tx *db.Tx) error { return session.EndUser(f.ctx, tx, u.ID, "x", uuid.Nil) }) }},
 		{"factors reset", func() { f.do(func(tx *db.Tx) error { return f.ResetFactors(f.ctx, tx, u) }) }},
 		{"everybody signed out", func() {
@@ -774,7 +819,11 @@ func TestBegunSignInsEnd(t *testing.T) {
 		}},
 	} {
 		tok := begun()
+		given()
 		c.end()
+		if l := left(); c.name == "everybody signed out" && !slices.Equal(l, []string{"token", "capability"}) || c.name != "everybody signed out" && len(l) > 0 {
+			t.Errorf("%s: %v", c.name, l)
+		}
 		if _, _, err := f.EnrollTOTP(f.ctx, f.t, tok, f.site); err != ErrFlow {
 			t.Errorf("%s: the sign-in goes on: %v", c.name, err)
 		}

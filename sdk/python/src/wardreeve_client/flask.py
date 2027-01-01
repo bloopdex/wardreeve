@@ -26,7 +26,8 @@ View = TypeVar("View", bound=Callable[..., Any])
 
 def requires(client: Client, action: str = "", of: Callable[..., Resource] | None = None, supports: Iterable[str] = (), *, described: bool = False) -> Callable[[View], View]:
     """Lets a request through if whoever makes it may do action on the resource that of makes from the arguments of the
-    view. supports names the obligations that the view carries out, from flask.g.wardreeve.decision."""
+    view. supports names the obligations that the view carries out, from flask.g.wardreeve.decision.
+    Under several of these it holds the innermost permit, with the obligations of all."""
     kinds = list(supports)
     if bool(action) != (of is not None):
         raise ValueError("wardreeve: an action needs a resource, and a resource an action")
@@ -35,7 +36,7 @@ def requires(client: Client, action: str = "", of: Callable[..., Resource] | Non
         @functools.wraps(view)
         def wrapped(*args: Any, **kwargs: Any) -> Any:
             try:
-                flask.g.wardreeve = admit(client, flask.request.headers.get("Authorization"), action, of(*args, **kwargs) if of else None, kinds, described=described)
+                flask.g.wardreeve = admit(client, flask.request.headers.get("Authorization"), action, of(*args, **kwargs) if of else None, kinds, described=described)._after(getattr(flask.g, "wardreeve", None))
             except Refusal as e:
                 return flask.Response(e.body, e.status, e.headers, content_type="application/problem+json")
             return flask.current_app.ensure_sync(view)(*args, **kwargs)

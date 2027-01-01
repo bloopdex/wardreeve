@@ -317,7 +317,7 @@ func (s *Server) login() []Route {
 			}
 			f := authn.Flow{Own: true, Client: cl.ID, App: cl.AppName, Device: in.Browser.device()}
 			if err := c.OAuth.DB.InTenant(c, c.Site.Tenant.ID, func(tx *db.Tx) (err error) {
-				if out.Purpose, err = authn.PeekLink(c, tx, in.Token); err != nil || !in.Open || out.Purpose == "verify" {
+				if out.Purpose, _, err = authn.PeekLink(c, tx, in.Token); err != nil || !in.Open || out.Purpose == "verify" {
 					return err
 				}
 				f.Want, f.MinAAL, err = c.OAuth.Want(c, tx, c.Site, cl, in.values())

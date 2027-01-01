@@ -140,9 +140,9 @@ func (s *Server) authenticate(ctx context.Context, tx *db.Tx, r *http.Request, s
 		return refused("credentials")
 	}
 	if c.LastUsedAt == nil || time.Since(*c.LastUsedAt) > time.Hour { // of many at once one writes it, and nobody waits
-		_, err = tx.Exec(ctx, `UPDATE clients SET last_used_at = now() WHERE tenant_id = $1 AND id = (SELECT id FROM clients WHERE tenant_id = $1 AND id = $2 FOR UPDATE SKIP LOCKED)`, tx.Tenant, c.ID)
+		tx.Note(ctx, `UPDATE clients SET last_used_at = now() WHERE tenant_id = $1 AND id = (SELECT id FROM clients WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE SKIP LOCKED)`, tx.Tenant, c.ID)
 	}
-	return c, err
+	return c, nil
 }
 
 func printable(s string) string { return printableUpTo(100, s) }

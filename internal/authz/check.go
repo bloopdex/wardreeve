@@ -150,7 +150,7 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 		if r.Explain {
 			out[i].Explanation = &Explanation{Source: "central"}
 		}
-		if err := errors.Join(r.Resource.check(), checkParents(r.Resource.Parents)); err != nil {
+		if err := errors.Join(r.Resource.check(), checkParents(r.Resource, sets)); err != nil {
 			out[i] = out[i].with(Indeterminate, ReasonInvalid, err.Error())
 			continue
 		}
@@ -222,16 +222,23 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 	return out, nil
 }
 
-func checkParents(ps []Ref) error {
-	if len(ps) > 20 {
+// checkParents looks at the containers that the application names. They are its own, or groups if its model puts things
+// into groups: who has access to those of others is not its business.
+func checkParents(r Resource, sets map[string]*Set) error {
+	if len(r.Parents) > 20 {
 		return errors.New("more than 20 parents")
 	}
-	for _, p := range ps {
+	app, name, owned := strings.Cut(r.Type, ".")
+	for _, p := range r.Parents {
 		if err := p.check(); err != nil {
 			return err
 		}
-		if !strings.Contains(p.Type, ".") && p.Type != "group" {
-			return fmt.Errorf("%s cannot be a parent", p.Type)
+		own := owned && strings.HasPrefix(p.Type, app+".")
+		if set := sets[app]; p.Type == "group" && set != nil {
+			own = slices.Contains(set.Model.Types[name].Relations["parent"].Subjects, "group")
+		}
+		if !own {
+			return fmt.Errorf("%s cannot be a parent of %s", p.Type, r.Type)
 		}
 	}
 	return nil

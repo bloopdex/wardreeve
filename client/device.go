@@ -21,6 +21,9 @@ type DeviceCode struct {
 	Interval                int    `json:"interval"`
 }
 
+// String leaves out the code of the device, which does not belong in a log.
+func (d DeviceCode) String() string { return "DeviceCode[" + d.UserCode + "]" }
+
 // Device starts a sign-in for a program without a browser.
 func (c *Client) Device(ctx context.Context, scope string) (d DeviceCode, err error) {
 	raw, err := c.form(ctx, "/oauth/device", url.Values{"scope": {scope}})

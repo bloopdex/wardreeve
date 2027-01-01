@@ -377,7 +377,7 @@ func (r *Replica) Decide(q Request, now time.Time) (d Decision, ok bool) {
 	if r.status != "active" {
 		return d.with(Deny, ReasonDisabled, ""), true
 	}
-	if err := errors.Join(q.Resource.check(), checkParents(q.Resource.Parents)); err != nil {
+	if err := errors.Join(q.Resource.check(), checkParents(q.Resource, map[string]*Set{r.App.Slug: r.set})); err != nil {
 		return d.with(Indeterminate, ReasonInvalid, ""), true
 	}
 	app, _, owned := strings.Cut(q.Resource.Type, ".")

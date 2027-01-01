@@ -150,6 +150,32 @@ final class BehaviourTest extends TestCase
         new Client('https://id.example.com/t/a', agent: $bad);
     }
 
+    /** They would be the address above: your sessions, or you. */
+    public function testIdsThatAreSteps(): void
+    {
+        $c = new Client('https://id.example.com/t/a', apiToken: 'agt_x');
+        foreach ([fn () => $c->account('t')->endSession('.'), fn () => $c->account('t')->endSession('..'), fn () => $c->forget('docs', 'document', '..'), fn () => $c->call('DELETE', '/api/v1/me/sessions/%2E%2e?x')] as $f) {
+            try {
+                $f();
+                self::fail('sent');
+            } catch (\InvalidArgumentException $e) {
+                self::assertStringContainsString('not an ID', $e->getMessage());
+            }
+        }
+    }
+
+    public function testThisMachineNeedsNoProxy(): void
+    {
+        putenv('http_proxy=http://127.0.0.1:1');
+        try {
+            $s = new Stub();
+            $s->answer('/api/v1/check', ['decisions' => [['allowed' => true]]]);
+            self::assertTrue((new Client('https://id.example.com/t/a', agent: $s->address))->check(self::question())->allowed);
+        } finally {
+            putenv('http_proxy');
+        }
+    }
+
     public function testBegin(): void
     {
         $c = new Client('https://id.example.com/t/a/', 'c 1');

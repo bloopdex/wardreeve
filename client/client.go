@@ -20,6 +20,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,13 +81,17 @@ func New(issuer string, o Options) (*Client, error) {
 			return nil, fmt.Errorf("wardreeve: %q is not an https address", s)
 		}
 	}
-	if o.HTTP == nil {
-		o.HTTP = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }} // tokens go nowhere else
+	own := http.Client{Timeout: 10 * time.Second}
+	if o.HTTP != nil {
+		own = *o.HTTP
 	}
-	if o.HTTP.Transport == nil {
-		own := *o.HTTP
-		own.Transport, o.HTTP = transport(), &own
+	if own.Transport == nil {
+		own.Transport = transport()
 	}
+	if own.CheckRedirect == nil {
+		own.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse } // tokens go nowhere else
+	}
+	o.HTTP = &own
 	if o.Attempts == 0 {
 		o.Attempts = 3
 	}
@@ -157,6 +162,11 @@ type Question struct {
 	Explain    bool           `json:"explain,omitempty"`
 }
 
+// String leaves out the tokens, which do not belong in a log.
+func (q Question) String() string {
+	return fmt.Sprintf("Question[%s, %s, %v]", q.Principal, q.Action, q.Resource)
+}
+
 // Obligation is a condition of a permit.
 type Obligation struct {
 	Kind string   `json:"kind"`
@@ -211,16 +221,17 @@ func (d Decision) Visible(record map[string]any) (map[string]any, error) {
 		return nil, errors.New("wardreeve: a refusal shows nothing")
 	}
 	out := maps.Clone(record)
-	if only, ok := d.Obligation("limit_fields"); ok { // none at all, if two policies have no field in common
-		maps.DeleteFunc(out, func(k string, _ any) bool { return !slices.Contains(only, k) })
-	}
-	if hidden, ok := d.Obligation("mask_fields"); ok {
-		if len(hidden) == 0 {
+	for _, o := range d.Obligations { // more than one of a kind, if several permits let a request through
+		switch {
+		case o.Kind == "limit_fields": // none at all, if two policies have no field in common
+			maps.DeleteFunc(out, func(k string, _ any) bool { return !slices.Contains(o.Args, k) })
+		case o.Kind == "mask_fields" && len(o.Args) == 0:
 			return nil, errors.New("wardreeve: the decision does not say which fields to hide")
-		}
-		for _, k := range hidden {
-			if _, ok := out[k]; ok {
-				out[k] = nil
+		case o.Kind == "mask_fields":
+			for _, k := range o.Args {
+				if _, ok := out[k]; ok {
+					out[k] = nil
+				}
 			}
 		}
 	}
@@ -350,7 +361,13 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) (revi
 	return c.send(ctx, method != http.MethodPost && method != http.MethodPatch, method, path, in, out)
 }
 
+// dots are steps in a path that lead to another address: what belongs there is an ID, and no ID looks like them.
+var dots = regexp.MustCompile(`(?i)(^|/)(\.|%2e){1,2}([/?#]|$)`)
+
 func (c *Client) send(ctx context.Context, again bool, method, path string, in, out any) (string, error) {
+	if dots.MatchString(path) {
+		return "", fmt.Errorf("wardreeve: %q is not an ID", path[strings.LastIndex(path, "/")+1:])
+	}
 	var body []byte
 	if in != nil {
 		var err error
@@ -481,6 +498,9 @@ type Tokens struct {
 	RefreshToken string `json:"refresh_token,omitempty"`
 	IDToken      string `json:"id_token,omitempty"`
 }
+
+// String leaves out the tokens, which do not belong in a log.
+func (t Tokens) String() string { return "Tokens[" + t.Scope + "]" }
 
 // OAuthError is a refusal by the token endpoint.
 type OAuthError struct {

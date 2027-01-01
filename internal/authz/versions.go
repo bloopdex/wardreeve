@@ -217,7 +217,9 @@ func SaveDraft(ctx context.Context, tx *db.Tx, app uuid.UUID, n int, v Version) 
 		return n, err
 	}
 	// Never a number that was used before: who approves or publishes version 7 means what they have seen under that number.
-	err := tx.QueryRow(ctx, `WITH a AS (UPDATE applications SET last_version = last_version + 1 WHERE tenant_id = $1 AND id = $2 RETURNING last_version)
+	// A server of an older version, during an update, does not write it down.
+	err := tx.QueryRow(ctx, `WITH a AS (UPDATE applications SET last_version = 1 + greatest(last_version, (SELECT max(version) FROM policy_versions WHERE tenant_id = $1 AND app_id = $2))
+			WHERE tenant_id = $1 AND id = $2 RETURNING last_version)
 		INSERT INTO policy_versions (tenant_id, app_id, version, model, policies, scenarios, note, created_by) SELECT $1, $2, last_version, $3, $4, $5, $6, $7 FROM a RETURNING version`,
 		tx.Tenant, app, v.Model, v.Policies, v.Scenarios, v.Note, audit.Actor(ctx)).Scan(&n)
 	return n, err

@@ -273,7 +273,7 @@ for a single harmless read, in its own code; Wardreeve offers no switch for it.
 ## Limits
 
 10000 memberships per person, 100 ancestors per object, 5 levels of delegation, 200 questions per check, 20
-parents in a request, 1000 relationships per change, 5000 candidates per list. Beyond a limit the answer is a
+parents in a request (things of the same application, or groups if the model has them as `parent`), 1000 relationships per change, 5000 candidates per list. Beyond a limit the answer is a
 refusal, or says that it is incomplete; it is never silently shortened.
 
 Policies of one application: 512 KiB, 1000 policies, 1000 joined or nested conditions in one (less if many are like
