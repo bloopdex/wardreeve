@@ -894,3 +894,85 @@ func TestListsKnowWhatTheyDoNotKnow(t *testing.T) {
 		return nil
 	})
 }
+
+// What was delegated or approved for an object ends with it: neither an object nor an application that gets the same
+// name later inherits it.
+func TestDeletedObjectsLeaveNoAuthority(t *testing.T) {
+	f := setup(t, `@id("big") permit(principal, action == Action::"read", resource is folder) when { context.sys.approvals >= 1 };`)
+	boss, aide := f.user("boss"), f.user("aide")
+	give := func() {
+		f.write(tup("app.folder:1#owner@user:%s", boss), tup("app.folder:2#owner@user:%s", boss))
+		f.do(func(tx *db.Tx) error {
+			for _, o := range []string{"1", "2"} {
+				if _, _, err := f.e.Delegate(f.sys, tx, Delegation{DelegatorID: uuid.MustParse(boss), DelegateeID: new(uuid.MustParse(aide)), Actions: []string{"read"}, ObjectType: "app.folder", ObjectID: o, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(f.sys, `WITH r AS (INSERT INTO access_requests (tenant_id, kind, requester_id, action, object_type, object_id, reason, minutes, needed, state, expires_at)
+					VALUES ($1,'operation',$2,'read','app.folder',$3,'because',60,1,'approved',now() + interval '1 hour') RETURNING id)
+					INSERT INTO approvals (tenant_id, request_id, approver_id, approve) SELECT $1, id, $4, true FROM r`, f.tenant, aide, o, boss); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	want := func(when, object string, allowed bool) {
+		t.Helper()
+		for name, r := range map[string]Request{"delegated": {Principal: aide, OnBehalfOf: boss, Action: "read"}, "approved": {Principal: aide, Action: "read"}} {
+			r.Resource = Resource{Ref: Ref{"app.folder", object}}
+			ds, err := f.e.Check(f.sys, f.tenant, []Request{r}, Options{})
+			if err != nil || ds[0].Allowed != allowed {
+				t.Errorf("%s, %s, folder %s: %+v %v", when, name, object, ds, err)
+			}
+		}
+	}
+	give()
+	want("before", "1", true)
+	f.do(func(tx *db.Tx) error { return f.e.RemoveObject(f.sys, tx, Ref{"app.folder", "1"}) })
+	f.write(tup("app.folder:1#owner@user:%s", boss))
+	want("object made again", "1", false)
+	want("object made again", "2", true)
+	f.do(func(tx *db.Tx) error { return f.e.DeleteApp(f.sys, tx, f.app) })
+	f.app = f.application("app", testModel, `@id("big") permit(principal, action == Action::"read", resource is folder) when { context.sys.approvals >= 1 };`)
+	f.write(tup("app.folder:2#owner@user:%s", boss))
+	want("application made again", "2", false)
+}
+
+// A delegation whose giver has lost the right does not hide another one that still works.
+func TestEveryDelegationCounts(t *testing.T) {
+	f := setup(t, "")
+	boss, chief, aide := f.user("boss"), f.user("chief"), f.user("aide")
+	a, b := tup("app.folder:1#owner@user:%s", boss), tup("app.folder:1#owner@user:%s", chief)
+	f.write(a, b)
+	var second Delegation
+	hour := time.Now().Add(time.Hour)
+	f.do(func(tx *db.Tx) (err error) {
+		first, _, err := f.e.Delegate(f.sys, tx, Delegation{DelegatorID: uuid.MustParse(chief), DelegateeID: new(uuid.MustParse(boss)), Actions: []string{"read"}, ObjectType: "app.folder", ObjectID: "1", Redelegate: true, ExpiresAt: hour})
+		if err != nil {
+			return err
+		}
+		if second, _, err = f.e.Delegate(f.sys, tx, Delegation{ParentID: &first.ID, DelegatorID: uuid.MustParse(boss), DelegateeID: new(uuid.MustParse(aide)), Actions: []string{"read"}, ObjectType: "app.folder", ObjectID: "1", ExpiresAt: hour}); err != nil {
+			return err
+		}
+		return nil
+	})
+	f.do(func(tx *db.Tx) error { // the newest one, which is tried first
+		_, _, err := f.e.Delegate(f.sys, tx, Delegation{DelegatorID: uuid.MustParse(boss), DelegateeID: new(uuid.MustParse(aide)), Actions: []string{"read"}, ObjectType: "app.folder", ObjectID: "1", ExpiresAt: hour})
+		return err
+	})
+	ask := func() Decision {
+		ds, err := f.e.Check(f.sys, f.tenant, []Request{{Principal: aide, OnBehalfOf: boss, Action: "read", Resource: Resource{Ref: Ref{"app.folder", "1"}}, Explain: true}}, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ds[0]
+	}
+	f.do(func(tx *db.Tx) error { return f.e.Write(f.sys, tx, "", nil, []Tuple{a}) })
+	if d := ask(); !d.Allowed || d.Explanation.Delegation[0] != second.ID.String() {
+		t.Fatalf("the older delegation comes from someone who still has the right: %+v", d)
+	}
+	f.do(func(tx *db.Tx) error { return f.e.Write(f.sys, tx, "", nil, []Tuple{b}) })
+	if d := ask(); d.Allowed {
+		t.Fatalf("nobody in either chain has the right: %+v", d)
+	}
+}

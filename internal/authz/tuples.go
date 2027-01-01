@@ -249,7 +249,8 @@ func drop(ctx context.Context, tx *db.Tx, ts []Tuple) error {
 	return nil
 }
 
-// RemoveObject deletes every tuple that names the object, on either side. Used when it is deleted.
+// RemoveObject deletes every tuple that names the object, on either side, and ends what was delegated or approved for it.
+// Used when it is deleted: what gets its ID later must not inherit anything.
 func (e *Engine) RemoveObject(ctx context.Context, tx *db.Tx, o Ref) error {
 	if err := tx.BumpRevision(ctx); err != nil {
 		return err
@@ -265,7 +266,21 @@ func (e *Engine) RemoveObject(ctx context.Context, tx *db.Tx, o Ref) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM object_names WHERE tenant_id = $1 AND object_type = $2 AND object_id = $3`, tx.Tenant, o.Type, o.ID); err != nil {
 		return err
 	}
+	if err := endAuthority(ctx, tx, `object_type = $2 AND object_id = $3`, o.Type, o.ID); err != nil {
+		return err
+	}
 	return e.Guarded(ctx, tx, func() error { return drop(ctx, tx, append(ts, as...)) })
+}
+
+// endAuthority ends delegations, requests and approved operations for the objects that match.
+func endAuthority(ctx context.Context, tx *db.Tx, where string, args ...any) error {
+	args = append([]any{tx.Tenant}, args...)
+	if _, err := tx.Exec(ctx, `UPDATE delegations SET revoked_at = now() WHERE tenant_id = $1 AND revoked_at IS NULL AND `+where, args...); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE access_requests SET state = 'cancelled', decided_at = coalesce(decided_at, now())
+		WHERE tenant_id = $1 AND state IN ('pending','approved') AND `+where, args...)
+	return err
 }
 
 // Filter selects stored tuples. Empty fields match everything.

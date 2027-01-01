@@ -119,8 +119,8 @@ func SaveApp(ctx context.Context, tx *db.Tx, a App) (App, error) {
 	return a, audit.Record(ctx, tx, audit.Event{Type: event, Target: "application:" + a.ID.String(), Data: map[string]any{"slug": a.Slug, "audience": a.Audience, "settings": a.Settings}})
 }
 
-// DeleteApp removes an application with its clients, versions and every relationship of its types,
-// so that a later application of the same name starts empty.
+// DeleteApp removes an application with its clients, versions and every relationship of its types, and ends what was
+// delegated or approved for its objects, so that a later application of the same name starts empty.
 func (e *Engine) DeleteApp(ctx context.Context, tx *db.Tx, id uuid.UUID) error {
 	a, err := GetApp(ctx, tx, id)
 	if err != nil {
@@ -137,6 +137,9 @@ func (e *Engine) DeleteApp(ctx context.Context, tx *db.Tx, id uuid.UUID) error {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM object_names WHERE tenant_id = $1 AND split_part(object_type, '.', 1) = $2`, tx.Tenant, a.Slug); err != nil {
+		return err
+	}
+	if err := endAuthority(ctx, tx, `split_part(object_type, '.', 1) = $2`, a.Slug); err != nil {
 		return err
 	}
 	if err := tx.Change(ctx, "policy", map[string]any{"app": a.Slug, "version": 0}); err != nil {

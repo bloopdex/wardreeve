@@ -139,7 +139,7 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 		req   int
 		who   string
 		via   []string // delegation IDs, on the first part
-		first bool
+		first bool     // of one way to an answer; a request that relies on a delegation may have several
 	}
 	var parts []part
 	var ws []want
@@ -161,26 +161,29 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 			}
 			w.implicit = append(w.implicit, Ref{"application", apps[app].String()})
 		}
-		chain := []part{{req: i, who: r.Principal, first: true}}
+		ways := []part{{req: i, who: r.Principal, first: true}}
 		if r.Capability != "" || r.OnBehalfOf != "" {
-			ds, err := e.chain(ctx, tx, r)
+			chains, err := e.chains(ctx, tx, r)
 			if err != nil {
 				return nil, err
 			}
-			if ds == nil {
+			if len(chains) == 0 {
 				out[i] = out[i].with(Deny, ReasonDelegation, "no valid delegation covers this")
 				continue
 			}
-			root := ds[len(ds)-1]
-			chain = []part{{req: i, who: root.Delegator.String(), first: true}}
-			for _, d := range ds {
-				chain[0].via = append(chain[0].via, d.ID.String())
-				if d.Delegatee != nil {
-					chain = append(chain, part{req: i, who: d.Delegatee.String()})
+			ways = nil
+			for _, ds := range chains {
+				start := len(ways)
+				ways = append(ways, part{req: i, who: ds[len(ds)-1].Delegator.String(), first: true})
+				for _, d := range ds {
+					ways[start].via = append(ways[start].via, d.ID.String())
+					if d.Delegatee != nil {
+						ways = append(ways, part{req: i, who: d.Delegatee.String()})
+					}
 				}
 			}
 		}
-		for _, p := range chain {
+		for _, p := range ways {
 			w.principal = p.who
 			parts, ws = append(parts, p), append(ws, w)
 		}
@@ -189,6 +192,7 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 	if err != nil {
 		return nil, err
 	}
+	var way Decision // the answer of the way that is being evaluated
 	for j, p := range parts {
 		r := reqs[p.req]
 		r.Principal = p.who
@@ -199,13 +203,15 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 			if d.Explanation != nil {
 				d.Explanation.Delegation = p.via
 			}
-			out[p.req] = d
-			continue
+			way = d
+		} else if way.Allowed && !d.Allowed && d.Reason != ReasonNoMatch {
+			// Those acting for someone else need no permission of their own, but a prohibition or an
+			// unanswerable question about them still refuses.
+			way = d
 		}
-		// Those acting for someone else need no permission of their own, but a prohibition or an
-		// unanswerable question about them still refuses.
-		if out[p.req].Allowed && !d.Allowed && d.Reason != ReasonNoMatch {
-			out[p.req] = d
+		// A delegation that no longer helps must not hide another one that does. Without any, the first one's reason counts.
+		if last := j+1 == len(parts) || parts[j+1].first; last && (out[p.req].Result == "" || way.Allowed && !out[p.req].Allowed) {
+			out[p.req] = way
 		}
 	}
 	return out, nil
@@ -330,11 +336,14 @@ func (d delegation) covers(action string, o Ref) bool {
 		d.ObjectType == o.Type && (d.ObjectID == "*" || d.ObjectID == o.ID)
 }
 
-const maxChain = 5
+const (
+	maxChain = 5
+	maxWays  = 10 // delegations that are tried for one request
+)
 
-// chain finds the delegation the request relies on and everything it was derived from, newest
-// first. Every link must be live and cover the request. nil: there is none.
-func (e *Engine) chain(ctx context.Context, tx *db.Tx, r Request) ([]delegation, error) {
+// chains finds the delegations the request can rely on, newest first, each with everything it was derived from.
+// Every link must be live and cover the request.
+func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request) ([][]delegation, error) {
 	const cols = `id, parent_id AS parent, delegator_id AS delegator, delegatee_id AS delegatee, actions, object_type, object_id,
 		revoked_at IS NULL AND not_before <= now() AND expires_at > now() AS live`
 	var starts []delegation
@@ -349,6 +358,7 @@ func (e *Engine) chain(ctx context.Context, tx *db.Tx, r Request) ([]delegation,
 	if err != nil {
 		return nil, err
 	}
+	var out [][]delegation
 	for _, d := range starts {
 		list := []delegation{d}
 		ok := d.covers(r.Action, r.Resource.Ref)
@@ -360,10 +370,12 @@ func (e *Engine) chain(ctx context.Context, tx *db.Tx, r Request) ([]delegation,
 			ok = len(list) <= maxChain && d.covers(r.Action, r.Resource.Ref)
 		}
 		if ok && (r.OnBehalfOf == "" || slices.ContainsFunc(list, func(d delegation) bool { return d.Delegator.String() == r.OnBehalfOf })) {
-			return list, nil
+			if out = append(out, list); len(out) == maxWays {
+				break
+			}
 		}
 	}
-	return nil, nil
+	return out, nil
 }
 
 // ---------------------------------------------------------------- decision log and usage
