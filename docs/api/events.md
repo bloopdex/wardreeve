@@ -73,6 +73,7 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `access.requested` | Access was requested | A request, or emergency access that was taken at once. |
 | `access.decided` | A request was decided | Somebody approved or refused it. More approvals may be needed. |
 | `access.granted` | Requested access began **!** | All approvals were there, or it was an emergency. |
+| `access.used` | An approval was used | The application carried out what was approved, and the approval counts no more. |
 | `access.ended` | Requested access ended early | It was withdrawn or ended before its time. |
 | `access.reviewed` | Emergency access was reviewed | Somebody closed the look back at it. |
 | `review.started` | An access review began | It lists existing access for somebody to confirm. |

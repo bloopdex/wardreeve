@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -540,4 +541,28 @@ func TestApprovedForTheseValues(t *testing.T) {
 	if !check("print", "web", map[string]any{"amount": "1.0", "to": "Bea"}).Allowed || check("print", "web", map[string]any{"amount": "2.0", "to": "Bea"}).Allowed {
 		t.Error("context.sys.approvals counts an approval of something else")
 	}
+	// The next model has other relations. What is stored under the old one is pointed out.
+	f.ok(f.sys, func(tx *db.Tx) error {
+		apps, err := authz.Apps(f.sys, tx)
+		if err != nil {
+			return err
+		}
+		n, err := authz.SaveDraft(f.sys, tx, apps[0].ID, 0, authz.Version{Model: []byte(`{"types":{"payment":{"actions":{"release":[]}}}}`)})
+		if err != nil {
+			return err
+		}
+		if err := authz.Submit(f.sys, tx, apps[0].ID, n); err != nil {
+			return err
+		}
+		if err := f.Authz.Activate(f.sys, tx, apps[0].ID, n); err != nil {
+			return err
+		}
+		fs, err := f.Analyze(f.sys, tx, 0)
+		if !slices.ContainsFunc(fs, func(x Finding) bool {
+			return x.Kind == "outdated_relationships" && strings.Contains(x.Detail, "bank.payment:1#clerk@")
+		}) {
+			t.Errorf("%+v", fs)
+		}
+		return err
+	})
 }

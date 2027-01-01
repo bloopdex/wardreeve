@@ -181,6 +181,40 @@ func texts(ts []Tuple) []string {
 	return out
 }
 
+// Misfits counts the stored relationships that the model of a version would not accept, and shows some of them. They are kept,
+// because going back to the version before needs them, and count as far as the model still knows their relation.
+func (e *Engine) Misfits(ctx context.Context, tx *db.Tx, set *Set) (n int, some []Tuple, err error) {
+	shapes, err := db.All[struct {
+		Object, Relation, Subject, Rel string
+		Everyone                       bool
+		N                              int
+	}](ctx, tx, `SELECT object_type AS object, relation, subject_type AS subject, subject_rel AS rel, subject_type = 'user' AND subject_id = '*' AS everyone, count(*)::int AS n
+		FROM tuples WHERE tenant_id = $1 AND starts_with(object_type, $2) AND NOT starts_with(relation, 'role.') GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5`, tx.Tenant, set.App+".")
+	if err != nil {
+		return 0, nil, err
+	}
+	for _, s := range shapes {
+		id := uuid.Nil.String()
+		if s.Everyone {
+			id = "*"
+		}
+		t := Tuple{Object: Ref{s.Object, "x"}, Relation: s.Relation, Subject: Node{Ref{s.Subject, id}, s.Rel}}
+		if e.validate(ctx, tx, map[string]*Set{set.App: set}, t) == nil {
+			continue
+		}
+		n += s.N
+		if room := 20 - len(some); room > 0 {
+			ts, err := scanTuples(tx.Query(ctx, `SELECT `+tupleColumns+` FROM tuples WHERE tenant_id = $1 AND object_type = $2 AND relation = $3 AND subject_type = $4 AND subject_rel = $5
+				AND (subject_type = 'user' AND subject_id = '*') = $6 ORDER BY object_id, subject_id LIMIT $7`, tx.Tenant, s.Object, s.Relation, s.Subject, s.Rel, s.Everyone, room))
+			if err != nil {
+				return 0, nil, err
+			}
+			some = append(some, ts...)
+		}
+	}
+	return n, some, nil
+}
+
 // exists makes sure directory objects named by a tuple are there. Deleting a user or group removes
 // its tuples in the same serialized order, so no tuple outlives its object.
 func (e *Engine) exists(ctx context.Context, tx *db.Tx, t Tuple) error {

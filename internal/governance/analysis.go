@@ -233,6 +233,27 @@ func (s *Service) Analyze(ctx context.Context, tx *db.Tx, staleDays int) ([]Find
 	for _, d := range denied {
 		out = append(out, Finding{"contradiction", "info", d.Subject, d.Name, fmt.Sprintf("Is %s of %s and also denied there. The denial wins.", d.Relation, d.Object), nil})
 	}
+	// What a newer model would not accept any more. It stays stored, so that one can go back.
+	apps, err := authz.Apps(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range apps {
+		set, err := s.Authz.Active(ctx, tx, a)
+		if err != nil {
+			return nil, err
+		}
+		if set == nil {
+			continue
+		}
+		n, some, err := s.Authz.Misfits(ctx, tx, set)
+		if err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			out = append(out, Finding{"outdated_relationships", "warning", "application:" + a.ID.String(), a.Name, fmt.Sprintf("%d relationships do not fit the model of today, such as %s. They still count wherever the model knows the relation.", n, some[0]), nil})
+		}
+	}
 	order := map[string]int{"critical": 0, "warning": 1, "info": 2}
 	slices.SortFunc(out, func(a, b Finding) int {
 		if order[a.Level] != order[b.Level] {

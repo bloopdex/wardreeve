@@ -447,6 +447,9 @@ func testPolicy(app, dir string) error {
 		}
 	}
 	if set != nil {
+		for _, x := range set.Hints(outcomes) {
+			fmt.Println("NOTE   ", strings.TrimSpace(x.Policy+" "+x.Error()))
+		}
 		for _, x := range set.Policies() {
 			if x.Everybody {
 				fmt.Printf("NOTE    %s lets in everybody who meets its conditions, related to the object or not. For people who have access anyway, begin the condition with context.sys.granted\n", x.ID)

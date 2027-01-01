@@ -529,3 +529,20 @@ func TestTypedAttributes(t *testing.T) {
 		t.Error("an amount was compared with a whole number")
 	}
 }
+
+// What a version leaves unproven, or has in vain, is pointed out.
+func TestHints(t *testing.T) {
+	set, outs, problems := Inspect("app", 1, []byte(`{"types":{"folder":{"relations":{"parent":{"subjects":["folder"]},"reader":{"subjects":["user"]},"fan":{"subjects":["user"]},"boss":{"subjects":["user"],"implies":["reader"]},"heir":{"subjects":["user"],"inherit":["heir"]}},"actions":{"read":["reader"]}}}}`),
+		`@id("shown") permit(principal, action, resource) when { principal.username == "ann" }; @id("dark") forbid(principal, action, resource) when { context.sys.risk > 50 };`,
+		[]byte(`{"users":{"ann":{}},"tests":[{"name":"ann reads","principal":"ann","action":"read","resource":{"type":"app.folder","id":"1"},"expect":"allow"}]}`))
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	var got []string
+	for _, h := range set.Hints(outs) {
+		got = append(got, h.Policy+" "+h.Message)
+	}
+	if want := []string{"dark no scenario shows this policy deciding", " folder.fan allows nothing: no action, other relation or policy uses it"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+}

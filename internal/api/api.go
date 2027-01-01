@@ -205,6 +205,8 @@ func problemOf(err error) Problem {
 		return problem(403, "escalation", err.Error())
 	case errors.Is(err, governance.ErrNotApprover):
 		return problem(403, "forbidden", err.Error())
+	case errors.Is(err, governance.ErrUsed):
+		return problem(409, "not_usable", err.Error())
 	case errors.Is(err, authz.ErrLastOwner):
 		return problem(409, "last_owner", err.Error())
 	case errors.Is(err, authn.ErrWrong):

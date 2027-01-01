@@ -161,6 +161,18 @@ type LoggedDecision struct {
 	Request   map[string]any `json:"request,omitempty"`
 }
 
+// operation finds a request for an operation of the application in the path.
+func (c *Call) operation(id uuid.UUID) (governance.Request, error) {
+	if err := c.appRight(oauth.ScopeCheck, "application:decisions.check", c.App); err != nil {
+		return governance.Request{}, err
+	}
+	r, err := governance.GetRequest(c, c.Tx, id)
+	if err == nil && (r.Kind != "operation" || !strings.HasPrefix(r.ObjectType, c.App.Slug+".")) {
+		err = db.ErrNotFound
+	}
+	return r, err
+}
+
 func (s *Server) decisions() []Route {
 	return []Route{
 		route("POST", "/api/v1/check", "body", "Decide up to 200 questions from one consistent state", func(c *Call, in struct {
@@ -254,14 +266,16 @@ func (s *Server) decisions() []Route {
 			App string    `path:"app"`
 			ID  uuid.UUID `path:"id"`
 		}) (governance.Request, error) {
-			if err := c.appRight(oauth.ScopeCheck, "application:decisions.check", c.App); err != nil {
-				return governance.Request{}, err
+			return c.operation(in.ID)
+		}, scope(oauth.ScopeCheck)),
+		route("POST", "/api/v1/applications/{app}/requests/{id}/use", "body", "Use up an approval, just before doing what was approved. It works once: whoever gets 409 must not do it", func(c *Call, in struct {
+			App string    `path:"app"`
+			ID  uuid.UUID `path:"id"`
+		}) (none, error) {
+			if _, err := c.operation(in.ID); err != nil {
+				return none{}, err
 			}
-			r, err := governance.GetRequest(c, c.Tx, in.ID)
-			if err == nil && (r.Kind != "operation" || !strings.HasPrefix(r.ObjectType, c.App.Slug+".")) {
-				return governance.Request{}, db.ErrNotFound
-			}
-			return r, err
+			return none{}, s.Gov.Use(c, c.Tx, in.ID)
 		}, scope(oauth.ScopeCheck)),
 		route("GET", "/api/v1/applications/{app}/decisions", "application:decisions.explain", "The decision log: refusals, and permits if the tenant records them", func(c *Call, in struct {
 			App       string    `path:"app"`

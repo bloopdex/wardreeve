@@ -1568,6 +1568,12 @@
    },
    "Findings": {
     "properties": {
+     "hints": {
+      "items": {
+       "$ref": "#/components/schemas/AuthzProblem"
+      },
+      "type": "array"
+     },
      "ok": {
       "type": "boolean"
      },
@@ -1597,6 +1603,7 @@
      "ok",
      "problems",
      "outcomes",
+     "hints",
      "policies",
      "schema"
     ],
@@ -1782,6 +1789,15 @@
      "compared": {
       "type": "integer"
      },
+     "examples": {
+      "items": {
+       "$ref": "#/components/schemas/Tuple"
+      },
+      "type": "array"
+     },
+     "misfits": {
+      "type": "integer"
+     },
      "note": {
       "type": "string"
      },
@@ -1793,6 +1809,7 @@
      "compared",
      "skipped",
      "changes",
+     "misfits",
      "note"
     ],
     "type": "object"
@@ -8024,6 +8041,60 @@
      }
     ],
     "summary": "What became of a request for an operation",
+    "tags": [
+     "applications"
+    ],
+    "x-permission": "depends on the objects named in the request"
+   }
+  },
+  "/api/v1/applications/{app}/requests/{id}/use": {
+   "post": {
+    "operationId": "post_applications_app_requests_id_use",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "app",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "authz.check"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Use up an approval, just before doing what was approved. It works once: whoever gets 409 must not do it",
     "tags": [
      "applications"
     ],

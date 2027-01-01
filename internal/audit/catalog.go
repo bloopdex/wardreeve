@@ -83,6 +83,7 @@ var catalog = []struct {
 		{"access.requested", "Access was requested", "A request, or emergency access that was taken at once.", false, "request", m{"kind": "role", "role": "auditor", "scope": "tenant" + some, "minutes": 60, "reason": "Quarterly audit"}},
 		{"access.decided", "A request was decided", "Somebody approved or refused it. More approvals may be needed.", false, "request", m{"approve": true, "comment": ""}},
 		{"access.granted", "Requested access began", "All approvals were there, or it was an emergency.", true, "request", m{"kind": "role", "user": some[1:], "until": "2027-01-01T12:00:00Z"}},
+		{"access.used", "An approval was used", "The application carried out what was approved, and the approval counts no more.", false, "request", nil},
 		{"access.ended", "Requested access ended early", "It was withdrawn or ended before its time.", false, "request", nil},
 		{"access.reviewed", "Emergency access was reviewed", "Somebody closed the look back at it.", false, "request", m{"comment": "As agreed"}},
 		{"review.started", "An access review began", "It lists existing access for somebody to confirm.", false, "review", m{"name": "First quarter", "items": 42}},

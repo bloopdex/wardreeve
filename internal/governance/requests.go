@@ -41,7 +41,7 @@ type Request struct {
 	Minutes     int           `json:"minutes"`
 	Needed      int           `json:"needed"`
 	Approvals   int           `json:"approvals"`
-	State       string        `json:"state"` // pending, approved, rejected, cancelled, expired
+	State       string        `json:"state"` // pending, approved, rejected, cancelled, expired, used
 	CreatedAt   time.Time     `json:"created_at"`
 	DecidedAt   *time.Time    `json:"decided_at,omitempty"`
 	ExpiresAt   time.Time     `json:"expires_at"`
@@ -433,6 +433,24 @@ func (s *Service) End(ctx context.Context, tx *db.Tx, id, who uuid.UUID) error {
 		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{Type: "access.ended", Target: "request:" + id.String()})
+}
+
+// ErrUsed: the approval cannot be used any more, or not yet.
+var ErrUsed = errors.New("there is no approval here that can still be used")
+
+// Use ends the approval of an operation because the application carries it out now. Of several calls at once only one succeeds.
+func (s *Service) Use(ctx context.Context, tx *db.Tx, id uuid.UUID) error {
+	if err := tx.BumpRevision(ctx); err != nil {
+		return err
+	}
+	c, err := tx.Exec(ctx, `UPDATE access_requests SET state = 'used' WHERE tenant_id = $1 AND id = $2 AND kind = 'operation' AND state = 'approved' AND expires_at > now()`, tx.Tenant, id)
+	if err != nil {
+		return err
+	}
+	if c.RowsAffected() == 0 {
+		return ErrUsed
+	}
+	return audit.Record(ctx, tx, audit.Event{Type: "access.used", Target: "request:" + id.String()})
 }
 
 func (s *Service) takeBack(ctx context.Context, tx *db.Tx, r Request) error {

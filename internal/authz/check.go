@@ -296,6 +296,14 @@ func (e *Engine) active(ctx context.Context, tx *db.Tx, reqs []Request, opt Opti
 	return sets, ids, nil
 }
 
+// Active returns the version of an application that decides now, or nil.
+func (e *Engine) Active(ctx context.Context, tx *db.Tx, a App) (*Set, error) {
+	if a.ActiveVersion == nil {
+		return nil, nil
+	}
+	return e.set(ctx, tx, a.ID, a.Slug, *a.ActiveVersion)
+}
+
 // set returns a compiled version.
 func (e *Engine) set(ctx context.Context, tx *db.Tx, app uuid.UUID, slug string, version int) (*Set, error) {
 	key := setKey{tx.Tenant, app, version}

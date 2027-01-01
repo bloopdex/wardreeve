@@ -392,7 +392,7 @@ type Tone = 'good' | 'bad' | 'warn' | undefined;
 const tones: Record<string, Tone> = { active: 'good', approved: 'good', allow: 'good', published: 'good', success: 'good', ok: 'good', current: 'good', on: 'good', deny: 'bad', denied: 'bad', failure: 'bad', rejected: 'bad', refused: 'bad', suspended: 'bad', silent: 'bad', critical: 'bad', high: 'bad', invited: 'warn', pending: 'warn', review: 'warn', indeterminate: 'warn', warning: 'warn', behind: 'warn' };
 const says: Record<string, string> = {
   active: tr`Active`, approved: tr`Approved`, published: tr`Published`, success: tr`Success`, ok: tr`Success`, current: tr`Current`, on: tr`On`, allow: tr`Allowed`, deny: tr`Denied`, denied: tr`Denied`, indeterminate: tr`No decision`, failure: tr`Failure`, rejected: tr`Rejected`, refused: tr`Refused`,
-  suspended: tr`Suspended`, silent: tr`Silent`, critical: tr`Critical`, high: tr`High`, warning: tr`Warning`, info: tr`Note`, invited: tr`Invited`, pending: tr`Pending`, review: tr`In review`, behind: tr`Behind`, cancelled: tr`Cancelled`, draft: tr`Draft`, expired: tr`Expired`, next: tr`Next`, retired: tr`Retired`, revoked: tr`Revoked`,
+  suspended: tr`Suspended`, silent: tr`Silent`, critical: tr`Critical`, high: tr`High`, warning: tr`Warning`, info: tr`Note`, invited: tr`Invited`, pending: tr`Pending`, review: tr`In review`, behind: tr`Behind`, cancelled: tr`Cancelled`, draft: tr`Draft`, expired: tr`Expired`, next: tr`Next`, retired: tr`Retired`, revoked: tr`Revoked`, used: tr`Used`,
 };
 export const tone = (s: string) => tones[s];
 /** A property, or with a tone a state: a mark whose shape tells it too, and the word. */

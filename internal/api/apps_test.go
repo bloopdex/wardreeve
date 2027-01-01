@@ -607,8 +607,21 @@ func TestApplicationAsksForApproval(t *testing.T) {
 	if s := f.ok(sp, svc, "GET", at, nil).str("state"); s != "approved" || !may() {
 		t.Error(s)
 	}
+	// An approval is used once, also when several ask at the same moment.
+	codes := make(chan int)
+	for range 5 {
+		go func() { codes <- f.call(sp, svc, "POST", at+"/use", nil).status }()
+	}
+	got := map[int]int{}
+	for range 5 {
+		got[<-codes]++
+	}
+	if got[204] != 1 || got[409] != 4 || may() {
+		t.Error("used", got)
+	}
 	// Requests that are not for an operation of the application are nobody's business there.
 	f.ok(sp, o, "PUT", "/api/v1/roles/handy", m{"description": "", "permissions": []string{"tenant:audit.read"}, "includes": []string{}, "settings": m{"requestable": true, "max_minutes": 30, "approvals": 1}})
 	other := f.ok(sp, f.login(sp, f.person(sp, "nora"), 2), "POST", "/api/v1/me/requests", m{"kind": "role", "role": "handy", "object": sp.tenant(), "reason": "the audit"})
 	f.no(sp, svc, "GET", docs+"/requests/"+other.str("id"), nil, 404, "not_found")
+	f.no(sp, svc, "POST", docs+"/requests/"+other.str("id")+"/use", nil, 404, "not_found")
 }

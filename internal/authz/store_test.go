@@ -669,7 +669,15 @@ func TestPreviewReportsChangedAnswers(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if im.Compared != 2 || im.Skipped != 1 || len(im.Changes) != 2 {
+		if im.Compared != 2 || im.Skipped != 1 || len(im.Changes) != 2 || im.Misfits != 0 {
+			t.Errorf("%+v", im)
+		}
+		// A model that knows fewer relationships does not delete them, and says so.
+		fewer := mustSet(t, strings.Replace(testModel, `"viewer": {"subjects": ["user", "user:*", "group#member", "team#member"]`, `"viewer": {"subjects": ["group#member"]`, 1), "")
+		if im, err = f.e.Preview(f.sys, tx, fewer, 1000); err != nil {
+			return err
+		}
+		if im.Misfits != 1 || len(im.Examples) != 1 || im.Examples[0].String() != "app.folder:1#viewer@user:"+a {
 			t.Errorf("%+v", im)
 		}
 		return nil
