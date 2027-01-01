@@ -27,7 +27,7 @@ func TestSilentAddress(t *testing.T) {
 		}
 		return time.Since(start), err
 	}
-	if took, err := try(); err == nil || took < 2*briefly {
+	if took, err := try(); err == nil || took < briefly*3/2 { // the whole time; on Windows a timer ends up to a millisecond early
 		t.Fatalf("first: %v after %s", err, took)
 	}
 	if took, err := try(); err == nil || took > briefly*3/2 {
