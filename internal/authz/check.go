@@ -21,6 +21,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Engine answers questions from the database and applies authorization changes to it.
@@ -527,40 +528,60 @@ func (e *Engine) FlushLog(ctx context.Context) {
 		byTenant[l.tenant] = append(byTenant[l.tenant], l)
 	}
 	for tenant, list := range byTenant {
-		err := e.DB.InTenant(ctx, tenant, func(tx *db.Tx) error {
-			b := &pgx.Batch{}
-			used := map[[3]string]bool{}
-			for _, l := range list {
-				if l.write {
-					var in []byte
-					if l.inputs {
-						in = mustJSON(l.req)
-					}
-					b.Queue(`INSERT INTO decision_log (tenant_id, at, client_id, principal, action, object, result, reason, version, revision, request)
-						VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, tenant, l.at, l.req.Session.Client, l.req.Principal, l.req.Action, l.req.Resource.String(),
-						l.d.Result, l.d.Reason, l.d.Version, revNumber(l.d.Revision), in)
+		e.writeLog(ctx, tenant, list)
+	}
+}
+
+// writeLog writes the decisions of one tenant together. If the database refuses a value, such as a zero byte in the
+// attributes of a question, it looks for the entry with it, so that one caller cannot make the decisions of others vanish.
+func (e *Engine) writeLog(ctx context.Context, tenant uuid.UUID, list []logged) {
+	err := e.DB.InTenant(ctx, tenant, func(tx *db.Tx) error {
+		b := &pgx.Batch{}
+		used := map[[3]string]bool{}
+		for _, l := range list {
+			if l.write {
+				var in []byte
+				if l.inputs {
+					in = mustJSON(l.req)
 				}
-				if l.d.Allowed {
-					used[[3]string{l.req.Principal, l.req.Resource.Type, l.req.Action}] = true
-				}
+				b.Queue(`INSERT INTO decision_log (tenant_id, at, client_id, principal, action, object, result, reason, version, revision, request)
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, tenant, l.at, l.req.Session.Client, l.req.Principal, l.req.Action, l.req.Resource.String(),
+					l.d.Result, l.d.Reason, l.d.Version, revNumber(l.d.Revision), in)
 			}
-			keys := make([][3]string, 0, len(used))
-			for k := range used {
-				keys = append(keys, k)
+			if l.d.Allowed && uuid.Validate(l.req.Principal) == nil { // whoever holds a capability is nobody in particular
+				used[[3]string{l.req.Principal, l.req.Resource.Type, l.req.Action}] = true
 			}
-			slices.SortFunc(keys, func(a, b [3]string) int { return slices.Compare(a[:], b[:]) }) // same lock order everywhere
-			for _, k := range keys {
-				b.Queue(`INSERT INTO permission_usage (tenant_id, principal_id, object_type, action, last_used) VALUES ($1,$2,$3,$4,current_date)
-					ON CONFLICT (tenant_id, principal_id, object_type, action) DO UPDATE SET last_used = current_date WHERE permission_usage.last_used < current_date`,
-					tenant, k[0], k[1], k[2])
-			}
-			return tx.SendBatch(ctx, b).Close()
-		})
-		if err != nil {
-			e.Dropped.Add(int64(len(list)))
-			slog.Error("decision log not written", "tenant", tenant, "entries", len(list), "error", err)
+		}
+		keys := make([][3]string, 0, len(used))
+		for k := range used {
+			keys = append(keys, k)
+		}
+		slices.SortFunc(keys, func(a, b [3]string) int { return slices.Compare(a[:], b[:]) }) // same lock order everywhere
+		for _, k := range keys {
+			b.Queue(`INSERT INTO permission_usage (tenant_id, principal_id, object_type, action, last_used) VALUES ($1,$2,$3,$4,current_date)
+				ON CONFLICT (tenant_id, principal_id, object_type, action) DO UPDATE SET last_used = current_date WHERE permission_usage.last_used < current_date`,
+				tenant, k[0], k[1], k[2])
+		}
+		return tx.SendBatch(ctx, b).Close()
+	})
+	if err == nil {
+		return
+	}
+	var refused *pgconn.PgError
+	if errors.As(err, &refused) && strings.HasPrefix(refused.Code, "22") { // a value, and not the database, is the trouble
+		if n := len(list) / 2; n > 0 {
+			e.writeLog(ctx, tenant, list[:n])
+			e.writeLog(ctx, tenant, list[n:])
+			return
+		}
+		if list[0].inputs { // better without its inputs than not at all
+			list[0].inputs = false
+			e.writeLog(ctx, tenant, list)
+			return
 		}
 	}
+	e.Dropped.Add(int64(len(list)))
+	slog.Error("decision log not written", "tenant", tenant, "entries", len(list), "error", err)
 }
 
 func revNumber(token string) int64 {

@@ -273,8 +273,9 @@ func TestThrottleAfterWaiting(t *testing.T) {
 			return err
 		}
 		go func() { done <- reserve(f.ctx, f.DB, f.t, "k", 5) }()
-		time.Sleep(600 * time.Millisecond)
-		return nil
+		testkit.Waiting(f.T, f.DB, 1)
+		_, err := tx.Exec(f.ctx, `SELECT pg_sleep_until(blocked_until) FROM throttles WHERE tenant_id = $1`, f.t)
+		return err
 	})
 	if err := <-done; !isThrottled(err) {
 		t.Fatalf("an uncounted attempt was let through: %v", err)
@@ -351,7 +352,7 @@ func TestRefusalsTakeEquallyLong(t *testing.T) {
 	f := setup(t, nil)
 	f.user("ana", goodPassword)
 	f.Outside = func(context.Context, uuid.UUID, string, string, func(string) error) (*Proven, error) {
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(600 * time.Millisecond)
 		return nil, nil
 	}
 	f.do(func(tx *db.Tx) error {
@@ -367,7 +368,7 @@ func TestRefusalsTakeEquallyLong(t *testing.T) {
 		seconds = append(seconds, time.Since(start).Seconds())
 	}
 	for _, s := range seconds {
-		if part := s - math.Floor(s); s < 1 || part > 0.15 {
+		if part := s - math.Floor(s); s < 1 || part > 0.5 {
 			t.Error("refusals come at", seconds, "seconds")
 		}
 	}

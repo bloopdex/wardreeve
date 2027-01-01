@@ -139,6 +139,9 @@ func (s *Server) administration() []Route {
 			return tenant.Get(c, c.Tx)
 		}),
 		route("PATCH", "/api/v1/tenant", "tenant:settings.write", "Change name and settings", func(c *Call, in Merge[TenantChange]) (tenant.Tenant, error) {
+			if err := c.Tx.BumpRevision(c); err != nil { // a new logo changes the settings as well
+				return tenant.Tenant{}, err
+			}
 			t, err := tenant.Get(c, c.Tx)
 			if err != nil {
 				return t, err

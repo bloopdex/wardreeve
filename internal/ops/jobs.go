@@ -524,9 +524,9 @@ func (w *Worker) troubled(ctx context.Context, tx *db.Tx, m queued, text string)
 	return w.tell(ctx, tx, "webhooks.write", "webhook", map[string]string{"URL": address[0], "Text": text})
 }
 
-// tell writes to at most 20 people who may do something in the tenant.
+// tell writes to at most 20 people who may do something in the tenant, chosen from 200: some have no address.
 func (w *Worker) tell(ctx context.Context, tx *db.Tx, action, letter string, vars map[string]string) error {
-	l, err := w.OAuth.Authz.ListSubjects(ctx, tx, authz.Request{Action: action, Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}, 20, true)
+	l, err := w.OAuth.Authz.ListSubjects(ctx, tx, authz.Request{Action: action, Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}, 200, true)
 	if err != nil {
 		return err
 	}
@@ -535,6 +535,7 @@ func (w *Worker) tell(ctx context.Context, tx *db.Tx, action, letter string, var
 		return err
 	}
 	vars["Tenant"] = t.Name
+	told := 0
 	for _, x := range l.Users {
 		id, err := uuid.Parse(x.ID)
 		if err != nil {
@@ -549,6 +550,9 @@ func (w *Worker) tell(ctx context.Context, tx *db.Tx, action, letter string, var
 		}
 		if err := mail.Queue(ctx, tx, w.Box, "email", *u.Email, u.Language, letter, vars); err != nil {
 			return err
+		}
+		if told++; told == 20 {
+			break
 		}
 	}
 	return nil

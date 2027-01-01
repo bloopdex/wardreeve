@@ -253,13 +253,13 @@ func (s *Service) free(ctx context.Context, tx *db.Tx, r Request) error {
 	return nil
 }
 
-// tellApprovers writes to at most 50 people who can approve. Those who may through the object itself come first.
+// tellApprovers writes to at most 50 people who can approve, chosen from 200: some have no address. Those who may through the object itself come first.
 func (s *Service) tellApprovers(ctx context.Context, tx *db.Tx, r Request, text string) error {
 	on, err := s.approveOn(ctx, tx, r.scope())
 	if err != nil {
 		return err
 	}
-	l, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: "requests.approve", Resource: authz.Resource{Ref: on}}, 50, true)
+	l, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: "requests.approve", Resource: authz.Resource{Ref: on}}, 200, true)
 	if err != nil {
 		return err
 	}
@@ -267,7 +267,7 @@ func (s *Service) tellApprovers(ctx context.Context, tx *db.Tx, r Request, text 
 	if with, err := s.Authz.ApproveWith(ctx, tx, r.ObjectType); err != nil {
 		return err
 	} else if with != "" && r.Kind != "emergency" {
-		near, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: with, Resource: authz.Resource{Ref: r.scope()}}, 50, true)
+		near, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: with, Resource: authz.Resource{Ref: r.scope()}}, 200, true)
 		if err != nil {
 			return err
 		}
@@ -281,19 +281,25 @@ func (s *Service) tellApprovers(ctx context.Context, tx *db.Tx, r Request, text 
 			}
 		}
 	}
-	told := map[uuid.UUID]bool{r.RequesterID: true}
+	seen, told := map[uuid.UUID]bool{r.RequesterID: true}, 0
 	for _, x := range people {
 		id, err := uuid.Parse(x.ID)
-		if err != nil || told[id] || len(told) > 50 {
+		if err != nil || seen[id] {
 			continue
 		}
-		told[id] = true
+		seen[id] = true
 		u, err := directory.GetUser(ctx, tx, id)
-		if err == nil && u.Status == "active" && u.Kind == "human" {
-			err = s.Authn.Notify(ctx, tx, u, text)
-		}
 		if err != nil {
 			return err
+		}
+		if u.Status != "active" || u.Kind != "human" || u.Email == nil || !u.EmailVerified {
+			continue
+		}
+		if err := s.Authn.Notify(ctx, tx, u, text); err != nil {
+			return err
+		}
+		if told++; told == 50 {
+			break
 		}
 	}
 	return nil
@@ -602,8 +608,12 @@ func (s *Service) Review(ctx context.Context, tx *db.Tx, id, who uuid.UUID, comm
 	if strings.TrimSpace(comment) == "" || len(comment) > 1000 {
 		return invalid("say what you found, in at most 1000 bytes")
 	}
-	if _, err := tx.Exec(ctx, `UPDATE access_requests SET reviewed_by = $3, reviewed_at = now() WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id, who.String()); err != nil {
+	n, err := tx.Exec(ctx, `UPDATE access_requests SET reviewed_by = $3, reviewed_at = now() WHERE tenant_id = $1 AND id = $2 AND reviewed_at IS NULL`, tx.Tenant, id, who.String())
+	if err != nil {
 		return err
+	}
+	if n.RowsAffected() == 0 { // somebody else was faster, and stays the one who did it
+		return invalid("there is nothing to review")
 	}
 	return audit.Record(ctx, tx, audit.Event{Type: "access.reviewed", Target: "request:" + id.String(), Data: map[string]any{"comment": comment}})
 }

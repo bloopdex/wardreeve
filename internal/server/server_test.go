@@ -303,6 +303,31 @@ func TestLogo(t *testing.T) {
 	if err := a.DB.InTenant(t.Context(), acme.ID, func(tx *db.Tx) error { return tenant.SetLogo(t.Context(), tx, b.Bytes()) }); err != nil {
 		t.Fatal(err)
 	}
+	// Uploading another one meanwhile does not take back what somebody else is changing.
+	uploaded := make(chan error, 1)
+	if err := a.DB.InTenant(t.Context(), acme.ID, func(tx *db.Tx) error {
+		now, err := tenant.Get(t.Context(), tx)
+		if err != nil {
+			return err
+		}
+		now.Settings.Branding.Color = "#123456"
+		if err := tenant.Update(t.Context(), tx, "Acme & Co", now.Settings); err != nil {
+			return err
+		}
+		go func() {
+			uploaded <- a.DB.InTenant(t.Context(), acme.ID, func(tx *db.Tx) error { return tenant.SetLogo(t.Context(), tx, b.Bytes()) })
+		}()
+		testkit.Waiting(t, a.DB, 1)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-uploaded; err != nil {
+		t.Error(err)
+	}
+	if now, err := tenant.BySlug(t.Context(), a.DB, "acme"); err != nil || now.Name != "Acme & Co" || now.Settings.Branding.Color != "#123456" || now.Settings.Branding.Logo == "" {
+		t.Errorf("%+v %v", now, err)
+	}
 	page := get(a, "http://localhost:8080/t/acme/recover")
 	address := regexp.MustCompile(`<img src="(http://localhost:8080/t/acme/logo/[0-9a-f]+)"`).FindStringSubmatch(page.Body.String())
 	if csp := page.Header().Get("Content-Security-Policy"); address == nil || !strings.Contains(csp, "img-src 'self' data:;") {

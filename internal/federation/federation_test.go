@@ -745,7 +745,24 @@ func TestHostileDirectory(t *testing.T) {
 		n, _ := io.Copy(c, io.LimitReader(zeros{}, 1<<30))
 		sent <- n
 	}()
-	l.URL, l.Filter = "ldap://"+ln.Addr().String(), ""
+	// The names of attributes stand in filters as well, also those that an older version has saved.
+	for _, name := range []string{"!(a", "a=*)(b", strings.Repeat("a", 200), "b c"} {
+		for _, x := range []LDAP{{ID: name}, {Username: name}} {
+			x.URL, x.BindDN, x.BaseDN = l.URL, l.BindDN, l.BaseDN
+			if err := x.check(f.Net); err == nil {
+				t.Errorf("an attribute called %.20q was accepted", name)
+			}
+			if _, err := f.search(&x, "x"); !errors.As(err, new(authz.Invalid)) {
+				t.Errorf("an attribute called %.20q was used: %v", name, err)
+			}
+		}
+	}
+	for _, name := range []string{"entryUUID", "userCertificate;binary", "2.5.4.3"} {
+		if !attribute.MatchString(name) {
+			t.Error(name, "was refused")
+		}
+	}
+	l.URL, l.Filter, l.ID, l.Username = "ldap://"+ln.Addr().String(), "", "entryUUID", "uid"
 	if _, err := f.search(&l, "x"); err == nil {
 		t.Error("a bind without an answer worked")
 	}
@@ -783,7 +800,7 @@ func TestTalkativeDirectory(t *testing.T) {
 		}
 		sent <- n
 	}()
-	if _, err := f.search(&LDAP{URL: "ldap://" + ln.Addr().String(), BindDN: "cn=reader", BaseDN: "dc=corp"}, "x"); err == nil {
+	if _, err := f.search(&LDAP{URL: "ldap://" + ln.Addr().String(), BindDN: "cn=reader", BaseDN: "dc=corp", ID: "entryUUID", Username: "uid"}, "x"); err == nil {
 		t.Error("a bind without an answer worked")
 	}
 	if n := <-sent; n > 64<<20 {
@@ -985,6 +1002,39 @@ func TestLDAP(t *testing.T) {
 			t.Error("the last owner is", z.Status, "and the other", b.Status)
 		}
 		return err
+	})
+	// One odd entry does not keep the others here.
+	odd := c
+	odd.ID, odd.Slug, odd.Settings.Attributes, odd.Settings.Groups = uuid.Nil, "odd", nil, nil
+	odd.Settings.LDAP = &LDAP{URL: at, BindDN: "cn=reader", BaseDN: "dc=corp,dc=test", ID: "employeeNumber"}
+	odd = f.save(odd, "reader-password")
+	link := map[string]uuid.UUID{}
+	for _, number := range []string{"1", "2", "3"} {
+		f.do(func(tx *db.Tx) error {
+			u, err := f.Dir.CreateUser(f.ctx, tx, directory.User{Username: "odd" + number, Status: "active"})
+			if err != nil {
+				return err
+			}
+			link[number] = u.ID
+			_, err = tx.Exec(f.ctx, `INSERT INTO external_identities (tenant_id, connection_id, subject, user_id) VALUES ($1,$2,$3,$4)`, tx.Tenant, odd.ID, number, u.ID)
+			return err
+		})
+	}
+	for name, number := range map[string]string{"twin1": "1", "twin2": "1", "other": "2"} { // 1 is there twice, and 3 has left
+		if err := conn.Add(&ldap.AddRequest{DN: "uid=" + name + ",ou=people,dc=corp,dc=test", Attributes: []ldap.Attribute{{Type: "objectClass", Vals: []string{"inetOrgPerson"}}, {Type: "cn", Vals: []string{name}}, {Type: "sn", Vals: []string{name}}, {Type: "employeeNumber", Vals: []string{number}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Sweep(f.ctx, f.t); !errors.Is(err, errMany) {
+		t.Error("nobody hears of two entries for one person:", err)
+	}
+	f.do(func(tx *db.Tx) error {
+		for number, want := range map[string]string{"1": "active", "2": "active", "3": "suspended"} {
+			if u, err := directory.GetUser(f.ctx, tx, link[number]); err != nil || u.Status != want {
+				t.Error("number", number, "is", u.Status, err)
+			}
+		}
+		return nil
 	})
 	// A broken directory is not taken as everyone having left.
 	bad := c

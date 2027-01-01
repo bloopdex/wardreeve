@@ -3,6 +3,7 @@ package governance
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // ReviewFilter chooses what a review covers. Empty fields match everything.
@@ -136,8 +138,10 @@ func (s *Service) DecideItem(ctx context.Context, tx *db.Tx, review uuid.UUID, n
 	var raw []byte
 	err := tx.QueryRow(ctx, `SELECT i.tuple FROM review_items i JOIN reviews v ON v.tenant_id = i.tenant_id AND v.id = i.review_id
 		WHERE i.tenant_id = $1 AND i.review_id = $2 AND i.n = $3 AND v.closed_at IS NULL FOR UPDATE OF i FOR SHARE OF v`, tx.Tenant, review, n).Scan(&raw)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return db.ErrNotFound
+	} else if err != nil {
+		return err
 	}
 	var t authz.Tuple
 	if err := json.Unmarshal(raw, &t); err != nil {
@@ -161,6 +165,8 @@ func (s *Service) DecideItem(ctx context.Context, tx *db.Tx, review uuid.UUID, n
 	// The row names only the last one who decided. The log keeps all of them, where nobody can change it unnoticed.
 	return audit.Record(ctx, tx, audit.Event{Type: "review.decided", Target: "review:" + review.String(), Data: map[string]any{"access": t.String(), "keep": keep}})
 }
+
+func sameTime(a, b *time.Time) bool { return a == b || a != nil && b != nil && a.Equal(*b) }
 
 // CloseReview ends a review and removes what was withdrawn. An entry that has changed since the
 // review began is left alone.
@@ -192,7 +198,9 @@ func (s *Service) CloseReview(ctx context.Context, tx *db.Tx, id uuid.UUID) (rem
 		if err != nil {
 			return 0, err
 		}
-		if slices.ContainsFunc(now, func(t authz.Tuple) bool { return t.String() == i.Tuple.String() && t.Source == i.Tuple.Source }) {
+		if slices.ContainsFunc(now, func(t authz.Tuple) bool {
+			return t.String() == i.Tuple.String() && t.Source == i.Tuple.Source && sameTime(t.ExpiresAt, i.Tuple.ExpiresAt)
+		}) {
 			gone = append(gone, i.Tuple)
 		}
 	}

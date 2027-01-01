@@ -23,6 +23,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 )
@@ -405,7 +406,7 @@ func TestNothingIsGivenWhileItEnds(t *testing.T) {
 			go func() {
 				given <- f.DB.InTenant(f.ctx, f.site.Tenant.ID, func(tx *db.Tx) error { _, err := give(tx); return err })
 			}()
-			time.Sleep(300 * time.Millisecond)
+			testkit.Waiting(f.T, f.DB, 1)
 			return nil
 		})
 		if err := <-given; err == nil || left() != 0 {

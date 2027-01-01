@@ -2,6 +2,7 @@ package governance
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 )
 
 // Every request that must be refused, with the reason a person would read.
@@ -207,7 +209,7 @@ func TestReviewRules(t *testing.T) {
 			return err
 		}
 		go func() { m, err := shut(); n = m; closed <- err }()
-		time.Sleep(300 * time.Millisecond)
+		testkit.Waiting(t, f.db, 1)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -305,5 +307,88 @@ func TestFindings(t *testing.T) {
 		if got[k] != "" {
 			t.Error("false alarm:", k)
 		}
+	}
+}
+
+// Those who may approve are told, also if many who may not come before them in the directory.
+func TestApproversAreFound(t *testing.T) {
+	f := setup(t)
+	f.ok(f.sys, func(tx *db.Tx) error {
+		for i := range 60 {
+			u, err := f.Authn.Dir.CreateUser(f.sys, tx, directory.User{Username: fmt.Sprint("reader", i)})
+			if err != nil {
+				return err
+			}
+			if err := f.Authz.Assign(f.sys, tx, authz.Assignment{Role: "auditor", Scope: f.root, Subject: authz.Node{Ref: authz.Ref{Type: "user", ID: u.ID.String()}}}); err != nil {
+				return err
+			}
+		}
+		mail := "zoe@x.test"
+		zoe, err := f.Authn.Dir.CreateUser(f.sys, tx, directory.User{Username: "zoe", Email: &mail, EmailVerified: true})
+		f.who["zoe"] = zoe.ID
+		return err
+	})
+	f.assign("approver", "zoe")
+	f.role(authz.Role{Name: "handy", Permissions: []string{"tenant:users.read"}, Settings: authz.RoleSettings{Requestable: true, Approvals: 1, MaxMinutes: 30}})
+	if _, err := f.ask("ann", Request{Kind: "role", Role: "handy", Minutes: 5}); err != nil {
+		t.Fatal(err)
+	}
+	f.ok(f.sys, func(tx *db.Tx) error {
+		n, err := db.Column[int](f.sys, tx, `SELECT count(*)::int FROM outbox WHERE tenant_id = $1 AND kind = 'email'`, tx.Tenant)
+		if err == nil && n[0] != 4 { // ben, cat, root and zoe
+			t.Error("told:", n[0])
+		}
+		return err
+	})
+}
+
+// A look back belongs to one person, and a withdrawal is about the access that was seen.
+func TestReviewsMeetChanges(t *testing.T) {
+	f := setup(t)
+	f.role(authz.Role{Name: "breakglass", Permissions: []string{"*:*"}, Settings: authz.RoleSettings{Emergency: true, MaxMinutes: 60}})
+	r, err := f.ask("root", Request{Kind: "emergency", Role: "breakglass"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	look := func(n string) func(*db.Tx) error {
+		return func(tx *db.Tx) error { return f.Review(f.as(n), tx, r.ID, f.who[n], "seen by "+n) }
+	}
+	second := make(chan error, 1)
+	f.ok(f.as("ben"), func(tx *db.Tx) error {
+		if err := look("ben")(tx); err != nil {
+			return err
+		}
+		go func() { second <- f.run(f.as("cat"), look("cat")) }()
+		testkit.Waiting(t, f.db, 1)
+		return nil
+	})
+	if err := <-second; !errors.As(err, new(authz.Invalid)) {
+		t.Error("both have looked:", err)
+	}
+
+	soon, later := time.Now().Add(time.Hour), time.Now().Add(48*time.Hour)
+	give := func(until time.Time) {
+		f.ok(f.sys, func(tx *db.Tx) error {
+			return f.Authz.Assign(f.sys, tx, authz.Assignment{Role: "auditor", Scope: f.root, Subject: f.user("dan"), ExpiresAt: &until})
+		})
+	}
+	give(soon)
+	root := f.as("root")
+	var v Review
+	f.ok(root, func(tx *db.Tx) (err error) {
+		if v, err = f.StartReview(root, tx, "Auditors", ReviewFilter{Role: "auditor"}, later); err != nil {
+			return err
+		}
+		return f.DecideItem(root, tx, v.ID, 1, false)
+	})
+	give(later)
+	f.ok(root, func(tx *db.Tx) error {
+		if n, err := f.CloseReview(root, tx, v.ID); err != nil || n != 0 {
+			t.Error("removed:", n, err)
+		}
+		return nil
+	})
+	if !f.may("dan", "audit.read") {
+		t.Error("what was given after the review began is gone")
 	}
 }

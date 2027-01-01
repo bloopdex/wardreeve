@@ -18,6 +18,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/google/uuid"
 )
 
@@ -565,7 +566,7 @@ func TestNothingIsLeftBehind(t *testing.T) {
 		go func() { got <- f.call(sp, strong, "POST", "/api/v1/me/tokens", key) }()
 		go func() { got <- f.call(sp, strong, "PUT", "/api/v1/me/email", m{"email": "thief@other.test"}) }()
 		go func() { got <- f.call(sp, strong, "POST", "/api/v1/me/delegations", share) }()
-		time.Sleep(500 * time.Millisecond)
+		testkit.Waiting(f.T, f.OAuth.DB, 3)
 		return nil
 	})
 	for range 3 {
@@ -584,7 +585,7 @@ func TestNothingIsLeftBehind(t *testing.T) {
 			return err
 		}
 		go func() { got <- f.call(sp, admin, "POST", "/api/v1/users", m{"username": "friend"}) }()
-		time.Sleep(500 * time.Millisecond)
+		testkit.Waiting(f.T, f.OAuth.DB, 1)
 		return nil
 	})
 	if a := <-got; a.status != 401 {
@@ -604,7 +605,7 @@ func TestOneTokenManyChanges(t *testing.T) {
 			return err
 		}
 		go func() { got <- f.call(sp, key, "POST", "/api/v1/users", m{"username": "u"}) }()
-		time.Sleep(500 * time.Millisecond)
+		testkit.Waiting(f.T, f.OAuth.DB, 1)
 		_, err := tx.Exec(f.ctx, `SELECT 1 FROM api_tokens WHERE tenant_id = $1 FOR SHARE NOWAIT`, tx.Tenant)
 		return err
 	})

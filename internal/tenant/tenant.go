@@ -299,9 +299,13 @@ func CheckName(name string) error {
 	return nil
 }
 
-// Update changes name and settings.
+// Update changes name and settings. Whoever changes a part of them calls BumpRevision before reading them, or takes back
+// what somebody else changes meanwhile.
 func Update(ctx context.Context, tx *db.Tx, name string, s Settings) error {
 	if err := s.Validate(); err != nil {
+		return err
+	}
+	if err := tx.BumpRevision(ctx); err != nil {
 		return err
 	}
 	old, err := Get(ctx, tx)
@@ -312,9 +316,6 @@ func Update(ctx context.Context, tx *db.Tx, name string, s Settings) error {
 		if err := CheckName(name); err != nil {
 			return err
 		}
-	}
-	if err := tx.BumpRevision(ctx); err != nil {
-		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE tenants SET name = $2, settings = $3 WHERE id = $1`, tx.Tenant, name, s); err != nil {
 		return err
@@ -423,6 +424,9 @@ func SetLimits(ctx context.Context, d *db.DB, id uuid.UUID, l Limits) error {
 // SetLogo stores the picture that the sign-in pages show, or removes it when data is empty. Only pictures
 // whose decoder is small and well known are taken, and no SVG, which can contain programs.
 func SetLogo(ctx context.Context, tx *db.Tx, data []byte) error {
+	if err := tx.BumpRevision(ctx); err != nil {
+		return err
+	}
 	t, err := Get(ctx, tx)
 	if err != nil {
 		return err

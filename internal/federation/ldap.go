@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,6 +45,23 @@ type LDAP struct {
 	Nested    bool   `json:"nested,omitempty"`     // Active Directory: include groups within groups
 }
 
+// attribute is how attributes are named (RFC 4512, section 2.5). These names stand in filters as they are.
+var attribute = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,99}(;[A-Za-z0-9-]{1,50})?$`)
+
+// bounded keeps what goes into a filter short and simple: the library goes one level deeper for each "!", until the
+// stack ends the whole process.
+func (l *LDAP) bounded() error {
+	if len(l.Filter) > 1000 {
+		return invalid("ldap.filter is longer than 1000 bytes")
+	}
+	for _, a := range []struct{ field, name string }{{"id", l.ID}, {"username", l.Username}} {
+		if !attribute.MatchString(a.name) {
+			return invalid("ldap.%s is not the name of an attribute", a.field)
+		}
+	}
+	return nil
+}
+
 func (l *LDAP) check(n *safehttp.Client) error {
 	u, err := url.Parse(l.URL)
 	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.Scheme != "ldaps" && !(u.Scheme == "ldap" && (l.StartTLS || n.Plain())) {
@@ -63,8 +81,8 @@ func (l *LDAP) check(n *safehttp.Client) error {
 			*d.field = d.value
 		}
 	}
-	if len(l.Filter) > 1000 { // the library goes one level deeper for each "!", until the stack ends the whole process
-		return invalid("ldap.filter is longer than 1000 bytes")
+	if err := l.bounded(); err != nil {
+		return err
 	}
 	if _, err := ldap.CompileFilter(strings.ReplaceAll(l.Filter, "{login}", "x")); err != nil || !strings.Contains(l.Filter, "{login}") {
 		return invalid("ldap.filter must be a search filter that contains {login}")
@@ -174,6 +192,9 @@ func startTLS(c net.Conn) error {
 func (s *Service) search(l *LDAP, password string) (*ldap.Conn, error) {
 	if password == "" {
 		return nil, errors.New("the password of the search account is missing")
+	}
+	if err := l.bounded(); err != nil { // saved by a version that did not look
+		return nil, err
 	}
 	c, err := s.dial(l)
 	if err != nil {
@@ -368,6 +389,9 @@ func (s *Service) Test(ctx context.Context, t, id uuid.UUID, login string) (*Ide
 	if err != nil {
 		return nil, err
 	}
+	if len(login) > 256 { // as at the sign-in
+		return nil, nil
+	}
 	for i, c := range cs {
 		if c.ID != id {
 			continue
@@ -435,17 +459,21 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		var id Identity
 		e, err := entry(conn, c, "("+c.Settings.LDAP.ID+"="+filterValue(c.Settings.LDAP, p.Subject)+")")
-		if err != nil {
-			return err
+		if err == nil {
+			if e == nil || disabled(e) {
+				gone = append(gone, p.UserID)
+				continue
+			}
+			id, err = describe(conn, c, e)
 		}
-		if e == nil || disabled(e) {
-			gone = append(gone, p.UserID)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("account %s: %w", p.UserID, err))
+			if conn.IsClosing() { // the directory is away, and not one entry odd
+				return errors.Join(errs...)
+			}
 			continue
-		}
-		id, err := describe(conn, c, e)
-		if err != nil {
-			return err
 		}
 		// At once, and not kept: what a directory says about everybody may be more than there is memory.
 		if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
@@ -468,8 +496,10 @@ func (s *Service) sweep(ctx context.Context, t uuid.UUID, c Connection, secret s
 	for _, id := range gone {
 		if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 			u, err := directory.GetUser(ctx, tx, id)
-			if err != nil || u.Status != "active" {
+			if errors.Is(err, db.ErrNotFound) || err == nil && u.Status != "active" {
 				return nil
+			} else if err != nil {
+				return err
 			}
 			u.Status = "suspended"
 			_, err = s.Dir.UpdateUser(ctx, tx, u)
