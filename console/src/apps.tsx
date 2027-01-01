@@ -11,7 +11,7 @@ import { Relationship, Said } from './relations';
 import { Select, Value, objects, useModels, type Common } from './select';
 import { proof, withProof } from './pure';
 import { Studio, Versions } from './studio';
-import { Ago, Avatar, Button, Copyable, Empty, Facts, Figure, Go, Head, Json, Lead, Link, Menu, Pages, Panel, Radios, Segments, Setting, Sheet, Tag, Technical, Table, Wait, When, act, ask, askThen, attempt, inspect, reveal, State, sure, sureThen, type TabList } from './ui';
+import { Ago, Avatar, Button, Copyable, Empty, Facts, Figure, Go, Head, Json, Lead, Link, Menu, Pages, Panel, Radios, Segments, Setting, Sheet, Tag, Technical, Table, Wait, When, act, ask, askThen, inspect, reveal, State, sure, sureThen, type TabList } from './ui';
 import { comma, tr, trn } from './i18n.ts';
 
 export type May = (x: string) => boolean;
@@ -167,22 +167,25 @@ const ways: Record<string, Way> = {
   key: { label: tr`A key of its own`, note: tr`The program keeps a private key and signs with it.`, ask: [{ key: 'key', label: tr`Public key`, long: true, help: tr`The address where the program shows its public keys, or the key itself as JSON (JWK). Never the private one.` }] },
   certificate: { label: tr`A client certificate`, note: tr`From an authority that this server trusts for clients.`, ask: [{ key: 'name', label: tr`Name in the certificate`, placeholder: 'api.example.com', help: tr`A DNS name, an address such as spiffe://example.com/api, or the whole subject, such as CN=api,O=Example.` }] },
 };
-function Without({ name }: Common) {
+function Without({ name, s }: Common & { s: Settings }) {
   const [way, set] = useState('github'), [all, type] = useState<Record<string, string>>({}), fields = ways[way]!.ask, v = Object.fromEntries(fields.map(f => [f.key, all[way + f.key] ?? ''])), missing = fields.find(f => !f.optional && !v[f.key]!.trim());
   let value: unknown, problem = missing && tr`“${missing.label}” is required.`;
   if (!missing) try { value = proof(way, v, issuer); } catch { problem = tr`The key is not valid JSON.`; }
   if (!problem && v.repo && !/^[^/\s]+\/\S+$/.test(v.repo.trim())) problem = tr`Write owner and name, such as acme/shop.`;
   if (!problem && way === 'github' && v.ids && !/^\s*\d+\s*\/\s*\d+\s*$/.test(v.ids)) problem = tr`Write both numbers, such as 1234/5678.`;
+  const left = value && !problem ? trusted(withProof(s, value as object) as Settings).map(x => x.who) : undefined, gone = left ? trusted(s).filter(x => !left.includes(x.who)) : [];
   return <><Radios label={tr`Where the program runs`} name={name + '-way'} value={way} set={set} of={Object.entries(ways).map(([value, w]) => ({ value, label: w.label, note: w.note }))} />
     {fields.map(f => { const id = name + '-' + way + f.key, common = { id, value: v[f.key], onChange: (ev: { target: { value: string } }) => type({ ...all, [way + f.key]: ev.target.value }), placeholder: f.placeholder, spellCheck: false, autoComplete: 'off', 'aria-describedby': f.help && id + 'h' };
       return <div key={id} className="field spaced"><label htmlFor={id} className={f.optional ? undefined : 'required'}>{f.label}</label>{f.long ? <textarea className="code-text" rows={4} {...common} /> : <input {...common} />}{f.help && <p className="small" id={id + 'h'}>{f.help}</p>}</div>; })}
+    {gone.length > 0 && <p className="warning" role="status">{tr`This stops working: ${gone.map(x => x.what + ' (' + x.who + ')').join(comma)}.`}</p>}
     <Value name={name} value={value} problem={problem} /></>;
 }
-/** Everything by which a client that has no secret is recognised, with the settings that remain without it. */
+/** Everything by which a client that has no secret is recognised now, with the settings that remain without it. */
 function trusted(s: Settings): { what: string; who: string; rest: Partial<Settings> }[] {
+  const way = s.token_endpoint_auth_method;
+  if (way !== 'private_key_jwt') return way === 'tls_client_auth' ? [{ what: ways.certificate!.label, who: (s.tls_client_auth_san || s.tls_client_auth_subject_dn)!, rest: {} }] : [];
   return [...(s.workloads ?? []).map((w, i) => ({ what: w.issuer === 'https://token.actions.githubusercontent.com' ? 'GitHub Actions' : w.issuer || w.jwks_uri, who: w.subject, rest: { workloads: s.workloads!.filter((_, n) => n !== i) } })),
-    ...(s.jwks_uri ? [{ what: ways.key!.label, who: s.jwks_uri, rest: { jwks_uri: '' } }] : []), ...(s.jwks ? [{ what: ways.key!.label, who: tr`Entered here`, rest: { jwks: undefined } }] : []),
-    ...(s.tls_client_auth_san || s.tls_client_auth_subject_dn ? [{ what: ways.certificate!.label, who: (s.tls_client_auth_san || s.tls_client_auth_subject_dn)!, rest: {} }] : [])];
+    ...(s.jwks_uri ? [{ what: ways.key!.label, who: s.jwks_uri, rest: { jwks_uri: '' } }] : []), ...(s.jwks ? [{ what: ways.key!.label, who: tr`Entered here`, rest: { jwks: undefined } }] : [])];
 }
 
 /** What one can do with a client, in its row and on its page. */
@@ -202,12 +205,10 @@ function OneClient({ app, may, id, part = '', up }: { app: App; may: May; id: st
     if (v) { await reveal(tr`Client secret`, tr`Copy it now: it is not shown again.`, v.client_secret); refresh(); }
   };
   const without = () => askThen({ title: tr`Sign in without a secret`, wide: true, submit: tr`Save`, done: tr`The program can sign in without a secret now.`, text: hidden ? tr`A secret can be copied, and has to be changed. What the platform signs for a program ends by itself. The secrets of this client stop working at once.` : tr`Whoever proves one of these is this client.`,
-    form: [{ name: 'proof', label: tr`Where the program runs`, type: 'own', parts: true, view: (c: Common) => <Without {...c} /> }], run: v => api('PATCH', path, { settings: change(s, withProof(s, v.proof)) }, undefined, c) });
+    form: [{ name: 'proof', label: tr`Where the program runs`, type: 'own', parts: true, view: (c: Common) => <Without {...c} s={s} /> }], run: v => api('PATCH', path, { settings: change(s, withProof(s, v.proof)) }, undefined, c) });
   const back = async () => {
-    if (!await sure(tr`Use a secret again?`, tr`What is trusted now stops working at once. You see the new secret once.`, tr`Use a secret`, () => api('PATCH', path, { settings: change(s, withProof({ ...s, jwks: undefined, jwks_uri: undefined, workloads: undefined }, { token_endpoint_auth_method: 'client_secret_basic' })) }, undefined, c))) return;
-    const v = await attempt(() => api<{ client_secret: string }>('POST', path + '/secret', { overlap_minutes: 0 }));
-    if (v && v !== true) await reveal(tr`Client secret`, tr`Copy it now: it is not shown again.`, v.client_secret);
-    refresh();
+    const v = await sure(tr`Use a secret again?`, tr`What is trusted now stops working at once. You see the new secret once.`, tr`Use a secret`, () => api('POST', path + '/secret', { overlap_minutes: 0, token_endpoint_auth_method: 'client_secret_basic' }));
+    if (v) { await reveal(tr`Client secret`, tr`Copy it now: it is not shown again.`, v.client_secret); refresh(); }
   };
   const json = () => askThen({ title: tr`All settings of ${s.client_name}`, wide: true, text: tr`Everything a client can be set to, as in the API.`, form: [{ name: 'settings', label: tr`Settings`, type: 'json', rows: 22, value: s }], run: v => api('PATCH', path, { settings: change(s, v.settings) }, undefined, c), done: tr`The settings were saved.` });
   const views: Record<string, () => ReactNode> = {

@@ -2,7 +2,7 @@
 
 A nightly job, a deployment, a service in a cluster: they need to prove who they are, and a secret that lies in their settings can be copied. Many platforms already sign a short token for each program they run. Wardreeve accepts that token instead of a secret.
 
-In the console: open the client, *Credentials*, *Sign in without a secret*. From then on its secrets no longer work.
+In the console: open the client, *Credentials*, *Sign in without a secret*. From then on its secrets no longer work, also if you go back: *Use a secret* makes a new one and ends all trust in one step.
 
 | Where the program runs | What you enter | What the token must say, exactly | Tested |
 |---|---|---|---|
@@ -13,7 +13,7 @@ In the console: open the client, *Credentials*, *Sign in without a secret*. From
 | Anywhere, with a key of its own | The public key, or its address | A token that the program signs for each request ([RFC 7523](https://www.rfc-editor.org/rfc/rfc7523)): `iss` and `sub` the client ID, `aud` the address of the organization, `jti`, `exp` | `TestClientAuthentication` |
 | Anywhere, with a certificate | The name in it | An authority in `WARDREEVE_CLIENT_CA` signed it | `TestMutualTLS` |
 
-A client can trust several, such as two repositories. There are no patterns: a subject with `*` is refused, because a branch that anybody can push would fit too.
+A client can trust several platforms, such as two repositories, and one key besides. A certificate excludes everything else; the console says what would stop working. There are no patterns: a subject with `*` is refused, because a branch that anybody can push would fit too.
 
 In every case the token has to be for this organization: its audience is the address of the organization, `https://id.example.com/t/acme`. Do not take the audience that a platform uses for itself, or a token that was meant for another service would work here.
 

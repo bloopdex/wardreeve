@@ -278,9 +278,12 @@ export function proof(way: string, v: Record<string, string>, audience: string):
 /** The settings of a client with one more proof. Those of another method go, so that none of them counts again later. */
 export function withProof(s: Record<string, any>, more: Record<string, any>) {
   const { jwks, jwks_uri, workloads = [], tls_client_auth_subject_dn: _, tls_client_auth_san: __, ...rest } = s;
-  if (more.token_endpoint_auth_method !== 'private_key_jwt') return { ...rest, ...more };
+  if ([s, more].some(x => x.token_endpoint_auth_method !== 'private_key_jwt')) return { ...rest, ...more };
   return { ...rest, ...(!more.jwks && !more.jwks_uri && { ...(jwks && { jwks }), ...(jwks_uri && { jwks_uri }) }), ...more, ...((workloads.length || more.workloads) && { workloads: [...workloads, ...more.workloads ?? []] }) };
 }
+
+/** Does something with each of a list, one after another. Run again after a failure, it goes on where it stopped. */
+export const each = <T>(l: T[], run: (x: T) => unknown) => { const left = [...l]; return async () => { while (left.length) { await run(left[0]!); left.shift(); } }; };
 
 /** Whether what was chosen brings events of a type. The server compares beginnings too. */
 export const brings = (chosen: string, type: string) => chosen === '*' || type.startsWith(chosen);

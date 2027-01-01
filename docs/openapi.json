@@ -7055,6 +7055,9 @@
         "properties": {
          "overlap_minutes": {
           "type": "integer"
+         },
+         "token_endpoint_auth_method": {
+          "type": "string"
          }
         },
         "type": "object"

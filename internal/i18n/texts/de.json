@@ -1023,6 +1023,7 @@
  "timezone is not a known IANA zone": "timezone ist keine bekannte IANA-Zone",
  "tls_client_auth needs either tls_client_auth_subject_dn or tls_client_auth_san": "tls_client_auth braucht entweder tls_client_auth_subject_dn oder tls_client_auth_san",
  "to continue to {0}": "weiter zu {0}",
+ "token_endpoint_auth_method is client_secret_basic or client_secret_post here": "token_endpoint_auth_method ist hier client_secret_basic oder client_secret_post",
  "token_endpoint_auth_method must be one of {0}": "token_endpoint_auth_method muss eines von {0} sein",
  "too many sign-ins at the moment": "im Moment zu viele Anmeldungen",
  "trust_email needs the domains it is for": "trust_email braucht die Domains, für die es gilt",

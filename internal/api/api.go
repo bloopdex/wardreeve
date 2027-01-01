@@ -371,6 +371,16 @@ func (c *Call) can(permission string, on authz.Ref) (bool, error) {
 
 func (c *Call) tenant() authz.Ref { return authz.Ref{Type: "tenant", ID: c.Site.Tenant.ID.String()} }
 
+// recent asks for a sign-in within the last hour.
+func (c *Call) recent() error {
+	if time.Since(c.Caller.Auth.AuthAt) <= time.Hour {
+		return nil
+	}
+	p := problem(403, "step_up_required", "Confirm that it is you: sign in again.")
+	p.Required = []authz.Obligation{{Kind: "reauthenticate", Args: []string{"3600"}}}
+	return p
+}
+
 // allowed checks what the route needs.
 func (c *Call) allowed(rt *Route) error {
 	want := rt.Scope
@@ -385,10 +395,10 @@ func (c *Call) allowed(rt *Route) error {
 	if c.Caller.Sess == nil && (rt.Browser || rt.Scope == oauth.ScopeManage && !admin) && !(rt.Scope == oauth.ScopeManage && c.Caller.Own && slices.Contains(c.Caller.Scopes, oauth.ScopeManage)) {
 		return problem(403, "browser_only", "Sign-in methods can only be changed on the account page, or by an application of the organization with the scope "+oauth.ScopeManage+".")
 	}
-	if rt.Fresh && (c.Caller.Sess != nil || rt.Browser || rt.Scope == oauth.ScopeManage && !admin) && time.Since(c.Caller.Auth.AuthAt) > time.Hour {
-		p := problem(403, "step_up_required", "Confirm that it is you: sign in again.")
-		p.Required = []authz.Obligation{{Kind: "reauthenticate", Args: []string{"3600"}}}
-		return p
+	if rt.Fresh && (c.Caller.Sess != nil || rt.Browser || rt.Scope == oauth.ScopeManage && !admin) {
+		if err := c.recent(); err != nil {
+			return err
+		}
 	}
 	if rt.Need == "" || rt.Need == "body" {
 		return nil

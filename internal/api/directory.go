@@ -117,6 +117,12 @@ func (s *Server) directory() []Route {
 			if !in.has("phone_verified") && value(u.Phone) != value(old.Phone) {
 				u.PhoneVerified = false
 			}
+			// Links and codes lead into the account, as an invitation does.
+			if c.Caller.Sess != nil && (value(u.Email) != value(old.Email) || value(u.Phone) != value(old.Phone) || u.EmailVerified && !old.EmailVerified || u.PhoneVerified && !old.PhoneVerified) {
+				if err := c.recent(); err != nil {
+					return u, err
+				}
+			}
 			if u, err = d.UpdateUser(c, c.Tx, u); err != nil {
 				return u, err
 			}
@@ -132,7 +138,11 @@ func (s *Server) directory() []Route {
 				}
 			}
 			if u.PhoneVerified && (!old.PhoneVerified || value(u.Phone) != value(old.Phone)) {
-				return u, c.OAuth.Authn.Notify(c, c.Tx, u, "The phone number of your account was changed to "+value(u.Phone)+".")
+				to := old
+				if !old.EmailVerified {
+					to = u
+				}
+				return u, c.OAuth.Authn.Notify(c, c.Tx, to, "The phone number of your account was changed to "+value(u.Phone)+".")
 			}
 			return u, nil
 		}),

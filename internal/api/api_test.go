@@ -278,6 +278,8 @@ func TestCallers(t *testing.T) {
 	})
 	f.ok(sp, sp.ownerSID, "GET", "/api/v1/users", nil)
 	f.no(sp, sp.ownerSID, "DELETE", "/api/v1/users/"+sp.user.ID.String(), nil, 403, "step_up_required")
+	f.no(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.user.ID.String(), m{"email": "thief@acme.test", "email_verified": true}, 403, "step_up_required")
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.user.ID.String(), m{"name": "Ulf"})
 
 	// The API answers other origins, but never lets their pages use the cookie header.
 	a := f.call(sp, "", "OPTIONS", "/api/v1/users", nil)
@@ -412,6 +414,10 @@ func TestOwnAccount(t *testing.T) {
 	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.user.ID.String(), m{"email": "new@acme.test", "email_verified": true})
 	if got := f.lastMail(sp); got.To != "ulf@acme.test" || !strings.Contains(got.Body, "was changed to new@acme.test.") {
 		t.Error("the old address does not hear of it:", got)
+	}
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.user.ID.String(), m{"email": "thief@acme.test", "email_verified": true, "phone": "+4930999999", "phone_verified": true})
+	if got := f.lastMails(sp); len(got) != 2 || got[0].To != "new@acme.test" || got[1].To != "new@acme.test" || !strings.Contains(got[0].Body+got[1].Body, "+4930999999") {
+		t.Error("both at once: the old address does not hear of the phone number:", got)
 	}
 	// The providers one can link: names, never the settings.
 	f.ok(sp, sp.ownerSID, "POST", "/api/v1/connections", m{"slug": "corp", "kind": "github", "name": "Corp", "settings": m{"client_id": "cid"}, "secret": "y", "enabled": true})

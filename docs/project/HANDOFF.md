@@ -10,8 +10,8 @@ For whoever continues: where the project stands, what is proven and by what, wha
 | Class | **Beta, for evaluation.** Complete against its requirements; nobody outside the project has examined it |
 | Repository | [`bloopdex/wardreeve`](https://github.com/bloopdex/wardreeve), public. Until 1.0.0-beta.1 it was `bloopdex/aegis`, private |
 | Releases | [Record](#release-record) |
-| Not released | Much was added and corrected after beta.4, also in security: [changelog](../../CHANGELOG.md#unreleased), [assessment](../product-completion/COMPLETION-ASSESSMENT.md) |
-| Size | 35,600 lines of Go and 21,300 of tests; 4,700 lines of console; eleven migrations |
+| Not released | Much was added and corrected after beta.4, also in security: [changelog](../../CHANGELOG.md#unreleased), what the [first search](../product-completion/COMPLETION-ASSESSMENT.md) and the [second](../product-evolution/COMPLETION-ASSESSMENT.md) came to. Two pull requests, one on top of the other: 10, then 11 |
+| Size | 35,400 lines of Go and 23,300 of tests; 4,900 lines of console; fifteen migrations |
 
 What became of the limitations of beta.2: [report](limitation-resolution-report.md). What was found before beta.2: [assessment](evolution-assessment.md). It is not 4.0.0, which the first mandate allowed "if the architecture and evolution justify it". The capabilities of all four groups are built, but a version
 number states maturity towards users, and there are none yet ([ADR-025](../adr/025-beta-until-examined.md), [roadmap](roadmap.md)).
@@ -25,13 +25,13 @@ number states maturity towards users, and there are none yet ([ADR-025](../adr/0
 | Authorization models | RBAC, ReBAC, ABAC, PBAC, ACL, contextual, delegation, time-bound; one [decision procedure](../authorization/README.md) |
 | Policy engines | Cedar only, and why: [ADR-005](../adr/005-cedar-policy-engine.md), [ADR-024](../adr/024-one-engine-open-edges.md) |
 | Ways to run it | Binary, container, Compose, Kubernetes, several servers, agents: [deployment](../deployment/README.md) |
-| Libraries | Go, TypeScript, Python, Java: [sdk](../../sdk/README.md) |
+| Libraries | Go, TypeScript, Python, Java, C#, PHP: [sdk](../../sdk/README.md) |
 | Security | [Architecture](../security/README.md), [threat model](../security/threat-model.md), each threat with its test |
 | Conformance | [240 of the OpenID Foundation's tests passed, none failed; Keycloak in four roles](../security/conformance.md) |
 | Tests | [Testing](../testing.md): what runs, against what, what is not covered |
 | Performance | [Measured](../performance.md): 1000 checks per second, 95 % within 6 ms, on one machine |
 | Reliability | [What happens when something breaks](../reliability.md), with measured times |
-| Decisions | [48 records](../adr/INDEX.md) |
+| Decisions | [52 records](../adr/INDEX.md) |
 | Promises between versions | [Extending](../extending.md), [ADR-026](../adr/026-exact-schema-version.md), [upgrading](../deployment/upgrading.md). `TestUpgrade` starts from each published version |
 | How the console looks, and where things are | [Design system](../design/README.md), [information architecture](../design/information-architecture.md), [components](../design/components.md) |
 | Limits and risks | [Limitations](../limitations.md), [risk register](risk-register.md), [technical debt](technical-debt.md), [security readiness](security-readiness.md) |

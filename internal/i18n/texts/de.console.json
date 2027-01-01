@@ -1769,6 +1769,7 @@
  "This role allows nothing yet.": "Diese Rolle erlaubt noch nichts.",
  "This role allows whole areas. Those can only be removed by changing the role itself.": "Diese Rolle erlaubt ganze Bereiche. Diese können nur entfernt werden, indem die Rolle selbst geändert wird.",
  "This role does not exist": "Diese Rolle gibt es nicht",
+ "This stops working: {0}.": "Das funktioniert dann nicht mehr: {0}.",
  "This token is not valid here: it has expired, was revoked, belongs to another organization, or is no token.": "Dieses Token gilt hier nicht: Es ist abgelaufen, wurde widerrufen, gehört zu einer anderen Organisation oder ist keines.",
  "This version cannot be submitted yet.": "Diese Version kann noch nicht eingereicht werden.",
  "This webhook does not exist": "Diesen Webhook gibt es nicht",

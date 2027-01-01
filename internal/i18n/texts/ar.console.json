@@ -1769,6 +1769,7 @@
  "This role allows nothing yet.": "لا يسمح هذا الدور بشيء بعد.",
  "This role allows whole areas. Those can only be removed by changing the role itself.": "يسمح هذا الدور بمجالات كاملة. لا يمكن إزالتها إلا بتغيير الدور نفسه.",
  "This role does not exist": "هذا الدور غير موجود",
+ "This stops working: {0}.": "سيتوقف عن العمل: {0}.",
  "This token is not valid here: it has expired, was revoked, belongs to another organization, or is no token.": "هذا الرمز المميز غير صالح هنا: انتهت صلاحيته، أو أُبطل، أو يخص مؤسسة أخرى، أو ليس رمزًا مميزًا.",
  "This version cannot be submitted yet.": "لا يمكن تقديم هذا الإصدار بعد.",
  "This webhook does not exist": "خطاف الويب هذا غير موجود",

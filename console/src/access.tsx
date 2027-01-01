@@ -8,6 +8,7 @@ import { together } from './places';
 import { Select, Where, groups, roles, subjects, type Common } from './select';
 import { Button, Day, Empty, Facts, Head, Lead, Link, Load, Pages, Row, Segments, State, Table, Tag, Technical, Wait, When, act, ask, askThen, attempt, sure, sureThen, toast } from './ui';
 import { tr, trn } from './i18n.ts';
+import { each } from './pure.ts';
 
 /** Who holds which role, all of them or those of one person, group or role. */
 export function Assignments([by, id = '']: string[]) {
@@ -21,7 +22,7 @@ export function Assignments([by, id = '']: string[]) {
     run: async v => { for (const subject of v.who) await api('POST', 'assignments', { role: v.role, scope: v.where, subject, expires_at: v.expires_at }); return true; },
   });
   const away = (l: AssignmentRow[]) => sureThen(l.length === 1 ? tr`Remove this assignment?` : trn(l.length, 'Remove # assignment?', 'Remove # assignments?'), l.length === 1 ? <>{tr`${<Named of={l[0]!.subject} plain />} will lose “${<RoleName of={l[0]!.role} />}” for ${<Thing of={l[0]!.scope} plain />} at once.`}</> : tr`The people and groups lose these roles at once.`, tr`Remove`,
-    async () => { for (const a of l) await api('POST', 'assignments/remove', { role: a.role, scope: a.scope, subject: a.subject }); }, l.length === 1 ? tr`The assignment was removed.` : trn(l.length, '# assignment was removed.', '# assignments were removed.'));
+    each(l, a => api('POST', 'assignments/remove', { role: a.role, scope: a.scope, subject: a.subject })), l.length === 1 ? tr`The assignment was removed.` : trn(l.length, '# assignment was removed.', '# assignments were removed.'));
   const button = write && <Button tone="primary" icon="plus" onClick={assign}>{tr`Assign role`}</Button>;
   return <>
     <Head title={together('assignments') ? tr`Roles` : tr`Role assignments`} name={tr`Role assignments`} lead={tr`Who holds which role, what it applies to, and until when.`} tabs={together('assignments')}>{button}</Head>

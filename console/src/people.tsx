@@ -8,6 +8,7 @@ import { ID, Named, RoleName, Thing, Values } from './names';
 import { Facets, groups, people, useModels, Value, type Common } from './select';
 import { Ago, Avatar, Button, Empty, Facts, Go, Head, Lead, Link, Menu, Pages, Panel, Search, Segments, State, Table, Tag, Technical, Wait, When, act, ask, askThen, attempt, reveal, sure, sureThen, toast, type Action, type Field } from './ui';
 import { autonym, comma, languages, tr, trn } from './i18n.ts';
+import { each } from './pure.ts';
 
 /** Attributes, with those that the policies of applications know as suggestions. */
 function KnownFacets({ name, value }: { name: string; value?: Record<string, unknown> }) {
@@ -207,7 +208,7 @@ function OneGroup({ id }: { id: string }) {
       {edit && <Button onClick={edit.run!}>{tr`Edit`}</Button>}<Menu label={tr`More actions for the group`} items={[{ name: tr`Show as a graph`, icon: 'explorer', to: at('explorer', 'graph', 'group', id) }, ...more]} /></Head>
     {g.managed_by === 'scim' && <p className="notice">{tr`Your directory (SCIM) keeps this group up to date.`}</p>}
     <Panel title={tr`Members`} actions={members && <><Button onClick={() => add('group')}>{tr`Add groups`}</Button>{adding}</>}>
-      <Pages<Member> path={path + '/members'} query={{ limit: 100 }} name={tr`Members`} none={<Empty icon="users" title={tr`No members yet`} action={adding}>{tr`Members get everything that is given to the group.`}</Empty>} text={x => x.name} bulk={[members && { name: tr`Remove`, danger: true, run: l => sureThen(tr`Remove ${l.length} from ${g.name}?`, tr`They lose what they had through this group.`, tr`Remove`, async () => { for (const x of l) await off(x); }) }]}
+      <Pages<Member> path={path + '/members'} query={{ limit: 100 }} name={tr`Members`} none={<Empty icon="users" title={tr`No members yet`} action={adding}>{tr`Members get everything that is given to the group.`}</Empty>} text={x => x.name} bulk={[members && { name: tr`Remove`, danger: true, run: l => sureThen(tr`Remove ${l.length} from ${g.name}?`, tr`They lose what they had through this group.`, tr`Remove`, each(l, off)) }]}
         menu={x => [members && { name: tr`Remove from the group`, icon: 'trash', danger: true, run: () => act(() => off(x), tr`${x.name} was removed.`) }]} cols={[[tr`Member`, x => <Lead mark={<Avatar name={x.name} kind={x.type === 'group' ? 'group' : 'user'} />}><Named of={{ type: x.type, id: x.id }} /></Lead>, x => x.name], [tr`Kind`, x => x.type === 'user' ? tr`Person` : tr`Group`, x => x.type], [tr`Membership`, x => relationWord(x.relation), x => x.relation],
           [tr`Expires`, x => <When at={x.expires_at} />, x => x.expires_at ?? '9'], [tr`Source`, x => <Source of={x.source} />]]} />
     </Panel>

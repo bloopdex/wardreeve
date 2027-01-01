@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brings, ceiling, chain, change, grants, kinds, kindWord, lines, nameless, newcomers, obligation, partsOf, plain, proof, readable, readTuple, settingsOf, slug, suggest, tuple, withProof } from './pure.ts';
+import { brings, ceiling, chain, change, each, grants, kinds, kindWord, lines, nameless, newcomers, obligation, partsOf, plain, proof, readable, readTuple, settingsOf, slug, suggest, tuple, withProof } from './pure.ts';
 
 test('a merge patch turns the old into the new', () => {
   const old = { a: 1, b: { c: 1, d: [1] }, e: 'x' }, now = { a: 1, b: { d: [2] }, f: null };
@@ -106,10 +106,21 @@ test('proof writes the subject as each platform does', () => {
   assert.equal(proof('certificate', { name: 'CN=api,O=Acme' }, '').tls_client_auth_subject_dn, 'CN=api,O=Acme');
 });
 
+test('many things, of which one fails, go on where they stopped', async () => {
+  const done: number[] = [];
+  let broken = true;
+  const run = each([1, 2, 3], x => { if (x === 2 && broken) throw new Error('away'); done.push(x); });
+  await assert.rejects(run(), /away/);
+  broken = false;
+  await run();
+  assert.deepEqual(done, [1, 2, 3]);
+});
+
 test('another way to prove oneself leaves nothing of the old one', () => {
   const job = proof('kubernetes', { issuer: 'i', keys: 'k', namespace: 'n', account: 'a' }, 'x'), one = withProof({ client_name: 'Job', token_endpoint_auth_method: 'client_secret_basic', tls_client_auth_san: 'old' }, job);
   assert.equal(one.tls_client_auth_san, undefined);
   assert.equal(withProof(one, job).workloads.length, 2);
   assert.deepEqual(withProof(one, proof('key', { key: 'https://a/keys' }, '')), { ...one, jwks_uri: 'https://a/keys' });
+  assert.deepEqual(withProof({ ...one, token_endpoint_auth_method: 'tls_client_auth' }, proof('key', { key: 'https://a/keys' }, '')), { client_name: 'Job', token_endpoint_auth_method: 'private_key_jwt', jwks_uri: 'https://a/keys' });
   assert.deepEqual(withProof(one, proof('certificate', { name: 'a.test' }, '')), { client_name: 'Job', token_endpoint_auth_method: 'tls_client_auth', tls_client_auth_san: 'a.test' });
 });

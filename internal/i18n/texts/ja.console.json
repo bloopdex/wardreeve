@@ -1769,6 +1769,7 @@
  "This role allows nothing yet.": "このロールはまだ何も許可していません。",
  "This role allows whole areas. Those can only be removed by changing the role itself.": "このロールは領域全体を許可しています。領域を取り除くには、ロール自体を変更する必要があります。",
  "This role does not exist": "このロールは存在しません",
+ "This stops working: {0}.": "次のものは使えなくなります: {0}。",
  "This token is not valid here: it has expired, was revoked, belongs to another organization, or is no token.": "このトークンはここでは有効ではありません。期限切れか、失効済みか、別の組織のものか、トークンではありません。",
  "This version cannot be submitted yet.": "このバージョンはまだ提出できません。",
  "This webhook does not exist": "この Webhook は存在しません",

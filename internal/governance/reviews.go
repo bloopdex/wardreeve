@@ -127,7 +127,7 @@ func (s *Service) DecideItem(ctx context.Context, tx *db.Tx, review uuid.UUID, n
 	actor := audit.Actor(ctx)
 	var raw []byte
 	err := tx.QueryRow(ctx, `SELECT i.tuple FROM review_items i JOIN reviews v ON v.tenant_id = i.tenant_id AND v.id = i.review_id
-		WHERE i.tenant_id = $1 AND i.review_id = $2 AND i.n = $3 AND v.closed_at IS NULL FOR UPDATE OF i`, tx.Tenant, review, n).Scan(&raw)
+		WHERE i.tenant_id = $1 AND i.review_id = $2 AND i.n = $3 AND v.closed_at IS NULL FOR UPDATE OF i FOR SHARE OF v`, tx.Tenant, review, n).Scan(&raw)
 	if err != nil {
 		return db.ErrNotFound
 	}
@@ -158,6 +158,10 @@ func (s *Service) DecideItem(ctx context.Context, tx *db.Tx, review uuid.UUID, n
 // review began is left alone.
 func (s *Service) CloseReview(ctx context.Context, tx *db.Tx, id uuid.UUID) (removed int, err error) {
 	if err := tx.BumpRevision(ctx); err != nil {
+		return 0, err
+	}
+	// Whoever decides at this moment is waited for, or is told that the review is closed.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM reviews WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tx.Tenant, id); err != nil {
 		return 0, err
 	}
 	v, err := GetReview(ctx, tx, id)

@@ -320,7 +320,7 @@ func (s *Server) Learn(ctx context.Context, site Site, id string) error {
 		if known != nil {
 			was, is := known.Settings, set
 			was.DocumentUntil, is.DocumentUntil = nil, nil
-			if same(was, is) {
+			if Same(was, is) {
 				return nil
 			}
 			event = "client.updated"
@@ -375,8 +375,8 @@ func (s *Server) fetch(ctx context.Context, id string, u *url.URL) (Settings, er
 	return set, nil
 }
 
-// same reports whether two settings say the same.
-func same(a, b Settings) bool {
+// Same reports whether two settings say the same.
+func Same(a, b Settings) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
 	var p, q any

@@ -1023,6 +1023,7 @@
  "timezone is not a known IANA zone": "timezone が既知の IANA ゾーンではありません",
  "tls_client_auth needs either tls_client_auth_subject_dn or tls_client_auth_san": "tls_client_auth には tls_client_auth_subject_dn または tls_client_auth_san が必要です",
  "to continue to {0}": "{0} に進みます",
+ "token_endpoint_auth_method is client_secret_basic or client_secret_post here": "ここでの token_endpoint_auth_method は client_secret_basic または client_secret_post です",
  "token_endpoint_auth_method must be one of {0}": "token_endpoint_auth_method は {0} のいずれかでなければなりません",
  "too many sign-ins at the moment": "現在、サインインが多すぎます",
  "trust_email needs the domains it is for": "trust_email には対象のドメインが必要です",

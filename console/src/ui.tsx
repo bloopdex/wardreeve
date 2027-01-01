@@ -34,8 +34,8 @@ export async function attempt<T>(fn: () => T | Promise<T>, done?: string): Promi
     return undefined;
   }
 }
-/** attempt, and load the page again. */
-export const act = async (fn: () => unknown, done?: string) => { if (await attempt(fn, done)) refresh(); };
+/** attempt, and load the page again: also after a failure, when a part may be done. */
+export const act = async (fn: () => unknown, done?: string) => { await attempt(fn, done); refresh(); };
 
 export const stepUp = (x: { message: string; required?: unknown[] }) => ask({
   title: tr`Confirm it’s you`, text: tr`${x.message} You return to this page afterwards.`, submit: tr`Sign in again`,
@@ -234,11 +234,11 @@ const dialogs = new Store<(Omit<Dialog, 'done'> & { id: number; end: (v: any) =>
  * its result is returned, otherwise the reason is shown inside. Closing it returns undefined.
  */
 export const ask = <T = any,>({ done: said, ...d }: Dialog) => new Promise<T | undefined>(done => dialogs.set([...dialogs.now, { ...d, id: ++ids, end: v => { if (v !== undefined && said) toast(said); done(v); } }]));
-/** ask, and load the page again if it was done. */
-export const askThen = async (d: Dialog) => { if (await ask(d)) refresh(); };
+/** ask, and load the page again if it was tried: one that failed and was then cancelled may have done a part. */
+export const askThen = async (d: Dialog) => { let tried = false; await ask({ ...d, run: v => { tried = true; return d.run?.(v); } }); if (tried) refresh(); };
 /** Asks before something that cannot be undone, and does it. */
 export const sure = (title: string, text: ReactNode, submit: string, run: () => unknown, done?: string) => ask({ title, text, submit, danger: true, run, done });
-export const sureThen = async (title: string, text: ReactNode, submit: string, run: () => unknown, done?: string) => { if (await sure(title, text, submit, run, done)) refresh(); };
+export const sureThen = async (title: string, text: ReactNode, submit: string, run: () => unknown, done?: string) => askThen({ title, text, submit, danger: true, run, done });
 /** Shows one thing of a list beside the page. */
 export const inspect = (title: string, body: ReactNode) => ask({ title, body, submit: tr`Close`, side: true });
 
