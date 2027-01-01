@@ -83,6 +83,7 @@ type Call struct {
 	App    authz.App          // of a path with {app}
 	Group  directory.Group    // of a path with {group}
 	people map[string]subject // by the tokens of questions
+	gone   bool               // the caller deletes their own account, and what they came with goes along
 	r      *http.Request
 }
 
@@ -98,6 +99,7 @@ type Caller struct {
 	Token  uuid.UUID        // the API token, if it was one
 	Grant  uuid.UUID        // what an access token came from, if a person gave it
 	Own    bool             // the client is one that may handle what people sign in with
+	stale  bool             // nobody noted in the last hour that the API token is used
 }
 
 func route[I, O any](method, path, need, summary string, fn func(*Call, I) (O, error), more ...func(*Route)) Route {
@@ -289,10 +291,7 @@ func (s *Server) caller(ctx context.Context, tx *db.Tx, r *http.Request, site oa
 		if t[0].Elsewhere {
 			return Caller{}, elsewhere{t[0].ID, t[0].UserID}
 		}
-		if t[0].Stale {
-			tx.Note(ctx, `UPDATE api_tokens SET last_used_at = now() WHERE tenant_id = $1 AND id = (SELECT id FROM api_tokens WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE SKIP LOCKED)`, tx.Tenant, t[0].ID)
-		}
-		return Caller{User: t[0].UserID, Scopes: t[0].Scopes, Token: t[0].ID}, nil
+		return Caller{User: t[0].UserID, Scopes: t[0].Scopes, Token: t[0].ID, stale: t[0].Stale}, nil
 	}
 	c, err := s.OAuth.Bearer(ctx, tx, r, site, site.Base+r.URL.Path)
 	if err != nil {
@@ -386,9 +385,10 @@ func (c *Call) recent() error {
 // hold makes sure, when a change is made, that what the caller came with has not been ended meanwhile, and keeps it until the
 // change is there. Otherwise somebody whose access is just being taken away could leave something behind that nobody sees, such
 // as an API token. It comes last: whoever takes access away has the tenant's row before these. What the change itself ended
-// does not count.
+// does not count, but what is not there any more does: then somebody else deleted the account.
 func (c *Call) hold() error {
-	table, id := "", uuid.Nil
+	var table string
+	var id uuid.UUID
 	switch w := c.Caller; {
 	case w.Sess != nil:
 		table, id = "sessions", w.Sess.ID
@@ -400,7 +400,7 @@ func (c *Call) hold() error {
 		return nil
 	}
 	over, err := db.Column[bool](c, c.Tx, `SELECT coalesce(revoked_at <> now(), false) OR expires_at <= clock_timestamp() AND revoked_at IS NULL FROM `+table+` WHERE tenant_id = $1 AND id = $2 FOR SHARE`, c.Tx.Tenant, id)
-	if err == nil && len(over) == 1 && over[0] {
+	if err == nil && (len(over) == 0 && !c.gone || len(over) == 1 && over[0]) {
 		err = problem(401, "invalid_token", "Sign in, or send a valid access token.")
 	}
 	return err
@@ -597,7 +597,12 @@ func (s *Server) do(begin func(context.Context, uuid.UUID, func(*db.Tx) error) e
 			ctx = audit.With(ctx, "client:"+who.Client)
 		}
 		c = &Call{Context: ctx, Server: s, Tx: tx, Site: site, Caller: who, r: r}
-		return in(c)
+		if err := in(c); err != nil || !who.stale {
+			return err
+		}
+		// At the end: others that came with the same token hold the tenant by now, and would wait for this row while this waits for them.
+		tx.Note(ctx, `UPDATE api_tokens SET last_used_at = now() WHERE tenant_id = $1 AND id = (SELECT id FROM api_tokens WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE SKIP LOCKED)`, tx.Tenant, who.Token)
+		return nil
 	})
 	if e := new(elsewhere); errors.As(err, e) {
 		if err := e.record(r.Context(), s.OAuth.DB, site.Tenant.ID); err != nil {

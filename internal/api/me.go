@@ -153,6 +153,7 @@ func (s *Server) me() []Route {
 				}
 			}
 			// Everybody may give up what they hold, whatever it is. The last owner still cannot.
+			c.gone = true
 			return none{}, c.OAuth.Authn.Dir.DeleteUser(authz.AsSystem(c), c.Tx, u.ID)
 		}, manage, fresh),
 		route("PUT", "/api/v1/me/email", "", "Change your address. It counts once the link that is sent there was opened; until then the old one stays", func(c *Call, in struct {

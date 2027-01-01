@@ -576,6 +576,44 @@ func TestNothingIsLeftBehind(t *testing.T) {
 	if l := left(); !slices.Equal(l, []string{kept}) {
 		t.Error("what somebody was given in person stays, nothing else:", l, kept)
 	}
+	// The same if the account is not ended, but deleted.
+	f.assign(sp, sp.user, "admin", sp.tenant())
+	admin := f.login(sp, sp.user, 2)
+	f.in(sp, func(tx *db.Tx) error {
+		if err := f.OAuth.Authn.Dir.DeleteUser(authz.AsSystem(f.ctx), tx, sp.user.ID); err != nil {
+			return err
+		}
+		go func() { got <- f.call(sp, admin, "POST", "/api/v1/users", m{"username": "friend"}) }()
+		time.Sleep(500 * time.Millisecond)
+		return nil
+	})
+	if a := <-got; a.status != 401 {
+		t.Error("somebody who is deleted leaves an account behind:", a.status, a.raw)
+	}
+}
+
+// Many changes at once with one API token wait for each other and for nothing else: one that waits for the tenant holds
+// nothing that the one before it still needs.
+func TestOneTokenManyChanges(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	key := "auth Bearer " + f.ok(sp, sp.ownerSID, "POST", "/api/v1/me/tokens", m{"name": "x", "scopes": []string{"admin"}, "days": 1}).str("token")
+	got := make(chan answer, 1)
+	f.in(sp, func(tx *db.Tx) error {
+		if err := tx.BumpRevision(f.ctx); err != nil {
+			return err
+		}
+		go func() { got <- f.call(sp, key, "POST", "/api/v1/users", m{"username": "u"}) }()
+		time.Sleep(500 * time.Millisecond)
+		_, err := tx.Exec(f.ctx, `SELECT 1 FROM api_tokens WHERE tenant_id = $1 FOR SHARE NOWAIT`, tx.Tenant)
+		return err
+	})
+	if a := <-got; a.status != 201 {
+		t.Error(a.status, a.raw)
+	}
+	if a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/me/tokens", nil); !strings.Contains(a.raw, "last_used_at") {
+		t.Error("nobody sees that the token is used:", a.raw)
+	}
 }
 
 // The account page leads back only to an application of this tenant, and tells nothing else about it.

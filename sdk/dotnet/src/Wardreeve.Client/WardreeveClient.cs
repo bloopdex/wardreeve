@@ -109,7 +109,7 @@ public sealed class WardreeveClient : IDisposable
     }
 
     // Steps in a path that lead to another address: what belongs there is an ID, and no ID looks like them.
-    static readonly Regex Dots = new(@"(^|/)(\.|%2e){1,2}([/?#]|\z)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex Dots = new(@"(^|/)(\.|%2e){1,2}([/?#]|\z)|[\\\x00-\x1f]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     static string Address(string s) =>
         Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Host != "" && (u.Scheme == "https" || (u.Scheme == "http" && (u.Host is "localhost" or "127.0.0.1" or "[::1]"))) ? s.TrimEnd('/') : throw new ArgumentException($"wardreeve: \"{s}\" is not an https address");

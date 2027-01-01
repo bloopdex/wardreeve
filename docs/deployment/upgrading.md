@@ -44,7 +44,7 @@ Nothing has to be done for people and applications. This is about the next versi
 | The mail `verify` names the account (`{username}`) | If your organization wrote its own text for it, add the name |
 | `restore`, `backup --check` and `backup --open` refuse a file that is not encrypted | For a dump of your own, made with `backup --plain`, with `pg_dump` or by `backup.sh` before beta.3: add `--plain`, also to `restore.sh` |
 | No object can have the ID `*` | Nothing, unless somebody wrote relationships to `*`: they open nothing in lists any more. Remove them with `DELETE /api/v1/applications/{app}/objects/{type}/*`, and give what counts for all at the application |
-| **A policy about groups or attributes of somebody else than `principal` can no longer be published.** One that is published goes on as before: it never applied | Look for `resource.owner in`, `resource.owner has` and the like, in prohibitions first. *Check* in the studio names them. Send what they need as an attribute |
+| **A policy about groups or attributes of somebody else than `principal` can no longer be published, nor made active again.** One that is active goes on as before: it never applied | Look for `resource.owner in`, `resource.owner has` and the like, in prohibitions first. *Check* in the studio names them. Send what they need as an attribute |
 | `assignments/remove` answers 404 if exactly this assignment does not exist | Name the whole subject: for a group, `"relation": "member"` |
 | `at` in a scenario counts hours in the zone it is written in, no longer in UTC | Scenarios with `Z` stay as they are |
 | A `PUT` through SCIM without `active` leaves the status as it is | Nothing. Directories send it |

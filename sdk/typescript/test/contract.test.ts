@@ -87,7 +87,7 @@ test('addresses', async () => {
   assert.throws(() => new Client('https://id.example.com/t/a', { agent: 'http://agent:8181' }));
   const c = new Client('https://id.example.com/t/a', { apiToken: 'agt_x' });
   for (const id of ['.', '..']) await assert.rejects(c.account('t').endSession(id), /not an ID/); // would be the address above: your sessions, or you
-  await assert.rejects(c.do('DELETE', '/api/v1/me/sessions/%2E%2e?x'), /not an ID/);
+  for (const path of ['%2E%2e?x', '..\\tenant', '.\t./x']) await assert.rejects(c.do('DELETE', '/api/v1/me/sessions/' + path), /not an ID/);
   assert.throws(() => c.account(''));
 });
 

@@ -199,8 +199,9 @@ func Import(ctx context.Context, d *db.DB, box *secret.Box, r io.Reader) (uuid.U
 		if _, err := reseal(ctx, tx, box, true); err != nil {
 			return err
 		}
-		// Consistency tokens and copies made before the move must not be taken for current.
-		if _, err := tx.Exec(ctx, `UPDATE tenants SET epoch = epoch + 1 WHERE id = $1`, tx.Tenant); err != nil {
+		// Consistency tokens and copies made before the move must not be taken for current. The seconds since 2027, so that the
+		// same file brings another number the second time.
+		if _, err := tx.Exec(ctx, `UPDATE tenants SET epoch = greatest(epoch + 1, (extract(epoch FROM now()) - 1798761600)::int) WHERE id = $1`, tx.Tenant); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, audit.Event{Type: "tenant.imported", Target: "tenant:" + t.ID.String(), Data: map[string]any{"exported_at": h.At, "rows": n}})
@@ -332,7 +333,7 @@ func Restored(ctx context.Context, d *db.DB, lost bool) (all []Comeback, err err
 				return err
 			}
 			do := []string{
-				`UPDATE tenants SET epoch = epoch + 1 WHERE id = $1`,
+				`UPDATE tenants SET epoch = greatest(epoch + 1, (extract(epoch FROM now()) - 1798761600)::int) WHERE id = $1`,
 				`DELETE FROM access_tokens WHERE tenant_id = $1`, `DELETE FROM refresh_tokens WHERE tenant_id = $1`, `DELETE FROM auth_codes WHERE tenant_id = $1`,
 				`DELETE FROM device_codes WHERE tenant_id = $1`, `DELETE FROM pushed_requests WHERE tenant_id = $1`, `DELETE FROM login_flows WHERE tenant_id = $1`,
 				`DELETE FROM grants WHERE tenant_id = $1`, `DELETE FROM sessions WHERE tenant_id = $1`, `DELETE FROM one_time_tokens WHERE tenant_id = $1`,

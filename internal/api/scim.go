@@ -147,6 +147,7 @@ func (s *Server) scim() {
 		} else if err := c.scimForeign(); err != nil {
 			return 0, nil, err
 		}
+		c.gone = u.ID == c.Caller.User
 		return 204, nil, c.OAuth.Authn.Dir.DeleteUser(ctx, c.Tx, u.ID)
 	})
 

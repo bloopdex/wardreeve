@@ -51,3 +51,4 @@ Each looks from another side. "Material" means of high or medium weight, in a pu
 | 23 | Reader 11: does the same question get the same answer everywhere? | The object `*`; policies about somebody else | Four, and two doubts that were right |
 | 24 | Reader 12: programs at the edges, such as SCIM, webhooks, backups, mails | – | Six |
 | 25 | Guards in sign-in, clients, providers and sessions switched off one after the other | – | Two without a test |
+| 26 | Reader 13, against our newest corrections: what is wrong with them? | In new code only: the request of an administrator who is deleted meanwhile; changes that waited for each other | Five |

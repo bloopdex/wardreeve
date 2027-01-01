@@ -3,10 +3,13 @@ package authz
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/google/uuid"
 )
 
 // "*" is how people write every object. As the ID of one it would open all of them in lists, so no object has it.
@@ -43,6 +46,7 @@ func TestPoliciesSeeOnlyPrincipal(t *testing.T) {
 		`forbid(principal, action, resource is document) when { resource has owner && resource.owner has department && resource.owner.department == "hr" };`:                                               false,
 		`forbid(principal, action, resource is document) when { resource has owner && resource.owner is User in Group::"vips" };`:                                                                          false,
 		`forbid(principal, action, resource is document) when { resource has owner && (if resource.class == "x" then resource.owner else principal) in Group::"vips" };`:                                   false,
+		`forbid(principal, action, resource is document) when { resource has owner && {a: resource.owner}.a in Group::"vips" };`:                                                                           false,
 		`forbid(principal, action, resource) when { User::"6b1f0d4e-7d0b-4c51-9a0e-000000000000" in Group::"vips" };`:                                                                                      false,
 		`forbid(principal, action, resource is document) when { resource has owner && resource.owner == principal && principal in Group::"vips" && principal has department && resource in folder::"1" };`: true,
 	} {
@@ -122,5 +126,42 @@ func TestScenariosHaveTheirZone(t *testing.T) {
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A policy that names a group counts for what lies in a folder of that group, too, and lists say so.
+func TestListsThroughGroups(t *testing.T) {
+	f := setup(t, "")
+	g := f.group("team")
+	f.do(func(tx *db.Tx) error {
+		n, err := SaveDraft(f.sys, tx, f.app, 0, Version{Model: []byte(testModel), Policies: `permit(principal, action == Action::"read", resource in Group::"` + g + `");`})
+		if err != nil {
+			return err
+		}
+		if err := Submit(f.sys, tx, f.app, n); err != nil {
+			return err
+		}
+		return f.e.Activate(f.sys, tx, f.app, n)
+	})
+	u := f.user("u")
+	f.write(tup("app.folder:1#parent@group:%s", g), tup("app.document:7#parent@app.folder:1"))
+	f.do(func(tx *db.Tx) error {
+		l, err := f.e.ListObjects(f.sys, tx, Request{Principal: u, Action: "read", Resource: Resource{Ref: Ref{"app.document", ""}}})
+		if len(l.Except) > 0 || !slices.Contains(l.Under, Ref{"group", g}) {
+			t.Errorf("%+v", l)
+		}
+		return err
+	})
+}
+
+// A delegation for every object still names a type.
+func TestDelegationNamesAType(t *testing.T) {
+	f := setup(t, "")
+	u := f.user("u")
+	if err := f.try(func(tx *db.Tx) error {
+		_, _, err := f.e.Delegate(f.sys, tx, Delegation{DelegatorID: uuid.MustParse(u), Actions: []string{"read"}, ObjectType: "non.sense\n", ObjectID: "*", ExpiresAt: time.Now().Add(time.Hour)})
+		return err
+	}); err == nil {
+		t.Error("taken")
 	}
 }

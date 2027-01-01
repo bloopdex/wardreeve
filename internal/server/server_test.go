@@ -152,6 +152,11 @@ func TestRouting(t *testing.T) {
 	}(); got != "http://login.other.test" {
 		t.Error("the address has a port that somebody chose:", got)
 	}
+	a.Config.Public.Host = "localhost:8443"
+	if got := issuer("http://login.other.test:8443/.well-known/openid-configuration"); got != "http://login.other.test:8443" {
+		t.Error("the port of the installation is missing:", got)
+	}
+	a.Config.Public.Host = "localhost:8080"
 	// A name in the Host header must not turn up in links of another tenant.
 	if w := get(a, base+"/t/acme/login", func(r *http.Request) { r.Host = "evil.test" }); w.Code != 404 {
 		t.Errorf("a foreign host name: %d", w.Code)

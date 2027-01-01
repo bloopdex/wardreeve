@@ -307,7 +307,11 @@ func (e *Engine) Delegate(ctx context.Context, tx *db.Tx, d Delegation) (Delegat
 	if len(d.Actions) == 0 || len(d.Actions) > 100 || !strings.Contains(d.ObjectType, ".") {
 		return d, "", invalid("a delegation names actions and an application type")
 	}
-	if err := (Ref{d.ObjectType, d.ObjectID}).check(); err != nil && d.ObjectID != "*" {
+	on := Ref{d.ObjectType, d.ObjectID}
+	if on.ID == "*" {
+		on.ID = "any"
+	}
+	if err := on.check(); err != nil {
 		return d, "", Invalid{err.Error()}
 	}
 	if !d.ExpiresAt.After(d.NotBefore) || time.Until(d.ExpiresAt) > 366*24*time.Hour {

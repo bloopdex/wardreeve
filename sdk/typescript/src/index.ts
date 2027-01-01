@@ -358,7 +358,7 @@ export class Client {
 
   async #send(again: boolean, method: string, path: string, body?: unknown, signal?: AbortSignal, by?: { base?: string; token?: string; headers?: Record<string, string> }) {
     // Steps in a path that lead to another address: what belongs there is an ID, and no ID looks like them.
-    if (/(^|\/)(\.|%2e){1,2}([/?#]|$)/i.test(path)) throw new Error(`wardreeve: "${path.slice(path.lastIndexOf('/') + 1)}" is not an ID`);
+    if (/(^|\/)(\.|%2e){1,2}([/?#]|$)|[\\\x00-\x1f]/i.test(path)) throw new Error(`wardreeve: "${path.slice(path.lastIndexOf('/') + 1)}" is not an ID`);
     let renewed = false;
     for (let n = 1; ; n++) {
       const own = by?.token === undefined, token = by?.token ?? await this.#access();
@@ -550,7 +550,8 @@ export class Client {
   authenticate() {
     return async (req: Authenticated, res: ServerResponse, next: (e?: unknown) => void): Promise<void> => {
       try {
-        req.wardreeve = await this.admit(req);
+        const access = await this.admit(req), before = req.wardreeve?.decision; // of an authorize further out
+        req.wardreeve = before ? { ...access, decision: before } : access;
       } catch (e) {
         return refuse(res, e, 'Access tokens cannot be checked right now.');
       }

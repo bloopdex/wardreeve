@@ -22,7 +22,7 @@ public class Behaviour
     {
         using var w = new WardreeveClient(new() { Issuer = "https://id.example.com/t/a", ApiToken = "agt_x" });
         foreach (var id in new[] { ".", ".." }) await Assert.ThrowsAsync<ArgumentException>(() => w.Account("t").EndSessionAsync(id, Stop));
-        await Assert.ThrowsAsync<ArgumentException>(() => w.CallAsync(HttpMethod.Delete, "/api/v1/me/sessions/%2E%2e?x", null, Stop));
+        foreach (var path in new[] { "%2E%2e?x", "..\\tenant" }) await Assert.ThrowsAsync<ArgumentException>(() => w.CallAsync(HttpMethod.Delete, "/api/v1/me/sessions/" + path, null, Stop));
         Assert.Throws<ArgumentException>(() => w.Account(""));
     }
 

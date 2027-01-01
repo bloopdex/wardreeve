@@ -228,6 +228,10 @@ func TestExportAndImport(t *testing.T) {
 		t.Error("imported twice")
 	}
 	b.in(id, func(tx *db.Tx) error {
+		// The same file brings another number each time, by which copies of an earlier life are told from this one.
+		if epoch, err := db.Column[int](b.ctx, tx, `SELECT epoch FROM tenants WHERE id = $1`, id); err != nil || epoch[0] < int(time.Since(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)).Seconds())-3600 {
+			t.Error("epoch", epoch, err)
+		}
 		u, err := directory.GetUser(b.ctx, tx, user.ID)
 		if err != nil || u.Attributes["n"] != json.Number("9007199254740993") {
 			t.Error("the user:", u, err)

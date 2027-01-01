@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -228,20 +229,20 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 	return out, nil
 }
 
-// checkParents looks at the containers that the application names. They are its own, or groups if its model puts things
+// checkParents looks at the containers that the application names. They are its own, or groups if its model puts any type
 // into groups: who has access to those of others is not its business.
 func checkParents(r Resource, sets map[string]*Set) error {
 	if len(r.Parents) > 20 {
 		return errors.New("more than 20 parents")
 	}
-	app, name, owned := strings.Cut(r.Type, ".")
+	app, _, owned := strings.Cut(r.Type, ".")
 	for _, p := range r.Parents {
 		if err := p.check(); err != nil {
 			return err
 		}
 		own := owned && strings.HasPrefix(p.Type, app+".")
 		if set := sets[app]; p.Type == "group" && set != nil {
-			own = slices.Contains(set.Model.Types[name].Relations["parent"].Subjects, "group")
+			own = slices.ContainsFunc(slices.Collect(maps.Values(set.Model.Types)), func(t Type) bool { return slices.Contains(t.Relations["parent"].Subjects, "group") })
 		}
 		if !own {
 			return fmt.Errorf("%s cannot be a parent of %s", p.Type, r.Type)

@@ -438,7 +438,10 @@ func inspect(p *cedar.Policy, model Model, inf *PolicyInfo) (*cedar.Policy, erro
 		if x, ok := m["if-then-else"].(map[string]any); ok {
 			return somebody(x["then"]) || somebody(x["else"])
 		}
-		return model.person(path(n))
+		if at := path(n); at != "" || m["."] == nil {
+			return model.person(at)
+		}
+		return true // out of a record that the policy makes itself: nobody needs that, and it may be anybody
 	}
 	who, _ := doc["principal"].(map[string]any)
 	named := who["op"] != "All"
@@ -467,7 +470,7 @@ func inspect(p *cedar.Policy, model Model, inf *PolicyInfo) (*cedar.Policy, erro
 						inf.unknowable = true
 					}
 				}
-				if a, ok := arg.(map[string]any); ok && (slices.Contains([]string{".", "has", "in"}, op) || op == "is" && a["in"] != nil) && somebody(a["left"]) {
+				if a, ok := arg.(map[string]any); ok && (slices.Contains([]string{".", "has", "in", "hasTag", "getTag"}, op) || op == "is" && a["in"] != nil) && somebody(a["left"]) {
 					inf.strangers = true
 				}
 				walk(arg)
