@@ -1,7 +1,7 @@
 // The parts pages are made of: actions, menus, dialogs, forms, tables, and the words for states.
 // docs/design/README.md says when which is used.
 import { Component, Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { Problem, Store, at, busy, canAll, get, lower, me, p, plain, refresh, signIn, technical, tenant, unsaved, useData, wrong, type Loaded, type Paged } from './lib';
+import { Problem, Store, at, busy, canAll, get, lower, me, p, plain, refresh, signIn, technical, tenant, unsaved, useData, wrong, type Loaded, type Paged, local } from './lib';
 import { Icon, type IconName } from './icons';
 import { Select, type Common, type Source } from './select';
 import { locale, rtl, tr, trn } from './i18n.ts';
@@ -55,7 +55,6 @@ export type Field = {
 };
 const val = (o: Option) => typeof o === 'object' ? o.value : o;
 const lab = (o: Option) => typeof o === 'object' ? o.label : o;
-const local = (d: string | Date) => { const t = new Date(d); return new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 
 /** What is wrong with fields, by their name. It stands below each, and the first of them gets the focus. */
 class Invalid extends Problem {

@@ -168,3 +168,6 @@ export function useName(r?: Ref | null): string | null | undefined {
 
 /** Whether identifiers and raw data are shown. It is meant for developers, and forgotten with the window. */
 export const technical = new Store(false);
+
+/** A moment as an input of the type datetime-local wants it. */
+export const local = (d: string | Date) => { const t = new Date(d); return new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };

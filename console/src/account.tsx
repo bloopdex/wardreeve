@@ -130,10 +130,13 @@ export function Source({ of }: { of?: string }) {
   return <>{of === 'scim' ? tr`Your directory (SCIM)` : plain(words(of))}</>;
 }
 
+/** The values that an approval is for, as in “amount = 500”. */
+const valuesOf = (d: NonNullable<Request['details']>) => [d.attributes, d.context].flatMap(x => Object.entries(x ?? {}).map(([k, v]) => `${plain(k)} = ${typeof v === 'object' ? JSON.stringify(v) : v}`)).join(comma);
+
 export const Requests = ({ list, actions, none }: { list: Request[]; actions: (r: Request) => ReactNode; none: ReactNode }) => <Table name={tr`Requests`} rows={list} none={none} cols={[
   [tr`Requested by`, r => <Lead mark={<Avatar name={r.requester} />}>{r.requester}<ID of={r.requester_id} /></Lead>],
   [tr`Access`, r => { const on = <Thing of={{ type: r.object_type, id: r.object_id }} />; return <Lead note={r.kind === 'operation' ? <>{tr`on ${on}`}</> : <>{on}{r.minutes ? ' · ' + duration(r.minutes) : ''}</>}>{r.kind === 'operation' ? plain(r.action ?? '') : <RoleName of={r.role ?? ''} />}{r.kind === 'emergency' && <> <Tag tone="bad">{tr`Emergency`}</Tag></>}</Lead>; }],
-  [tr`Reason`, r => r.reason], [tr`Status`, r => <Lead note={r.state === 'pending' ? trn(r.needed, '{0} of # approval', '{0} of # approvals', r.approvals) : r.expires_at && <>{tr`until ${<When at={r.expires_at} />}`}</>}><State of={r.state} /></Lead>], ['', r => <div className="row">{actions(r)}</div>]]} />;
+  [tr`Reason`, r => r.details ? <Lead note={tr`only for ${valuesOf(r.details)}`}>{r.reason}</Lead> : r.reason], [tr`Status`, r => <Lead note={r.state === 'pending' ? trn(r.needed, '{0} of # approval', '{0} of # approvals', r.approvals) : r.expires_at && <>{tr`until ${<When at={r.expires_at} />}`}</>}><State of={r.state} /></Lead>], ['', r => <div className="row">{actions(r)}</div>]]} />;
 
 const duration = (min: number) => min % 1440 === 0 ? trn(min / 1440, '# day', '# days') : min % 60 === 0 ? trn(min / 60, '# hour', '# hours') : trn(min, '# minute', '# minutes');
 

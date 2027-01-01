@@ -1,6 +1,6 @@
 // Choosing something by its name: people, groups, roles, applications and what is in them. Nobody types an ID.
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { word, capital, called, get, kindWord, me, nameless, p, plain, some, useData, useName, type Paged } from './lib';
+import { word, capital, called, get, kindWord, local, me, nameless, p, plain, some, useData, useName, type Paged } from './lib';
 import { Icon, type IconName } from './icons';
 import type { Client, ConnectionInfo, Group, Kind, Object as Thing, Ref, RoleRow, User, Webhook } from './schema';
 import type { App, Model, Version } from './types';
@@ -172,16 +172,18 @@ export function Attributes({ name, of, value }: { name: string; of: Record<strin
 
 let lines = 0; // so that a line keeps its fields when one above it goes
 type Pair = { n: number; key: string; kind: string; value: unknown };
-const forms: Record<string, string> = { string: tr`Text`, long: tr`Number`, bool: tr`Yes or no`, 'set<string>': tr`Several texts`, other: tr`Structured data` };
+const forms: Record<string, string> = { string: tr`Text`, long: tr`Number`, bool: tr`Yes or no`, decimal: tr`Number with decimals`, datetime: tr`Date and time`, 'set<string>': tr`Several texts`, other: tr`Structured data` };
+/** The kind of value that a model asks for. What has no field of its own is text. */
+const kindOf = (t?: string) => { const k = t?.replace('?', ''); return k && (k in forms ? k : 'string'); };
 const formOf = (v: unknown) => typeof v === 'boolean' ? 'bool' : typeof v === 'number' ? 'long' : typeof v === 'string' ? 'string' : Array.isArray(v) && v.every(x => typeof x === 'string') ? 'set<string>' : 'other';
 /** Free facts about somebody: a name and a value of the right kind. */
 export function Facets({ name, value, known }: { name: string; value?: Record<string, unknown>; /** names with their types, from the models */ known?: Record<string, string> }) {
-  const [rows, set] = useState<Pair[]>(() => Object.entries(value ?? {}).map(([key, v]) => ({ n: ++lines, key, kind: formOf(v), value: v }))), id = useId();
+  const [rows, set] = useState<Pair[]>(() => Object.entries(value ?? {}).map(([key, v]) => ({ n: ++lines, key, kind: typeof v === 'string' && kindOf(known?.[key]) || formOf(v), value: v }))), id = useId();
   const put = (i: number, x: Partial<Pair>) => set(rows.map((r, j) => j === i ? { ...r, ...x } : r)), keys = rows.map(r => r.key.trim());
   const problem = rows.some(r => r.key.trim() && r.value === undefined) ? tr`An attribute has no value.` : new Set(keys).size < keys.length ? tr`An attribute is there twice.` : rows.some(r => r.kind === 'other' && r.value instanceof Error) ? tr`Structured data cannot be read: it has to be JSON.` : undefined;
   return <><Value name={name} problem={problem} value={Object.fromEntries(rows.filter(r => r.key.trim()).map(r => [r.key.trim(), r.value]))} />
     <datalist id={id}>{Object.keys(known ?? {}).map(k => <option key={k} value={k} />)}</datalist>
-    <div className="pairs">{rows.map((r, i) => <div key={r.n} className="pair"><input aria-label={tr`Name of the attribute`} placeholder="department" list={id} value={r.key} onChange={ev => { const key = ev.target.value, t = known?.[key]?.replace('?', '').replace('user', 'string'); put(i, { key, ...(t && t !== r.kind && { kind: t, value: undefined }) }); }} />
+    <div className="pairs">{rows.map((r, i) => <div key={r.n} className="pair"><input aria-label={tr`Name of the attribute`} placeholder="department" list={id} value={r.key} onChange={ev => { const key = ev.target.value, t = kindOf(known?.[key]); put(i, { key, ...(t && t !== r.kind && { kind: t, value: undefined }) }); }} />
       <select aria-label={tr`Kind of value`} value={r.kind} onChange={ev => put(i, { kind: ev.target.value, value: undefined })}>{Object.entries(forms).filter(([k]) => k !== 'other' || r.kind === 'other').map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
       {r.kind === 'other' ? <textarea aria-label={tr`Value`} className="code-text" rows={3} defaultValue={JSON.stringify(r.value, null, 2)} onChange={ev => { let v: unknown; try { v = JSON.parse(ev.target.value); } catch (x) { v = x; } put(i, { value: v }); }} /> : <Typed key={r.kind} label={tr`Value`} type={r.kind} value={r.value} change={v => put(i, { value: v })} />}
       <button type="button" className="quiet" aria-label={tr`Remove ${r.key || tr`the attribute`}`} onClick={() => set(rows.filter((_, j) => j !== i))}><Icon name="no" /></button></div>)}
