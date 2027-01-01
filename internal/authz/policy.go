@@ -345,7 +345,11 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 		}
 		mistyped := check.Policy(id, (*xast.Policy)(p.AST()))
 		if mistyped != nil {
-			bad("%s", strings.TrimPrefix(mistyped.Error(), "for policy `"+id+"`, "))
+			what := strings.Split(strings.TrimPrefix(mistyped.Error(), "for policy `"+id+"`, "), "\n")
+			if len(what) > 10 { // one for each place, which can be megabytes
+				what = append(what[:10], fmt.Sprintf("and %d more", len(what)-10))
+			}
+			bad("%s", strings.Join(what, "\n"))
 		}
 		scope, err := inspect(p, &inf)
 		if err != nil {

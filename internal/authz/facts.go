@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -152,16 +154,38 @@ type Details struct {
 // Empty reports that nothing was named: the approval counts whatever the values are.
 func (d Details) Empty() bool { return len(d.Attributes)+len(d.Context) == 0 }
 
-// String lists the values, as in "amount=500, context.channel=web".
+// String lists the values, as in "amount=500, context.channel=web". Approvers read it, and the one who asks chose the values:
+// a text that could pass for another value, or turn the line around, stands in quotes.
 func (d Details) String() string {
 	var out []string
 	for _, k := range slices.Sorted(maps.Keys(d.Attributes)) {
-		out = append(out, fmt.Sprintf("%s=%v", k, d.Attributes[k]))
+		out = append(out, fmt.Sprintf("%s=%s", k, legible(d.Attributes[k])))
 	}
 	for _, k := range slices.Sorted(maps.Keys(d.Context)) {
-		out = append(out, fmt.Sprintf("context.%s=%v", k, d.Context[k]))
+		out = append(out, fmt.Sprintf("context.%s=%s", k, legible(d.Context[k])))
 	}
 	return strings.Join(out, ", ")
+}
+
+var plainRE = regexp.MustCompile(`^[\pL\pM\pN][\pL\pM\pN .:@/_-]*$`)
+
+func legible(v any) string {
+	switch v := v.(type) {
+	case string:
+		if !plainRE.MatchString(v) {
+			return strconv.Quote(v)
+		}
+		return v
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64) // not 1.25e+07
+	case []any:
+		var l []string
+		for _, x := range v {
+			l = append(l, legible(x))
+		}
+		return "[" + strings.Join(l, ", ") + "]"
+	}
+	return fmt.Sprint(v)
 }
 
 // Names reports whether the details say something about a value, written as in an obligation.

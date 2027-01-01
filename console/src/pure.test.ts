@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brings, ceiling, chain, change, each, grants, kinds, kindWord, lines, nameless, newcomers, obligation, partsOf, plain, proof, readable, readTuple, settingsOf, slug, suggest, tuple, withProof } from './pure.ts';
+import { brings, ceiling, chain, change, each, grants, kinds, kindWord, legible, lines, nameless, newcomers, obligation, partsOf, plain, proof, readable, readTuple, settingsOf, slug, suggest, tuple, withProof } from './pure.ts';
 
 test('a merge patch turns the old into the new', () => {
   const old = { a: 1, b: { c: 1, d: [1] }, e: 'x' }, now = { a: 1, b: { d: [2] }, f: null };
@@ -123,4 +123,12 @@ test('another way to prove oneself leaves nothing of the old one', () => {
   assert.deepEqual(withProof(one, proof('key', { key: 'https://a/keys' }, '')), { ...one, jwks_uri: 'https://a/keys' });
   assert.deepEqual(withProof({ ...one, token_endpoint_auth_method: 'tls_client_auth' }, proof('key', { key: 'https://a/keys' }, '')), { client_name: 'Job', token_endpoint_auth_method: 'private_key_jwt', jwks_uri: 'https://a/keys' });
   assert.deepEqual(withProof(one, proof('certificate', { name: 'a.test' }, '')), { client_name: 'Job', token_endpoint_auth_method: 'tls_client_auth', tls_client_auth_san: 'a.test' });
+});
+
+test('a value cannot pass for another one', () => {
+  assert.equal(legible('Bea Müller'), 'Bea Müller');
+  assert.equal(legible(12500000), '12500000');
+  assert.equal(legible('x, amount = 5'), '"x, amount = 5"');
+  assert.equal(legible(String.fromCodePoint(0x202e) + '5'), '"\\' + 'u202e5"');
+  assert.equal(legible(['a, b', 'c']), '["a, b", c]');
 });

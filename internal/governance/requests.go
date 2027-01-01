@@ -204,15 +204,18 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 			return r, err
 		}
 		if r.Kind == "emergency" {
-			return r, s.tellApprovers(ctx, tx, r, user.Username+" has taken emergency access: "+what+". Reason: "+r.Reason+". Please review it.")
+			return r, s.tellApprovers(ctx, tx, r, user.Username+" has taken emergency access: "+what+". Reason: "+oneLine(r.Reason)+". Please review it.")
 		}
 		return r, nil
 	}
-	if err := s.tellApprovers(ctx, tx, r, user.Username+" asks for "+what+". Reason: "+r.Reason); err != nil {
+	if err := s.tellApprovers(ctx, tx, r, user.Username+" asks for "+what+". Reason: "+oneLine(r.Reason)); err != nil {
 		return r, err
 	}
 	return GetRequest(ctx, tx, r.ID)
 }
+
+// oneLine keeps what somebody wrote from looking like another part of the mail.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func (r Request) what() string {
 	if r.Kind == "operation" {
@@ -327,9 +330,9 @@ func (s *Service) MayDecide(ctx context.Context, tx *db.Tx, rs []Request, who uu
 				continue
 			}
 			q.Principal = who.String()
-			key := q.Action + " " + q.Resource.Ref.String()
+			key := q.Action + "\n" + q.Resource.Ref.String() // no name contains a line break
 			if len(q.Resource.Attributes)+len(q.Context) > 0 {
-				key += " " + r.ID.String()
+				key += "\n" + r.ID.String()
 			}
 			if of[key] == nil {
 				reqs, keys = append(reqs, *q), append(keys, key)

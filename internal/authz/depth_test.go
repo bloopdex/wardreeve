@@ -1,6 +1,7 @@
 package authz
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -67,5 +68,17 @@ func TestNestedConditions(t *testing.T) {
 	// A quotation mark or a comment does not hide anything, and words are not operators.
 	if p := tooDeep(policy("x", `"\"!!" == "a" && resource.verif == "!`+r("!", 5000)+`"`)); p != nil {
 		t.Errorf("signs inside of a text count: %+v", p)
+	}
+}
+
+// The same mistake in a thousand places is told ten times.
+func TestManyMistakes(t *testing.T) {
+	m, err := UnmarshalModel([]byte(testModel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, p := Compile("app", 1, m, `permit(principal, action, resource) when { [`+strings.Repeat("principal.nothing, ", 1000)+`"x"].contains("y") };`)
+	if len(p) == 0 || len(p[0].Message) > 2000 || !strings.Contains(p[0].Message, "more") {
+		t.Errorf("%d bytes: %.3000s", len(fmt.Sprint(p)), fmt.Sprint(p))
 	}
 }

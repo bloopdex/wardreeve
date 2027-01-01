@@ -1,7 +1,7 @@
 // What people do with their own account.
 import { useEffect, useState, type ReactNode } from 'react';
 import { ask as passkey, known, reason } from '../../internal/web/static/passkey.js';
-import { word, capital, api, base, can, download, get, kindWord, me, p, plain, refresh, speak, useData, words, wrong, type Paged } from './lib';
+import { word, capital, api, base, can, download, get, kindWord, legible, me, p, plain, refresh, speak, useData, words, wrong, type Paged } from './lib';
 import { Brand } from './brands';
 import { Events, device } from './events';
 import { Icon, type IconName } from './icons';
@@ -131,7 +131,7 @@ export function Source({ of }: { of?: string }) {
 }
 
 /** The values that an approval is for, as in “amount = 500”. */
-const valuesOf = (d: NonNullable<Request['details']>) => [d.attributes, d.context].flatMap(x => Object.entries(x ?? {}).map(([k, v]) => `${plain(k)} = ${typeof v === 'object' ? JSON.stringify(v) : v}`)).join(comma);
+const valuesOf = (d: NonNullable<Request['details']>) => [d.attributes, d.context].flatMap(x => Object.entries(x ?? {}).map(([k, v]) => `${plain(k)} = ${legible(v)}`)).join(comma);
 
 export const Requests = ({ list, actions, none }: { list: Request[]; actions: (r: Request) => ReactNode; none: ReactNode }) => <Table name={tr`Requests`} rows={list} none={none} cols={[
   [tr`Requested by`, r => <Lead mark={<Avatar name={r.requester} />}>{r.requester}<ID of={r.requester_id} /></Lead>],

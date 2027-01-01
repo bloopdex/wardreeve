@@ -287,3 +287,7 @@ export const each = <T>(l: T[], run: (x: T) => unknown) => { const left = [...l]
 
 /** Whether what was chosen brings events of a type. The server compares beginnings too. */
 export const brings = (chosen: string, type: string) => chosen === '*' || type.startsWith(chosen);
+
+/** A value that somebody else chose, for the one who decides by it: a text that could pass for another value, or turn the line around, stands in quotes. */
+export const legible = (v: unknown): string => Array.isArray(v) ? `[${v.map(legible).join(', ')}]` : typeof v !== 'string' || /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .:@/_-]*$/u.test(v) ? String(v)
+  : JSON.stringify(v).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, c => '\\u' + c.codePointAt(0)!.toString(16).padStart(4, '0'));

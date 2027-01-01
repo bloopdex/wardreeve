@@ -14,6 +14,7 @@ The next version is not published. What is here is about approvals, what policie
 - **The author of a policy could stop the server for every organization on it** (all versions to 1.0.0-beta.5): a text with conditions nested without end ended the process or kept it busy for minutes. Medium severity: it needs the right to write policies in one of the organizations, and takes nothing but availability.
   It matters where people who do not trust each other share a server. There are limits now: 1000 joined or nested conditions in a policy, 32 parts in a path.
 - **Whoever may set up connections could do the same with the filter of a directory** (all versions to 1.0.0-beta.5), or connect a directory that answers with gigabytes. Medium severity, for the same reason. A filter has at most 1000 bytes, a message of a directory 4 MiB.
+- **Approvers can no longer be misled by a value.** A text such as `x, amount=5` looked in the mail and on the page like a second value. It stands in quotes now, and large amounts are written out instead of `1.25e+07`. Not in any published version.
 - An agent looks at policies as they were understood, not at their text, to know what it has to leave to the server. A name written with escapes was overlooked.
 - Recovery codes have about 74 bits instead of 50. NIST SP 800-63B-4 asks for 64. Old codes work until they are replaced, and stay under a slow hash.
 - People get a mail when their recovery codes are replaced.
