@@ -124,7 +124,7 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 	}
 	switch r.Kind {
 	case "role", "emergency":
-		role, err := db.One[authz.Role](ctx, tx, `SELECT name, description, permissions, includes, effective, builtin, settings FROM roles WHERE tenant_id = $1 AND name = $2`, tx.Tenant, r.Role)
+		role, err := authz.GetRole(ctx, tx, r.Role)
 		if err != nil && err != db.ErrNotFound {
 			return r, err
 		}
@@ -344,16 +344,52 @@ func (s *Service) Decide(ctx context.Context, tx *db.Tx, id, who uuid.UUID, appr
 		}
 		return GetRequest(ctx, tx, id)
 	}
-	if r.Approvals+1 < r.Needed {
-		return GetRequest(ctx, tx, id)
-	}
 	if u.Status != "active" {
 		return r, invalid("the account is not active")
+	}
+	enough, err := s.enough(ctx, tx, r)
+	if err != nil {
+		return r, err
+	}
+	if !enough {
+		return GetRequest(ctx, tx, id)
 	}
 	if r, err = s.grant(ctx, tx, r); err != nil {
 		return r, err
 	}
 	return r, s.Authn.Notify(ctx, tx, u, "Your request for "+r.what()+" was approved.")
+}
+
+// enough reports whether the approvals suffice under the rules of this moment, for a role that can still be requested
+// like this. An approval of somebody who could not give it any more is taken back.
+func (s *Service) enough(ctx context.Context, tx *db.Tx, r Request) (bool, error) {
+	if r.Kind == "role" {
+		role, err := authz.GetRole(ctx, tx, r.Role)
+		if err != nil && err != db.ErrNotFound {
+			return false, err
+		}
+		if !role.Settings.Requestable || r.Minutes > role.Settings.MaxMinutes {
+			return false, invalid("the role %q can no longer be requested this way", r.Role)
+		}
+		r.Needed = max(r.Needed, role.Settings.Approvals)
+	}
+	who, err := db.Column[uuid.UUID](ctx, tx, `SELECT approver_id FROM approvals WHERE tenant_id = $1 AND request_id = $2 AND approve`, tx.Tenant, r.ID)
+	if err != nil {
+		return false, err
+	}
+	n := 0
+	for _, w := range who {
+		may, err := s.MayDecide(ctx, tx, r, w)
+		if err != nil {
+			return false, err
+		}
+		if may {
+			n++
+		} else if _, err := tx.Exec(ctx, `DELETE FROM approvals WHERE tenant_id = $1 AND request_id = $2 AND approver_id = $3`, tx.Tenant, r.ID, w); err != nil {
+			return false, err
+		}
+	}
+	return n >= r.Needed, nil
 }
 
 // End withdraws a pending request or ends approved access early. The requester may do so, and so

@@ -19,7 +19,7 @@ comparison with the naive evaluator decides.
 
 1. Choose the version by [semantic versioning](https://semver.org/) ([ADR-025](adr/025-beta-until-examined.md)).
 2. Change it in `sdk/typescript/package.json`, `sdk/python/pyproject.toml`, `sdk/java/pom.xml`, `sdk/dotnet/Directory.Build.props`, `sdk/php/composer.json`, `deploy/*.yaml`, and give the changelog a section.
-   `scripts/check-version.sh VERSION` finds what is missing.
+   Build the console anew (`npm run build` in `console/`), because its guides name the version, and run `composer update --lock` in `sdk/php`. `scripts/check-version.sh VERSION` finds what is missing.
 3. Run a release candidate. Then tag: `git tag -s vVERSION && git push origin vVERSION`.
 4. The pipeline checks again, builds for six systems, writes checksums, an SBOM and a statement of origin, publishes, downloads what it published and
    tries it on three systems.

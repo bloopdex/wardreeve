@@ -39,7 +39,8 @@ Nothing has to be done for people and applications.
 | Sign-ins that are under way on an application's own pages do not survive the change of servers | Nothing. Whoever is typing a password at that moment starts again (`login_expired`) |
 | Pages and mails follow the reader's language, and so does `detail` in answers of the API | To keep English for all, offer only English under *Settings*, *Languages*. Programs compare `code`, not `detail`. Texts of mails that you wrote yourself still go to everybody, until you write one for a single language |
 | Mails that wait are sent newest first, and each webhook has a queue of its own | Nothing. Within one webhook the order is as before |
-| Imported password hashes that cost too much are refused, also when a tenant is imported | Nothing for hashes that Wardreeve made. Others: [limits](../security/README.md#signing-in) |
+| Delegations, requests and approved operations end with the object or application they are for, and approvals of suspended people no longer count | Nothing. An operation that two people approved, one of whom has left since, needs another approval |
+| Imported password hashes that cost too much are refused when a tenant is imported | Nothing for hashes that Wardreeve made. Others: [limits](../security/README.md#signing-in) |
 
 ## From 1.0.0-beta.3
 

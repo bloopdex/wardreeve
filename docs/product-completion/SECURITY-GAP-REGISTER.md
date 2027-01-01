@@ -4,7 +4,7 @@ What was found by comparing Wardreeve with the published mistakes of others and 
 
 ## Corrected since 1.0.0-beta.4
 
-All were possible in published versions, 1.0.0-beta.1 to beta.4, unless it says otherwise. The threat is the row in the [threat model](../security/threat-model.md).
+All were possible in published versions, 1.0.0-beta.1 to beta.4, unless it says otherwise. Released with 1.0.0-beta.5. The threat is the row in the [threat model](../security/threat-model.md).
 
 | Gap | Who could use it | Weight | Commit | Test |
 |---|---|---|---|---|
@@ -20,7 +20,7 @@ All were possible in published versions, 1.0.0-beta.1 to beta.4, unless it says 
 | The audit log named a stolen token's owner, not the token | The operator, at an incident | Medium | `a2d17d1` | `TestAuditSaysWithWhat` |
 | Sessions went on after a sign-out at the provider | Whoever sits at the browser | Medium | `a2d17d1` | `TestEndedAtTheProvider` |
 | Deleting a person fails or keeps all changes waiting, once the decision log is very large | Chance; a right of the person who wants to be forgotten | Medium | `34701de` | `TestLargeTenant` |
-| Imported password hashes of any cost | An administrator of any tenant | Medium | `9221a16` | `TestImportUsers` |
+| Imported password hashes of any cost | In published versions only the operator, with a changed file for `wardreeve tenant import`; without the limits, with the import of users that is new in beta.5, an administrator of any tenant | Low | `9221a16` | `TestImportUsers` |
 | Whoever hung up kept the keys of an outside client or provider from everybody | A stranger who knows the ID of a client with keys at an address | Medium | `368d62a` | `TestKeysOfSomebodyWhoLeft`, `TestKeysOfTheServer` |
 | Codes by mail where they are off; old recovery links; codes to an old address; an address with a wide @ | Narrow | Low | `63f56d9`, `d7d1fbd` | `TestNoCodesByMail`, `TestRecoveryEndsOtherLinks`, `TestChangeEmail` |
 | Compiled policies filled the memory | An administrator who publishes for months | Low | `f964664` | `TestFewVersionsAreKept` |
@@ -28,7 +28,28 @@ All were possible in published versions, 1.0.0-beta.1 to beta.4, unless it says 
 | Somebody who may only edit accounts could mark a stronger person's phone number as confirmed | An administrator of accounts, where SMS is on | Low | `368d62a` | `TestConfirmedByOthers` |
 | A claim named `ACR` was read like `acr` (never published) | An administrator of the tenant | Low | `e750daf` | `TestClaims` |
 
-The published versions have these gaps until a release with the corrections is out. **Whether to publish advisories, and the release itself, is for the owner to decide.**
+### Advisories
+
+Published with 1.0.0-beta.5, for both registers. Older versions keep these gaps.
+
+| Advisory | About | Severity | Versions |
+|---|---|---|---|
+| [GHSA-g2hq-hm2j-g6gp](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-g2hq-hm2j-g6gp) | Tokens after access to an application was taken away | High | beta.1 to beta.4 |
+| [GHSA-69pf-39ff-4fpj](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-69pf-39ff-4fpj) | SMS instead of a passkey or an app | High | beta.1 to beta.4 |
+| [GHSA-9hg8-xfff-hqj8](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-9hg8-xfff-hqj8) | Registration prepared for somebody else | High | beta.1 to beta.4 |
+| [GHSA-c5g9-3cvc-3p55](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-c5g9-3cvc-3p55) | Begun sign-ins after a new password | Medium | beta.1 to beta.4 |
+| [GHSA-mjcc-mxjc-8m92](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-mjcc-mxjc-8m92) | Mix-up of identity providers on own pages | Medium | beta.4 |
+| [GHSA-fw5g-r49f-9ccm](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-fw5g-r49f-9ccm) | Old secrets of a client | Medium | beta.1 to beta.4 |
+| [GHSA-q898-fv79-94px](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-q898-fv79-94px) | Receivers and directories that do not answer | Medium | beta.1 to beta.4 |
+| [GHSA-54vj-2jrw-j99h](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-54vj-2jrw-j99h) | Keys of outside clients and providers | Medium | beta.1 to beta.4 |
+| [GHSA-5w6w-4vxp-xg7q](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-5w6w-4vxp-xg7q) | Comparison with a directory that stopped | Medium | beta.1 to beta.4 |
+| [GHSA-f38x-23xh-5q8j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-f38x-23xh-5q8j) | Two changes at once | Medium | beta.1 to beta.4 |
+| [GHSA-rv8v-p38x-5hqw](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-rv8v-p38x-5hqw) | Answers from a standby | Medium | beta.1 to beta.4 |
+| [GHSA-q97m-rxm9-g52r](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-q97m-rxm9-g52r) | Keys older than an hour in the Go and Python libraries | Low | beta.1 to beta.4 |
+| [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j) | Eleven smaller gaps together | Low | beta.1 to beta.4 |
+
+Without an advisory, because nothing was broken that had been promised: signing everybody out at once, the token in the audit log, sign-out at a provider, and the mails about new ways into an account are protections that did not exist before. Also none:
+the limits for imported hashes and for compiled policies, which only the operator or an administrator could reach to their own harm, and deleting a person in a very large log, which failed with an error that was seen.
 
 ## Mistakes of others, looked for here
 

@@ -1,6 +1,6 @@
 # Security readiness
 
-What supports trusting 1.0.0-beta.4, what does not, and what an examination should look at first. As of 2026-12-30.
+What supports trusting 1.0.0-beta.5, what does not, and what an examination should look at first. As of 2027-01-01.
 
 **Verdict: ready to be read, tried and attacked by others. Not ready to hold accounts that matter.** What is missing cannot be supplied by its authors.
 

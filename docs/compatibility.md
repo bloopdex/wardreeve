@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-As of the work after 1.0.0-beta.4. An item is called supported only if a test uses it against something real, or against a stand-in written from the
+As of 1.0.0-beta.5. An item is called supported only if a test uses it against something real, or against a stand-in written from the
 standard. The table says which.
 
 | Status | Meaning |
@@ -116,8 +116,8 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Item | Status | Evidence |
 |---|---|---|
 | Go, TypeScript, Python, Java libraries | Supported | 95 shared cases, and an example against a real server each |
-| C# (.NET 10), PHP 8.3 libraries | Supported, after 1.0.0-beta.4 | same |
-| `net/http`, Express, FastAPI; after 1.0.0-beta.4 also Flask, Django, Starlette, Fastify, Hono, NestJS, Spring Boot, ASP.NET Core, Laravel, Symfony | Supported | The same requests in each [framework](integrations/frameworks.md) itself |
+| C# (.NET 10), PHP 8.3 libraries | Supported since 1.0.0-beta.5 | same |
+| `net/http`, Express, FastAPI; since 1.0.0-beta.5 also Flask, Django, Starlette, Fastify, Hono, NestJS, Spring Boot, ASP.NET Core, Laravel, Symfony | Supported | The same requests in each [framework](integrations/frameworks.md) itself |
 | Next.js | Limited | Its route handler is tested as a function, without Next.js |
 | Gin, Echo, Quarkus, Micronaut, Ktor, Remix, others | Limited | Through the library's general calls; not tried |
 | Ruby, Rust, Swift, Dart, Elixir | No library | REST and OpenAPI work today ([why](product-evolution/SDK-AND-INTEGRATION-ROADMAP.md)) |

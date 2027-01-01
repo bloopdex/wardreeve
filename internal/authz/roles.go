@@ -83,6 +83,11 @@ func Roles(ctx context.Context, tx *db.Tx) ([]Role, error) {
 	return db.All[Role](ctx, tx, `SELECT `+roleColumns+` FROM roles WHERE tenant_id = $1 ORDER BY name`, tx.Tenant)
 }
 
+// GetRole reads one role.
+func GetRole(ctx context.Context, tx *db.Tx, name string) (Role, error) {
+	return db.One[Role](ctx, tx, `SELECT `+roleColumns+` FROM roles WHERE tenant_id = $1 AND name = $2`, tx.Tenant, name)
+}
+
 // CreateBuiltinRoles is called once for a new tenant.
 func CreateBuiltinRoles(ctx context.Context, tx *db.Tx) error {
 	if err := tx.BumpRevision(ctx); err != nil {
@@ -269,7 +274,7 @@ func (e *Engine) assign(ctx context.Context, tx *db.Tx, a Assignment, add bool) 
 	if err := tx.BumpRevision(ctx); err != nil {
 		return err
 	}
-	role, err := db.One[Role](ctx, tx, `SELECT `+roleColumns+` FROM roles WHERE tenant_id = $1 AND name = $2`, tx.Tenant, a.Role)
+	role, err := GetRole(ctx, tx, a.Role)
 	if err == db.ErrNotFound {
 		return invalid("role %q does not exist", a.Role)
 	} else if err != nil {

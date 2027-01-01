@@ -7,7 +7,7 @@ Sign people in and ask who may do what, with [Wardreeve](https://github.com/bloo
 | `Wardreeve.Client` | Tokens, decisions, relationships, sign-in, account pages. For any program |
 | `Wardreeve.Client.AspNetCore` | Access tokens as an authentication scheme, decisions as authorization of endpoints and controllers |
 
-New after 1.0.0-beta.4, and not in NuGet. Each release from then on has both as files: put them into a directory, such as `packages`, and
+New in 1.0.0-beta.5, and not in NuGet. Each release has both as files: put them into a directory, such as `packages`, and
 
 ```sh
 dotnet nuget add source "$PWD/packages" --name wardreeve

@@ -139,6 +139,7 @@ const principalSQL = `SELECT id::text, kind, username, status, attributes, valid
 const approvalSQL = `SELECT action, object_type, object_id, max(c)::int FROM (
     SELECT r.action, r.object_type, r.object_id, count(*) FILTER (WHERE p.approve) AS c FROM access_requests r
       JOIN approvals p ON p.tenant_id = r.tenant_id AND p.request_id = r.id
+      JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.approver_id AND ` + db.Live + `
      WHERE r.tenant_id = $1 AND r.requester_id = $2 AND r.kind = 'operation' AND r.state = 'approved' AND r.expires_at > now()
      GROUP BY r.id, r.action, r.object_type, r.object_id) x
   GROUP BY 1, 2, 3`

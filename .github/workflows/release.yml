@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to build as a release candidate, such as 1.0.0-beta.4 (no tag is made)"
+        description: "Version to build as a release candidate, such as 1.0.0-beta.5 (no tag is made)"
         required: true
 permissions:
   contents: read
@@ -50,6 +50,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
+      id-token: write # only the job workload-identity takes it; without it here the whole workflow does not start
 
   build:
     needs: check

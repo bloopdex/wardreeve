@@ -6,15 +6,15 @@
 | TypeScript, JavaScript | [`sdk/typescript`](typescript) | Node.js 22, or another runtime with `fetch` and Web Crypto | Beta |
 | Python | [`sdk/python`](python) | Python 3.10 | Beta |
 | Java, Kotlin | [`sdk/java`](java) | Java 17 | Beta |
-| C# | [`sdk/dotnet`](dotnet) | .NET 10 | Beta, new after 1.0.0-beta.4 |
-| PHP | [`sdk/php`](php) | PHP 8.3 | Beta, new after 1.0.0-beta.4 |
+| C# | [`sdk/dotnet`](dotnet) | .NET 10 | Beta, new in 1.0.0-beta.5 |
+| PHP | [`sdk/php`](php) | PHP 8.3 | Beta, new in 1.0.0-beta.5 |
 
 ## Installing
 
 ```sh
-go get github.com/bloopdex/wardreeve/client@v1.0.0-beta.4             # Go
-pip install wardreeve-client==1.0.0b4                                 # Python, from PyPI; with FastAPI: "wardreeve-client[fastapi]==1.0.0b4"
-npm install https://github.com/bloopdex/wardreeve/releases/download/v1.0.0-beta.4/wardreeve-client-1.0.0-beta.4.tgz   # TypeScript, JavaScript: not in npm yet
+go get github.com/bloopdex/wardreeve/client@v1.0.0-beta.5             # Go
+pip install wardreeve-client==1.0.0b5                                 # Python, from PyPI; with FastAPI: "wardreeve-client[fastapi]==1.0.0b5"
+npm install https://github.com/bloopdex/wardreeve/releases/download/v1.0.0-beta.5/wardreeve-client-1.0.0-beta.5.tgz   # TypeScript, JavaScript: not in npm yet
 ```
 
 Java and Kotlin, from Maven Central:
@@ -23,15 +23,15 @@ Java and Kotlin, from Maven Central:
 <dependency>
   <groupId>io.github.bloopdex</groupId>
   <artifactId>wardreeve-client</artifactId>
-  <version>1.0.0-beta.4</version>
+  <version>1.0.0-beta.5</version>
 </dependency>
 ```
 
-C# and PHP are in no registry and in no release yet; from the next one on they are files of it: [C#](dotnet/README.md), [PHP](php/README.md).
+C# and PHP are in no registry yet. They are files of the [release](https://github.com/bloopdex/wardreeve/releases): [C#](dotnet/README.md), [PHP](php/README.md).
 
-Python writes `1.0.0b4` for `1.0.0-beta.4`. The files of the other libraries are also attached to the [release](https://github.com/bloopdex/wardreeve/releases), with checksums and a signed statement of origin; the
+Python writes `1.0.0b5` for `1.0.0-beta.5`. The files of the other libraries are also attached to the [release](https://github.com/bloopdex/wardreeve/releases), with checksums and a signed statement of origin; the
 registries got the same files ([how](../docs/adr/036-libraries-in-registries.md)). For machines without the registries: `pip install FILE.whl`, and
-`mvn install:install-file -Dfile=wardreeve-client-1.0.0-beta.4.jar`.
+`mvn install:install-file -Dfile=wardreeve-client-1.0.0-beta.5.jar`.
 
 Take the version of your server. Each version of the libraries is tested with the server of the same version; within 1.x a newer server answers an older
 library ([what may change](../docs/api/README.md#compatibility)). During the beta, read the [changelog](../CHANGELOG.md) before you update.

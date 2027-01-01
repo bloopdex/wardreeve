@@ -47,7 +47,7 @@ What was asked of the product in Phase 0, and [what became of it](#state). Requi
 | OA-09 | Sign-out started by the application, and back-channel sign-out (S4) | Important 1.0 | SE-01 | Conformance logout profiles pass | - | C |
 | OA-10 | Consent for third-party clients; skipped only for clients the tenant marks as its own (B) | Mandatory 1.0 | OA-01 | The page shows client, tenant and access; cannot be framed | Consent phishing | X |
 | OA-11 | DPoP, then PAR | Future, 1.x | OA-06 | - | Binds tokens to a key | C |
-| OA-12 | Client ID Metadata Documents, for AI agent clients | Built after beta.4 | OA-08 | - | Fetches attacker-named URLs | - |
+| OA-12 | Client ID Metadata Documents, for AI agent clients | Built in beta.5 | OA-08 | - | Fetches attacker-named URLs | - |
 | OA-13 | Device authorization grant | Future, 2.0 | - | - | Actively phished; needs a risk assessment first | - |
 | OA-14 | Workload federation: accept a token from a configured outside issuer | Future, 1.x | OA-08 | - | Match permanent IDs, not names | - |
 | OA-15 | General token exchange, mutual TLS, FAPI, ID-JAG | Future, later | - | - | Each widens the token surface | - |
@@ -150,7 +150,7 @@ These are **starting targets**, not measurements. Reference deployment (RD): two
 
 ## State
 
-As of the work after 1.0.0-beta.4. *Met* means that the acceptance above is checked by the named test in the pipeline.
+As of 1.0.0-beta.5. *Met* means that the acceptance above is checked by the named test in the pipeline.
 
 | ID | State | Test |
 |---|---|---|

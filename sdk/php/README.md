@@ -2,7 +2,7 @@
 
 Sign people in and ask who may do what, with [Wardreeve](https://github.com/bloopdex/wardreeve). Beta, for evaluation: nobody outside the project has examined it. PHP 8.3 or newer, with curl and OpenSSL.
 
-New after 1.0.0-beta.4, and not in Packagist. Each release from then on has it as a file: put `wardreeve-client-php-VERSION.zip` into a directory of your project, such as `packages`, and
+New in 1.0.0-beta.5, and not in Packagist. Each release has it as a file: put `wardreeve-client-php-VERSION.zip` into a directory of your project, such as `packages`, and
 
 ```sh
 composer config repositories.wardreeve artifact packages

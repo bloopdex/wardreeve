@@ -983,6 +983,7 @@
  "the request is no longer open": "لم يعد الطلب مفتوحًا",
  "the request needs a JSON body": "يحتاج الطلب إلى نص JSON",
  "the review is already closed": "أُغلقت المراجعة بالفعل",
+ "the role \"{0}\" can no longer be requested this way": "لم يعد بالإمكان طلب الدور «{0}» بهذه الطريقة",
  "the role \"{0}\" cannot be requested this way": "لا يمكن طلب الدور «{0}» بهذه الطريقة",
  "the role {0} on {1} for {2} minutes": "الدور {0} على {1} لمدة {2} دقيقة",
  "the scope login needs the grant types client_credentials and authorization_code": "يحتاج النطاق login إلى نوعي المنح client_credentials و authorization_code",

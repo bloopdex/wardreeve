@@ -35,7 +35,7 @@ The signature follows [Standard Webhooks](https://www.standardwebhooks.com/) (`w
 
 ## Check the signature
 
-After 1.0.0-beta.4 every [client library](../../sdk/README.md) does it: signature, time, and both secrets while [one changes](#a-new-secret). Give it the body as it came: a framework that has parsed it and writes it again changes bytes. In TypeScript:
+Since 1.0.0-beta.5 every [client library](../../sdk/README.md) does it: signature, time, and both secrets while [one changes](#a-new-secret). Give it the body as it came: a framework that has parsed it and writes it again changes bytes. In TypeScript:
 
 ```ts
 app.post('/wardreeve', async c => {

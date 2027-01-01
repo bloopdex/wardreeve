@@ -5,7 +5,7 @@ runs in a small virtual machine.
 
 | | Command | Tested |
 |---|---|---|
-| The image | `podman run --rm ghcr.io/bloopdex/wardreeve:1.0.0-beta.4 version` | On Linux, without root |
+| The image | `podman run --rm ghcr.io/bloopdex/wardreeve:1.0.0-beta.5 version` | On Linux, without root |
 | [A whole application to try](../testing/local-full-stack-environment.md) | `podman compose up --detach` in its folder | On Linux, without root, in its own pipeline: start, tests, stop, reset, cleanup |
 | [Development](docker.md#development), [one server](docker.md#one-server) | The commands there, with `podman compose` | With Docker only |
 
@@ -28,8 +28,8 @@ podman machine start
 ## Try the server
 
 ```sh
-podman run --rm ghcr.io/bloopdex/wardreeve:1.0.0-beta.4 version
-podman run --rm ghcr.io/bloopdex/wardreeve:1.0.0-beta.4 genkey      # a key for WARDREEVE_MASTER_KEYS
+podman run --rm ghcr.io/bloopdex/wardreeve:1.0.0-beta.5 version
+podman run --rm ghcr.io/bloopdex/wardreeve:1.0.0-beta.5 genkey      # a key for WARDREEVE_MASTER_KEYS
 ```
 
 ## What is different from Docker
@@ -48,7 +48,7 @@ podman run --rm ghcr.io/bloopdex/wardreeve:1.0.0-beta.4 genkey      # a key for 
 podman compose down                  # containers and network of this project
 podman compose down --volumes        # its data too
 podman ps --all; podman volume ls; podman image ls
-podman image rm ghcr.io/bloopdex/wardreeve:1.0.0-beta.4
+podman image rm ghcr.io/bloopdex/wardreeve:1.0.0-beta.5
 ```
 
 **Do not use `podman system prune`**: it removes things of other projects. `podman machine rm` deletes the virtual machine with the containers and volumes of *all* projects.

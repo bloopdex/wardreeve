@@ -233,6 +233,42 @@ func TestApprovalRaces(t *testing.T) {
 	}
 }
 
+// Approvals count under the rules of the moment they are used: not those of somebody who has left or may no longer decide,
+// and not for a role that cannot be requested any more.
+func TestApprovalsOfThisMoment(t *testing.T) {
+	f := setup(t)
+	role := authz.Role{Name: "handy", Permissions: []string{"tenant:audit.read"}, Settings: authz.RoleSettings{Requestable: true, MaxMinutes: 30, Approvals: 2}}
+	f.role(role)
+	f.assign("approver", "root")
+	suspend := func(n, status string) {
+		f.ok(f.sys, func(tx *db.Tx) error {
+			_, err := tx.Exec(f.sys, `UPDATE users SET status = $3 WHERE tenant_id = $1 AND id = $2`, f.t, f.who[n], status)
+			return err
+		})
+	}
+	r, err := f.ask("ann", Request{Kind: "role", Role: "handy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.decide("ben", r.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	suspend("ben", "suspended")
+	if r, err = f.decide("cat", r.ID, true); err != nil || r.State != "pending" || r.Approvals != 1 {
+		t.Fatalf("the approval of a suspended person counted: %+v %v", r, err)
+	}
+	role.Settings.Requestable = false
+	f.role(role)
+	if _, err := f.decide("root", r.ID, true); err == nil || f.may("ann", "audit.read") {
+		t.Fatal("a role that can no longer be requested was granted:", err)
+	}
+	role.Settings.Requestable = true
+	f.role(role)
+	if r, err = f.decide("root", r.ID, true); err != nil || r.State != "approved" || !f.may("ann", "audit.read") {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
 func TestEmergency(t *testing.T) {
 	f := setup(t)
 	f.role(authz.Role{Name: "breakglass", Permissions: []string{"*:*"}, Settings: authz.RoleSettings{Emergency: true, MaxMinutes: 60}})
@@ -366,6 +402,16 @@ func TestReviewAndAnalysis(t *testing.T) {
 	root := f.as("root")
 	var v Review
 	var items []ReviewItem
+	f.ok(root, func(tx *db.Tx) (err error) { // somebody who manages a group has what the group has
+		if v, err = f.StartReview(root, tx, "Group", ReviewFilter{Group: &g.ID}, time.Now().Add(time.Hour)); err != nil {
+			return err
+		}
+		items, err = ReviewItems(root, tx, v.ID, 0, 100)
+		return err
+	})
+	if len(items) != 2 || items[0].Name != "dan" || items[1].Name != "cat" {
+		t.Fatal(items)
+	}
 	f.ok(root, func(tx *db.Tx) (err error) {
 		if v, err = f.StartReview(root, tx, "Auditors", ReviewFilter{Role: "auditor", DropUnseen: true}, time.Now().Add(time.Hour)); err != nil {
 			return err

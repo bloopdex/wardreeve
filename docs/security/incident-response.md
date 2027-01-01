@@ -47,5 +47,7 @@ report was a made-up message with what a user would know: "I lost my phone, remo
 **What the rehearsal changed:**
 
 - The fix was visible on a public branch for hours before the release. For this severity that is acceptable, and now it is written down for which it is not (step 4).
+- It happened again with 1.0.0-beta.5, and this time with three defects of weight *high* ([advisories](../product-completion/SECURITY-GAP-REGISTER.md#advisories)): their corrections were public for up to a day before the release. That is against step 4. Nobody is known to use the product yet, which is no excuse for the next time: a defect of this weight that
+  is found while other work goes on leaves that work, and gets a release of its own.
 - There was no list of who does what, only four lines in [maintenance](../maintenance.md). This page replaces them.
 - **Still open:** one person does all of it. If they are away, nobody answers ([R1, R7](../project/risk-register.md)).

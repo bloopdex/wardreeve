@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.bloopdex</groupId>
   <artifactId>wardreeve-client</artifactId>
-  <version>1.0.0-beta.4</version>
+  <version>1.0.0-beta.5</version>
   <name>wardreeve-client</name>
   <description>Client for Wardreeve: tokens, decisions, relationships and sign-in. For Java 17 and Kotlin.</description>
   <url>https://github.com/bloopdex/wardreeve/tree/main/sdk/java</url>

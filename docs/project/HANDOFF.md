@@ -6,11 +6,10 @@ For whoever continues: where the project stands, what is proven and by what, wha
 
 | | |
 |---|---|
-| Version | 1.0.0-beta.4: sign-in on applications' own pages ([report](application-owned-auth-report.md)) and the console designed anew ([report](redesign-report.md)) |
+| Version | 1.0.0-beta.5: many corrections in security, languages, libraries for C# and PHP, lifecycle of accounts and tenants. What two searches came to: [first](../product-completion/COMPLETION-ASSESSMENT.md), [second](../product-evolution/COMPLETION-ASSESSMENT.md) |
 | Class | **Beta, for evaluation.** Complete against its requirements; nobody outside the project has examined it |
 | Repository | [`bloopdex/wardreeve`](https://github.com/bloopdex/wardreeve), public. Until 1.0.0-beta.1 it was `bloopdex/aegis`, private |
 | Releases | [Record](#release-record) |
-| Not released | Much was added and corrected after beta.4, also in security: [changelog](../../CHANGELOG.md#unreleased), what the [first search](../product-completion/COMPLETION-ASSESSMENT.md) and the [second](../product-evolution/COMPLETION-ASSESSMENT.md) came to. Two pull requests, one on top of the other: 10, then 11 |
 | Size | 35,400 lines of Go and 23,300 of tests; 4,900 lines of console; fifteen migrations |
 
 What became of the limitations of beta.2: [report](limitation-resolution-report.md). What was found before beta.2: [assessment](evolution-assessment.md). It is not 4.0.0, which the first mandate allowed "if the architecture and evolution justify it". The capabilities of all four groups are built, but a version

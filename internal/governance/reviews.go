@@ -88,6 +88,14 @@ func (s *Service) StartReview(ctx context.Context, tx *db.Tx, name string, f Rev
 	if err != nil {
 		return Review{}, err
 	}
+	if f.Group != nil { // whoever manages a group has everything its members have
+		af.Relation = "manager"
+		ms, err := authz.Find(ctx, tx, af)
+		if err != nil {
+			return Review{}, err
+		}
+		ts = append(ts, ms...)
+	}
 	used, err := usage(ctx, tx)
 	if err != nil {
 		return Review{}, err

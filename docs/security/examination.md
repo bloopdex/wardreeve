@@ -11,7 +11,7 @@ Everything that somebody outside needs to examine Wardreeve, in one place. **Nob
 | `client/`, `sdk/`: libraries for six languages | Fieldnote, the application used for tests |
 | `Dockerfile`, `deploy/`, `.github/workflows/`: how it is built and run | |
 
-About 1.0.0-beta.4, which is published, and the branch under examination: say which commit you read. The [changelog](../../CHANGELOG.md) names every defect in security that was corrected since, so that you need not find them again.
+About 1.0.0-beta.5, which is published, or a newer commit: say which one you read. The [changelog](../../CHANGELOG.md) names every defect in security that was corrected since, so that you need not find them again.
 
 ## To get it running
 
