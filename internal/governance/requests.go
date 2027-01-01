@@ -259,7 +259,7 @@ func (s *Service) tellApprovers(ctx context.Context, tx *db.Tx, r Request, text 
 	if err != nil {
 		return err
 	}
-	l, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: "requests.approve", Resource: authz.Resource{Ref: on}}, 50)
+	l, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: "requests.approve", Resource: authz.Resource{Ref: on}}, 50, true)
 	if err != nil {
 		return err
 	}
@@ -267,7 +267,7 @@ func (s *Service) tellApprovers(ctx context.Context, tx *db.Tx, r Request, text 
 	if with, err := s.Authz.ApproveWith(ctx, tx, r.ObjectType); err != nil {
 		return err
 	} else if with != "" && r.Kind != "emergency" {
-		near, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: with, Resource: authz.Resource{Ref: r.scope()}}, 50)
+		near, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: with, Resource: authz.Resource{Ref: r.scope()}}, 50, true)
 		if err != nil {
 			return err
 		}

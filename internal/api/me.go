@@ -442,8 +442,13 @@ func (s *Server) me() []Route {
 				}
 				in.DelegateeID = &u.ID
 			}
-			out.Delegation, out.Token, err = c.OAuth.Authz.Delegate(c, c.Tx, in.Delegation)
-			return out, err
+			if out.Delegation, out.Token, err = c.OAuth.Authz.Delegate(c, c.Tx, in.Delegation); err != nil {
+				return out, err
+			}
+			if out.Token != "" {
+				return out, c.Notify("A token was made that lets its holder use part of your access.")
+			}
+			return out, c.Notify("Somebody else may now use part of your access.")
 		}, scope(oauth.ScopeManage), fresh, created),
 		route("DELETE", "/api/v1/me/delegations/{id}", "", "End a delegation you gave", func(c *Call, in byID) (none, error) {
 			return none{}, c.OAuth.Authz.RevokeDelegation(c, c.Tx, in.ID, c.Caller.User)

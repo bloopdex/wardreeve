@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/oauth"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 )
 
@@ -182,6 +184,20 @@ func TestAuthZEN(t *testing.T) {
 	}
 	if a := f.ok(sp, svc, "POST", "/access/v1/search/subject", z("read", "1")); len(a.body["results"].([]any)) != 2 || !strings.Contains(a.raw, ulf) { // and the owner of the tenant
 		t.Error(a.raw)
+	}
+	// Whoever is refused, because the standard has no words to say what the application can do, is not in a list either.
+	vs := "/api/v1/applications/docs/versions"
+	next := fmt.Sprint(vs, "/", f.ok(sp, sp.ownerSID, "POST", vs, m{"model": json.RawMessage(model), "policies": `@id("masked") @obligation("mask_fields iban") permit (principal, action == Action::"read", resource is document);`}).body["version"])
+	f.ok(sp, sp.ownerSID, "POST", next+"/submit", nil)
+	f.ok(sp, sp.ownerSID, "POST", next+"/activate", nil)
+	if a := f.ok(sp, svc, "POST", "/access/v1/evaluation", z("read", "1")); a.body["decision"] != false {
+		t.Error(a.raw)
+	}
+	for _, what := range []string{"action", "resource", "subject"} {
+		a := f.ok(sp, svc, "POST", "/access/v1/search/"+what, z("read", "1"))
+		if more, said := a.body["context"].(m); len(a.body["results"].([]any)) != 0 || said && more["complete"] != false {
+			t.Errorf("%s: %s", what, a.raw)
+		}
 	}
 	if a := f.ok(sp, "", "GET", "/.well-known/authzen-configuration", nil); a.str("access_evaluation_endpoint") != sp.site.Base+"/access/v1/evaluation" {
 		t.Error(a.raw)
@@ -502,6 +518,51 @@ func TestDelegateByName(t *testing.T) {
 	a := f.ok(sp, sp.userSID, "GET", mine, nil)
 	if len(a.items()) != 2 || !strings.Contains(a.raw, "olga") {
 		t.Error(a.raw)
+	}
+}
+
+// Whoever is being signed out leaves nothing behind that lets them in again, not even in the same moment.
+func TestNothingIsLeftBehind(t *testing.T) {
+	f := setup(t)
+	sp := &f.acme
+	share := m{"actions": []string{"read"}, "object_type": "docs.document", "object_id": "1", "expires_at": time.Now().Add(time.Hour)}
+	key := m{"name": "x", "scopes": []string{"authz.check"}, "days": 1}
+	f.ok(sp, sp.userSID, "POST", "/api/v1/me/delegations", share)
+	if m := f.lastMail(sp); m.To != "ulf@acme.test" || !strings.Contains(m.Body, "lets its holder use") {
+		t.Error("the person is not told:", m.To, m.Body)
+	}
+	kept := f.ok(sp, sp.userSID, "POST", "/api/v1/me/delegations", m{"delegatee": "olga", "actions": []string{"read"}, "object_type": "docs.document", "object_id": "1", "expires_at": time.Now().Add(time.Hour)}).str("id")
+	left := func() (out []string) {
+		f.in(sp, func(tx *db.Tx) (err error) {
+			out, err = db.Column[string](f.ctx, tx, `SELECT id::text FROM delegations WHERE tenant_id = $1 AND delegator_id = $2 AND revoked_at IS NULL
+				UNION ALL SELECT 'token' FROM api_tokens WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
+				UNION ALL SELECT purpose FROM one_time_tokens WHERE tenant_id = $1 AND user_id = $2 AND consumed_at IS NULL`, tx.Tenant, sp.user.ID)
+			return err
+		})
+		return out
+	}
+	strong := f.login(sp, sp.user, 2)
+	if f.ok(sp, strong, "POST", "/api/v1/me/tokens", key); len(left()) != 3 {
+		t.Fatal(left())
+	}
+	got := make(chan answer, 3)
+	f.in(sp, func(tx *db.Tx) error {
+		if err := session.EndUser(f.ctx, tx, sp.user.ID, "test", uuid.Nil); err != nil {
+			return err
+		}
+		go func() { got <- f.call(sp, strong, "POST", "/api/v1/me/tokens", key) }()
+		go func() { got <- f.call(sp, strong, "PUT", "/api/v1/me/email", m{"email": "thief@other.test"}) }()
+		go func() { got <- f.call(sp, strong, "POST", "/api/v1/me/delegations", share) }()
+		time.Sleep(500 * time.Millisecond)
+		return nil
+	})
+	for range 3 {
+		if a := <-got; a.status != 401 {
+			t.Error(a.status, a.raw)
+		}
+	}
+	if l := left(); !slices.Equal(l, []string{kept}) {
+		t.Error("what somebody was given in person stays, nothing else:", l, kept)
 	}
 }
 

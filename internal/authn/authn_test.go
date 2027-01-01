@@ -722,6 +722,10 @@ func TestBegunSignInsEnd(t *testing.T) {
 	}{
 		{"signed out everywhere", func() { f.do(func(tx *db.Tx) error { return session.EndUser(f.ctx, tx, u.ID, "x", uuid.Nil) }) }},
 		{"factors reset", func() { f.do(func(tx *db.Tx) error { return f.ResetFactors(f.ctx, tx, u) }) }},
+		{"everybody signed out", func() {
+			f.do(func(tx *db.Tx) error { _, err := session.EndEverybody(f.ctx, tx, uuid.Nil, false); return err })
+			other = f.begin(Flow{})
+		}},
 		{"recovered", func() {
 			f.ok(f.Recover(f.ctx, f.t, f.site, "ana@example.com", ""))
 			flow, _, err := f.OpenLink(f.ctx, f.t, f.lastLink(), Flow{})

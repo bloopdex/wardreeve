@@ -96,6 +96,7 @@ type Caller struct {
 	Sess   *session.Session // of a browser
 	From   uuid.UUID        // the session that an access token came from, if any
 	Token  uuid.UUID        // the API token, if it was one
+	Grant  uuid.UUID        // what an access token came from, if a person gave it
 	Own    bool             // the client is one that may handle what people sign in with
 }
 
@@ -309,6 +310,7 @@ func (s *Server) caller(ctx context.Context, tx *db.Tx, r *http.Request, site oa
 	}
 	out := Caller{User: user, Client: c.Client, App: cl.AppSlug, Scopes: strings.Fields(c.Scope), Auth: authz.Session{Client: c.Client}, Own: cl.FirstParty()}
 	out.From, _ = uuid.Parse(c.Session) // absent for clients and offline grants
+	out.Grant, _ = uuid.Parse(c.Grant)
 	if c.AuthTime > 0 {
 		out.Auth = authz.Session{AAL: c.AAL(), AMR: c.AMR, AuthAt: time.Unix(c.AuthTime, 0), Client: c.Client, Present: true}
 	}
@@ -383,6 +385,27 @@ func (c *Call) recent() error {
 	return p
 }
 
+// hold keeps what the caller came with from ending before their change is made. Otherwise somebody whose access is just being
+// taken away could leave something behind that nobody sees, such as an API token.
+func (c *Call) hold() (err error) {
+	one := func(table string, id uuid.UUID) error {
+		_, err := db.One[struct{ ID uuid.UUID }](c, c.Tx, `SELECT id FROM `+table+` WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL FOR SHARE`, c.Tx.Tenant, id)
+		return err
+	}
+	switch w := c.Caller; {
+	case w.Sess != nil:
+		err = session.Hold(c, c.Tx, w.Sess.ID)
+	case w.Token != uuid.Nil:
+		err = one("api_tokens", w.Token)
+	case w.Grant != uuid.Nil:
+		err = one("grants", w.Grant)
+	}
+	if err == db.ErrNotFound {
+		return problem(401, "invalid_token", "Sign in, or send a valid access token.")
+	}
+	return err
+}
+
 // allowed checks what the route needs.
 func (c *Call) allowed(rt *Route) error {
 	want := rt.Scope
@@ -392,6 +415,11 @@ func (c *Call) allowed(rt *Route) error {
 	admin := slices.Contains(c.Caller.Scopes, oauth.ScopeAdmin)
 	if !slices.Contains(c.Caller.Scopes, want) && !admin {
 		return problem(403, "insufficient_scope", "The access token needs the scope "+want+".")
+	}
+	if rt.Method != http.MethodGet && !rt.Snap {
+		if err := c.hold(); err != nil {
+			return err
+		}
 	}
 	// The scope admin alone is not enough: an administrator's token must not become a way to sign in as them.
 	if c.Caller.Sess == nil && (rt.Browser || rt.Scope == oauth.ScopeManage && !admin) && !(rt.Scope == oauth.ScopeManage && c.Caller.Own && slices.Contains(c.Caller.Scopes, oauth.ScopeManage)) {
@@ -589,7 +617,13 @@ func (s *Server) do(begin func(context.Context, uuid.UUID, func(*db.Tx) error) e
 // begin runs fn in a transaction of its own, for an endpoint that had to do something else before.
 func (c *Call) begin(fn func() error) error {
 	defer func() { c.Tx = nil }()
-	return c.OAuth.DB.InTenant(c, c.Site.Tenant.ID, func(tx *db.Tx) error { c.Tx = tx; return fn() })
+	return c.OAuth.DB.InTenant(c, c.Site.Tenant.ID, func(tx *db.Tx) error {
+		c.Tx = tx
+		if err := c.hold(); err != nil { // it may have taken a while
+			return err
+		}
+		return fn()
+	})
 }
 
 // revision is the consistency token of a change, for a later check that must see it (DA-02).

@@ -61,6 +61,8 @@ What was tried against authorization and sign-in, what stops it, and which test 
 | The password leaked, and its owner gets a new one | Get offline access and an API token before | Both end with the password, wherever it is changed | `TestOldPasswordsEnd` |
 | The owner ends a session that they do not know | Get offline access in it before | It ends, too | `TestOwnAccount` |
 | 750 random steps with sign-ins and tokens | Use codes twice, refresh with old tokens, exchange, give back, sign out, be suspended, come back, in any order | After each step every token there ever was counts only if a plain model says so | `TestTokensFollowTheRules` |
+| An application is given offline access in the moment in which everything ends | Both orders, for three ways to end | One waits; afterwards nothing is left | `TestNothingIsGivenWhileItEnds` |
+| The same with API tokens and tokens for delegations | Three requests, answered after the end | Refused | `TestNothingIsLeftBehind` |
 
 **Not stopped:** acting on an old answer. Whoever asks, waits ten minutes and then acts, acts on what was true ten minutes ago. That is the application's ([guarantees](AUTHORIZATION-ARCHITECTURE-REVIEW.md#guarantees-precisely)).
 

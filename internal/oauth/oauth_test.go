@@ -341,6 +341,78 @@ func TestRefresh(t *testing.T) {
 	f.refresh(str(n.J, "refresh_token")).want(t, 400, "invalid_grant")
 }
 
+// Somebody takes their access away in the very moment in which an application is given some that outlasts the session.
+func TestNothingIsGivenWhileItEnds(t *testing.T) {
+	f := setup(t)
+	scopes := []string{"openid", "offline_access"}
+	give := func(tx *db.Tx) (grant, error) {
+		return f.grantFor(f.ctx, tx, f.client, f.sess, scopes, f.app.Audience, f.site.Issuer())
+	}
+	left := func() (n int) {
+		f.do(func(tx *db.Tx) error {
+			return tx.QueryRow(f.ctx, `SELECT count(*) FROM grants WHERE tenant_id = $1 AND revoked_at IS NULL`, tx.Tenant).Scan(&n)
+		})
+		return n
+	}
+	for name, end := range map[string]func(tx *db.Tx) error{
+		"everything of a person": func(tx *db.Tx) error { return session.EndUser(f.ctx, tx, f.user.ID, "test", uuid.Nil) },
+		"this session":           func(tx *db.Tx) error { return session.Expel(f.ctx, tx, "test", f.sess.ID) },
+		"everybody":              func(tx *db.Tx) error { _, err := session.EndEverybody(f.ctx, tx, uuid.Nil, true); return err },
+	} {
+		// The application was first.
+		f.login(1)
+		ended := make(chan error, 1)
+		f.do(func(tx *db.Tx) error {
+			if _, err := give(tx); err != nil {
+				return err
+			}
+			go func() { ended <- f.DB.InTenant(f.ctx, f.site.Tenant.ID, end) }()
+			select {
+			case err := <-ended:
+				t.Errorf("%s: the end does not wait: %v", name, err)
+				ended <- err
+			case <-time.After(300 * time.Millisecond):
+			}
+			return nil
+		})
+		if err := <-ended; err != nil || left() != 0 {
+			t.Errorf("%s: %d left, %v", name, left(), err)
+		}
+		// The end was first.
+		f.login(1)
+		given := make(chan error, 1)
+		f.do(func(tx *db.Tx) error {
+			if err := end(tx); err != nil {
+				return err
+			}
+			go func() {
+				given <- f.DB.InTenant(f.ctx, f.site.Tenant.ID, func(tx *db.Tx) error { _, err := give(tx); return err })
+			}()
+			time.Sleep(300 * time.Millisecond)
+			return nil
+		})
+		if err := <-given; err == nil || left() != 0 {
+			t.Errorf("%s, and then something is given: %d left, %v", name, left(), err)
+		}
+	}
+	// Using a dead token again and again is not a change that others have to wait for.
+	f.login(1)
+	old := f.redeem(f.code(f.client, "scope", "openid offline_access"))
+	f.refresh(str(old.J, "refresh_token")).want(t, 200, "")
+	at := func() (n int) {
+		f.do(func(tx *db.Tx) error {
+			return tx.QueryRow(f.ctx, `SELECT revision FROM tenants WHERE id = $1`, tx.Tenant).Scan(&n)
+		})
+		return n
+	}
+	f.refresh(str(old.J, "refresh_token")).want(t, 400, "invalid_grant")
+	before := at()
+	f.refresh(str(old.J, "refresh_token")).want(t, 400, "invalid_grant")
+	if at() != before {
+		t.Error("a replay counts as a change")
+	}
+}
+
 func TestClientAuthentication(t *testing.T) {
 	f := setup(t)
 	try := func(v url.Values, head ...string) reply {

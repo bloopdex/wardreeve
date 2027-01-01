@@ -41,6 +41,7 @@ type Options struct {
 	MinRevision string          // refuse as stale if the data is older
 	Sets        map[string]*Set // preview: evaluate these instead of the active versions, by application slug
 	listing     bool
+	could       bool
 }
 
 type tenantRow struct {
@@ -129,7 +130,7 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 		fail(Indeterminate, ReasonStale, "data is at "+rev+", asked for "+opt.MinRevision, rev)
 		return out, nil
 	}
-	en := env{now: time.Now(), zone: zone(t.Settings.Timezone), listing: opt.listing}
+	en := env{now: time.Now(), zone: zone(t.Settings.Timezone), listing: opt.listing, could: opt.could}
 
 	sets, apps, err := e.active(ctx, tx, reqs, opt)
 	if err != nil {
@@ -209,9 +210,12 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 			// Those acting for someone else need no permission of their own, but a prohibition or an
 			// unanswerable question about them still refuses.
 			way = d
+		} else if way.Allowed && d.unsure {
+			way.Obligations = nil
+			way = way.with(conditional, "", "")
 		}
 		// A delegation that no longer helps must not hide another one that does. Without any, the first one's reason counts.
-		if last := j+1 == len(parts) || parts[j+1].first; last && (out[p.req].Result == "" || way.Allowed && !out[p.req].Allowed) {
+		if last := j+1 == len(parts) || parts[j+1].first; last && (out[p.req].Result == "" || !out[p.req].Allowed && (way.Allowed || way.Result == conditional)) {
 			out[p.req] = way
 		}
 	}

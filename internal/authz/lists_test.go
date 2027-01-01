@@ -35,10 +35,15 @@ func TestListsKeepToPolicies(t *testing.T) {
 		`permit(principal, action == Action::"read", resource is document) when { resource.class == "x" };`,
 		`permit(principal, action == Action::"export", resource is document) when { principal.groups.contains("g1") };`,
 		`@obligation("require_approval 1") permit(principal, action == Action::"pay", resource);`,
+		`forbid(principal in Group::"g1", action, resource is document) when { resource.class == "secret" };`,
+		`forbid(principal in Group::"g2", action, resource in folder::"2");`,
+		`@obligation("mask_fields class") permit(principal, action == Action::"read", resource is document) when { context.sys.granted };`,
+		`@obligation("no_export") permit(principal, action == Action::"write", resource in folder::"5") when { principal.groups.contains("g3") };`,
 	}
 	f := setup(t, "")
 	users := []string{f.user("u1"), f.user("u2"), f.user("u3")}
 	groups := []string{f.group("g1"), f.group("g2"), f.group("g3")}
+	names := strings.NewReplacer(`Group::"g1"`, `Group::"`+groups[0]+`"`, `Group::"g2"`, `Group::"`+groups[1]+`"`)
 	set := mustSet(t, testModel, "")
 	f.do(func(tx *db.Tx) error {
 		for name, p := range map[string][]string{"reader": {"app.*:read"}, "editor": {"app.document:write", "app.document:read"}, "boss": {"*:*"}} {
@@ -77,7 +82,7 @@ func TestListsKeepToPolicies(t *testing.T) {
 		w := randomWorld(rng, set.Model, users, groups, f.here(), Ref{"application", f.app.String()})
 		var policies strings.Builder
 		for i := range 1 + rng.IntN(3) {
-			fmt.Fprintf(&policies, "@id(\"p%d\") %s\n", i, pool[rng.IntN(len(pool))])
+			fmt.Fprintf(&policies, "@id(\"p%d\") %s\n", i, names.Replace(pool[rng.IntN(len(pool))]))
 		}
 		n := 0
 		f.do(func(tx *db.Tx) (err error) {
@@ -123,13 +128,17 @@ func TestListsKeepToPolicies(t *testing.T) {
 					boss = users[(i+1+rng.IntN(2))%len(users)]
 				}
 				for _, action := range []string{"read", "write", "export", "pay"} {
-					l, err := f.e.ListObjects(f.sys, tx, Request{Principal: u, OnBehalfOf: boss, Action: action, Resource: Resource{Ref: Ref{"app.document", ""}}})
+					var supports []string
+					if rng.IntN(2) == 0 {
+						supports = []string{"mask_fields"}
+					}
+					l, err := f.e.ListObjects(f.sys, tx, Request{Principal: u, OnBehalfOf: boss, Action: action, Supports: supports, Resource: Resource{Ref: Ref{"app.document", ""}}})
 					if err != nil {
 						return err
 					}
 					for id := range 7 { // the last three are new to Wardreeve
 						o := Ref{"app.document", fmt.Sprint(id + 1)}
-						r := Request{Principal: u, OnBehalfOf: boss, Action: action, Resource: Resource{Ref: o, Attributes: map[string]any{"class": []string{"x", "secret"}[rng.IntN(2)], "locked": rng.IntN(2) == 0}}}
+						r := Request{Principal: u, OnBehalfOf: boss, Action: action, Supports: supports, Resource: Resource{Ref: o, Attributes: map[string]any{"class": []string{"x", "secret"}[rng.IntN(2)], "locked": rng.IntN(2) == 0}}}
 						for range rng.IntN(3) { // containers that only the application knows
 							r.Resource.Parents = append(r.Resource.Parents, Ref{"app.folder", fmt.Sprint(1 + rng.IntN(5))})
 						}
@@ -181,4 +190,37 @@ func TestListsKeepToPolicies(t *testing.T) {
 		t.Fatalf("the sample is one-sided: %d of %d shown, %d unsure, %d decided by the agent", shown, asked, unsure, alone)
 	}
 	t.Logf("%d questions, %d in lists, %d unsure, %d decided by the agent", asked, shown, unsure, alone)
+}
+
+// What depends on who acts for somebody else, and on what only the application knows, is left to a check.
+func TestListForSomebodyElse(t *testing.T) {
+	f := setup(t, "")
+	ana, bob, team := f.user("ana"), f.user("bob"), f.group("contractors")
+	f.application("late", testModel, `@id("contractors") forbid(principal in Group::"`+team+`", action, resource is document) when { resource.class == "secret" };`)
+	from, to := uuid.MustParse(ana), uuid.MustParse(bob)
+	f.do(func(tx *db.Tx) error {
+		if err := tx.BumpRevision(f.sys); err != nil {
+			return err
+		}
+		if err := put(f.sys, tx, []Tuple{{Object: Ref{"late.document", "1"}, Relation: "viewer", Subject: Node{Ref: Ref{"user", ana}}}, {Object: Ref{"group", team}, Relation: "member", Subject: Node{Ref: Ref{"user", bob}}}}); err != nil {
+			return err
+		}
+		_, _, err := f.e.Delegate(f.sys, tx, Delegation{DelegatorID: from, DelegateeID: &to, Actions: []string{"read"}, ObjectType: "late.document", ObjectID: "*", ExpiresAt: time.Now().Add(time.Hour)})
+		return err
+	})
+	f.do(func(tx *db.Tx) error {
+		r := Request{Principal: bob, OnBehalfOf: ana, Action: "read", Resource: Resource{Ref: Ref{"late.document", ""}}}
+		l, err := f.e.ListObjects(f.sys, tx, r)
+		if err != nil {
+			return err
+		}
+		if len(l.IDs) != 0 || !slices.Equal(l.Conditional, []string{"1"}) {
+			t.Errorf("%+v", l)
+		}
+		r.Principal, r.OnBehalfOf = ana, ""
+		if l, err = f.e.ListObjects(f.sys, tx, r); err == nil && !slices.Equal(l.IDs, []string{"1"}) {
+			t.Errorf("for herself: %+v", l)
+		}
+		return err
+	})
 }

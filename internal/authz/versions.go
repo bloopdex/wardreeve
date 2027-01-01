@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -402,6 +403,11 @@ func (s *Set) Hints(outs []Outcome) []Problem {
 	for _, p := range s.Policies() {
 		if !at[p.ID] {
 			out = append(out, Problem{Policy: p.ID, Line: p.Line, Message: "no scenario shows this policy deciding"})
+		}
+		for _, x := range p.names {
+			if _, err := uuid.Parse(x.ID); err != nil && (x.Type == "Group" || x.Type == "User") {
+				out = append(out, Problem{Policy: p.ID, Line: p.Line, Message: fmt.Sprintf("%s is not an ID, so this matches nobody: ask for principal.groups.contains(NAME) or principal.username", strconv.Quote(x.ID))})
+			}
 		}
 		sees = sees || slices.Contains(p.Reads, "context.sys.relations")
 	}

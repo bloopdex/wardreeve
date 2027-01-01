@@ -526,7 +526,7 @@ func (w *Worker) troubled(ctx context.Context, tx *db.Tx, m queued, text string)
 
 // tell writes to at most 20 people who may do something in the tenant.
 func (w *Worker) tell(ctx context.Context, tx *db.Tx, action, letter string, vars map[string]string) error {
-	l, err := w.OAuth.Authz.ListSubjects(ctx, tx, authz.Request{Action: action, Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}, 20)
+	l, err := w.OAuth.Authz.ListSubjects(ctx, tx, authz.Request{Action: action, Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}, 20, true)
 	if err != nil {
 		return err
 	}

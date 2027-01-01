@@ -202,7 +202,7 @@ func (s *Server) decisions() []Route {
 			if err != nil {
 				return authz.SubjectList{}, err
 			}
-			return s.OAuth.Authz.ListSubjects(c, c.Tx, r, limited(in.Limit))
+			return s.OAuth.Authz.ListSubjects(c, c.Tx, r, limited(in.Limit), true)
 		}, scope(oauth.ScopeCheck), snap),
 		route("GET", "/api/v1/applications/{app}/permissions", "body", "The actions someone may do on one object", func(c *Call, in struct {
 			App       string `path:"app"`

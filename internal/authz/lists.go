@@ -185,8 +185,9 @@ type SubjectEntry struct {
 	Conditional bool   `json:"conditional"`
 }
 
-// ListSubjects builds a SubjectList of at most limit users.
-func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit int) (SubjectList, error) {
+// ListSubjects builds a SubjectList of at most limit users. could also names those who would have to do something first, such
+// as signing in again; otherwise everybody in it who is not conditional is permitted at once.
+func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit int, could bool) (SubjectList, error) {
 	out := SubjectList{Users: []SubjectEntry{}, Policies: []string{}, Complete: true}
 	app, name, owned := strings.Cut(r.Resource.Type, ".")
 	implicit := []Ref{{"tenant", tx.Tenant.String()}}
@@ -247,7 +248,7 @@ func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit i
 		return out, err
 	}
 	// Sign-in strength, approvals and obligations do not matter for the question "who could".
-	couldStill := []string{ReasonStepUp, ReasonReauth, ReasonApproval, ReasonUnsupported}
+	couldStill := []string{ReasonStepUp, ReasonReauth, ReasonApproval}
 	listing := len(r.Resource.Attributes) == 0 && len(r.Context) == 0
 	for part := range slices.Chunk(names, checkChunk) {
 		var reqs []Request
@@ -255,14 +256,14 @@ func (e *Engine) ListSubjects(ctx context.Context, tx *db.Tx, r Request, limit i
 			r.Principal = u.ID
 			reqs = append(reqs, r)
 		}
-		ds, err := e.CheckTx(ctx, tx, reqs, Options{listing: listing})
+		ds, err := e.CheckTx(ctx, tx, reqs, Options{listing: listing, could: could})
 		if err != nil {
 			return out, err
 		}
 		for i, d := range ds {
 			out.Revision = d.Revision
 			part[i].Conditional = d.Result == conditional
-			if d.Allowed || part[i].Conditional || slices.Contains(couldStill, d.Reason) {
+			if d.Allowed || part[i].Conditional || could && slices.Contains(couldStill, d.Reason) {
 				out.Users = append(out.Users, part[i])
 			}
 		}

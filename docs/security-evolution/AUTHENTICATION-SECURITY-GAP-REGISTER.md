@@ -23,6 +23,9 @@ The comparison with NIST SP 800-63B-4, OAuth and WebAuthn, point by point, is in
 | AUG-17 | **A change of the password that the sign-in asks for left offline access and API tokens**: after a leak, a temporary password, or its age | beta.1 | Medium: this is the change after a leak | The same as on the account page: everything ends | `TestOldPasswordsEnd` |
 | AUG-18 | **Ending a session from the list left the offline access that an application got in it.** The page says *End any you don’t recognize* | beta.1 | Medium | Everything from that session ends | `TestOwnAccount` |
 | AUG-19 | Agents heard when a session ended, and not when only what an application had was taken back: a withdrawn consent, a refresh token used twice, a new password | beta.3 | Low: until the access token runs out | They hear of both. One function takes back, instead of five places | `TestTokensFollowTheRules` |
+| AUG-20 | **What was given in the very moment in which everything ended stayed**: an API token, offline access, a token for a delegation | beta.1 | Medium | Whatever outlasts a session is made while that is held | `TestNothingIsGivenWhileItEnds`, `TestNothingIsLeftBehind` |
+| AUG-21 | Tokens for delegations survived a new password, and nobody was told that one was made | beta.1 | Low | They end, and there is a mail | `TestNothingIsLeftBehind` |
+| AUG-22 | Each use of a dead refresh token counted as a change of the organization: all changes waited for it, and agents asked what was new | Not published | Low | Only the first does | `TestNothingIsGivenWhileItEnds` |
 
 AUG-09 to AUG-14, AUG-16 and the rest of AUG-04 were found by a reader without our assumptions, in code that is older than this cycle and that our own passes had gone through more than once.
 

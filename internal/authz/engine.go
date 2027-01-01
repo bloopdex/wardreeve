@@ -86,6 +86,7 @@ type Decision struct {
 	Explanation *Explanation `json:"explanation,omitempty"`
 
 	audit    bool
+	unsure   bool        // in a list: a prohibition depends on what only the application knows
 	approval *Obligation // how many approvals the policies want, also if something else is missing before
 }
 
@@ -128,6 +129,7 @@ type env struct {
 	zone      *time.Location
 	delegated bool
 	listing   bool // resource attributes and context are unknown: answer conditional where they matter
+	could     bool // obligations that the application has to carry out do not matter
 }
 
 func (d Decision) with(result, reason, detail string) Decision {
@@ -325,6 +327,7 @@ func decide(q want, f *facts, r Request, e env) (d Decision) {
 			d.Obligations = nil
 			d = d.with(conditional, "", "")
 		}
+		d.unsure = unknownForbid
 		if d.approval != nil {
 			with = append(with, *d.approval)
 		}
@@ -413,6 +416,7 @@ func settle(d Decision, all []Obligation, approvals func(names []string) int, r 
 	if i := slices.IndexFunc(all, func(o Obligation) bool { return o.Kind == "require_approval" }); i >= 0 {
 		d.approval = &all[i]
 	}
+	unsaid := false
 	for _, o := range all {
 		switch o.Kind {
 		case "require_aal":
@@ -430,11 +434,19 @@ func settle(d Decision, all []Obligation, approvals func(names []string) int, r 
 		case "audit":
 			d.audit = true
 		default:
-			if !e.listing && !slices.Contains(r.Supports, o.Kind) {
+			if !e.could && !slices.Contains(r.Supports, o.Kind) {
+				if e.listing { // a check says what is missing
+					unsaid = true
+					continue
+				}
 				return refuse(o, ReasonUnsupported, "the application did not say that it carries out "+o.Kind)
 			}
 			d.Obligations = append(d.Obligations, o)
 		}
+	}
+	if unsaid {
+		d.Obligations = nil
+		return d.with(conditional, "", "")
 	}
 	return d.with(Allow, ReasonGranted, "granted")
 }

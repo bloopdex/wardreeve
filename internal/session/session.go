@@ -159,10 +159,15 @@ func doubt(ctx context.Context, tx *db.Tx, ids []uuid.UUID) error {
 // TakeBack ends what applications were given, also for when nobody is there: the grants g for which where holds. Agents
 // learn of it. It returns how many it was.
 func TakeBack(ctx context.Context, tx *db.Tx, where string, args ...any) (int, error) {
+	args = append([]any{tx.Tenant}, args...)
+	// Most often there is nothing. Then nobody has to wait, and agents have nothing to fetch.
+	if some, err := db.Column[int](ctx, tx, `SELECT 1 FROM grants g WHERE g.tenant_id = $1 AND g.revoked_at IS NULL AND `+where+` LIMIT 1`, args...); err != nil || len(some) == 0 {
+		return 0, err
+	}
 	if err := tx.BumpRevision(ctx); err != nil {
 		return 0, err
 	}
-	from, err := db.Column[*uuid.UUID](ctx, tx, `UPDATE grants g SET revoked_at = now() WHERE g.tenant_id = $1 AND g.revoked_at IS NULL AND `+where+` RETURNING g.session_id`, append([]any{tx.Tenant}, args...)...)
+	from, err := db.Column[*uuid.UUID](ctx, tx, `UPDATE grants g SET revoked_at = now() WHERE g.tenant_id = $1 AND g.revoked_at IS NULL AND `+where+` RETURNING g.session_id`, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -196,7 +201,8 @@ func Tell(ctx context.Context, tx *db.Tx, ids []uuid.UUID) error {
 
 // EndEverybody signs out everybody in the tenant except keep, and with tokens also ends all API tokens. Nothing of it is
 // accepted from now on. However many there are, it is a few statements: the sessions are over at once, and the background
-// work, which ends those that are over, tells applications and agents within a minute.
+// work, which ends those that are over, tells applications and agents within a minute. What an application still had from a
+// session that was over before, an agent believes until the access token runs out.
 func EndEverybody(ctx context.Context, tx *db.Tx, keep uuid.UUID, tokens bool) (int64, error) {
 	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '55s'`); err != nil { // 500,000 sessions took 18 s; the request itself ends after 45
 		return 0, err
@@ -208,11 +214,13 @@ func EndEverybody(ctx context.Context, tx *db.Tx, keep uuid.UUID, tokens bool) (
 	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND revoked_at IS NULL AND session_id IS DISTINCT FROM $2`, tx.Tenant, keep); err != nil {
 		return 0, err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM login_flows WHERE tenant_id = $1`, tx.Tenant); err != nil {
-		return 0, err
-	}
+	all := []string{`DELETE FROM login_flows WHERE tenant_id = $1`}
 	if tokens {
-		if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = now() WHERE tenant_id = $1 AND revoked_at IS NULL`, tx.Tenant); err != nil {
+		all = append(all, `UPDATE api_tokens SET revoked_at = now() WHERE tenant_id = $1 AND revoked_at IS NULL`,
+			`UPDATE delegations SET revoked_at = now() WHERE tenant_id = $1 AND delegatee_id IS NULL AND revoked_at IS NULL`)
+	}
+	for _, sql := range all {
+		if _, err := tx.Exec(ctx, sql, tx.Tenant); err != nil {
 			return 0, err
 		}
 	}
@@ -222,17 +230,19 @@ func EndEverybody(ctx context.Context, tx *db.Tx, keep uuid.UUID, tokens bool) (
 // EndThrough signs out everybody who came through a provider, except keep, and takes back what applications got in those
 // sessions, also for when nobody is there. Like EndEverybody it is over at once, and told within a minute.
 func EndThrough(ctx context.Context, tx *db.Tx, connection, keep uuid.UUID) (int64, error) {
-	if _, err := tx.Exec(ctx, `UPDATE grants g SET revoked_at = now() FROM sessions s WHERE g.tenant_id = $1 AND g.revoked_at IS NULL AND s.tenant_id = g.tenant_id AND s.id = g.session_id AND s.connection_id = $2 AND s.id <> $3`, tx.Tenant, connection, keep); err != nil {
-		return 0, err
-	}
+	// The sessions first: whoever is just being given something holds theirs, and is seen afterwards.
 	ended, err := tx.Exec(ctx, `UPDATE sessions s SET expires_at = now() WHERE s.tenant_id = $1 AND s.connection_id = $2 AND s.id <> $3 AND `+current, tx.Tenant, connection, keep)
 	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE grants g SET revoked_at = now() FROM sessions s WHERE g.tenant_id = $1 AND g.revoked_at IS NULL AND s.tenant_id = g.tenant_id AND s.id = g.session_id AND s.connection_id = $2 AND s.id <> $3`, tx.Tenant, connection, keep); err != nil {
 		return 0, err
 	}
 	return ended.RowsAffected(), audit.Record(ctx, tx, audit.Event{Type: "connection.signed_out", Target: "connection:" + connection.String(), Data: map[string]any{"sessions": ended.RowsAffected()}})
 }
 
-// EndUser ends all sessions of a user except keep, and what was given for when nobody is there: offline grants and API tokens.
+// EndUser ends all sessions of a user except keep, and every other way in that somebody else may have by now: offline grants,
+// API tokens and capabilities.
 func EndUser(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID) error {
 	return EndUserBut(ctx, tx, user, why, keep, nil)
 }
@@ -246,6 +256,9 @@ func EndBegun(ctx context.Context, tx *db.Tx, user uuid.UUID, except []byte) err
 // EndUserBut spares the sign-in in which this is done, by the hash of its token. The others that were begun and in
 // which the user has proven something end too: whoever is in one may know the old password.
 func EndUserBut(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID, flow []byte) error {
+	if err := tx.BumpRevision(ctx); err != nil { // capabilities end, too, and they are authorization
+		return err
+	}
 	if err := EndBegun(ctx, tx, user, flow); err != nil {
 		return err
 	}
@@ -259,7 +272,22 @@ func EndUserBut(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep
 	if _, err := TakeBack(ctx, tx, "g.user_id = $2 AND g.session_id IS DISTINCT FROM $3", user, keep); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL`, tx.Tenant, user)
+	// A capability is a token like any other. What was delegated to a person stays: they are still who they were.
+	for _, sql := range []string{
+		`UPDATE api_tokens SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+		`UPDATE delegations SET revoked_at = now() WHERE tenant_id = $1 AND delegator_id = $2 AND delegatee_id IS NULL AND revoked_at IS NULL`,
+	} {
+		if _, err := tx.Exec(ctx, sql, tx.Tenant, user); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Hold keeps a session from ending until the transaction is over, and reports whether it has not ended yet. Whatever outlasts
+// a session is made under it: otherwise the person could end everything in the same moment, and miss it.
+func Hold(ctx context.Context, tx *db.Tx, id uuid.UUID) error {
+	_, err := db.One[struct{ ID uuid.UUID }](ctx, tx, `SELECT s.id FROM sessions s WHERE s.tenant_id = $1 AND s.id = $2 AND `+current+` FOR SHARE`, tx.Tenant, id)
 	return err
 }
 

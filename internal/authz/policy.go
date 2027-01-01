@@ -491,6 +491,7 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 		inf.unknowable = true
 	}
 	walk(doc["resource"])
+	walk(doc["principal"])
 	inf.Reads = uniq(inf.Reads)
 	inf.Reads = slices.DeleteFunc(inf.Reads, func(r string) bool { return r == "context.sys" })
 	inf.Everybody = inf.Effect == "permit" && !named && !slices.Contains(inf.Reads, "context.sys.granted")

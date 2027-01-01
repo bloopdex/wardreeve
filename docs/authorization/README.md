@@ -100,7 +100,7 @@ the same way, for your pipeline.
 | `inherit` | Whoever has one of these relations on a `parent` has this one here |
 | `actions` | Each action with the relations that grant it. An empty list: only roles and policies grant it |
 | `approve` | One of the actions. Whoever may do it to an object also decides about requests for that object, besides those with *requests: approve* ([approvals](policies.md#approvals)) |
-| `principal` | Attributes of people that policies may read. They come from the directory, never from the caller |
+| `principal` | Attributes of people that policies may read. They come from the directory, never from the caller. `principal.username` and `principal.groups`, the names of the groups, are always there: `principal.groups.contains("finance")`. `Group::"…"` and `User::"…"` take the ID, not the name; *Check* says so |
 | `context` | Values that the application may send |
 
 Relations only add up. Intersection and exclusion belong in policies, because relationship engines have had
@@ -233,7 +233,7 @@ WHERE id = ANY(:ids) OR (:all OR folder_id = ANY(:under_folders)) AND id <> ALL(
 ```
 
 (`IS NOT TRUE`, because a document without a folder would be left out otherwise.) An application that keeps folders inside folders itself has to compare with all of them, not only with the nearest. If it does not tell Wardreeve about folders by relationships, `except` counts for `ids`, too: Wardreeve could not know where these
-objects lie. A policy that asks for two places at once (`resource in … && resource in …`) makes its objects conditional. With `on_behalf_of` or a capability, the list is what those who delegated may do as far as they delegated it. Above 5000 candidates `complete` is `false`, and the
+objects lie. A policy that asks for two places at once (`resource in … && resource in …`) makes its objects conditional. So does an obligation whose kind you do not name in `supports`, where a check would be refused. With `on_behalf_of` or a capability, the list is what those who delegated may do as far as they delegated it. Above 5000 candidates `complete` is `false`, and the
 list, also `except`, is only a part: do not show it. Read a page from your own database then, and ask `check` about its objects in one request.
 
 `list-subjects` answers who may do something to one object, and names policies that may let in others.

@@ -232,7 +232,7 @@ func TestDatabaseAgreesWithReference(t *testing.T) {
 				}
 			}
 			for i := range len(reqs) / 3 { // the same question for each of the three users
-				l, err := f.e.ListSubjects(f.sys, tx, reqs[i], 100)
+				l, err := f.e.ListSubjects(f.sys, tx, reqs[i], 100, true)
 				if err != nil {
 					return err
 				}

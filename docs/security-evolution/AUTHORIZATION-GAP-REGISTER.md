@@ -28,7 +28,10 @@ Found by the authors in this cycle. *Since* says in which published versions it 
 | AZG-22 | If a policy wants a strong sign-in and two approvals, a request asked for one. So it was approved and still refused | beta.1 | Low: refuses | All conditions are looked at, also if values are missing | `TestApprovedForTheseValues` |
 | AZG-23 | `use` did not say for what | Not published | Low | The application repeats its question | `TestApplicationAsksForApproval` |
 | AZG-24 | The check for two folders at once took twice as long with each `\|\|`: a hundred of them, for ever | Never committed | It would have been AZG-08 again | One walk | `TestNestedConditions` found it |
+| AZG-25 | **A list for somebody who acts for another person did not know what it cannot decide about the one who acts.** If a policy forbids it to them depending on an attribute, the objects were in the list as sure | beta.1 | Medium | They are conditional | `TestListForSomebodyElse`, `TestListsKeepToPolicies` |
+| AZG-26 | **Lists ignored obligations that the application does not know**, where `check` refuses. So did the searches of AuthZEN, which has no words for them | beta.1 | Medium: a list may show what should have been masked | Conditional without `supports`. AuthZEN leaves them out and says that the answer is not complete | `TestListsKeepToPolicies`, `TestAuthZEN` |
+| AZG-27 | `Group::"finance"` in a policy matches nobody, because groups have IDs there. Nothing said so, and a *forbid* like that protects nothing | beta.1 | Low: whoever writes it sees no effect, if they look | *Check* says it, and the guide how to write it | `TestHints` |
 
-AZG-19 to AZG-23 were found by a reader without our assumptions, who read what we had written an hour before.
+AZG-19 to AZG-23 were found by a reader without our assumptions, who read what we had written an hour before. AZG-25 and AZG-26 were found by another one, in what had been corrected after the first.
 
 Open: [deferred](DEFERRED-SECURITY-FINDINGS.md).

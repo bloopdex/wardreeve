@@ -220,16 +220,19 @@ func (s *Server) authzen() []Route {
 			if err != nil || none || in.Subject.Type != "user" {
 				return out, err
 			}
-			l, err := s.OAuth.Authz.ListSubjects(c, c.Tx, r, 500)
+			l, err := s.OAuth.Authz.ListSubjects(c, c.Tx, r, 500, false)
 			if err != nil {
 				return out, err
 			}
+			sure := true
 			for _, u := range l.Users {
-				if !u.Conditional {
+				if u.Conditional {
+					sure = false
+				} else {
 					out.Results = append(out.Results, zenEntity{Type: "user", ID: u.ID})
 				}
 			}
-			out.Context = map[string]any{"complete": l.Complete && !l.Everyone && len(l.Policies) == 0, "revision": l.Revision}
+			out.Context = map[string]any{"complete": l.Complete && sure && !l.Everyone && len(l.Policies) == 0, "revision": l.Revision}
 			return out, nil
 		}, authzen),
 		route("POST", "/access/v1/search/action", "body", "AuthZEN action search", func(c *Call, in zenRequest) (zenResults[zenAction], error) {

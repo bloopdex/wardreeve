@@ -512,6 +512,11 @@ func (s *Server) Answer(ctx context.Context, tx *db.Tx, site Site, c Client, wan
 
 // grantFor records that the person of a session authorized a client.
 func (s *Server) grantFor(ctx context.Context, tx *db.Tx, c Client, sess session.Session, scopes []string, aud, iss string) (grant, error) {
+	if err := session.Hold(ctx, tx, sess.ID); err == db.ErrNotFound {
+		return grant{}, fail("login_required", "The person has to sign in.")
+	} else if err != nil {
+		return grant{}, err
+	}
 	g, err := s.newGrant(ctx, tx, c, grant{UserID: sess.UserID, SessionID: ptr(sess.ID), Scopes: scopes, Audience: []string{aud}, Offline: slices.Contains(scopes, ScopeOffline), AuthTime: sess.AuthTime, AAL: sess.AAL, AMR: sess.AMR, Data: grantData{Iss: iss}})
 	if err != nil {
 		return g, err
