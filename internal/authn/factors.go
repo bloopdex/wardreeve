@@ -46,6 +46,8 @@ type Service struct {
 	Dir  *directory.Directory
 	Hash *Hasher
 	SMS  bool // an SMS provider is configured
+
+	Breached *Breached // nil: only the built-in list
 }
 
 // Site is the address people see. Passkeys are bound to its host.
@@ -199,6 +201,9 @@ func StoreHash(ctx context.Context, tx *db.Tx, user uuid.UUID, hash string, must
 	_, err := tx.Exec(ctx, `INSERT INTO passwords (tenant_id, user_id, hash, must_change) VALUES ($1,$2,$3,$4)
 		ON CONFLICT (tenant_id, user_id) DO UPDATE SET hash = $3, must_change = $4, changed_at = now()`, tx.Tenant, user, hash, mustChange)
 	if err != nil {
+		return err
+	}
+	if err := voidLinks(ctx, tx, user, "recover"); err != nil { // one that was asked for before must not undo this
 		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{Type: "credential.password_set", Target: "user:" + user.String(), User: user, Data: map[string]any{"temporary": mustChange}})

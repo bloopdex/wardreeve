@@ -83,3 +83,11 @@ test('begin', async () => {
   assert.ok(!c.signOutURL('https://app.test/').includes('hint'));
   assert.match(c.accountURL(), /^https:\/\/id\.example\.com\/t\/a\/account\/\?from=.+$/);
 });
+
+test('an API tells where to sign in', () => {
+  const at = (audience: string) => new Client('https://id.example.com/t/a', { clientID: 'x', audience }).describe(['tools.use']);
+  assert.deepEqual(at('https://tools.example.com/mcp'), { address: 'https://tools.example.com/.well-known/oauth-protected-resource/mcp',
+    description: { resource: 'https://tools.example.com/mcp', authorization_servers: ['https://id.example.com/t/a'], bearer_methods_supported: ['header'], scopes_supported: ['tools.use'] } });
+  assert.equal(at('https://tools.example.com/').address, 'https://tools.example.com/.well-known/oauth-protected-resource');
+  assert.throws(() => at('app:docs'));
+});

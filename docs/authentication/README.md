@@ -65,6 +65,17 @@ all people of an application, set the level in the client (*Two factors*), or wr
 Send the browser to `end_session_endpoint` (`signOutURL`). Register a back-channel logout address in the client, so that your application
 hears when the session ends elsewhere, for instance because an administrator ended it.
 
+### What the application learns
+
+The scopes `profile`, `email`, `phone`, `groups` (the first 500 by name) and `roles` give the usual claims, from `userinfo`, or in the ID token with `claims_in_id_token`. Attributes that you keep about people reach an application under names of your choice, with the scope
+`profile`:
+
+```sh
+wardreeve api PATCH /api/v1/applications/docs/clients/CLIENT_ID '{"settings": {"claims": {"department": "department", "https://docs.example.com/site": "site"}, "claims_in_id_token": true}}'
+```
+
+`claims_in_access_token` puts them into access tokens too, for programs that decide from the token alone. They are as they were when the token was made. Whoever arranges this needs the right to see people, and the consent page names the attributes.
+
 ## Protect an API
 
 ```ts
@@ -88,11 +99,16 @@ wardreeve api PATCH tenant '{"settings": {"login": {"mfa": "all", "no_password":
 | Passwords | Yes; `no_password` turns them off | 1, or 2 with an authenticator app |
 | Authenticator app, recovery codes | Yes | Second factor |
 | Code by mail | No: `email_code` | 1 |
-| Code by SMS | No: `sms_code`, and [a gateway](../extending.md) | Second factor of last resort |
+| Code by SMS | No: `sms_code`, and [a gateway](../extending.md) | Second factor of last resort: only for people without a passkey or an app |
 
 `mfa` says who must have two factors: `admins` (default), `all`, or `optional`. All settings: [what a tenant decides](../security/README.md#what-a-tenant-decides).
 
-**Without a mail server** ([`WARDREEVE_SMTP_URL`](../deployment/configuration.md)) nobody can recover an account alone; administrators get links to pass on.
+**Without a mail server** ([`WARDREEVE_SMTP_URL`](../deployment/configuration.md)) nobody can recover an account alone; administrators get links to pass on. Nor can people change their own address, because it counts only when a link sent there was opened; administrators can.
+
+## Mails
+
+Under *Settings*, *Mails*, or with `PUT /api/v1/mail-texts/{name}`, an organization writes invitations, codes, notices and the rest in its own words and language. `{organization}`, `{username}`, `{link}` and
+others stand for values; the console says which each text can have and needs. Mails are plain text. Addresses of web pages are refused, so that nobody can use the server to lead people to a page of their own.
 
 ## Sign in with another provider
 

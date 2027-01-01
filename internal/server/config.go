@@ -36,6 +36,7 @@ var Settings = []struct{ Name, Default, Help string }{
 	{"MAIL_FROM", "", "Sender address of mail."},
 	{"SMS_URL", "", "HTTPS address of an SMS gateway that takes a JSON POST with to and text. Without it SMS codes are not offered."},
 	{"SMS_TOKEN", "", "Bearer token for the SMS gateway."},
+	{"BREACHED_PASSWORDS_URL", "", "List of passwords from data breaches to ask about new passwords, such as https://api.pwnedpasswords.com/range/ or a copy of your own. It learns five characters of a SHA-1 hash, never the password. Off when empty; a built-in list always applies."},
 	{"OUTBOUND_ALLOW", "", "Private networks that Wardreeve may call, for directories, providers and webhooks inside your own network."},
 	{"OUTBOUND_CA", "", "PEM file with certificate authorities of your own, trusted besides those of the system when Wardreeve calls providers, directories, webhooks and mail servers."},
 	{"RATE_LIMIT", "300", "Form posts per minute from one address on the sign-in pages. 0 switches it off."},
@@ -60,6 +61,7 @@ type Config struct {
 	Proxies, Outbound          []netip.Prefix
 	SMTP                       string
 	MailFrom, SMSURL, SMSToken string
+	Breached                   string
 	RateLimit, HashParallel    int
 	Connections                int
 	Jobs, Dev                  bool
@@ -200,6 +202,7 @@ func Load(env []string) (Config, error) {
 	if c.Dev {
 		c.Outbound = append(c.Outbound, netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128"))
 	}
+	c.Breached = get("BREACHED_PASSWORDS_URL")
 	c.SMTP, c.MailFrom, c.SMSURL, c.SMSToken = get("SMTP_URL"), get("MAIL_FROM"), get("SMS_URL"), get("SMS_TOKEN")
 	if c.SMTP != "" && c.MailFrom == "" {
 		bad("MAIL_FROM", "is required to send mail")

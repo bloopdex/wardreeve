@@ -2,6 +2,7 @@ package client_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -144,5 +145,27 @@ func TestContract(t *testing.T) {
 	}
 	if a := connect("https://id.example.com/t/a", "").AccountURL(); !strings.HasPrefix(a, "https://id.example.com/t/a/account/?from=") {
 		t.Error(a)
+	}
+}
+
+// An API tells programs that know only its address where to sign in.
+func TestDescribe(t *testing.T) {
+	c, _ := client.New("https://id.example.com/t/a", client.Options{Audience: "https://tools.example.com/mcp", Described: true})
+	address, d, err := c.Describe("tools.use")
+	if raw, _ := json.Marshal(d); err != nil || address != "https://tools.example.com/.well-known/oauth-protected-resource/mcp" ||
+		string(raw) != `{"authorization_servers":["https://id.example.com/t/a"],"bearer_methods_supported":["header"],"resource":"https://tools.example.com/mcp","scopes_supported":["tools.use"]}` {
+		t.Error(address, string(raw), err)
+	}
+	for token, want := range map[string]string{"": `Bearer resource_metadata="` + address + `"`, "Bearer x": `Bearer error="invalid_token", resource_metadata="` + address + `"`} {
+		w, r := httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("Authorization", token)
+		c.Authenticate(nil).ServeHTTP(w, r)
+		if got := w.Header().Get("WWW-Authenticate"); w.Code != 401 || got != want {
+			t.Error(w.Code, got)
+		}
+	}
+	c, _ = client.New("https://id.example.com/t/a", client.Options{Audience: "app:docs", Described: true})
+	if _, _, err := c.Describe(); err == nil {
+		t.Error("a name is not an address")
 	}
 }

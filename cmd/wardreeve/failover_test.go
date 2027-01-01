@@ -169,9 +169,9 @@ func (p *pair) url(address string) string {
 	return "postgres://postgres@" + address + "/postgres?sslmode=disable"
 }
 
-// either gives both addresses to the server, which looks for the one that takes changes.
+// either gives both addresses to the server, which looks for the primary.
 func (p *pair) either() string {
-	return p.url(strings.Join(p.addresses[:], ",")) + "&target_session_attrs=read-write"
+	return p.url(strings.Join(p.addresses[:], ","))
 }
 
 func (p *pair) urls() [2]string { return [2]string{p.url(p.addresses[0]), p.url(p.addresses[1])} }
@@ -193,17 +193,9 @@ func (p *pair) promote() {
 	}
 }
 
-// A slow or interrupted connection to the database delays answers or prevents them, and never changes them.
-func TestSlowDatabase(t *testing.T) {
-	database, err := url.Parse(testkit.Database(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	real := database.Host
-	g := newGate(t, real)
-	database.Host = g.Addr().String()
-	t.Setenv("WARDREEVE_DATABASE_CONNECTIONS", "8") // on every machine
-	i, olga := installOn(t, database.String()).started()
+// asking makes an application and ulf, who may read a document of it and not write it. ask asks both.
+func asking(t *testing.T, i *installation, olga *person) (ask func() (yes, no client.Decision, err error), id string) {
+	t.Helper()
 	var made struct{ Token string }
 	olga.do("acme", "POST", "/api/v1/me/tokens", m{"name": "script", "days": 1, "scopes": []string{"admin"}}, &made)
 	t.Setenv("WARDREEVE_ISSUER", i.origin+"/t/acme")
@@ -218,7 +210,7 @@ func TestSlowDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ask := func() (yes, no client.Decision, err error) {
+	ask = func() (yes, no client.Decision, err error) {
 		q := client.Question{Principal: ulf.ID, Action: "read", Resource: client.Resource{Type: "docs.document", ID: "1"}}
 		other := q
 		other.Action = "write"
@@ -228,6 +220,21 @@ func TestSlowDatabase(t *testing.T) {
 		}
 		return ds[0], ds[1], nil
 	}
+	return ask, ulf.ID
+}
+
+// A slow or interrupted connection to the database delays answers or prevents them, and never changes them.
+func TestSlowDatabase(t *testing.T) {
+	database, err := url.Parse(testkit.Database(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := database.Host
+	g := newGate(t, real)
+	database.Host = g.Addr().String()
+	t.Setenv("WARDREEVE_DATABASE_CONNECTIONS", "8") // on every machine
+	i, olga := installOn(t, database.String()).started()
+	ask, _ := asking(t, i, olga)
 	g.delay(50 * time.Millisecond) // a hundred milliseconds for each question and answer
 	var wg sync.WaitGroup
 	for range 16 { // twice as many as there are connections; what waits too long would be refused
@@ -290,6 +297,7 @@ func TestFailover(t *testing.T) {
 		g := newGate(t, p.addresses[0])
 		failover(t, p.urls(), p.url(g.Addr().String()), g.hang, func() { p.promote(); g.point(p.addresses[1]) })
 	})
+	t.Run("the address leads to the standby", standby)
 	t.Run("the machine is gone", func(t *testing.T) { // the network drops what is sent to it, which only Linux lets a test do
 		if exec.Command("sudo", "-n", "iptables", "-L", "INPUT").Run() != nil {
 			t.Skip("iptables cannot be used here")
@@ -308,6 +316,98 @@ func TestFailover(t *testing.T) {
 			}
 		}, p.promote)
 	})
+}
+
+// A standby can be behind, so it is never asked: a proxy that leads there by mistake means no answers, not old ones.
+func standby(t *testing.T) {
+	p := newPair(t)
+	if _, _, err := db.Migrate(t.Context(), p.url(p.addresses[0])); err != nil {
+		t.Fatal(err)
+	}
+	g := newGate(t, p.addresses[0])
+	i, olga := installOn(t, p.url(g.Addr().String())).started()
+	ask, ulf := asking(t, i, olga)
+	if yes, no, err := ask(); err != nil || !yes.Allowed || no.Allowed {
+		t.Fatalf("%+v %+v %v", yes, no, err)
+	}
+	run := func(n int, sql string, args ...any) {
+		t.Helper()
+		c, err := pgx.Connect(t.Context(), p.url(p.addresses[n]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close(context.Background())
+		if _, err := c.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(1, "SELECT pg_wal_replay_pause()")
+	run(0, "DELETE FROM tuples WHERE subject_id = $1", ulf)
+	g.hang()
+	g.point(p.addresses[1])
+	for range 12 {
+		if yes, _, err := ask(); err == nil {
+			t.Fatalf("answered from a standby: %+v", yes)
+		}
+	}
+	if r, err := http.Get(i.origin + "/readyz"); err != nil || r.StatusCode != 503 {
+		t.Errorf("ready with a standby: %v %v", r, err)
+	}
+	g.hang()
+	g.point(p.addresses[0])
+	for since := time.Now(); ; time.Sleep(100 * time.Millisecond) {
+		if yes, _, err := ask(); err == nil {
+			if yes.Allowed {
+				t.Errorf("afterwards: %+v", yes)
+			}
+			break
+		} else if time.Since(since) > 15*time.Second {
+			t.Fatal(err)
+		}
+	}
+	// Of several addresses the primary is found without being told to look for it.
+	d, err := db.Open(t.Context(), p.url(p.addresses[1]+","+p.addresses[0]), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Pool.Close()
+}
+
+// Hosters make a database read-only when its disk is full. What can still be known is answered; nothing is done by halves.
+func TestReadOnlyDatabase(t *testing.T) {
+	database := testkit.Database(t)
+	i, olga := installOn(t, database).started()
+	ask, _ := asking(t, i, olga)
+	set := func(sql string) {
+		t.Helper()
+		c, err := pgx.Connect(t.Context(), database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close(context.Background())
+		var name string
+		if err := c.QueryRow(t.Context(), "SELECT current_database()").Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []string{"SET default_transaction_read_only = off", "ALTER DATABASE " + pgx.Identifier{name}.Sanitize() + " " + sql,
+			"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()"} {
+			if _, err := c.Exec(t.Context(), q); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	set("SET default_transaction_read_only = on")
+	if yes, no, err := ask(); err != nil || !yes.Allowed || no.Allowed {
+		t.Errorf("read-only: %+v %+v %v", yes, no, err)
+	}
+	if out, code := i.wardreeve("user", "create", "uma"); code == 0 || !strings.Contains(out, "could not be carried out") {
+		t.Errorf("a change without a place for it: %d %s", code, out)
+	}
+	set("RESET default_transaction_read_only")
+	i.must("user", "create", "uma")
+	if yes, no, err := ask(); err != nil || !yes.Allowed || no.Allowed {
+		t.Errorf("afterwards: %+v %+v %v", yes, no, err)
+	}
 }
 
 // failover takes the primary away, first by silence if that is given; move ends it and returns when the standby has taken over.

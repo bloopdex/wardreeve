@@ -1,7 +1,7 @@
 package api
 
 import (
-	"slices"
+	"cmp"
 	"strings"
 	"time"
 
@@ -47,6 +47,23 @@ func (c *Call) mayAssign(scope authz.Ref) error {
 	return c.may(scope.Type+":access.write", scope)
 }
 
+type roleName struct {
+	Name string `path:"name"`
+}
+
+func (c *Call) role(name string) (authz.Role, error) {
+	rs, err := authz.Roles(c, c.Tx)
+	if err != nil {
+		return authz.Role{}, err
+	}
+	for _, r := range rs {
+		if r.Name == name {
+			return r, nil
+		}
+	}
+	return authz.Role{}, db.ErrNotFound
+}
+
 func (s *Server) access() []Route {
 	return []Route{
 		route("GET", "/api/v1/roles", "tenant:read", "List roles", func(c *Call, _ none) (Page[RoleRow], error) {
@@ -77,6 +94,9 @@ func (s *Server) access() []Route {
 				}
 			}
 			return out, nil
+		}),
+		route("GET", "/api/v1/roles/{name}", "tenant:read", "Read a role", func(c *Call, in roleName) (authz.Role, error) {
+			return c.role(in.Name)
 		}),
 		route("GET", "/api/v1/permissions/catalog", "tenant:read", "Every permission in words: Wardreeve's own, and those of the active models of applications", func(c *Call, _ none) (Page[authz.Permission], error) {
 			out := Page[authz.Permission]{Items: authz.Permissions()}
@@ -113,15 +133,9 @@ func (s *Server) access() []Route {
 			if err := c.OAuth.Authz.PutRole(c, c.Tx, authz.Role{Name: in.Name, Description: in.Description, Permissions: in.Permissions, Includes: in.Includes, Settings: in.Settings}); err != nil {
 				return authz.Role{}, err
 			}
-			rs, err := authz.Roles(c, c.Tx)
-			if err != nil {
-				return authz.Role{}, err
-			}
-			return rs[slices.IndexFunc(rs, func(r authz.Role) bool { return r.Name == in.Name })], nil
+			return c.role(in.Name)
 		}, fresh),
-		route("DELETE", "/api/v1/roles/{name}", "tenant:roles.write", "Delete a role nobody holds", func(c *Call, in struct {
-			Name string `path:"name"`
-		}) (none, error) {
+		route("DELETE", "/api/v1/roles/{name}", "tenant:roles.write", "Delete a role nobody holds", func(c *Call, in roleName) (none, error) {
 			return none{}, c.OAuth.Authz.DeleteRole(c, c.Tx, in.Name)
 		}, fresh),
 
@@ -216,29 +230,44 @@ func (s *Server) access() []Route {
 		}),
 
 		route("GET", "/api/v1/requests", "", "Requests for access that you may decide about", func(c *Call, in struct {
-			State     string `query:"state"`
-			Unchecked bool   `query:"unchecked"` // emergency access nobody has looked at
+			State     string    `query:"state"`
+			Unchecked bool      `query:"unchecked"` // emergency access nobody has looked at
+			After     uuid.UUID `query:"after"`
+			Limit     int       `query:"limit"`
 		}) (out RequestPage, err error) {
-			rs, err := governance.Requests(c, c.Tx, governance.RequestFilter{State: in.State, Unchecked: in.Unchecked, Limit: 200})
-			if err != nil {
-				return out, err
-			}
 			seeAll, err := c.can("tenant:access.read", c.tenant())
 			if err != nil {
 				return out, err
 			}
 			out.Items = []governance.Request{}
 			var about []authz.Ref
-			for _, r := range rs {
-				ok := seeAll
-				if !ok {
-					if ok, err = s.Gov.MayDecide(c, c.Tx, r, c.Caller.User); err != nil {
-						return out, err
+			// Those that are not for the caller are passed over, and do not take the place of others. One answer looks at
+			// 5000 at most, so it can be short, or empty, and still have a next.
+			n := limited(cmp.Or(in.Limit, 200))
+			for more, seen := true, 0; more && out.Next == ""; {
+				rs, err := governance.Requests(c, c.Tx, governance.RequestFilter{State: in.State, Unchecked: in.Unchecked, Before: in.After, Limit: max(n, 100)})
+				if err != nil {
+					return out, err
+				}
+				more, seen = len(rs) == max(n, 100), seen+len(rs)
+				for _, r := range rs {
+					ok := seeAll
+					if !ok {
+						if ok, err = s.Gov.MayDecide(c, c.Tx, r, c.Caller.User); err != nil {
+							return out, err
+						}
+					}
+					in.After = r.ID
+					if ok {
+						out.Items = append(out.Items, r)
+						about = append(about, authz.Ref{Type: r.ObjectType, ID: r.ObjectID})
+						if len(out.Items) == n {
+							break
+						}
 					}
 				}
-				if ok {
-					out.Items = append(out.Items, r)
-					about = append(about, authz.Ref{Type: r.ObjectType, ID: r.ObjectID})
+				if len(out.Items) == n || more && seen >= 5000 {
+					out.Next = in.After.String()
 				}
 			}
 			out.Names, err = c.names(about, true) // who decides must know about what
@@ -257,8 +286,13 @@ func (s *Server) access() []Route {
 			return none{}, s.Gov.Review(c, c.Tx, in.ID, c.Caller.User, in.Comment)
 		}),
 
-		route("GET", "/api/v1/reviews", "tenant:access.read|tenant:reviews.write", "Access reviews", func(c *Call, _ none) (Page[governance.Review], error) {
-			return all(governance.Reviews(c, c.Tx))
+		route("GET", "/api/v1/reviews", "tenant:access.read|tenant:reviews.write", "Access reviews, newest first", func(c *Call, in struct {
+			After uuid.UUID `query:"after"`
+			Limit int       `query:"limit"`
+		}) (Page[governance.Review], error) {
+			n := limited(cmp.Or(in.Limit, 200))
+			vs, err := governance.Reviews(c, c.Tx, in.After, n)
+			return page(vs, n, func(v governance.Review) string { return v.ID.String() }), err
 		}),
 		route("POST", "/api/v1/reviews", "tenant:reviews.write", "Start a review of existing access", func(c *Call, in struct {
 			Name   string                  `json:"name"`

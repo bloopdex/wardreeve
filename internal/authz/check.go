@@ -290,9 +290,28 @@ func (e *Engine) set(ctx context.Context, tx *db.Tx, app uuid.UUID, slug string,
 		return nil, fmt.Errorf("policy version %d of %s: %w", version, slug, problems[0])
 	}
 	if v.State == "published" { // only frozen text may be cached
-		e.sets.Store(key, s)
+		e.keep(key, s)
 	}
 	return s, nil
+}
+
+const kept = 4 // versions of one application: the active one, and some that are compared with it or came before
+
+// keep remembers a compiled version instead of the oldest one of its application. Whoever publishes every hour must not
+// fill the memory that all tenants share.
+func (e *Engine) keep(key setKey, s *Set) {
+	e.sets.Store(key, s)
+	var others []int
+	e.sets.Range(func(k, _ any) bool {
+		if x := k.(setKey); x.tenant == key.tenant && x.app == key.app && x != key {
+			others = append(others, x.version)
+		}
+		return true
+	})
+	slices.Sort(others)
+	for i := range len(others) - (kept - 1) {
+		e.sets.Delete(setKey{key.tenant, key.app, others[i]})
+	}
 }
 
 type delegation struct {

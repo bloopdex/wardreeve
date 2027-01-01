@@ -56,6 +56,7 @@ In other languages use an OpenID Connect library for sign-in, and [plain HTTP](.
 | Your own account pages | `Account` | `account` | `account` | `account` |
 | Passkeys in the browser | – | `wardreeve-client/browser` | – | – |
 | The hosted account page | `AccountURL` | `accountURL` | `account_url` | `accountUrl` |
+| Say where to sign in, for [assistants and other clients](../docs/integrations/mcp.md) | `Describe` | `describe` | `describe` | `describe` |
 | In a web framework | `Authenticate`, `Authorize` for `net/http` | the same for Express, Connect and `node:http` | `wardreeve_client.fastapi` | – |
 
 ## What you can rely on

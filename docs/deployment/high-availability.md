@@ -42,10 +42,11 @@ Protect Patroni's own interface and etcd as you would the database: whoever can 
 give every Wardreeve server all addresses:
 
 ```sh
-WARDREEVE_DATABASE_URL='postgres://wardreeve_app:...@10.0.0.11:5432,10.0.0.12:5432/wardreeve?target_session_attrs=read-write'
+WARDREEVE_DATABASE_URL='postgres://wardreeve_app:...@10.0.0.11:5432,10.0.0.12:5432/wardreeve'
 ```
 
-It uses the one that accepts changes. A proxy or address that always leads to the primary works too.
+It uses the primary and never a standby, which could permit what was taken away a moment ago. A proxy or address that always leads to the primary works too.
+Up to 1.0.0-beta.4 add `?target_session_attrs=read-write`.
 
 ## Try it before you need it
 

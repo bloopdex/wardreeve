@@ -31,6 +31,7 @@ type Options struct {
 	Source                 func(context.Context) (string, error) // makes access tokens, instead of the above
 	Scopes                 []string                              // for the client's own tokens; default authz.check and authz.write
 	Audience               string                                // what tokens for this application must name; needed by Verify
+	Described              bool                                  // the application serves what Describe returns: Authenticate says where
 	HTTP                   *http.Client                          // default: a client with a timeout of 10 seconds
 	Attempts               int                                   // for requests that are safe to repeat; default 3
 	Agent                  string                                // address of an agent beside the application, such as http://127.0.0.1:8181: Check and CheckAll ask it
@@ -79,6 +80,10 @@ func New(issuer string, o Options) (*Client, error) {
 	if o.HTTP == nil {
 		o.HTTP = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }} // tokens go nowhere else
 	}
+	if o.HTTP.Transport == nil {
+		own := *o.HTTP
+		own.Transport, o.HTTP = transport(), &own
+	}
 	if o.Attempts == 0 {
 		o.Attempts = 3
 	}
@@ -92,6 +97,18 @@ func New(issuer string, o Options) (*Client, error) {
 	}
 	return c, nil
 }
+
+// transport is the usual one, but keeps as many connections as an application needs that asks many questions at once.
+// The usual one keeps two for each server and opens a new one for nearly every other question.
+var transport = sync.OnceValue(func() http.RoundTripper {
+	t, ok := http.DefaultTransport.(*http.Transport)
+	if !ok { // the application has put its own in its place
+		return http.DefaultTransport
+	}
+	t = t.Clone()
+	t.MaxIdleConnsPerHost = t.MaxIdleConns
+	return t
+})
 
 // Error is a refusal by the server (RFC 9457).
 type Error struct {
@@ -344,7 +361,11 @@ func (c *Client) roundTrip(r *http.Request) (int, http.Header, []byte, error) {
 		return 0, http.Header{}, nil, err
 	}
 	defer a.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(a.Body, 64<<20))
+	const most = 64 << 20
+	raw, err := io.ReadAll(io.LimitReader(a.Body, most+1))
+	if err == nil && len(raw) > most {
+		err = errors.New("wardreeve: the answer is larger than 64 MiB")
+	}
 	return a.StatusCode, a.Header, raw, err
 }
 

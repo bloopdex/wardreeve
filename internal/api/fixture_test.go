@@ -53,7 +53,11 @@ type fix struct {
 	handler func(http.ResponseWriter, *http.Request, oauth.Site)
 	acme    space
 	other   space
+	ifMatch string // sent with the next call
+	from    string // address of the caller, if not 192.0.2.9
 }
+
+type txn = db.Tx
 
 // space is a tenant with an owner, an ordinary user and an application with a policy.
 type space struct {
@@ -143,6 +147,16 @@ func (f *fix) person(sp *space, name string) (u directory.User) {
 	return u
 }
 
+// renew reads the tenant again, as the server does for each request.
+func (f *fix) renew(sp *space) {
+	f.Helper()
+	f.in(sp, func(tx *db.Tx) error {
+		t, err := tenant.Get(f.ctx, tx)
+		sp.site = siteOf(t)
+		return err
+	})
+}
+
 func (f *fix) login(sp *space, u directory.User, aal int) (sid string) {
 	f.Helper()
 	f.in(sp, func(tx *db.Tx) (err error) {
@@ -184,13 +198,20 @@ func (f *fix) call(sp *space, cred, method, path string, body any) answer {
 		raw, _ := json.Marshal(b)
 		rd = strings.NewReader(string(raw))
 	}
-	r := httptest.NewRequestWithContext(audit.WithOrigin(context.Background(), "", "192.0.2.9", "Test"), method, path, rd)
+	from := "192.0.2.9"
+	if f.from != "" {
+		from = f.from
+	}
+	r := httptest.NewRequestWithContext(audit.WithOrigin(context.Background(), "", from, "Test"), method, path, rd)
 	r.Header.Set("Content-Type", "application/json")
 	if h, ok := strings.CutPrefix(cred, "auth "); ok {
 		r.Header.Set("Authorization", h)
 	} else if cred != "" {
 		r.AddCookie(&http.Cookie{Name: "sid", Value: cred})
 		r.Header.Set("X-Requested-With", "fetch")
+	}
+	if f.ifMatch != "" {
+		r.Header.Set("If-Match", f.ifMatch)
 	}
 	w := httptest.NewRecorder()
 	f.handler(w, r, sp.site)

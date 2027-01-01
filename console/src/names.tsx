@@ -6,7 +6,7 @@ import type { Node, Ref } from './schema';
 /** Pages about one thing. The others have none. */
 const pages: Record<string, string> = { user: 'users', group: 'groups', application: 'apps', role: 'roles', connection: 'connections', webhook: 'webhooks', review: 'reviews' };
 /** Who may see names of a kind: only then is a missing name a sign that the thing is gone. */
-const sees: Record<string, string> = { user: 'tenant:users.read', group: 'tenant:groups.read', connection: 'tenant:connections.read', webhook: 'tenant:webhooks.write', review: 'tenant:access.read' };
+const sees: Record<string, string> = { user: 'tenant:users.read', group: 'tenant:groups.read', api_token: 'tenant:users.read', connection: 'tenant:connections.read', webhook: 'tenant:webhooks.write', review: 'tenant:access.read' };
 
 /** Something by its name, as a link to its page if it has one. */
 export function Named({ of: r, plain: bare }: { of: Ref | Node; /** Without a link. */ plain?: boolean }) {

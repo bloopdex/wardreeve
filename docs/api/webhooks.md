@@ -35,8 +35,9 @@ The signature follows [Standard Webhooks](https://www.standardwebhooks.com/) (`w
 
 ## When it does not arrive
 
-A message is tried 12 times over about two days, with growing pauses. The answers 400 and 410 end it at once. The page of the webhook shows what waits, what was delivered and what was
-given up in the last 30 days, with the reason, and sends one again with *Retry now* or *Resend*. A disabled webhook gets nothing; what happened meanwhile is not sent later.
+A message is tried 12 times over about two days, with growing pauses. The answer 400 ends it at once. The answer 410 says that nobody listens there any more, and switches the webhook off. The page of the webhook shows what waits, what was delivered and what was
+given up in the last 30 days, with the reason, and sends one again with *Retry now* or *Resend*. 
+If a message was given up and nothing has arrived since, those who can change webhooks get a mail, at most once a week, and the event `webhook.failing` is recorded. The webhook stays on. A disabled webhook gets nothing; what happened meanwhile is not sent later.
 
 ## A new secret
 

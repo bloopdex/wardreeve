@@ -20,6 +20,7 @@ What this version does not do, does only partly, or does in a way that may surpr
 - Wardreeve cannot see whether an application enforces an answer or carries out an obligation, and trusts the attributes of objects that it sends.
 - The role `owner` includes the data of all applications. Use `admin` for people who manage only Wardreeve.
 - If a group managed by SCIM has a role, the other system decides who gets it.
+- Networks bind administration and API tokens, not the sign-in to applications ([why](adr/046-networks-for-administration.md)).
 - Emergency access is recorded and reviewed, not prevented.
 - AuthZEN: attributes of the subject and of the action are accepted and not used. The answer names them.
 
@@ -30,16 +31,20 @@ What this version does not do, does only partly, or does in a way that may surpr
 - Applications with pages of their own do not share a sign-in: the browser holds no cookie of Wardreeve. Those that use the hosted pages do.
 - Passkeys on the pages of an application on *another* domain work only in browsers that know related origins, and only if the tenant has a host name of its own. What the server answers is tested; no
   browser was tried.
+- Browsers and password managers may ignore that a passkey was removed, and go on offering it. It does not work any more. For a deleted account they are not told.
+- Second factors and passkeys of another system cannot be imported.
 - Requests for access, delegations and API tokens have no methods of their own in the libraries: use `do`. API tokens can be made only on the hosted account page.
 - Level 2 is the highest level. Attestation of keys is not checked.
 - SMS and mail codes are as weak as phone numbers and mailboxes. They are off by default.
+- Without a mail server people cannot change their own address. Administrators can.
 - Whoever knows an address can use up its three messages, after which codes and recovery links for it wait up to 15 minutes. Passwords and
   passkeys are not affected.
 - Where a tenant uses LDAP, wrong passwords are answered on full seconds. If the directory needs longer than a second, how many seconds it took can still tell a known name from an
   unknown one.
 - A provider that gives an address away again gives the account to the next person only if you use the address as the SAML name: use a lasting ID.
-- Signing out of Wardreeve does not sign out of the provider that somebody came from.
-- There is one language, English, for pages and mail.
+- Signing out of Wardreeve does not sign out of the provider that somebody came from. The other way round works where an OpenID provider sends back-channel logout messages, not through the SAML bridge.
+  Without them a session here goes on until it ends by itself, also of somebody who was locked out there: use SCIM or short sessions for that.
+- The pages are in English only. What mails say can be [written anew](authentication/README.md#mails) by each organization, but one text serves everybody, and short descriptions of events in notices stay English.
 - Whoever delegates must know the other person's exact username or address. There is no search, on purpose; whoever is signed in
   can still try one name after the other.
 
@@ -65,7 +70,7 @@ What this version does not do, does only partly, or does in a way that may surpr
 ## OpenID Connect
 
 - No `claims` parameter, `address` scope, request objects, or pairwise subject identifiers. Discovery says so.
-- Registration of clients needs a token.
+- Registration of clients needs a token. Programs that describe themselves ([MCP](integrations/mcp.md)) need none, where an application lets them in; that part follows a draft and can change with it.
 
 [Why these were left out](adr/035-what-was-examined-and-left-out.md), and when to look again.
 

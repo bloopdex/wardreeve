@@ -30,7 +30,7 @@ type Session struct {
 const Columns = `s.id, s.user_id, s.amr, s.aal, s.risk, s.auth_time, s.created_at, s.last_seen_at, s.expires_at, s.ip, s.user_agent, s.connection_id AS connection`
 
 // Valid is the condition under which a session counts. Every reader uses it.
-const Valid = current + ` AND u.status = 'active'`
+const Valid = current + ` AND ` + db.Live
 
 const current = `s.revoked_at IS NULL AND ` + Running
 
@@ -49,15 +49,16 @@ type New struct {
 	Idle, Max  time.Duration
 	Concurrent int // 0: no limit
 	Connection *uuid.UUID
+	Upstream   string // the provider's name for its session
 }
 
 // Create starts a session and returns its token. Every sign-in and step-up makes a new token, so
 // one planted before is worthless (SE-01).
 func Create(ctx context.Context, tx *db.Tx, n New) (Session, string, error) {
 	token := secret.Token()
-	s, err := db.One[Session](ctx, tx, `INSERT INTO sessions AS s (tenant_id, hash, user_id, amr, aal, risk, idle_seconds, expires_at, ip, user_agent, connection_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+Columns, tx.Tenant, secret.Hash(token), n.UserID, n.AMR, n.AAL, n.Risk, int(n.Idle/time.Second),
-		time.Now().Add(n.Max), audit.IP(ctx), audit.Agent(ctx), n.Connection)
+	s, err := db.One[Session](ctx, tx, `INSERT INTO sessions AS s (tenant_id, hash, user_id, amr, aal, risk, idle_seconds, expires_at, ip, user_agent, connection_id, upstream)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,nullif($12, '')) RETURNING `+Columns, tx.Tenant, secret.Hash(token), n.UserID, n.AMR, n.AAL, n.Risk, int(n.Idle/time.Second),
+		time.Now().Add(n.Max), audit.IP(ctx), audit.Agent(ctx), n.Connection, n.Upstream)
 	if err != nil {
 		return s, "", err
 	}
@@ -72,6 +73,12 @@ func Create(ctx context.Context, tx *db.Tx, n New) (Session, string, error) {
 		}
 	}
 	return s, token, nil
+}
+
+// From notes the provider through which the person signed in again.
+func From(ctx context.Context, tx *db.Tx, id, connection uuid.UUID, upstream string) error {
+	_, err := tx.Exec(ctx, `UPDATE sessions SET connection_id = $3, upstream = nullif($4, '') WHERE tenant_id = $1 AND id = $2`, tx.Tenant, id, connection, upstream)
+	return err
 }
 
 // Get returns the session of a token, or db.ErrNotFound. It moves the idle limit, at most once a minute.
@@ -150,9 +157,49 @@ func Tell(ctx context.Context, tx *db.Tx, ids []uuid.UUID) error {
 	return err
 }
 
+// EndEverybody signs out everybody in the tenant except keep, and with tokens also ends all API tokens. Nothing of it is
+// accepted from now on. However many there are, it is a few statements: the sessions are over at once, and the background
+// work, which ends those that are over, tells applications and agents within a minute.
+func EndEverybody(ctx context.Context, tx *db.Tx, keep uuid.UUID, tokens bool) (int64, error) {
+	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = '55s'`); err != nil { // 500,000 sessions took 18 s; the request itself ends after 45
+		return 0, err
+	}
+	ended, err := tx.Exec(ctx, `UPDATE sessions s SET expires_at = now() WHERE s.tenant_id = $1 AND s.id <> $2 AND `+current, tx.Tenant, keep)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND revoked_at IS NULL AND session_id IS DISTINCT FROM $2`, tx.Tenant, keep); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM login_flows WHERE tenant_id = $1`, tx.Tenant); err != nil {
+		return 0, err
+	}
+	if tokens {
+		if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at = now() WHERE tenant_id = $1 AND revoked_at IS NULL`, tx.Tenant); err != nil {
+			return 0, err
+		}
+	}
+	return ended.RowsAffected(), audit.Record(ctx, tx, audit.Event{Type: "tenant.signed_out", Target: tx.Tenant.String(), Data: map[string]any{"sessions": ended.RowsAffected(), "api_tokens": tokens}})
+}
+
 // EndUser ends all sessions of a user except keep, and with everything also offline grants and
 // API tokens.
 func EndUser(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID, everything bool) error {
+	return EndUserBut(ctx, tx, user, why, keep, everything, nil)
+}
+
+// EndBegun ends the sign-ins in which the user has proven something or was sent a code, except one.
+func EndBegun(ctx context.Context, tx *db.Tx, user uuid.UUID, except []byte) error {
+	_, err := tx.Exec(ctx, `DELETE FROM login_flows WHERE tenant_id = $1 AND $2::text IN (data->>'user', data->'code'->>'user') AND hash IS DISTINCT FROM $3`, tx.Tenant, user.String(), except)
+	return err
+}
+
+// EndUserBut spares the sign-in in which this is done, by the hash of its token. The others that were begun and in
+// which the user has proven something end too: whoever is in one may know the old password.
+func EndUserBut(ctx context.Context, tx *db.Tx, user uuid.UUID, why string, keep uuid.UUID, everything bool, flow []byte) error {
+	if err := EndBegun(ctx, tx, user, flow); err != nil {
+		return err
+	}
 	ids, err := db.Column[uuid.UUID](ctx, tx, `SELECT id FROM sessions WHERE tenant_id = $1 AND user_id = $2 AND id <> $3 AND revoked_at IS NULL`, tx.Tenant, user, keep)
 	if err != nil {
 		return err

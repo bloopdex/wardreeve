@@ -32,6 +32,7 @@ var named = map[string]struct{ need, sql string }{
 	"client":      {"tenant:read", `SELECT id, settings->>'client_name' FROM clients WHERE tenant_id = $1 AND id = ANY($2)`},
 	"role":        {"tenant:read", `SELECT name, coalesce(nullif(settings->>'title', ''), name) FROM roles WHERE tenant_id = $1 AND name = ANY($2)`},
 	"connection":  {"tenant:connections.read", `SELECT id::text, name FROM connections WHERE tenant_id = $1 AND id = ANY($2::uuid[])`},
+	"api_token":   {"tenant:users.read", `SELECT id::text, name FROM api_tokens WHERE tenant_id = $1 AND id = ANY($2::uuid[])`},
 	"webhook":     {"tenant:webhooks.write", `SELECT id::text, url FROM webhooks WHERE tenant_id = $1 AND id = ANY($2::uuid[])`},
 	"review":      {"tenant:access.read", `SELECT id::text, name FROM reviews WHERE tenant_id = $1 AND id = ANY($2::uuid[])`},
 	"sod_rule":    {"tenant:access.read", `SELECT id::text, name FROM sod_rules WHERE tenant_id = $1 AND id = ANY($2::uuid[])`},

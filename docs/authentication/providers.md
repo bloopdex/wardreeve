@@ -35,6 +35,12 @@ The console says the same beside each. Take it seriously: whoever depends on a p
 
 Then sign in with your own account in a private window. No check replaces that.
 
+## When somebody signs out there
+
+An OpenID provider that sends *back-channel logout* messages can end sessions here. Copy the **back-channel logout URI** from the page of the connection into the provider's client, and have it include the
+session (in Keycloak: *Backchannel logout URL* and *Backchannel logout session required*). Then a sign-out there, by the person or an administrator, ends what they began here through this provider, and applications are told as after
+[any end](../adr/033-ends-reach-everybody.md). Access that an application was given for when nobody is there (`offline_access`) goes on, as the standard says. This is not the way to remove people who left: suspend them here, or let SCIM do it.
+
 ## The secret
 
 It is encrypted when you save it, and never shown again, not to you and not over the API: only whether there is one. *New client secret* replaces it. Change the address of the

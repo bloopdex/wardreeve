@@ -66,7 +66,7 @@ func TestArrivalFromAnApplication(t *testing.T) {
 	const first, second = "correct horse battery", "correct horse stable"
 	p.open(authorize("prompt", "create")).lands("/t/acme/signup").sees("At least 12 characters")
 	p.submit("username", "username", "erin", "email", "erin@example.com", "password", first).sees("Look into your mailbox")
-	p.open(links.FindString(i.letter("/link?token=3D"))).submit("token").sees("Your account is ready")
+	p.open(links.FindString(i.letter("/link?token=3D"))).submit("token").sees("Your address is confirmed")
 	p.submit(`name="password"`, "login", "erin", "password", first)
 	home("after registering")
 
@@ -153,7 +153,7 @@ func TestArrivalFromAnApplication(t *testing.T) {
 
 // The ID of a passkey as the list gives it is the one that removes it, whatever its bytes are.
 func TestRemovePasskey(t *testing.T) {
-	_, olga := started(t)
+	i, olga := started(t)
 	type account struct {
 		Factors struct{ Passkeys []struct{ ID string } }
 	}
@@ -173,5 +173,13 @@ func TestRemovePasskey(t *testing.T) {
 	olga.do("acme", "DELETE", "/api/v1/me/passkeys/"+id, nil, nil)
 	if a = list(); len(a.Factors.Passkeys) != 0 {
 		t.Errorf("still there: %+v", a)
+	}
+	// The device still offers it. The page then tells the browser to forget it, and nobody else learns why.
+	again := i.person()
+	again.key = olga.key
+	again.open(i.origin+"/t/acme/login").passkey().sees("This passkey was removed from the account", `data-lost="`+id+`"`, `data-domain="localhost"`)
+	again.key.Of(make([]byte, 16)) // nobody here
+	if again.passkey(); strings.Contains(again.page, "data-lost") || !strings.Contains(again.page, "did not match") {
+		t.Errorf("a passkey of nobody here:\n%s", again.page)
 	}
 }

@@ -3,6 +3,8 @@ package db_test
 import (
 	"context"
 	"errors"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var ctx = context.Background()
@@ -38,6 +41,46 @@ func TestTenantInEveryKey(t *testing.T) {
 		  AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = ANY(i.indkey) AND a.attname = 'tenant_id')`)
 	if err != nil || len(bad) > 0 {
 		t.Fatalf("%v %v", err, bad)
+	}
+}
+
+// A database that restarted has closed every connection that was waiting for work. However many there are, nobody notices.
+func TestAllConnectionsAreGone(t *testing.T) {
+	u, err := url.Parse(testkit.Database(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n = 12
+	q := u.Query()
+	q.Set("pool_max_conns", strconv.Itoa(n))
+	u.RawQuery = q.Encode()
+	d, err := db.Open(ctx, u.String(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Pool.Close()
+	a := testkit.Tenant(t, d, "aa")
+	var all []*pgxpool.Conn
+	for range n {
+		c, err := d.Pool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, c)
+	}
+	for _, c := range all {
+		c.Release()
+	}
+	c, err := pgx.Connect(ctx, testkit.URL("postgres"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(ctx)
+	if tag, err := c.Exec(ctx, `SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname = $1`, d.Pool.Config().ConnConfig.Database); err != nil || tag.RowsAffected() < n {
+		t.Fatal(tag, err)
+	}
+	if err := d.InTenant(ctx, a, func(*db.Tx) error { return nil }); err != nil {
+		t.Error(err)
 	}
 }
 

@@ -51,6 +51,7 @@ type Consent struct {
 	Session session.Session
 	Scopes  []string
 	Host    string // where the browser goes afterwards
+	From    string // the host that describes the client, if nobody has registered it
 }
 
 const requestPrefix = "urn:ietf:params:oauth:request_uri:"
@@ -67,11 +68,14 @@ func target(ctx context.Context, tx *db.Tx, q url.Values) (Client, string, error
 	} else if err != nil {
 		return c, "", err
 	}
+	if c, err = at(ctx, tx, c, q.Get("resource")); err != nil {
+		return c, "", err
+	}
 	to := q.Get("redirect_uri")
 	if to == "" && len(c.Settings.RedirectURIs) == 1 && !slices.Contains(strings.Fields(q.Get("scope")), ScopeOpenID) {
 		to = c.Settings.RedirectURIs[0]
 	}
-	if !redirectAllowed(c.Settings.RedirectURIs, to) {
+	if !redirectAllowed(c.Settings.RedirectURIs, to) && !(published(c.ID) && localhostAllowed(c.Settings.RedirectURIs, to)) {
 		return c, "", fail("invalid_request", "The application asked to return to an address that is not registered for it.")
 	}
 	return c, to, nil
@@ -152,7 +156,9 @@ func (s *Server) parse(ctx context.Context, tx *db.Tx, site Site, c Client, to s
 		}
 		r.MaxAge = &n
 	}
-	r.AAL = max(c.Settings.MinAAL, c.AppSettings.MinAAL)
+	if r.AAL, err = level(ctx, tx, c, r.Audience); err != nil {
+		return r, err
+	}
 	for _, a := range strings.Fields(q.Get("acr_values")) {
 		if a == "aal2" {
 			r.AAL = max(r.AAL, 2)
@@ -192,6 +198,9 @@ func loadRequest(ctx context.Context, tx *db.Tx, id string) (Client, request, er
 	if err == nil && !c.Enabled {
 		err = fail("invalid_client", "This application is not known here.")
 	}
+	if err == nil {
+		c, err = at(ctx, tx, c, x.Params.Audience)
+	}
 	return c, x.Params, err
 }
 
@@ -200,7 +209,7 @@ func (s *Server) PAR(w http.ResponseWriter, r *http.Request, site Site) {
 	s.post(statusWriter{w, http.StatusCreated}, r, site, func(ctx context.Context, tx *db.Tx, c Client) (any, error) {
 		q := r.PostForm
 		q.Set("client_id", c.ID)
-		_, to, err := target(ctx, tx, q)
+		c, to, err := target(ctx, tx, q)
 		if err != nil {
 			return nil, err
 		}
@@ -263,6 +272,15 @@ func (s *Server) Authorize(w http.ResponseWriter, r *http.Request, site Site) {
 	answer := ""
 	if own {
 		answer = r.PostForm.Get("answer")
+	}
+	if err := s.Learn(r.Context(), site, r.Form.Get("client_id")); err != nil {
+		var e *Error
+		if errors.As(err, &e) {
+			s.UI.Problem(w, r, site, e.Status, e.Desc)
+		} else {
+			s.sendError(w, r, site, err)
+		}
+		return
 	}
 	var c Client
 	var req request
@@ -370,7 +388,7 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 		return outcome{login: &f}, nil
 	}
 
-	if err := s.assigned(ctx, tx, c, *sess); err != nil {
+	if err := s.assigned(ctx, tx, c, req.Audience, *sess); err != nil {
 		return outcome{}, err
 	}
 	ask, err := s.needsConsent(ctx, tx, c, *req, *sess)
@@ -395,7 +413,12 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 			return outcome{}, err
 		}
 		u, _ := url.Parse(req.Redirect)
-		return outcome{consent: &Consent{ID: id, Client: c, Session: *sess, Scopes: req.Scopes, Host: u.Scheme + "://" + u.Host}}, nil
+		page := &Consent{ID: id, Client: c, Session: *sess, Scopes: req.Scopes, Host: u.Scheme + "://" + u.Host}
+		if published(c.ID) {
+			d, _ := url.Parse(c.ID)
+			page.From = d.Host
+		}
+		return outcome{consent: page}, nil
 	}
 
 	if id != "" {
@@ -470,7 +493,7 @@ func (s *Server) Answer(ctx context.Context, tx *db.Tx, site Site, c Client, wan
 	if json.Unmarshal(want, &r) != nil { // it was begun for something else, such as connecting an account
 		return "", nil, authn.ErrFlow
 	}
-	if err := s.assigned(ctx, tx, c, sess); err != nil {
+	if err := s.assigned(ctx, tx, c, r.Audience, sess); err != nil {
 		if errors.As(err, new(*Error)) {
 			return "", err, session.End(ctx, tx, "not_assigned", sess.ID)
 		}
@@ -493,17 +516,76 @@ func (s *Server) grantFor(ctx context.Context, tx *db.Tx, c Client, sess session
 	return g, audit.Record(ctx, tx, audit.Event{Type: "client.authorized", Target: "client:" + c.ID, Data: map[string]any{"grant": g.ID, "scopes": scopes, "audience": aud}})
 }
 
-// assigned refuses people who may not use the application.
-func (s *Server) assigned(ctx context.Context, tx *db.Tx, c Client, sess session.Session) error {
-	if !c.AppSettings.RequireAssignment {
-		return nil
+// concerned are the applications whose rules count for a token: the client's own, and the one it is for.
+func concerned(ctx context.Context, tx *db.Tx, c Client, aud string) (map[uuid.UUID]authz.AppSettings, error) {
+	out := map[uuid.UUID]authz.AppSettings{c.AppID: c.AppSettings}
+	if aud == c.Audience {
+		return out, nil
 	}
-	d, err := s.Authz.CheckTx(ctx, tx, []authz.Request{{Principal: sess.UserID.String(), Action: "use", Resource: authz.Resource{Ref: authz.Ref{Type: "application", ID: c.AppID.String()}},
-		Session: authz.Session{AAL: sess.AAL, AMR: sess.AMR, AuthAt: sess.AuthTime, Risk: sess.Risk, Client: c.ID, Present: true}}}, authz.Options{})
+	apps, err := db.All[struct {
+		ID       uuid.UUID
+		Settings authz.AppSettings
+	}](ctx, tx, `SELECT id, settings FROM applications WHERE tenant_id = $1 AND audience = $2`, tx.Tenant, aud)
+	for _, a := range apps {
+		out[a.ID] = a.Settings
+	}
+	return out, err
+}
+
+// level is the assurance level that a token needs.
+func level(ctx context.Context, tx *db.Tx, c Client, aud string) (int, error) {
+	apps, err := concerned(ctx, tx, c, aud)
+	need := c.Settings.MinAAL
+	for _, a := range apps {
+		need = max(need, a.MinAAL)
+	}
+	return need, err
+}
+
+// still refuses a token for somebody who may no longer use the application, or who signed in less strongly
+// than it now asks for. Otherwise a refresh token would outlast that decision for months.
+func (s *Server) still(ctx context.Context, tx *db.Tx, c Client, g grant, aud string) error {
+	if err := s.assigned(ctx, tx, c, aud, g.session()); err != nil {
+		return lost(err)
+	}
+	if need, err := level(ctx, tx, c, aud); err != nil {
+		return err
+	} else if g.AAL < need {
+		return fail("invalid_grant", "The application now needs a second factor. The person has to sign in again.")
+	}
+	return nil
+}
+
+// lost says at the token endpoint what assigned says to a browser.
+func lost(err error) error {
+	var e *Error
+	if errors.As(err, &e) {
+		return fail("invalid_grant", e.Desc)
+	}
+	return err
+}
+
+// assigned refuses people who may not use the application of the client, or the one that the token is for.
+func (s *Server) assigned(ctx context.Context, tx *db.Tx, c Client, aud string, sess session.Session) error {
+	apps, err := concerned(ctx, tx, c, aud)
 	if err != nil {
 		return err
 	}
-	if !d[0].Allowed {
+	var asked []authz.Request
+	for id, a := range apps {
+		if a.RequireAssignment {
+			asked = append(asked, authz.Request{Principal: sess.UserID.String(), Action: "use", Resource: authz.Resource{Ref: authz.Ref{Type: "application", ID: id.String()}},
+				Session: authz.Session{AAL: sess.AAL, AMR: sess.AMR, AuthAt: sess.AuthTime, Risk: sess.Risk, Client: c.ID, Present: true}})
+		}
+	}
+	if len(asked) == 0 {
+		return nil
+	}
+	d, err := s.Authz.CheckTx(ctx, tx, asked, authz.Options{})
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(d, func(x authz.Decision) bool { return !x.Allowed }) {
 		if err := audit.Record(ctx, tx, audit.Event{Type: "client.access_refused", Target: "client:" + c.ID, Outcome: "refused", Data: map[string]any{"why": "not_assigned"}}); err != nil {
 			return err
 		}
@@ -518,6 +600,9 @@ func (s *Server) needsConsent(ctx context.Context, tx *db.Tx, c Client, req requ
 	}
 	if c.Settings.Trusted {
 		return false, nil
+	}
+	if published(c.ID) {
+		return true, nil // nobody here knows it, and its document may have changed
 	}
 	// Any program on the device can claim a loopback address or private scheme of a public client,
 	// so an earlier consent says nothing about who asks now (RFC 8252 §8.6).

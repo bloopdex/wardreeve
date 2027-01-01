@@ -56,7 +56,7 @@ func TestDocuments(t *testing.T) {
 		}
 	}
 	operator := []string{"serve", "agent", "setup", "migrate", "doctor", "diagnostics", "backup", "restore", "restored", "healthcheck", "config", "genkey", "rekey", "tenant", "version", "completion"}
-	people := []string{"login", "logout", "whoami", "init", "app", "client", "user", "role", "permission", "session", "token", "audit", "check", "relations", "policy", "api"}
+	people := []string{"login", "logout", "whoami", "init", "app", "client", "user", "role", "permission", "session", "token", "audit", "check", "relations", "policy", "state", "api"}
 	list("For operators: read the server's settings", operator...)
 	list("For people and scripts: talk to a server", people...)
 	b.WriteString("`wardreeve login` uses the device flow: it prints an address and a code, and you allow it in the browser.\nScripts set `WARDREEVE_ISSUER` and `WARDREEVE_API_TOKEN` instead; make the token in the console under Account.\n\n`wardreeve policy` works on a directory with `" + modelFile + "`, `" + policyFile + "` and `" + scenariosFile + "`, so that a policy\nlives in version control and `wardreeve policy test` runs in your pipeline.\n")

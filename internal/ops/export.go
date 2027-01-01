@@ -9,9 +9,11 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
+	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
@@ -44,7 +46,7 @@ var moved = []struct {
 	name   string
 	secret []string
 }{
-	{"tenants", nil}, {"logos", nil}, {"tenant_domains", []string{"token"}}, {"users", nil}, {"groups", nil},
+	{"tenants", nil}, {"logos", nil}, {"mail_texts", nil}, {"tenant_domains", []string{"token"}}, {"users", nil}, {"groups", nil},
 	{"passwords", []string{"hash"}}, {"passkeys", nil}, {"totps", []string{"secret"}}, {"recovery_codes", []string{"*"}}, {"api_tokens", []string{"hash"}}, {"devices", []string{"hash"}},
 	{"roles", nil}, {"sod_rules", nil}, {"applications", nil}, {"policy_versions", nil}, {"clients", []string{"secrets"}}, {"consents", nil},
 	{"signing_keys", []string{"private"}}, {"connections", []string{"secret"}}, {"external_identities", nil},
@@ -88,23 +90,34 @@ func Export(ctx context.Context, d *db.DB, tenant uuid.UUID, w io.Writer, secret
 			if drop == nil {
 				drop = []string{}
 			}
-			rows, err := tx.Query(ctx, `SELECT to_jsonb(t) - $2::text[] FROM `+pgx.Identifier{t.name}.Sanitize()+` t WHERE `+column(t.name)+` = $1`, tenant, drop)
-			if err != nil {
+			// In pieces, because a statement may not take longer than 30 seconds, and a large table does.
+			if _, err := tx.Exec(ctx, `DECLARE part NO SCROLL CURSOR FOR SELECT to_jsonb(t) - $2::text[] FROM `+pgx.Identifier{t.name}.Sanitize()+` t WHERE `+column(t.name)+` = $1`, tenant, drop); err != nil {
 				return err
 			}
-			for rows.Next() {
-				l := line{Table: t.name}
-				if err := rows.Scan(&l.Row); err != nil {
-					rows.Close()
+			for got := some; got == some; {
+				rows, err := tx.Query(ctx, `FETCH `+strconv.Itoa(some)+` FROM part`)
+				if err != nil {
 					return err
 				}
-				n++
-				if err := enc.Encode(l); err != nil {
-					rows.Close()
+				got = 0
+				for rows.Next() {
+					l := line{Table: t.name}
+					if err := rows.Scan(&l.Row); err != nil {
+						rows.Close()
+						return err
+					}
+					n++
+					got++
+					if err := enc.Encode(l); err != nil {
+						rows.Close()
+						return err
+					}
+				}
+				if err := rows.Err(); err != nil {
 					return err
 				}
 			}
-			if err := rows.Err(); err != nil {
+			if _, err := tx.Exec(ctx, `CLOSE part`); err != nil {
 				return err
 			}
 		}
@@ -155,6 +168,15 @@ func Import(ctx context.Context, d *db.DB, box *secret.Box, r io.Reader) (uuid.U
 			key, ok := known[l.Table]
 			if !ok {
 				return fmt.Errorf("unknown table %q", l.Table)
+			}
+			if l.Table == "passwords" { // a crafted hash would make every sign-in expensive
+				var p struct{ Hash string }
+				if err := json.Unmarshal(l.Row, &p); err != nil {
+					return fmt.Errorf("passwords: %w", err)
+				}
+				if err := authn.CheckHash(p.Hash); err != nil {
+					return fmt.Errorf("passwords: %w", err)
+				}
 			}
 			name := pgx.Identifier{l.Table}.Sanitize()
 			c, err := tx.Exec(ctx, `INSERT INTO `+name+` SELECT * FROM jsonb_populate_record(null::`+name+`, $1::jsonb) x WHERE x.`+key+` = $2`, l.Row, t.ID)

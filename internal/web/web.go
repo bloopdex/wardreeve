@@ -124,6 +124,8 @@ func New(s *oauth.Server, fed *federation.Service) *Pages {
 			http.Redirect(w, r, federation.CallbackURL(siteOf(r).Site, url.PathEscape(r.PathValue("slug")))+"?"+r.PostForm.Encode(), http.StatusSeeOther)
 		}
 	})
+	// The provider's server says that somebody signed out there. No browser is involved: the signature counts.
+	p.mux.HandleFunc("POST /login/callback/{slug}/ended", p.endedElsewhere)
 	post("/login/link/{slug}", p.link)
 	post("/login/new-password", p.newPassword)
 	post("/login/enroll/options", p.enrollOptions)
@@ -236,6 +238,8 @@ type view struct {
 	Key     string // of an authenticator app
 	QR      template.URL
 	Codes   []string
+	Lost    string // a passkey that the account no longer has, for the browser to forget
+	Domain  string // which passkeys belong to
 	Token   string // of a link
 	Link    string // and what it is for
 	User    directory.User
@@ -433,6 +437,7 @@ func app(w http.ResponseWriter, site oauth.Site, name string) {
 		v.Logo = site.Base + "/logo/" + logo
 	}
 	headers(w, "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
+	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin") // a page that opened this one has no hold of its window
 	pages.ExecuteTemplate(w, "program", v)
 }
 

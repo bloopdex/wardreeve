@@ -34,8 +34,8 @@ const versionSQL = `SELECT v.version, v.model, v.policies, v.scenarios, v.note, 
 	FROM policy_versions v JOIN applications a ON a.tenant_id = v.tenant_id AND a.id = v.app_id WHERE v.tenant_id = $1 AND v.app_id = $2 `
 
 // Versions lists the versions of an application, newest first.
-func Versions(ctx context.Context, tx *db.Tx, app uuid.UUID) ([]Version, error) {
-	return db.All[Version](ctx, tx, versionSQL+`ORDER BY v.version DESC LIMIT 500`, tx.Tenant, app)
+func Versions(ctx context.Context, tx *db.Tx, app uuid.UUID, before, limit int) ([]Version, error) {
+	return db.All[Version](ctx, tx, versionSQL+`AND ($3 = 0 OR v.version < $3) ORDER BY v.version DESC LIMIT $4`, tx.Tenant, app, before, limit)
 }
 
 // GetVersion reads one version.

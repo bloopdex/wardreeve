@@ -36,6 +36,20 @@ export const getPasskey = (options: unknown, o: { suggest?: boolean; signal?: Ab
 /** Lets the person make a passkey on this device, their phone or a security key. */
 export const createPasskey = (options: unknown): Promise<object> => ask('create', options, {});
 
+/**
+ * Tells the browser which passkeys an account has now, and what it is called, so that it stops offering those that
+ * were removed. Call it after a sign-in and after a change, with an account whose passkeys you just read. domain is
+ * the passkey domain of the tenant. Browsers that cannot do this ignore it.
+ */
+export async function keepPasskeys(domain: string, account: { id: string; username: string; name?: string }, passkeys: { id: string }[]): Promise<void> {
+  if (!hasPasskeys()) return;
+  const c = PublicKeyCredential as any, userId = text(Uint8Array.from(account.id.replaceAll('-', '').match(/../g)!, x => parseInt(x, 16)).buffer);
+  try {
+    await c.signalAllAcceptedCredentials?.({ rpId: domain, userId, allAcceptedCredentialIds: passkeys.map(p => p.id) });
+    await c.signalCurrentUserDetails?.({ rpId: domain, userId, name: account.username, displayName: account.name || account.username });
+  } catch { /* it keeps what it had */ }
+}
+
 /** What went wrong with a passkey, in words for the person. */
 export function passkeyProblem(e: unknown): string {
   const { name, message } = e as Error;

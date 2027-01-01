@@ -100,6 +100,9 @@ func (a *App) serveMetrics(w http.ResponseWriter, r *http.Request) {
 		one("wardreeve_outbox_waiting", "gauge", "Messages waiting for delivery.", waiting)
 		one("wardreeve_outbox_oldest_seconds", "gauge", "Age of the oldest of them.", oldest)
 	}
+	if a.certificates != nil {
+		one("wardreeve_tls_certificate_expires_timestamp_seconds", "gauge", "When the first certificate ends that is in use now.", a.certificates.ends().Unix())
+	}
 	one("wardreeve_db_up", "gauge", "Whether the database answered.", up)
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)

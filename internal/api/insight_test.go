@@ -10,6 +10,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 )
 
@@ -238,6 +239,7 @@ func TestSessionsTokensAndAuditExport(t *testing.T) {
 		t.Error("second page:", b.raw)
 	}
 	f.no(sp, o, "GET", "/api/v1/sessions?after=x", nil, 400, "invalid")
+	f.no(sp, o, "GET", "/api/v1/sessions?limit=1&limit=2", nil, 400, "invalid")
 
 	inspect := func(token string) answer {
 		a := f.ok(sp, o, "POST", "/api/v1/tokens/inspect", m{"token": token})
@@ -288,5 +290,57 @@ func TestAuditByRequest(t *testing.T) {
 	}
 	if a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/audit?request=def", nil); len(a.items()) != 1 || a.items()[0].(m)["type"] != "test.def" {
 		t.Error(a.raw)
+	}
+}
+
+// What was done with a token can be followed, however it is called: the actor alone is only its owner.
+func TestAuditSaysWithWhat(t *testing.T) {
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	made := f.ok(sp, o, "POST", "/api/v1/me/tokens", m{"name": "robot", "scopes": []string{"admin"}, "days": 1})
+	f.ok(sp, "auth Bearer "+made.str("token"), "POST", "/api/v1/groups", m{"name": "By token"})
+	f.ok(sp, o, "POST", "/api/v1/groups", m{"name": "By hand"})
+	with := "api_token:" + made.str("id")
+	a := f.ok(sp, o, "GET", "/api/v1/audit?type=group.created&actor="+with, nil)
+	if len(a.items()) != 1 || a.items()[0].(m)["data"].(m)["with"] != with || a.items()[0].(m)["actor"] != "user:"+sp.owner.ID.String() {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, o, "GET", "/api/v1/audit?type=group.created", nil); len(a.items()) != 3 || strings.Count(a.raw, `"with"`) != 1 {
+		t.Error(a.raw)
+	}
+	if a := f.ok(sp, o, "POST", "/api/v1/names", m{"refs": []m{{"type": "api_token", "id": made.str("id")}}}); !strings.Contains(a.raw, "robot") {
+		t.Error(a.raw)
+	}
+}
+
+// When something was stolen and nobody knows how much, everybody is signed out with one request (ASVS 7.4.5).
+func TestSignOutEverybody(t *testing.T) {
+	f := setup(t)
+	sp, o := &f.acme, f.acme.ownerSID
+	f.no(sp, sp.userSID, "DELETE", "/api/v1/sessions", nil, 403, "")
+	token := f.ok(sp, o, "POST", "/api/v1/me/tokens", m{"name": "ci", "scopes": []string{"authz.check"}, "days": 1}).str("token")
+	works := func() bool {
+		return f.ok(sp, o, "POST", "/api/v1/tokens/inspect", m{"token": token}).body["active"] == true
+	}
+	f.ok(sp, o, "DELETE", "/api/v1/sessions", nil)
+	f.no(sp, sp.userSID, "GET", "/api/v1/me", nil, 401, "")
+	if a := f.ok(sp, o, "GET", "/api/v1/sessions", nil); len(a.items()) != 1 {
+		t.Error("only the one who did it stays:", a.raw)
+	}
+	f.ok(&f.other, f.other.ownerSID, "GET", "/api/v1/me", nil)
+	if !works() {
+		t.Error("API tokens ended without being asked for")
+	}
+	if a := f.ok(sp, o, "GET", "/api/v1/audit?type=tenant.signed_out", nil); len(a.items()) != 1 || !strings.Contains(a.raw, `"sessions":1`) {
+		t.Error("audit:", a.raw)
+	}
+	f.ok(sp, o, "DELETE", "/api/v1/sessions?api_tokens=true", nil)
+	if works() {
+		t.Error("an API token survived")
+	}
+	// The background work tells everybody who has to know.
+	n := 0
+	if err := f.OAuth.DB.InTenant(f.ctx, sp.site.Tenant.ID, func(tx *db.Tx) (err error) { n, err = session.EndOver(f.ctx, tx); return err }); err != nil || n != 1 {
+		t.Error(n, err)
 	}
 }

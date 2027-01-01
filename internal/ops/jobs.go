@@ -22,6 +22,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/federation"
 	"github.com/bloopdex/wardreeve/internal/governance"
 	"github.com/bloopdex/wardreeve/internal/mail"
@@ -46,13 +47,41 @@ type Worker struct {
 
 	Delivered, Failed, GaveUp atomic.Int64
 	LastJobs                  atomic.Int64 // unix time of the last complete round
+
+	lanes sync.Mutex
+	busy  map[lane]bool // where this instance is sending
+	free  chan struct{} // one of them has ended
 }
 
 // Run works until ctx ends.
 func (w *Worker) Run(ctx context.Context) {
+	w.free = make(chan struct{}, 1)
 	var wg sync.WaitGroup
 	wg.Go(func() { w.OAuth.Authz.RunLog(ctx) })
-	wg.Go(func() { every(ctx, time.Second, func() { w.report(ctx, "delivery", w.Deliver(ctx)) }) })
+	wg.Go(func() {
+		var sending sync.WaitGroup
+		for ctx.Err() == nil {
+			waits, err := w.dispatch(ctx, &sending)
+			w.report(ctx, "delivery", err)
+			next := w.free
+			if !waits {
+				next = nil
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Second):
+			case <-next: // there is room for what waits
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		sending.Wait()
+	})
+	wg.Go(func() {
+		last := time.Time{}
+		every(ctx, time.Minute, func() {
+			w.report(ctx, "directories", hourly(&last, func() (bool, error) { return w.Directories(ctx) }))
+		})
+	})
 	wg.Go(func() {
 		last := time.Time{}
 		every(ctx, time.Minute, func() {
@@ -83,6 +112,21 @@ func (w *Worker) report(ctx context.Context, what string, err error) {
 	if err != nil && ctx.Err() == nil {
 		slog.ErrorContext(ctx, "background work failed", "work", what, "error", err)
 	}
+}
+
+// hourly does the work if an hour has passed since it was last done. What could not be done, because the database was away
+// or another instance had it, is tried again the next time: whoever left the company should not have an hour more for that.
+func hourly(last *time.Time, work func() (ran bool, err error)) error {
+	if time.Since(*last) < time.Hour {
+		return nil
+	}
+	return guard(func() error {
+		ran, err := work()
+		if ran && err == nil {
+			*last = time.Now()
+		}
+		return err
+	})
 }
 
 func every(ctx context.Context, d time.Duration, fn func()) {
@@ -123,14 +167,16 @@ func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
 		steps := map[string]func() error{
 			"expire": func() error { return d.InTenant(ctx, t.ID, func(tx *db.Tx) error { return w.Gov.Expire(ctx, tx) }) },
 			"sessions": func() error {
-				for {
+				for range 50 { // 10,000 a minute: the other tenants wait for this
 					n := 0
 					if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) (err error) { n, err = session.EndOver(ctx, tx); return err }); err != nil || n == 0 {
 						return err
 					}
 				}
+				return nil
 			},
-			"mark": func() error { return Mark(ctx, d, t.ID, "jobs", map[string]any{}) },
+			"accounts": func() error { return w.EndAccounts(ctx, t.ID) },
+			"mark":     func() error { return Mark(ctx, d, t.ID, "jobs", map[string]any{}) },
 			"seal": func() error {
 				for {
 					n := 0
@@ -146,8 +192,11 @@ func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
 				return d.InTenant(ctx, t.ID, func(tx *db.Tx) error { return w.OAuth.Keys.Maintain(ctx, tx) })
 			}
 			steps["cleanup"] = func() error { return Cleanup(ctx, d, t) }
+			if t.DeleteAt != nil && !time.Now().Before(*t.DeleteAt) {
+				steps = map[string]func() error{"delete": func() error { return DeleteTenant(ctx, d, t) }}
+			}
 			if t.Status == "active" {
-				steps["directories"] = func() error { return w.Fed.Sweep(ctx, t.ID) }
+				steps["unused"] = func() error { return w.Unused(ctx, t) }
 			}
 		}
 		for name, run := range steps {
@@ -158,6 +207,48 @@ func (w *Worker) Jobs(ctx context.Context, hourly bool) (ran bool, err error) {
 	}
 	w.LastJobs.Store(time.Now().Unix())
 	return true, errors.Join(errs...)
+}
+
+const (
+	directoryLock = 748120933
+	directoryTime = 30 * time.Minute // for the directories of one tenant
+)
+
+// Directories compares accounts with the LDAP directories they come from, unless another instance is doing so. It is not
+// among the Jobs because it waits for servers of others: a slow one must not keep every tenant's sessions and keys waiting.
+func (w *Worker) Directories(ctx context.Context) (ran bool, err error) {
+	d := w.OAuth.DB
+	conn, err := d.Pool.Acquire(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Release()
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, directoryLock).Scan(&ran); err != nil || !ran {
+		return false, err
+	}
+	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, directoryLock)
+	ts, err := tenant.List(ctx, d)
+	if err != nil {
+		return false, err
+	}
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for _, t := range ts {
+		if t.Status != "active" {
+			continue
+		}
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			own, cancel := context.WithTimeout(authz.AsSystem(ctx), directoryTime)
+			defer cancel()
+			if err := guard(func() error { return w.Fed.Sweep(own, t.ID) }); err != nil {
+				w.report(ctx, "directories", fmt.Errorf("tenant %s: %w", t.Slug, err))
+			}
+		})
+	}
+	wg.Wait()
+	return true, nil
 }
 
 // Mark notes that something was done now, for the status.
@@ -174,6 +265,7 @@ func Cleanup(ctx context.Context, d *db.DB, t tenant.Tenant) error {
 	if days == 0 {
 		days = 30
 	}
+	var errs []error // what does not work in one table must not let the others grow
 	for _, q := range []string{
 		`DELETE FROM one_time_tokens WHERE tenant_id = $1 AND expires_at < now() - interval '1 day'`,
 		`DELETE FROM login_flows WHERE tenant_id = $1 AND expires_at < now()`,
@@ -191,16 +283,40 @@ func Cleanup(ctx context.Context, d *db.DB, t tenant.Tenant) error {
 		`DELETE FROM api_tokens WHERE tenant_id = $1 AND expires_at < now() - interval '30 days'`,
 		`DELETE FROM changes WHERE tenant_id = $1 AND at < now() - interval '7 days'`,
 		`DELETE FROM outbox WHERE tenant_id = $1 AND done_at < now() - interval '30 days'`,
+		`DELETE FROM devices WHERE tenant_id = $1 AND last_seen < now() - interval '400 days'`,
+		`DELETE FROM clients c WHERE tenant_id = $1 AND id LIKE 'http%' AND created_at < now() - interval '1 day' AND enabled
+			AND NOT EXISTS (SELECT 1 FROM consents k WHERE k.tenant_id = $1 AND k.client_id = c.id) AND NOT EXISTS (SELECT 1 FROM grants g WHERE g.tenant_id = $1 AND g.client_id = c.id)
+			AND NOT EXISTS (SELECT 1 FROM pushed_requests p WHERE p.tenant_id = $1 AND p.client_id = c.id AND p.expires_at > now())`,
 		`DELETE FROM agents WHERE tenant_id = $1 AND seen_at < now() - interval '1 day'`,
 	} {
-		if err := d.InTenant(ctx, t.ID, func(tx *db.Tx) error { _, err := tx.Exec(ctx, q, tx.Tenant); return err }); err != nil {
+		errs = append(errs, sweep(ctx, d, t.ID, q))
+	}
+	errs = append(errs, sweep(ctx, d, t.ID, `DELETE FROM decision_log WHERE tenant_id = $1 AND at < now() - make_interval(days => $2)`, days), forget(ctx, d, t))
+	return errors.Join(errs...)
+}
+
+// some is how much is deleted at a time. All at once would hold locks for long, and after a pause of the jobs, or
+// with a shorter retention, take more time than a statement may, again and again.
+const some = 10000
+
+// sweep carries out a DELETE bit by bit.
+func sweep(ctx context.Context, d *db.DB, t uuid.UUID, q string, args ...any) error {
+	from := strings.TrimPrefix(q, "DELETE FROM ")
+	table, _, _ := strings.Cut(from, " ")
+	q = `DELETE FROM ` + table + ` WHERE tenant_id = $1 AND ctid = ANY(ARRAY(SELECT ctid FROM ` + from + ` LIMIT ` + strconv.Itoa(some) + `))`
+	for {
+		var n int64
+		if err := d.InTenant(ctx, t, func(tx *db.Tx) error {
+			c, err := tx.Exec(ctx, q, append([]any{tx.Tenant}, args...)...)
+			n = c.RowsAffected()
 			return err
+		}); err != nil {
+			return fmt.Errorf("%s: %w", table, err)
+		}
+		if n < some {
+			return nil
 		}
 	}
-	return d.InTenant(ctx, t.ID, func(tx *db.Tx) error {
-		_, err := tx.Exec(ctx, `DELETE FROM decision_log WHERE tenant_id = $1 AND at < now() - make_interval(days => $2)`, tx.Tenant, days)
-		return err
-	})
 }
 
 // ---------------------------------------------------------------- delivery
@@ -216,49 +332,118 @@ type queued struct {
 
 const maxAttempts = 12 // about two days
 
+// errGone is what a receiver answers that is there no more.
+var errGone = errors.New("gone")
+
 // errFinal marks a refusal that a repetition will not change.
 var errFinal = errors.New("refused")
 
-// Deliver sends what is due. A message is claimed before it is sent and marked afterwards, so a
+// lane is what is sent one after the other. Receivers that take long delay their own messages and nobody else's: a webhook
+// that never answers must not keep the codes waiting that people sign in with, of its tenant or of any other.
+type lane struct {
+	Tenant uuid.UUID
+	Kind   string
+	Target string // the webhook or client; empty for mails and text messages, which all go to one server
+}
+
+const (
+	lanes       = 64               // at the same time; 8 of them for mails and text messages each
+	lanesTenant = 4                // of them for the webhooks of one tenant
+	laneTurn    = 30 * time.Second // then others that wait get the place
+)
+
+func (l lane) letters() bool { return l.Kind == "email" || l.Kind == "sms" }
+
+// Deliver sends what is due and waits until it is sent. A message is claimed before it is sent and marked afterwards, so a
 // crash in between sends it again: receivers get everything at least once, with an ID to compare.
 func (w *Worker) Deliver(ctx context.Context) error {
-	var due []uuid.UUID
-	err := w.OAuth.DB.InPlatform(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT tenant_id FROM outbox WHERE done_at IS NULL AND next_at <= now()`)
-		if err != nil {
+	var sending sync.WaitGroup
+	for {
+		waits, err := w.dispatch(ctx, &sending)
+		sending.Wait()
+		if err != nil || !waits {
 			return err
 		}
-		due, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	}
+}
+
+// dispatch starts to send what is due where nothing is being sent yet. waits: there is more, for which there was no room.
+func (w *Worker) dispatch(ctx context.Context, sending *sync.WaitGroup) (waits bool, err error) {
+	var due []lane
+	err = w.OAuth.DB.InPlatform(ctx, func(tx pgx.Tx) (err error) {
+		due, err = db.All[lane](ctx, tx, `SELECT tenant_id AS tenant, kind, CASE WHEN kind IN ('email', 'sms') THEN '' ELSE target END AS target
+			FROM outbox WHERE done_at IS NULL AND next_at <= now() GROUP BY 1, 2, 3 ORDER BY min(next_at)`)
 		return err
 	})
-	if err != nil || len(due) == 0 {
-		return err
+	if err != nil {
+		return false, err
 	}
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, 8)
-	for _, t := range due { // each tenant gets a turn, so that a slow receiver only delays its own
-		slots <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-slots }()
-			for range 20 {
-				if more, err := w.one(ctx, t); err != nil || !more {
+	for _, l := range due {
+		if !w.enter(l) {
+			waits = true
+			continue
+		}
+		sending.Go(func() {
+			defer w.leave(l)
+			for start, n := time.Now(), 0; n < 20 && time.Since(start) < laneTurn; n++ {
+				if more, err := w.one(ctx, l); err != nil || !more {
 					w.report(ctx, "delivery", err)
 					return
 				}
 			}
 		})
 	}
-	wg.Wait()
-	return nil
+	return waits, nil
 }
 
-func (w *Worker) one(ctx context.Context, t uuid.UUID) (more bool, err error) {
+func (w *Worker) enter(l lane) bool {
+	w.lanes.Lock()
+	defer w.lanes.Unlock()
+	same, others := 0, 0
+	for x := range w.busy {
+		if x == l {
+			return false
+		}
+		if !x.letters() {
+			others++
+			if x.Tenant == l.Tenant {
+				same++
+			}
+		} else if x.Kind == l.Kind {
+			same++
+		}
+	}
+	if l.letters() && same >= 8 || !l.letters() && (same >= lanesTenant || others >= lanes-16) {
+		return false
+	}
+	if w.busy == nil {
+		w.busy = map[lane]bool{}
+	}
+	w.busy[l] = true
+	return true
+}
+
+func (w *Worker) leave(l lane) {
+	w.lanes.Lock()
+	defer w.lanes.Unlock()
+	delete(w.busy, l)
+	select {
+	case w.free <- struct{}{}:
+	default:
+	}
+}
+
+func (w *Worker) one(ctx context.Context, l lane) (more bool, err error) {
 	var q []queued
-	d := w.OAuth.DB
+	d, t := w.OAuth.DB, l.Tenant
+	order := "next_at"
+	if l.letters() { // the newest first: somebody waits for a code to sign in while ten thousand invitations go out
+		order = "created_at DESC"
+	}
 	if err := d.InTenant(ctx, t, func(tx *db.Tx) (err error) {
 		q, err = db.All[queued](ctx, tx, `UPDATE outbox SET attempts = attempts + 1, next_at = now() + make_interval(secs => least(20 * power(3, attempts), 21600))
-			WHERE tenant_id = $1 AND id = (SELECT id FROM outbox WHERE tenant_id = $1 AND done_at IS NULL AND next_at <= now() ORDER BY next_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-			RETURNING id, kind, target, payload, attempts, created_at`, tx.Tenant)
+			WHERE tenant_id = $1 AND id = (SELECT id FROM outbox WHERE tenant_id = $1 AND kind = $2 AND ($3 = '' OR target = $3) AND done_at IS NULL AND next_at <= now() ORDER BY `+order+` LIMIT 1 FOR UPDATE SKIP LOCKED)
+			RETURNING id, kind, target, payload, attempts, created_at`, tx.Tenant, l.Kind, l.Target)
 		return err
 	}); err != nil || len(q) == 0 {
 		return false, err
@@ -289,9 +474,76 @@ func (w *Worker) one(ctx context.Context, t uuid.UUID) (more bool, err error) {
 		note = note[:500]
 	}
 	return true, d.InTenant(ctx, t, func(tx *db.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE outbox SET `+set+`, error = $3 WHERE tenant_id = $1 AND id = $2`, tx.Tenant, m.ID, strings.ToValidUTF8(note, "?"))
-		return err
+		if _, err := tx.Exec(ctx, `UPDATE outbox SET `+set+`, error = $3 WHERE tenant_id = $1 AND id = $2`, tx.Tenant, m.ID, strings.ToValidUTF8(note, "?")); err != nil || sendErr == nil || m.Kind != "webhook" {
+			return err
+		}
+		if errors.Is(sendErr, errGone) {
+			return w.retire(authz.AsSystem(ctx), tx, m)
+		}
+		if m.Attempts >= maxAttempts {
+			return w.unheard(authz.AsSystem(ctx), tx, m, strings.ToValidUTF8(note, "?"))
+		}
+		return nil
 	})
+}
+
+// retire switches a webhook off whose receiver says that it is gone.
+func (w *Worker) retire(ctx context.Context, tx *db.Tx, m queued) error {
+	n, err := tx.Exec(ctx, `UPDATE webhooks SET enabled = false WHERE tenant_id = $1 AND id = $2::uuid AND enabled`, tx.Tenant, m.Target)
+	if err != nil || n.RowsAffected() == 0 {
+		return err
+	}
+	if err := audit.Record(ctx, tx, audit.Event{Type: "webhook.disabled", Target: "webhook:" + m.Target}); err != nil {
+		return err
+	}
+	return w.tell(ctx, tx, m, "It was switched off, because its receiver answered that it is gone (410).")
+}
+
+// unheard tells the administrators that a webhook takes nothing: a message was given up after about two days,
+// and none has arrived since it was made. The webhook stays on, and what it missed can be sent again for 30 days.
+func (w *Worker) unheard(ctx context.Context, tx *db.Tx, m queued, why string) error {
+	n, err := tx.Exec(ctx, `UPDATE webhooks w SET told_at = now() WHERE tenant_id = $1 AND id = $2::uuid AND enabled AND (told_at IS NULL OR told_at < now() - interval '7 days')
+		AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.tenant_id = $1 AND o.kind = 'webhook' AND o.target = $2::text AND o.done_at > $3 AND o.error = '')`, tx.Tenant, m.Target, m.CreatedAt)
+	if err != nil || n.RowsAffected() == 0 {
+		return err
+	}
+	if err := audit.Record(ctx, tx, audit.Event{Type: "webhook.failing", Target: "webhook:" + m.Target, Data: map[string]any{"error": why}}); err != nil {
+		return err
+	}
+	return w.tell(ctx, tx, m, "Nothing has reached it for about two days. The last answer: "+why)
+}
+
+// tell writes to at most 20 people who look after webhooks.
+func (w *Worker) tell(ctx context.Context, tx *db.Tx, m queued, text string) error {
+	l, err := w.OAuth.Authz.ListSubjects(ctx, tx, authz.Request{Action: "webhooks.write", Resource: authz.Resource{Ref: authz.Ref{Type: "tenant", ID: tx.Tenant.String()}}}, 20)
+	if err != nil {
+		return err
+	}
+	address, err := db.Column[string](ctx, tx, `SELECT url FROM webhooks WHERE tenant_id = $1 AND id = $2::uuid`, tx.Tenant, m.Target)
+	if err != nil || len(address) == 0 {
+		return err
+	}
+	for _, x := range l.Users {
+		id, err := uuid.Parse(x.ID)
+		if err != nil {
+			continue
+		}
+		u, err := directory.GetUser(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if u.Kind != "human" || u.Status != "active" || u.Email == nil || !u.EmailVerified {
+			continue
+		}
+		t, err := tenant.Get(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := mail.Queue(ctx, tx, w.Box, "email", *u.Email, "webhook", map[string]string{"Tenant": t.Name, "URL": address[0], "Text": text}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (w *Worker) send(ctx context.Context, t uuid.UUID, m queued) error {
@@ -372,7 +624,10 @@ func (w *Worker) post(ctx context.Context, address, typ string, body []byte, hea
 	if err != nil {
 		return err
 	}
-	if status == http.StatusBadRequest || status == http.StatusGone {
+	if status == http.StatusGone {
+		return fmt.Errorf("%w: %w: %s answered with status %d", errFinal, errGone, address, status)
+	}
+	if status == http.StatusBadRequest {
 		return fmt.Errorf("%w: %s answered with status %d", errFinal, address, status)
 	}
 	if status < 200 || status > 299 {

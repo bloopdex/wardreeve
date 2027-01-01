@@ -97,7 +97,7 @@ function Connect({ offer, callback, others, old }: { offer: Offer; callback: str
     <Head name={old ? 'Edit ' + old.name : 'Connect ' + title(offer)} mark={<Brand of={offer.key} size={32} />} title={old ? 'Edit ' + old.name : 'Connect ' + title(offer)} up={old ? [['Identity providers', 'connections'], [old.name, 'connections', old.id]] : [['Identity providers', 'connections'], ['Connect a provider', 'connections', 'new']]} lead={offer.description} />
     <Wizard start={start} begun={!!old} submit={old ? 'Save changes' : 'Connect provider'} text="What you entered about the provider is not saved." run={async d => {
       const { id, ...b } = body(d) as Record<string, any>;
-      const x = old ? await api<ConnectionInfo>('PATCH', p`connections/${old.id}`, { ...b, settings: change(old.settings, b.settings) }) : await api<ConnectionInfo>('POST', 'connections', b);
+      const x = old ? await api<ConnectionInfo>('PATCH', p`connections/${old.id}`, { ...b, settings: change(old.settings, b.settings) }, undefined, old) : await api<ConnectionInfo>('POST', 'connections', b);
       toast(old ? 'The provider was changed.' : x.enabled ? 'The provider is connected. Try it now with your own account.' : 'The provider was saved, but is disabled.');
       go('connections', x.id);
       refresh();
@@ -124,11 +124,11 @@ function Connect({ offer, callback, others, old }: { offer: Offer; callback: str
 }
 
 const mfa: Record<string, string> = { '': 'Wardreeve asks, if required', claim: 'Accepted if the provider says it asked', always: 'The provider always asks' };
-function Summary({ offer, name, s, secret, callback }: { offer: Offer; name: string; s: ConnectionInfo['settings']; secret: boolean; callback?: string }) {
+function Summary({ offer, name, s, secret, callback, logout }: { offer: Offer; name: string; s: ConnectionInfo['settings']; secret: boolean; callback?: string; logout?: string }) {
   return <Facts list={[['Provider', <span className="brand-name"><Brand of={offer.key} size={16} />{offer.name}</span>], ['Name', name], !!s.issuer && ['Address', s.issuer], !!s.client_id && ['Client ID', <code>{s.client_id}</code>], !!s.ldap && ['Server', s.ldap.url], !!s.ldap && ['Search account', s.ldap.bind_dn], !!s.ldap && ['Search base', s.ldap.base_dn],
     [s.ldap ? 'Password' : 'Secret', secret ? callback ? 'Saved, and never shown' : 'Entered. It is stored encrypted and never shown' : <Tag tone="warn">Missing</Tag>], ['Trusted email domains', s.domains?.length ? <Tags of={s.domains} /> : 'None: nobody is joined to an existing account'], ['First sign-in', s.existing_only ? 'Needs an existing account' : 'Creates an account'], ['Two-factor authentication', mfa[s.mfa ?? '']],
     !!s.groups && Object.keys(s.groups).length > 0 && ['Group mapping', <ul className="bare">{Object.entries(s.groups).map(([a, g]) => <li key={a}>{a} → <Named of={{ type: 'group', id: g }} plain /></li>)}</ul>], !!s.attributes && Object.keys(s.attributes).length > 0 && ['Attribute mapping', <ul className="bare">{Object.entries(s.attributes).map(([a, b]) => <li key={a}>{b} → {a}</li>)}</ul>],
-    s.hidden && ['Button', 'Hidden on the sign-in page'], s.trust_email && ['Email addresses', 'Treated as verified'], !!callback && ['Redirect URI', <Copyable line label="Redirect URI" text={callback} />]]} />;
+    s.hidden && ['Button', 'Hidden on the sign-in page'], s.trust_email && ['Email addresses', 'Treated as verified'], !!callback && ['Redirect URI', <Copyable line label="Redirect URI" text={callback} />], !!logout && ['Back-channel logout URI', <><Copyable line label="Back-channel logout URI" text={logout} /><p className="small">Optional. Register it there too, if the provider has such a field: whoever signs out there, or is signed out, is then signed out here.</p></>]]} />;
 }
 
 // ------------------------------------------------------------------ one that is connected
@@ -144,7 +144,7 @@ function One({ of: c, offer }: { of: ConnectionInfo; offer: Offer }) {
     <Head title={c.name} mark={<Brand of={c.provider} size={32} />} state={<Enabled c={c} />} up={['Identity providers', 'connections']} lead={offer.description}>{write && <>
       <Button onClick={check}>Test connection</Button><Go to={['connections', c.id, 'edit']}>Edit</Go><Menu label="More actions for the provider" items={[dir && { name: 'Look up a person', icon: 'search', run: lookup }, ...doings(c)]} /></>}</Head>
     {found && <Panel title="Connection test"><div aria-live="polite"><Trials of={found} /></div></Panel>}
-    <Panel title="Settings"><Summary offer={offer} name={c.name} s={c.settings} secret={c.has_secret} callback={c.callback_url} /><Technical of={{ Short: c.slug, ID: c.id, Settings: c.settings }} /></Panel>
+    <Panel title="Settings"><Summary offer={offer} name={c.name} s={c.settings} secret={c.has_secret} callback={c.callback_url} logout={c.logout_url} /><Technical of={{ Short: c.slug, ID: c.id, Settings: c.settings }} /></Panel>
     <Panel title="Compatibility"><p><Tried of={offer} /></p>{offer.note && <p className="note">{offer.note}</p>}</Panel>
     {can('tenant:audit.read') && <Panel title="History"><Events path="audit" query={{ target: 'connection:' + c.id, limit: 10 }} none="Nothing was changed yet." /></Panel>}
   </>;

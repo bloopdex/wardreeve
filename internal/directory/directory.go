@@ -3,12 +3,13 @@ package directory
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"net/mail"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/authz"
@@ -35,9 +36,10 @@ type User struct {
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
 	LastLoginAt   *time.Time     `json:"last_login_at,omitempty"`
+	ValidUntil    *time.Time     `json:"valid_until,omitempty"` // the account ends then, by itself
 }
 
-const userColumns = `id, kind, username, email, email_verified, phone, phone_verified, name, status, attributes, external_id, managed_by, created_at, updated_at, last_login_at`
+const userColumns = `id, kind, username, email, email_verified, phone, phone_verified, name, ` + db.Status + ` AS status, attributes, external_id, managed_by, created_at, updated_at, last_login_at, valid_until`
 
 type Directory struct{ Authz *authz.Engine }
 
@@ -63,7 +65,13 @@ func EmailKey(email string) (string, error) {
 	if err != nil || a.Address != email || len(email) > 254 || strings.ContainsAny(email, "\r\n\"") {
 		return "", invalid("the email address is not valid")
 	}
-	return strings.ToLower(norm.NFKC.String(email)), nil
+	// Letters that look alike become the same here, so what comes out has to be looked at again: a wide @ must not
+	// make another address of it.
+	key := strings.ToLower(norm.NFKC.String(email))
+	if a, err := mail.ParseAddress(key); err != nil || a.Address != key || strings.Count(key, "@") != 1 {
+		return "", invalid("the email address is not valid")
+	}
+	return key, nil
 }
 
 func (u *User) check() (username, email *string, err error) {
@@ -113,7 +121,7 @@ func (u *User) check() (username, email *string, err error) {
 
 // changed puts the part of a user that decisions depend on into the change feed.
 func changed(ctx context.Context, tx *db.Tx, u User) error {
-	return tx.Change(ctx, "user", authz.Principal{ID: u.ID.String(), Kind: u.Kind, Username: u.Username, Status: u.Status, Attributes: u.Attributes})
+	return tx.Change(ctx, "user", authz.Principal{ID: u.ID.String(), Kind: u.Kind, Username: u.Username, Status: u.Status, Attributes: u.Attributes, ValidUntil: u.ValidUntil})
 }
 
 // CreateUser adds a user. The ID is always made here (ID-01).
@@ -127,6 +135,9 @@ func (d *Directory) CreateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	if u.Status != "active" && u.Status != "invited" && u.Status != "suspended" {
 		return u, invalid("status is invited, active or suspended")
 	}
+	if u.ended() {
+		return u, invalid("valid_until has passed already")
+	}
 	name, email, err := u.check()
 	if err != nil {
 		return u, err
@@ -134,9 +145,9 @@ func (d *Directory) CreateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	if err := tx.BumpRevision(ctx); err != nil {
 		return u, err
 	}
-	out, err := db.One[User](ctx, tx, `INSERT INTO users (tenant_id, kind, username, username_key, email, email_key, email_verified, phone, phone_verified, name, status, attributes, external_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING `+userColumns,
-		tx.Tenant, u.Kind, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID)
+	out, err := db.One[User](ctx, tx, `INSERT INTO users (tenant_id, kind, username, username_key, email, email_key, email_verified, phone, phone_verified, name, status, attributes, external_id, valid_until)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING `+userColumns,
+		tx.Tenant, u.Kind, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID, u.ValidUntil)
 	if db.Violates(err, "users") {
 		return u, ErrTaken
 	}
@@ -189,7 +200,7 @@ type UserFilter struct {
 func ListUsers(ctx context.Context, tx *db.Tx, f UserFilter) ([]User, error) {
 	like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(f.Search) + "%"
 	return db.All[User](ctx, tx, `SELECT `+userColumns+` FROM users WHERE tenant_id = $1 AND id > $2 AND ($3 = '%%' OR username ILIKE $3 OR name ILIKE $3 OR email ILIKE $3)
-		AND ($4 = '' OR status = $4) AND ($5 = '' OR kind = $5) ORDER BY id LIMIT $6`, tx.Tenant, f.After, like, f.Status, f.Kind, f.Limit)
+		AND ($4 = '' OR `+db.Status+` = $4) AND ($5 = '' OR kind = $5) ORDER BY id LIMIT $6`, tx.Tenant, f.After, like, f.Status, f.Kind, f.Limit)
 }
 
 // UpdateUser stores u. Suspension ends every session and token in the same transaction (ID-02).
@@ -202,6 +213,9 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	if err != nil {
 		return u, err
 	}
+	if !u.UpdatedAt.IsZero() && !u.UpdatedAt.Equal(old.UpdatedAt) {
+		return u, db.ErrStale // changed between the caller's reading and now: what is not meant to change would go back
+	}
 	u.Kind = old.Kind
 	name, email, err := u.check()
 	if err != nil {
@@ -210,13 +224,22 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	if u.Status != old.Status && (u.Status != "active" && u.Status != "suspended" && u.Status != "invited") {
 		return u, invalid("status is invited, active or suspended")
 	}
+	if u.ended() {
+		if u.Status == "active" && old.Status == "suspended" {
+			return u, invalid("the end of this account has passed; move or remove valid_until as well")
+		}
+		if u.Status == "active" {
+			u.Status = "suspended"
+		}
+	}
+	term := !sameTime(old.ValidUntil, u.ValidUntil)
 	moved := !same(old.Email, u.Email) || !same(old.Phone, u.Phone)
-	if moved || old.Username != u.Username || u.EmailVerified && !old.EmailVerified {
+	if moved || old.Username != u.Username || u.EmailVerified && !old.EmailVerified || u.PhoneVerified && !old.PhoneVerified {
 		if err := d.Authz.MayControl(ctx, tx, u.ID); err != nil {
 			return u, err
 		}
 	}
-	if old.Status != u.Status {
+	if old.Status != u.Status || term {
 		if err := d.Authz.MayStop(ctx, tx, u.ID); err != nil {
 			return u, err
 		}
@@ -224,8 +247,8 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	var out User
 	err = d.Authz.Guarded(ctx, tx, func() (err error) {
 		out, err = db.One[User](ctx, tx, `UPDATE users SET username = $3, username_key = $4, email = $5, email_key = $6, email_verified = $7, phone = $8, phone_verified = $9,
-			name = $10, status = $11, attributes = $12, external_id = $13, updated_at = now() WHERE tenant_id = $1 AND id = $2 RETURNING `+userColumns,
-			tx.Tenant, u.ID, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID)
+			name = $10, status = $11, attributes = $12, external_id = $13, valid_until = $14, warned_at = CASE WHEN status = $11 THEN warned_at END, updated_at = now() WHERE tenant_id = $1 AND id = $2 RETURNING `+userColumns,
+			tx.Tenant, u.ID, u.Username, name, u.Email, email, u.EmailVerified, u.Phone, u.PhoneVerified, u.Name, u.Status, u.Attributes, u.ExternalID, u.ValidUntil)
 		return err
 	})
 	if db.Violates(err, "users") {
@@ -234,7 +257,7 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 	if err != nil {
 		return u, err
 	}
-	if out.Status != "active" && old.Status == "active" {
+	if out.Status != "active" && (old.Status == "active" || old.ended()) { // the job that ends accounts comes here with the second
 		if err := session.EndUser(ctx, tx, u.ID, "suspended", uuid.Nil, true); err != nil {
 			return u, err
 		}
@@ -244,19 +267,27 @@ func (d *Directory) UpdateUser(ctx context.Context, tx *db.Tx, u User) (User, er
 		if _, err := tx.Exec(ctx, `UPDATE one_time_tokens SET consumed_at = now() WHERE tenant_id = $1 AND user_id = $2 AND consumed_at IS NULL`, tx.Tenant, u.ID); err != nil {
 			return u, err
 		}
+		if err := session.EndBegun(ctx, tx, u.ID, nil); err != nil {
+			return u, err
+		}
 	}
 	if err := changed(ctx, tx, out); err != nil {
 		return u, err
 	}
 	fields := []string{}
 	for f, differs := range map[string]bool{"username": old.Username != out.Username, "email": !same(old.Email, out.Email), "phone": !same(old.Phone, out.Phone), "name": old.Name != out.Name,
-		"status": old.Status != out.Status, "attributes": !sameJSON(old.Attributes, out.Attributes), "external_id": !same(old.ExternalID, out.ExternalID)} {
+		"status": old.Status != out.Status, "attributes": !sameJSON(old.Attributes, out.Attributes), "external_id": !same(old.ExternalID, out.ExternalID), "valid_until": term} {
 		if differs {
 			fields = append(fields, f)
 		}
 	}
 	return out, audit.Record(ctx, tx, audit.Event{Type: "user.updated", Target: "user:" + u.ID.String(), User: u.ID, Data: map[string]any{"fields": fields, "status": out.Status}})
 }
+
+// ended reports whether the account's own end has passed.
+func (u User) ended() bool { return u.ValidUntil != nil && !time.Now().Before(*u.ValidUntil) }
+
+func sameTime(a, b *time.Time) bool { return a == b || a != nil && b != nil && a.Equal(*b) }
 
 func same(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b }
 
@@ -414,11 +445,24 @@ type Member struct {
 	Source    string     `json:"source,omitempty"`
 }
 
-func Members(ctx context.Context, tx *db.Tx, id uuid.UUID, limit int) ([]Member, error) {
-	return db.All[Member](ctx, tx, `SELECT t.subject_type AS type, t.subject_id AS id, coalesce(u.username, g.name, '') AS name, t.relation, t.expires_at, t.source FROM tuples t
+// Cursor names a member for Members, which goes on after it.
+func (m Member) Cursor() string {
+	return base64.RawURLEncoding.EncodeToString([]byte(m.Name + "\x00" + m.ID + "\x00" + m.Relation))
+}
+
+// Members lists by name.
+func Members(ctx context.Context, tx *db.Tx, id uuid.UUID, after string, limit int) ([]Member, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(after)
+	last := strings.Split(string(raw), "\x00")
+	if err != nil || len(last) != 3 && after != "" || !utf8.Valid(raw) {
+		return nil, invalid("after is not a value of next")
+	}
+	last = append(last, "", "")
+	return db.All[Member](ctx, tx, `SELECT * FROM (SELECT t.subject_type AS type, t.subject_id AS id, coalesce(u.username, g.name, '') COLLATE "C" AS name, t.relation, t.expires_at, t.source FROM tuples t
 		LEFT JOIN users u ON t.subject_type = 'user' AND u.tenant_id = t.tenant_id AND u.id = t.subject_id::uuid
 		LEFT JOIN groups g ON t.subject_type = 'group' AND g.tenant_id = t.tenant_id AND g.id = t.subject_id::uuid
-		WHERE t.tenant_id = $1 AND t.object_type = 'group' AND t.object_id = $2 ORDER BY name, id LIMIT $3`, tx.Tenant, id.String(), limit)
+		WHERE t.tenant_id = $1 AND t.object_type = 'group' AND t.object_id = $2) m
+		WHERE $3 = '' OR (name, id, relation) > ($4, $5, $6) ORDER BY name, id, relation LIMIT $7`, tx.Tenant, id.String(), after, last[0], last[1], last[2], limit)
 }
 
 // MemberTuple builds the relationship for a direct member.
@@ -429,7 +473,7 @@ func MemberTuple(group uuid.UUID, relation, subjectType, subjectID string) (auth
 		t.Subject.Rel = "member"
 	case "user":
 	default:
-		return t, errors.New("a member is a user or a group")
+		return t, invalid("a member is a user or a group")
 	}
 	return t, nil
 }

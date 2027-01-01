@@ -1,6 +1,6 @@
 // Webhooks: choosing events by what they mean, trying a webhook, and what it was sent.
 import { useState } from 'react';
-import { api, at, brings, can, get, go, p, plain, refresh, useData, type Paged } from './lib';
+import { Problem, api, at, brings, can, get, go, p, plain, refresh, useData, type Paged } from './lib';
 import type { Delivery, Kind, Webhook } from './types';
 import { Events } from './events';
 import { Icon } from './icons';
@@ -16,8 +16,7 @@ const chosenName = (e: string, all: Kind[]) => all.find(k => k.type === e)?.name
 
 export function Webhooks([id, part]: string[]) {
   if (id === 'new') return <Load of={kinds}>{all => <Making all={all} />}</Load>;
-  if (id) return <Load of={() => Promise.all([kinds(), get<Paged<Webhook>>('webhooks')])} on={[id]}>{([all, l]) => {
-    const w = l.items.find(x => x.id === id);
+  if (id) return <Load of={() => Promise.all([kinds(), get<Webhook>(p`webhooks/${id}`).catch(x => { if (x instanceof Problem && x.status === 404) return undefined; throw x; })])} on={[id]}>{([all, w]) => {
     return !w ? <><Head title="Webhook" up={['Webhooks', 'webhooks']} /><Empty icon="webhooks" title="This webhook does not exist" action={<Go to={['webhooks']}>All webhooks</Go>} /></> : part === 'edit' ? <Making all={all} old={w} /> : <One of={w} all={all} state={part} />;
   }}</Load>;
   return <List />;
@@ -75,7 +74,7 @@ function Making({ all, old }: { all: Kind[]; old?: Webhook }) {
   return <>
     <Head title={old ? 'Edit webhook' : 'Add a webhook'} up={old ? [['Webhooks', 'webhooks'], [old.url, 'webhooks', old.id]] : ['Webhooks', 'webhooks']} />
     <Wizard start={{ url: old?.url ?? '', events: old?.events ?? [], enabled: old?.enabled ?? true }} begun={!!old} submit={old ? 'Save changes' : 'Create webhook'} text="Your work on this webhook is not saved." run={async ({ url, events, enabled }) => {
-      const w = await api<Webhook>(old ? 'PUT' : 'POST', old ? p`webhooks/${old.id}` : 'webhooks', { url, events, enabled });
+      const w = await api<Webhook>(old ? 'PUT' : 'POST', old ? p`webhooks/${old.id}` : 'webhooks', { url, events, enabled }, undefined, old);
       if (w.secret) await reveal('Signing secret', 'Your receiver needs it to check that a message comes from here. It is not shown again.', w.secret);
       toast(old ? 'The webhook was changed.' : 'The webhook was created. Send it a test message now.');
       go('webhooks', w.id);

@@ -15,7 +15,9 @@ skipped, unless `WARDREEVE_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 | `WARDREEVE_TEST_REQUIRE_LDAP`, `_BROWSER`, `_SDKS`, `_PG_DUMP` | Fail instead of skip. `pg_dump` and `pg_restore` of PostgreSQL 18 in the `PATH` are for `TestBackupAndRestore` |
 | `WARDREEVE_TEST_SHOTS` | A directory for a picture of every page that `TestConsole` checks, light and dark |
 | `WARDREEVE_TEST_KEYCLOAK` | A directory with Keycloak, for `TestKeycloak` |
+| `WARDREEVE_TEST_MCP` | A directory where the npm package `@modelcontextprotocol/client` is installed, for `TestMCPClient` |
 | `WARDREEVE_TEST_CONFORMANCE` | The address of the OpenID conformance suite, for `TestConformance` ([how](security/conformance.md)) |
+| `WARDREEVE_TEST_STRANGE` | How many rounds `TestStrangeInput` makes, with other values each time. 6 unless set, always the same |
 | `WARDREEVE_TEST_LOAD` | `TestLoad`, about ten minutes ([performance](performance.md)). `WARDREEVE_TEST_LOAD_CHECKS` is how many checks a second, 1000 unless set |
 | `WARDREEVE_TEST_FAILOVER` | `TestFailover`, about three minutes ([reliability](reliability.md)). Needs the programs of a PostgreSQL 18 server in the `PATH`, and for one of its cases Linux with `sudo iptables`. Also `TestPointInTime`: a table is destroyed and the database brought back to the moment before |
 | `WARDREEVE_TEST_PATRONI` | `TestPatroni`: a directory with the programs `patroni` and `etcd` ([how the pipeline gets them](../.github/workflows/ci.yml)) |
@@ -25,13 +27,14 @@ skipped, unless `WARDREEVE_TEST_REQUIRE_POSTGRES` is set, as in the pipeline.
 | Kind | How | Examples |
 |---|---|---|
 | Whole product | The server on a real port with a real database, used through the command line, pages, a browser and other people's clients | `TestCommandLine`, `TestSignInPages`, `TestConsole`, `TestExamples` |
-| Against others | Conformance suite; Keycloak in both directions; token libraries of three languages; a foreign LDAP server | `TestConformance`, `TestKeycloak`, `TestLDAP` |
+| Against others | Conformance suite; Keycloak in both directions; the official client of MCP; token libraries of three languages; a foreign LDAP server | `TestConformance`, `TestKeycloak`, `TestMCPClient`, `TestLDAP` |
 | Everything against a second tenant | Each route is called with the rights and the IDs of another tenant; a route without this fails the build | `TestTwoTenants`, `TestEveryRouteHasAPermission` |
 | Against a naive twin | Random worlds, decided by the engine and by a simple evaluator written separately; the same for lists and agents | `TestEngineAgreesWithReference`, `TestDatabaseAgreesWithReference`, `TestReplicaFollows` |
 | At the same time | Every one-time credential is used in parallel; guesses, approvals, owners and duties race | `TestParallelRedemption`, `TestLinksWorkOnceInParallel`, `TestSeparationOfDutiesUnderConcurrency` |
 | When something breaks | Broken policies, limits, agent without server, damaged bundles, restore; a database that is lost, slow, silent, or replaced by its standby; an update killed in the middle | `TestLimitsAndFailuresRefuse`, `TestAgent`, `TestRestored`, `TestSlowDatabase`, `TestFailover`, `TestPatroni`, `TestUpgrade` |
 | When nothing was said | Everything that can be missing from a question is left out once: the answer must be no. The policy that every new application starts with is tried with strangers | `TestWhatIsMissingRefuses`, `TestStarterLetsNoStrangerIn` |
 | Too much of one tenant | One tenant asks without end while another works | `TestNoisyTenant`, `TestOneTenantLeavesRoom` |
+| Whatever a caller can send | Every route of the OpenAPI document is called with values that nobody expects; each answer has to say what is wrong | `TestStrangeInput` |
 | Foreign input | Fuzzing of policies, notation, agents' bundles, addresses, password hashes, SCIM, backups | `FuzzCompile`, `FuzzReplica`, `FuzzCheckURL`, `FuzzSCIM`, `FuzzOpenFile` |
 | The source itself | Every query names the tenant; every table has it in its keys; every table is in the export or named as left out | `TestEveryQueryNamesTheTenant`, `TestTenantInEveryKey`, `TestEveryTableIsAccountedFor` |
 | The console | A real browser goes through the main tasks and through what goes wrong: slow and failing answers, ended sessions, missing rights, two people at once. axe-core checks every page for WCAG 2.2 AA in light and dark, and many also on a phone and a tablet. `TestConsoleWizards` makes a role, a provider and a webhook step by step, and every page is searched for internal IDs. Its types are made from `openapi.json`, and its built files must equal the source | `TestConsole`, `TestConsoleTrouble`, `npm run check` in `console` |

@@ -18,6 +18,8 @@ export interface Options {
   scopes?: string[];
   /** what tokens for this application must name; needed by verify */
   audience?: string;
+  /** the application serves what describe returns: authenticate says where */
+  described?: boolean;
   /** address of an agent beside the application, such as http://127.0.0.1:8181: check and checkAll ask it */
   agent?: string;
   agentToken?: string;
@@ -411,17 +413,30 @@ export class Client {
     return `${this.issuer}/account/?${new URLSearchParams({ from: this.#o.clientID ?? '' })}`;
   }
 
+  /**
+   * What an API says about itself, so that programs which know only its address, such as assistants that use an MCP server, find the way to sign in (RFC 9728).
+   * Serve the description as JSON, to everybody, at the address. The audience must be the https address of the API, exactly as its users write it. `scopes` are what they may ask for.
+   */
+  describe(scopes: string[] = []): { address: string; description: Record<string, unknown> } {
+    const audience = this.#o.audience ?? '';
+    if (!/^https?:\/\/[^/#]+[^#]*$/.test(audience)) throw new Error(`wardreeve: the audience "${audience}" is not the address of an API`);
+    const u = new URL(audience);
+    return { address: u.origin + '/.well-known/oauth-protected-resource' + u.pathname.replace(/\/$/, '') + u.search,
+      description: { resource: audience, authorization_servers: [this.issuer], bearer_methods_supported: ['header'], ...(scopes.length && { scopes_supported: scopes }) } };
+  }
+
   // ---------------------------------------------------------------- Express, Connect and node:http
 
   /** Lets requests through that bring a good access token, as `req.wardreeve`, and answers others with 401. */
   authenticate() {
+    const where = this.#o.described ? `resource_metadata="${this.describe().address}"` : '';
     return async (req: Authenticated, res: ServerResponse, next: (e?: unknown) => void): Promise<void> => {
       const [, token] = /^Bearer +(\S+)$/i.exec(req.headers.authorization ?? '') ?? [];
       try {
-        if (!token) return void refuse(res, 401, 'An access token is needed.', 'Bearer');
+        if (!token) return void refuse(res, 401, 'An access token is needed.', where ? 'Bearer ' + where : 'Bearer');
         req.wardreeve = { token, claims: await this.verify(token) };
       } catch (e) {
-        if (e instanceof TokenError) return void refuse(res, 401, 'The access token is not valid.', 'Bearer error="invalid_token"');
+        if (e instanceof TokenError) return void refuse(res, 401, 'The access token is not valid.', 'Bearer error="invalid_token"' + (where && ', ' + where));
         return void refuse(res, 503, 'Access tokens cannot be checked right now.');
       }
       next();
@@ -556,10 +571,10 @@ export class Account {
     return kinds.length ? { strong: kinds.includes('require_aal') } : undefined;
   }
 
-  get(): Promise<{ user: Person; factors: Factors; min_password: number; session?: Session }> { return this.#me('GET'); }
+  get(): Promise<{ user: Person; factors: Factors; min_password: number; session?: Session; /** A new address, until its link was opened. */ pending_email?: string; /** For keepPasskeys. */ passkey_domain?: string }> { return this.#me('GET'); }
   rename(name: string): Promise<Person> { return this.#me('PATCH', '', { name }); }
-  /** A link to confirm the new address goes there. */
-  setEmail(email: string): Promise<Person> { return this.#me('PUT', '/email', { email }); }
+  /** A link goes to the new address, and once it was opened the account has it. Until then the old one stays, and get() names both. */
+  setEmail(email: string): Promise<Person & { pending_email: string }> { return this.#me('PUT', '/email', { email }); }
   verifyEmail(): Promise<void> { return this.#me('POST', '/email/verify', {}); }
   /** Ends all other sessions. */
   setPassword(password: string): Promise<void> { return this.#me('PUT', '/password', { password }); }

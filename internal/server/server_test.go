@@ -201,6 +201,9 @@ func TestHeadersOfEveryAnswer(t *testing.T) {
 			t.Errorf("%s: %q", k, got)
 		}
 	}
+	if h := get(a, "http://localhost:8080/t/acme/console/").Header(); h.Get("Cross-Origin-Opener-Policy") != "same-origin" {
+		t.Error("another page can keep a hold of the console's window")
+	}
 	if id := get(a, "http://localhost:8080/t/acme/access/v1/evaluation", func(r *http.Request) { r.Header.Set("X-Request-Id", "theirs") }).Header().Get("X-Request-Id"); id != "theirs" {
 		t.Errorf("AuthZEN: the caller's request ID came back as %q", id)
 	}
@@ -424,6 +427,10 @@ func TestRun(t *testing.T) {
 	}
 	if r := fetch("http://" + metrics + "/metrics"); r.StatusCode != 200 {
 		t.Error("metrics:", r.Status)
+	}
+	w := httptest.NewRecorder()
+	if a.serveMetrics(w, httptest.NewRequest("GET", "/metrics", nil)); !strings.Contains(w.Body.String(), "\nwardreeve_tls_certificate_expires_timestamp_seconds ") {
+		t.Error("nobody learns when the certificate ends")
 	}
 	stop()
 	select {

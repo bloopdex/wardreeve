@@ -6,8 +6,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -310,9 +312,160 @@ func TestDeliverEmail(t *testing.T) {
 	})
 }
 
+// A receiver that takes its time delays only what is for itself: no other webhook, no letter, no other tenant.
+func TestSlowReceivers(t *testing.T) {
+	f := setup(t)
+	acme, other := f.tenant("acme", "olga@acme.test"), f.tenant("other", "otto@other.test")
+	hang, arrived := make(chan struct{}), make(chan string, 1000)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- r.URL.Path
+		if strings.HasPrefix(r.URL.Path, "/slow") {
+			<-hang
+		}
+	}))
+	defer srv.Close()
+	f.in(acme.ID, func(tx *db.Tx) error {
+		for _, path := range []string{"/slow1", "/slow2", "/slow3", "/slow4", "/slow5", "/slow6", "/quick"} {
+			id := uuid.New()
+			v, err := f.Box.Seal(f.ctx, "webhook", tx.Tenant, id.String(), []byte("hook-key"))
+			if err != nil {
+				return err
+			}
+			if _, err = tx.Exec(f.ctx, `INSERT INTO webhooks (tenant_id, id, url, events, secret, enabled) VALUES ($1,$2,$3,'{user.}',$4,true)`, tx.Tenant, id, srv.URL+path, v); err != nil {
+				return err
+			}
+		}
+		_, err := f.OAuth.Authn.Dir.CreateUser(f.ctx, tx, directory.User{Username: "kim"})
+		return err
+	})
+	var round sync.WaitGroup
+	_, err := f.dispatch(f.ctx, &round)
+	f.ok(err)
+	seen := map[string]int{}
+	for range 4 { // no more at once for one tenant
+		seen[<-arrived]++
+	}
+	letters := func() int { f.mail.Lock(); defer f.mail.Unlock(); return len(f.mail.sent) }
+	for range 500 {
+		if letters() == 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if letters() != 2 { // both invitations
+		t.Fatal("letters wait for a webhook")
+	}
+	// The next round finds the other tenant's new message, although the first has not ended.
+	f.in(other.ID, func(tx *db.Tx) error {
+		return mail.Queue(f.ctx, tx, f.Box, "email", "otto@other.test", "code", map[string]string{"Tenant": "Other", "Code": "123456"})
+	})
+	_, err = f.dispatch(f.ctx, &round)
+	f.ok(err)
+	for range 300 {
+		if letters() == 3 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if letters() != 3 {
+		t.Error("a new letter waits for the webhook of another tenant")
+	}
+	close(hang)
+	round.Wait()
+	for range 5 {
+		f.ok(f.Deliver(f.ctx))
+	}
+	if f.pending(acme.ID) != 0 {
+		t.Error("left:", f.pending(acme.ID))
+	}
+	for len(arrived) > 0 {
+		seen[<-arrived]++
+	}
+	if len(seen) != 7 || seen["/quick"] != 1 {
+		t.Error(seen)
+	}
+	// Of many letters the newest goes first.
+	for i := range 5 {
+		f.in(acme.ID, func(tx *db.Tx) error {
+			return mail.Queue(f.ctx, tx, f.Box, "email", fmt.Sprintf("p%d@acme.test", i), "code", map[string]string{"Tenant": "Acme", "Code": "1"})
+		})
+	}
+	f.ok(f.Deliver(f.ctx))
+	if to := f.mail.sent[3].To; to != "p4@acme.test" {
+		t.Error("first:", to)
+	}
+	// More tenants than are served at once: the others follow when there is room.
+	for i := range 12 {
+		f.tenant(fmt.Sprintf("t%d", i), fmt.Sprintf("o%d@acme.test", i))
+	}
+	f.ok(f.Deliver(f.ctx))
+	if letters() != 3+5+12 {
+		t.Error("sent:", letters())
+	}
+}
+
+// The directory of one tenant does not answer. The minute's work of all tenants goes on meanwhile.
+func TestSlowDirectory(t *testing.T) {
+	f := setup(t)
+	ten := f.tenant("acme", "olga@acme.test")
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	f.ok(err)
+	defer l.Close()
+	asked := make(chan net.Conn, 9)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			asked <- c
+		}
+	}()
+	f.in(ten.ID, func(tx *db.Tx) error {
+		pw := "x"
+		c, err := f.Fed.Save(f.ctx, tx, federation.Connection{Slug: "corp", Kind: "ldap", Name: "Corp", Enabled: true, Settings: federation.Settings{LDAP: &federation.LDAP{URL: "ldap://" + l.Addr().String(), BindDN: "cn=reader", BaseDN: "dc=corp"}}}, &pw)
+		if err != nil {
+			return err
+		}
+		u, err := f.OAuth.Authn.Dir.CreateUser(f.ctx, tx, directory.User{Username: "kim"})
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(f.ctx, `INSERT INTO external_identities (tenant_id, connection_id, subject, user_id) VALUES ($1,$2,'kim',$3)`, tx.Tenant, c.ID, u.ID)
+		return err
+	})
+	ended := make(chan error, 1)
+	go func() {
+		ran, err := f.Directories(f.ctx)
+		if !ran {
+			err = errors.Join(err, errors.New("it did not run"))
+		}
+		ended <- err
+	}()
+	conn := <-asked
+	defer conn.Close()
+	if ran, err := f.Jobs(f.ctx, true); err != nil || !ran {
+		t.Error(ran, err)
+	}
+	if ran, err := f.Directories(f.ctx); err != nil || ran || len(asked) != 0 { // another instance leaves it alone
+		t.Error(ran, err, len(asked))
+	}
+	select {
+	case <-ended:
+		t.Error("nothing waited for the directory: the test shows nothing")
+	default:
+	}
+	conn.Close()
+	f.ok(<-ended)
+}
+
 func TestDeliverWebhook(t *testing.T) {
 	f := setup(t)
-	ten := f.tenant("acme", "")
+	ten := f.tenant("acme", "olga@acme.test")
+	f.in(ten.ID, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE users SET status = 'active', email_verified = true WHERE tenant_id = $1`, tx.Tenant)
+		return err
+	})
 	var mu sync.Mutex
 	var got []*http.Request
 	var bodies [][]byte
@@ -362,17 +515,77 @@ func TestDeliverWebhook(t *testing.T) {
 	status = 410
 	event()
 	f.ok(f.Deliver(f.ctx))
+	f.ok(f.Deliver(f.ctx)) // the letter about it
 	if f.pending(ten.ID) != 0 || f.GaveUp.Load() != 1 {
 		t.Error("410 is tried again")
 	}
-	status = 503
+	letters := func(text string) (n int) {
+		f.ok(f.Deliver(f.ctx))
+		f.mail.Lock()
+		defer f.mail.Unlock()
+		for _, m := range f.mail.sent {
+			if m.To == "olga@acme.test" && strings.Contains(m.Subject, "webhook") && strings.Contains(m.Body, srv.URL) && strings.Contains(m.Body, text) {
+				n++
+			}
+		}
+		return n
+	}
+	events := func(typ string) (n int) {
+		f.in(ten.ID, func(tx *db.Tx) error {
+			return tx.QueryRow(f.ctx, `SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND type = $2 AND target = $3`, tx.Tenant, typ, "webhook:"+hook.String()).Scan(&n)
+		})
+		return n
+	}
+	asked := len(got)
 	event()
-	for range maxAttempts {
+	f.ok(f.Deliver(f.ctx))
+	if len(got) != asked || events("webhook.disabled") != 1 || letters("switched off") != 1 {
+		t.Errorf("a receiver that is gone: %d requests more, %d events, %d letters", len(got)-asked, events("webhook.disabled"), letters("switched off"))
+	}
+	f.in(ten.ID, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE webhooks SET enabled = true WHERE tenant_id = $1`, tx.Tenant)
+		return err
+	})
+	status = 503
+	end := func() {
+		for range maxAttempts {
+			f.due(ten.ID)
+			f.ok(f.Deliver(f.ctx))
+		}
+	}
+	event()
+	event()
+	end()
+	f.ok(f.Deliver(f.ctx))
+	if f.pending(ten.ID) != 0 || f.GaveUp.Load() != 3 {
+		t.Error("no end of attempts", f.pending(ten.ID), f.GaveUp.Load())
+	}
+	// Whoever looks after webhooks hears of it once, and the webhook stays on.
+	if events("webhook.failing") != 1 || letters("status 503") != 1 || events("webhook.disabled") != 1 {
+		t.Errorf("a receiver that fails: %d events, %d letters", events("webhook.failing"), letters("status 503"))
+	}
+	event()
+	end()
+	if events("webhook.failing") != 1 {
+		t.Error("told twice in a week")
+	}
+	// One message that nobody takes is not a webhook that does not work.
+	f.in(ten.ID, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE webhooks SET told_at = NULL WHERE tenant_id = $1`, tx.Tenant)
+		return err
+	})
+	event()
+	for range maxAttempts - 1 {
 		f.due(ten.ID)
 		f.ok(f.Deliver(f.ctx))
 	}
-	if f.pending(ten.ID) != 0 || f.GaveUp.Load() != 2 {
-		t.Error("no end of attempts")
+	status = 200
+	event()
+	f.ok(f.Deliver(f.ctx))
+	status = 503
+	end()
+	if events("webhook.failing") != 1 {
+		t.Error("told although others arrive")
 	}
 }
 
@@ -443,6 +656,44 @@ func TestJobs(t *testing.T) {
 	})
 }
 
+// More than is deleted at a time, and what is still wanted.
+func TestCleanupOfMuch(t *testing.T) {
+	f := setup(t)
+	ten := f.tenant("acme", "")
+	other := f.tenant("other", "")
+	for _, id := range []uuid.UUID{ten.ID, other.ID} {
+		f.in(id, func(tx *db.Tx) error {
+			_, err := tx.Exec(f.ctx, `INSERT INTO decision_log (tenant_id, at, client_id, principal, action, object, result, reason, revision)
+				SELECT $1, now() - make_interval(days => CASE WHEN n % 5 = 0 THEN 1 ELSE 31 END), '', '', '', '', '', '', 1 FROM generate_series(1, $2::int) n`, tx.Tenant, 3*some)
+			return err
+		})
+	}
+	if err := Cleanup(f.ctx, f.d, ten.Tenant); err != nil {
+		t.Fatal(err)
+	}
+	const left = `SELECT count(*) FROM decision_log WHERE tenant_id = $1`
+	if n, all := f.count(ten.ID, left), f.count(other.ID, left); int(n) != 3*some/5 || int(all) != 3*some {
+		t.Error("left:", n, "and of another tenant:", all)
+	}
+}
+
+// A table is read in pieces; one that ends with a piece too.
+func TestExportOfMuch(t *testing.T) {
+	f := setup(t)
+	ten := f.tenant("acme", "")
+	f.in(ten.ID, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `INSERT INTO groups (tenant_id, id, name, name_key) SELECT $1, gen_random_uuid(), 'g' || n, 'g' || n FROM generate_series(1, $2::int) n`, tx.Tenant, 2*some)
+		return err
+	})
+	var out bytes.Buffer
+	if err := Export(f.ctx, f.d, ten.ID, &out, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := bytes.Count(out.Bytes(), []byte(`"table":"groups"`)); n != 2*some {
+		t.Error(n, "groups")
+	}
+}
+
 func TestAddOwner(t *testing.T) {
 	f := setup(t)
 	ten := f.tenant("acme", "")
@@ -511,4 +762,27 @@ func TestRestored(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// Work that could not be done does not wait another hour.
+func TestHourly(t *testing.T) {
+	var last time.Time
+	n := 0
+	answers := []func() (bool, error){
+		func() (bool, error) { return false, errors.New("the database is away") },
+		func() (bool, error) { return false, nil }, // another instance has it
+		func() (bool, error) { panic("one bad directory") },
+		func() (bool, error) { return true, nil },
+		func() (bool, error) { t.Error("done again within the hour"); return true, nil },
+	}
+	for range 6 {
+		hourly(&last, func() (bool, error) { n++; return answers[n-1]() })
+	}
+	if n != 4 {
+		t.Errorf("tried %d times", n)
+	}
+	last = last.Add(-time.Hour)
+	if hourly(&last, func() (bool, error) { n++; return true, nil }); n != 5 {
+		t.Error("not done after an hour")
+	}
 }

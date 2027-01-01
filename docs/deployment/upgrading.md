@@ -5,13 +5,34 @@ Read the [changelog](../../CHANGELOG.md) first: it names every change that needs
 1. Back up the database with `wardreeve backup`, and keep the master keys apart from it ([operations](../administration/operations.md#backup)).
 2. Run `wardreeve migrate` of the new version; `wardreeve migrate status` shows what it would do. All of it happens in one transaction, or nothing. Servers of the old version go on while it runs and
    afterwards, but do not start again ([ADR-026](../adr/026-exact-schema-version.md)).
-3. Replace the servers one after the other, then run `wardreeve doctor`. Agents last: a new agent needs a server that is as new.
+3. Replace the servers one after the other. Change no settings meanwhile: a server of the old version does not know the new ones, keeps to none of them and forgets them when it saves. Then run `wardreeve doctor`. Agents last: a new agent needs a server that is as new.
 
 To go back, restore the backup with the old version. There is no way back without it.
 
 `TestUpgrade` does this in every run with each published version: it installs the old program with two database logins, uses it, brings up the tables
 while it runs, replaces it, and checks that sessions, passkeys, tokens, decisions and the audit log are still right. It also starts the new program on the old tables and the old one on the new, which both must
 refuse; lets something else use the tables during the update; kills the update in the middle; and counts the rows of every table before and after.
+
+## From 1.0.0-beta.4
+
+Nothing has to be done for people and applications.
+
+| What | What to do |
+|---|---|
+| Migration 6 adds columns for the end of accounts and tenants, and lets the server's database login delete tenants that are due | `wardreeve migrate`. It takes moments |
+| For applications that only assigned people may use, and for those that ask for a second factor, both are checked again whenever a token is renewed or exchanged, and also for the application that a token is *for* | Check that people who use one application through another are assigned to both. Whoever is not gets `invalid_grant` and has to sign in again |
+| Agents of beta.4 do not know the end of an account | Update them when convenient. Until then they hear of it within a minute, when the server suspends the account |
+| Migration 7 adds columns for the networks of API tokens and for notices about webhooks | `wardreeve migrate`. It takes moments |
+| Where anybody may register, the account is made when the password is typed after opening the link, no longer by the link | Nothing for the hosted pages. An application with pages of its own has to go on with the `stage` that `open` returns, [as the guide shows](../authentication/own-pages.md#registration-recovery-and-links). Links sent before the update work |
+| The answer 410 of a webhook's receiver switches the webhook off. Until now it ended one message | Receivers that mean "not this one" answer 400 or 2xx |
+| `PUT /api/v1/me/email` (`setEmail`) no longer changes the address at once. It counts when the link sent there is opened | Applications with an account page of their own: take the address from the token or from `get` after that, and show `pending_email` until then ([why](../adr/047-an-address-counts-when-proven.md)) |
+| Codes by SMS are offered only to people without a passkey or an authenticator app | People who lost those use a recovery code, or ask an administrator, as where SMS is off |
+| Lists of members, requests, reviews and versions give `next` when there is more. Members come in the order of their letters' codes: capitals first | Programs that read only the first answer read the rest too |
+| Migration 8 adds a table for the texts of mails | `wardreeve migrate`. It takes moments |
+| Migration 9 adds a column for sessions of identity providers | `wardreeve migrate`. It takes moments. People who are signed in from before end with their provider's session only after the next sign-in |
+| Migrations 10 to 12 add indexes | About 5 seconds for each million events in the audit log and 7 for each million entries in the decision log. While that of the audit log is built, last, servers can read and not write it, so sign-ins and changes wait, and get 503 after some seconds: with a very large log, choose a quiet hour |
+| Mails that wait are sent newest first, and each webhook has a queue of its own | Nothing. Within one webhook the order is as before |
+| Imported password hashes that cost too much are refused, also when a tenant is imported | Nothing for hashes that Wardreeve made. Others: [limits](../security/README.md#signing-in) |
 
 ## From 1.0.0-beta.3
 

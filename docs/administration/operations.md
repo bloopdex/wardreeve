@@ -24,6 +24,7 @@ separate address.
 | `wardreeve_http_requests_total` by status | more than 1 % are 5xx for 5 minutes. 499 means that the caller hung up |
 | `wardreeve_http_request_seconds` | the 95th percentile of `check` exceeds what your applications can bear |
 | `wardreeve_db_connections_busy` ÷ `wardreeve_db_connections_max`, `wardreeve_db_wait_seconds_total` | above 0.8, or the wait grows |
+| `wardreeve_tls_certificate_expires_timestamp_seconds - time()` | below 14 days: whoever renews it has stopped. Only where Wardreeve serves TLS itself; watch your proxy's otherwise |
 | `wardreeve_outbox_oldest_seconds` | above 600: mail or webhooks are stuck |
 | `wardreeve_deliveries_given_up_total` | grows: see *Webhooks*, *Undelivered messages* in the console |
 | `time() - wardreeve_jobs_last_success_timestamp_seconds` | above 300: expired data stays, new audit events are not sealed |
@@ -152,6 +153,10 @@ With `--secrets` the file holds password hashes, private keys and other secrets 
 together, and delete it. Without, it holds what people may see: use it for reports and answers under data protection law.
 Run `ANALYZE` in the new database after a large import. Sessions, tokens, logs and the audit log stay behind. The address of the issuer changes unless the tenant has its own host name.
 
+## Moving people in from another system
+
+[Import](README.md#people) takes accounts with their password hashes. Two hundred took a quarter of a second in a test; other changes of the tenant wait for that long. Try with `--dry-run` first. Second factors and passkeys cannot be moved: passkeys belong to the old address, unless you keep it.
+
 ## When something is wrong
 
 [Troubleshooting](../troubleshooting/README.md): messages at start, sign-in, decisions, and [people and keys that are lost](../troubleshooting/README.md#recovery).
@@ -159,4 +164,17 @@ Run `ANALYZE` in the new database after a large import. Sessions, tokens, logs a
 ## Erasing a person
 
 Deleting a user removes names, addresses, devices, credentials and IPs, also from the audit log, whose chain stays valid; events keep
-an ID without a name. Backups still hold the data until they expire. Webhook receivers get `user.deleted`.
+an ID without a name. Backups still hold the data until they expire. Webhook receivers get `user.deleted`. If the tenant allows it (`lifecycle.self_delete`), people do this themselves on the
+account page.
+
+A person's copy of their data comes from the same page, *Your data*: everything kept about them, without secrets. Applications hold data of their own, which Wardreeve does not know.
+
+## Erasing a tenant
+
+`wardreeve tenant delete SLUG --confirm SLUG` suspends it and erases it when the time is over, with people, keys, policies, logs and the audit log. **Export first what you must keep**: `wardreeve tenant export` and the audit log
+([below](#keeping-the-audit-log)). The system tenant records who asked, how many people and events there were, and the last seal of the chain. Backups made before still hold the tenant until they expire, and restoring one brings it back.
+
+## Keeping the audit log
+
+Events are never deleted while the tenant exists; the server's database role cannot. They hold IDs, no names. What is personal in them can be erased after a time: `audit.personal_days`. If the table becomes too large, or
+rules demand a copy elsewhere, send events to a [webhook](../api/webhooks.md) or read them with `GET /api/v1/audit`.

@@ -489,7 +489,7 @@ export function Pages<T, P extends Paged<T> = Paged<T>>({ path, query, cols = []
     const r = await get<P>(path, { ...query, after: next });
     set({ key, pages: [...pages.slice(1), r] });
   })}>Load more</Button></div>;
-  if (list) return rows.length ? <>{list(rows)}{button}</> : typeof table.none === 'object' ? <>{table.none}</> : <Empty>{table.none ?? 'Nothing here yet.'}</Empty>;
+  if (list) return rows.length || next ? <>{list(rows)}{button}</> : typeof table.none === 'object' ? <>{table.none}</> : <Empty>{table.none ?? 'Nothing here yet.'}</Empty>;
   return <Table {...table} cols={typeof cols === 'function' ? cols(pages) : cols} rows={rows} more={button} />;
 }
 

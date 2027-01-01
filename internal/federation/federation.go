@@ -293,6 +293,7 @@ type Identity struct {
 	Groups        []string       `json:"groups"`
 	Attributes    map[string]any `json:"attributes"`
 	MFA           bool           `json:"mfa"`
+	Session       string         `json:"-"` // what the provider calls the session there
 }
 
 // Link is an outside identity of a user.
@@ -343,7 +344,16 @@ func (s *Service) resolve(ctx context.Context, tx *db.Tx, c Connection, id Ident
 		return none, errors.New("the provider gave no usable subject")
 	}
 	ctx = authz.AsSystem(ctx)
-	owner, err := db.Column[uuid.UUID](ctx, tx, `UPDATE external_identities SET last_login_at = now() WHERE tenant_id = $1 AND connection_id = $2 AND subject = $3 RETURNING user_id`, tx.Tenant, c.ID, id.Subject)
+	known := func() ([]uuid.UUID, error) {
+		return db.Column[uuid.UUID](ctx, tx, `UPDATE external_identities SET last_login_at = now() WHERE tenant_id = $1 AND connection_id = $2 AND subject = $3 RETURNING user_id`, tx.Tenant, c.ID, id.Subject)
+	}
+	owner, err := known()
+	if err == nil && len(owner) == 0 {
+		// The first time. New people come in one after the other: the same person may come twice at once, and two may want the same name.
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('arrival' || $1::text, 0))`, tx.Tenant); err == nil {
+			owner, err = known()
+		}
+	}
 	if err != nil {
 		return none, err
 	}
@@ -515,5 +525,11 @@ func (s *Service) groups(ctx context.Context, tx *db.Tx, c Connection, id Identi
 	if err := audit.Record(ctx, tx, audit.Event{Type: "identity.groups_refused", Actor: source, Target: "user:" + user.String(), Outcome: "refused", Data: map[string]any{"why": err.Error()}}); err != nil {
 		return err
 	}
-	return s.Dir.Authz.Write(ctx, tx, "", nil, remove)
+	for _, t := range remove {
+		// One by one: a group that makes the last owner stays, and does not keep them out, nor the other groups in.
+		if err := tx.Savepoint(ctx, func(tx *db.Tx) error { return s.Dir.Authz.Write(ctx, tx, "", nil, []authz.Tuple{t}) }); err != nil && !errors.Is(err, authz.ErrLastOwner) {
+			return err
+		}
+	}
+	return nil
 }

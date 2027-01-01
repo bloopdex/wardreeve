@@ -24,6 +24,15 @@ export function reason(e) {
   return e.message || 'The passkey did not work.';
 }
 
+/** Tells the browser which passkeys an account has, so that it stops offering others. Not every browser listens. */
+export async function known(rpId, userId, ids, name, displayName) {
+  const c = window.PublicKeyCredential;
+  try {
+    await c?.signalAllAcceptedCredentials?.({ rpId, userId, allAcceptedCredentialIds: ids });
+    await c?.signalCurrentUserDetails?.({ rpId, userId, name, displayName });
+  } catch { /* it keeps what it had */ }
+}
+
 async function options(form) {
   const r = await fetch(form.dataset.options, { method: 'POST' });
   const v = await r.json();
@@ -34,6 +43,7 @@ async function options(form) {
 for (const form of document.querySelectorAll('form[data-passkey]')) {
   if (!window.PublicKeyCredential) break;
   form.hidden = false;
+  if (form.dataset.lost) PublicKeyCredential.signalUnknownCredential?.({ rpId: form.dataset.domain, credentialId: form.dataset.lost }).catch(() => {});
   const kind = form.dataset.passkey;
   const problem = form.querySelector('[role=alert]');
   let waiting = new AbortController();

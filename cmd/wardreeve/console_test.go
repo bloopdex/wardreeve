@@ -721,6 +721,60 @@ func TestConsoleTrouble(t *testing.T) {
 	b.clean("without rights")
 }
 
+// People arrive from a file, and two administrators do not undo each other's work.
+func TestConsoleTogether(t *testing.T) {
+	i := install(t)
+	b := i.screen()
+	invitations := slices.DeleteFunc(links.FindAllString(i.must("setup", "--owner", "olga", "--tenant", "acme", "--name", "Acme"), -1), func(s string) bool { return !strings.Contains(s, "token=") })
+	b.join(invitations[1])
+
+	// People from another system.
+	b.open("users")
+	b.click("Import")
+	b.sees("CSV with the names of the columns")
+	b.js("paste a table", typing+`write(document.querySelector('textarea[aria-label="Content"]'), 'username,name,attributes.team\nada,Ada Lovelace,math\nolga,Another Olga,\nbob,Bob,'); return true;`)
+	b.accessible("import")
+	b.click("Check")
+	b.sees("Import 2 users?", "1 user will be left out", "olga")
+	b.clean("import, checked")
+	b.click("Import")
+	b.sees("2 users imported", "Ada Lovelace", "Bob")
+
+	// Somebody else is faster.
+	b.js("open the person", `const e = [...document.querySelectorAll('main a')].find(e => e.textContent === 'Bob'); e?.click(); return !!e;`)
+	b.click("Edit")
+	b.sees("Edit bob")
+	b.js("meanwhile, in another window", `if (!window.sent) { window.sent = 1; const base = document.body.dataset.base, h = { 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' };
+		fetch(base + '/api/v1/users?search=bob', { headers: h }).then(r => r.json()).then(l => fetch(base + '/api/v1/users/' + l.items[0].id, { method: 'PATCH', headers: h, body: '{"name":"Robert"}' })).then(r => { window.sent = r.ok ? 2 : 3; }); }
+		return window.sent === 2;`)
+	b.fill("Name", "Bobby")
+	b.click("Save")
+	b.sees("Somebody else has changed this")
+	b.forget() // the refusal
+
+	// Networks.
+	b.open("organization")
+	b.sees("Networks for administration")
+	b.fill("Networks", "198.51.100.0/24")
+	b.click("Save")
+	b.sees("127.0.0.1")
+	b.fill("Networks", "127.0.0.0/8")
+	b.click("Save")
+	b.sees("Settings saved")
+
+	// Mails in other words.
+	b.js("edit the invitation", `const e = document.querySelector('button[aria-label="Edit Invitation"]'); e?.click(); return !!e;`)
+	b.sees("The text needs {link}")
+	b.accessible("mail text")
+	b.fill("Subject", "Willkommen bei {organization}")
+	b.click("Save")
+	b.sees("The text was saved", "Your text", "Willkommen bei")
+	b.js("back to the usual text", `const e = document.querySelector('button[aria-label="Usual text for Invitation"]'); e?.click(); return !!e;`)
+	b.click("Use the usual text")
+	b.sees("The usual text is back")
+	b.forget()
+}
+
 // Providers, webhooks and roles are set up by choosing and never by writing JSON; each of them is tried against
 // something that really answers.
 func TestConsoleWizards(t *testing.T) {

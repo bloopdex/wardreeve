@@ -281,6 +281,9 @@ type Me struct {
 	Factors     Factors         `json:"factors"`
 	MinPassword int             `json:"min_password"`
 	Session     *AccountSession `json:"session"` // this one
+
+	PendingEmail  string `json:"pending_email"`  // a new address, until its link was opened
+	PasskeyDomain string `json:"passkey_domain"` // to which the passkeys belong
 }
 
 type User struct {
@@ -342,7 +345,8 @@ func (a Account) Rename(ctx context.Context, name string) error {
 	return a.me(ctx, "PATCH", "", object{"name": name}, nil)
 }
 
-// SetEmail changes the address; a link to confirm it goes there.
+// SetEmail sends a link to a new address. Once it was opened, the account has that address; until then the old one
+// stays, and Get names both.
 func (a Account) SetEmail(ctx context.Context, email string) error {
 	return a.me(ctx, "PUT", "/email", object{"email": email}, nil)
 }

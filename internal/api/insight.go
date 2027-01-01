@@ -223,10 +223,10 @@ func (c *Call) overview(days int) (out Overview, err error) {
 	}
 	notices := []string{}
 	if rights["tenant:users.read"] {
-		p, err := db.One[PeopleCount](c, c.Tx, `SELECT count(*) FILTER (WHERE kind = 'human' AND status = 'active')::int AS active,
+		p, err := db.One[PeopleCount](c, c.Tx, `SELECT count(*) FILTER (WHERE kind = 'human' AND `+db.Live+`)::int AS active,
 			count(*) FILTER (WHERE kind = 'human' AND status = 'invited')::int AS invited, count(*) FILTER (WHERE kind = 'human' AND status = 'suspended')::int AS suspended,
 			count(*) FILTER (WHERE kind = 'service')::int AS services, (SELECT count(*) FROM groups WHERE tenant_id = $1)::int AS groups,
-			count(*) FILTER (WHERE kind = 'human' AND status = 'active' AND (EXISTS (SELECT 1 FROM passkeys k WHERE k.tenant_id = u.tenant_id AND k.user_id = u.id)
+			count(*) FILTER (WHERE kind = 'human' AND `+db.Live+` AND (EXISTS (SELECT 1 FROM passkeys k WHERE k.tenant_id = u.tenant_id AND k.user_id = u.id)
 				OR EXISTS (SELECT 1 FROM totps o WHERE o.tenant_id = u.tenant_id AND o.user_id = u.id AND o.confirmed_at IS NOT NULL)))::int AS strong,
 			`+session.Count+`::int AS sessions
 			FROM users u WHERE tenant_id = $1`, t)
@@ -235,14 +235,15 @@ func (c *Call) overview(days int) (out Overview, err error) {
 		}
 		out.People = &p
 		notices = append(notices, `SELECT 'single_owner' AS kind, 1 AS count WHERE (SELECT count(*) FROM tuples x JOIN users u ON u.tenant_id = x.tenant_id AND u.id::text = x.subject_id
-				WHERE x.tenant_id = $1 AND x.object_type = 'tenant' AND x.relation = 'role.owner' AND x.subject_type = 'user' AND u.status = 'active') = 1
+				WHERE x.tenant_id = $1 AND x.object_type = 'tenant' AND x.relation = 'role.owner' AND x.subject_type = 'user' AND u.status = 'active' AND u.valid_until IS NULL) = 1
 				AND NOT EXISTS (SELECT 1 FROM tuples WHERE tenant_id = $1 AND object_type = 'tenant' AND relation = 'role.owner' AND subject_type = 'group')`,
 			`SELECT 'tokens_expiring', count(*)::int FROM api_tokens WHERE tenant_id = $1 AND revoked_at IS NULL AND expires_at BETWEEN now() AND now() + interval '14 days'`)
 	}
 	if rights["tenant:audit.read"] {
-		if out.SignIns, err = db.All[SignInDay](c, c.Tx, `SELECT d AS day, count(e.id) FILTER (WHERE type = 'login.succeeded')::int AS succeeded, count(e.id) FILTER (WHERE type = 'login.failed')::int AS failed
-			FROM generate_series(date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1), now(), interval '1 day') d
-			LEFT JOIN audit_events e ON e.tenant_id = $1 AND e.type IN ('login.succeeded', 'login.failed') AND e.at >= d AND e.at < d + interval '1 day' GROUP BY d ORDER BY d`, t, days); err != nil {
+		if out.SignIns, err = db.All[SignInDay](c, c.Tx, `WITH e AS (SELECT date_trunc('day', at, 'UTC') AS day, count(*) FILTER (WHERE type = 'login.succeeded')::int AS succeeded, count(*) FILTER (WHERE type = 'login.failed')::int AS failed
+				FROM audit_events WHERE tenant_id = $1 AND type IN ('login.succeeded', 'login.failed') AND at >= date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1) GROUP BY 1)
+			SELECT d AS day, coalesce(succeeded, 0) AS succeeded, coalesce(failed, 0) AS failed
+			FROM generate_series(date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1), now(), interval '1 day') d LEFT JOIN e ON e.day = d ORDER BY d`, t, days); err != nil {
 			return out, err
 		}
 		if out.Methods, err = db.All[Count](c, c.Tx, `SELECT m AS name, sum(n)::int AS count FROM (SELECT amr, count(*) AS n FROM sessions
@@ -253,10 +254,11 @@ func (c *Call) overview(days int) (out Overview, err error) {
 			`SELECT 'clone_warning', count(*)::int FROM audit_events WHERE tenant_id = $1 AND type = 'credential.passkey_clone_warning' AND at > now() - interval '7 days'`)
 	}
 	if rights["tenant:access.read"] {
-		if out.Decisions, err = db.All[DecisionDay](c, c.Tx, `SELECT d AS day, count(l.id) FILTER (WHERE result = 'allow')::int AS allow, count(l.id) FILTER (WHERE result = 'deny')::int AS deny,
-			count(l.id) FILTER (WHERE result = 'indeterminate')::int AS indeterminate
-			FROM generate_series(date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1), now(), interval '1 day') d
-			LEFT JOIN decision_log l ON l.tenant_id = $1 AND strpos(split_part(l.object, ':', 1), '.') > 0 AND l.at >= d AND l.at < d + interval '1 day' GROUP BY d ORDER BY d`, t, days); err != nil {
+		if out.Decisions, err = db.All[DecisionDay](c, c.Tx, `WITH l AS (SELECT date_trunc('day', at, 'UTC') AS day, count(*) FILTER (WHERE result = 'allow')::int AS allow, count(*) FILTER (WHERE result = 'deny')::int AS deny,
+				count(*) FILTER (WHERE result = 'indeterminate')::int AS indeterminate
+				FROM decision_log WHERE tenant_id = $1 AND strpos(split_part(object, ':', 1), '.') > 0 AND at >= date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1) GROUP BY 1)
+			SELECT d AS day, coalesce(allow, 0) AS allow, coalesce(deny, 0) AS deny, coalesce(indeterminate, 0) AS indeterminate
+			FROM generate_series(date_trunc('day', now(), 'UTC') - make_interval(days => $2 - 1), now(), interval '1 day') d LEFT JOIN l ON l.day = d ORDER BY d`, t, days); err != nil {
 			return out, err
 		}
 		notices = append(notices, `SELECT 'requests_pending', count(*)::int FROM access_requests WHERE tenant_id = $1 AND state = 'pending' AND expires_at > now()`,
@@ -400,6 +402,12 @@ func (s *Server) insight() []Route {
 			}
 			return page(rows, n, func(r SessionRow) string { return r.LastSeenAt.UTC().Format(time.RFC3339Nano) }), err
 		}),
+		route("DELETE", "/api/v1/sessions", "tenant:settings.write", "Sign out everybody except yourself, here and in applications, and end their tokens", func(c *Call, in struct {
+			APITokens bool `query:"api_tokens"` // also every API token, those of service accounts and your own too
+		}) (none, error) {
+			_, err := session.EndEverybody(c, c.Tx, c.keep(), in.APITokens)
+			return none{}, err
+		}, fresh),
 		route("POST", "/api/v1/tokens/inspect", "tenant:users.read", "What a token of this tenant is good for, and whether it still counts. The token is not logged", func(c *Call, in struct {
 			Token string `json:"token"`
 		}) (TokenReport, error) {
@@ -410,7 +418,7 @@ func (s *Server) insight() []Route {
 					Scopes    []string
 					ExpiresAt time.Time
 					Live      bool
-				}](c, c.Tx, `SELECT t.name, t.user_id, t.scopes, t.expires_at, t.revoked_at IS NULL AND t.expires_at > now() AND u.status = 'active' AS live
+				}](c, c.Tx, `SELECT t.name, t.user_id, t.scopes, t.expires_at, t.revoked_at IS NULL AND t.expires_at > now() AND `+db.Live+` AS live
 					FROM api_tokens t JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.user_id WHERE t.tenant_id = $1 AND t.hash = $2`, c.Tx.Tenant, secret.Hash(in.Token))
 				if err != nil || len(ts) == 0 {
 					return TokenReport{Kind: "api_token"}, err

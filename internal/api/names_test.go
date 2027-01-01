@@ -226,11 +226,11 @@ func TestWebhookHistory(t *testing.T) {
 	f.no(sp, sp.userSID, "POST", path+"/secret", m{}, 403, "")
 
 	// What failed can be sent again, with the same ID and content.
-	status = 410
+	status = 400
 	f.ok(sp, sp.ownerSID, "POST", "/api/v1/groups", m{"name": "New"})
 	send()
 	failed := f.ok(sp, sp.ownerSID, "GET", path+"/deliveries?state=failed", nil).items()
-	if len(failed) != 1 || failed[0].(m)["type"] != "group.created" || failed[0].(m)["given_up"] != true || failed[0].(m)["payload"] == nil || !strings.Contains(failed[0].(m)["error"].(string), "410") {
+	if len(failed) != 1 || failed[0].(m)["type"] != "group.created" || failed[0].(m)["given_up"] != true || failed[0].(m)["payload"] == nil || !strings.Contains(failed[0].(m)["error"].(string), "400") {
 		t.Fatalf("%v", failed)
 	}
 	status = 200

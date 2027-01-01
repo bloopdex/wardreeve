@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-As of 1.0.0-beta.4. An item is called supported only if a test uses it against something real, or against a stand-in written from the
+As of the work after 1.0.0-beta.4. An item is called supported only if a test uses it against something real, or against a stand-in written from the
 standard. The table says which.
 
 | Status | Meaning |
@@ -18,7 +18,7 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 
 | Item | Status | Standard | Evidence | Limits |
 |---|---|---|---|---|
-| Passwords | Supported | NIST SP 800-63B-4 rules; Argon2id | T, reference vector | Imports Argon2id and bcrypt hashes |
+| Passwords | Supported | NIST SP 800-63B-4 rules; Argon2id | T, reference vector | Imports Argon2id, bcrypt, scrypt and PBKDF2 (SHA-256, SHA-512) hashes |
 | Passkeys, security keys | Supported | WebAuthn Level 3 | B with a virtual authenticator | No hardware key and no phone was tried. No attestation, so no level 3 |
 | Authenticator apps | Supported | RFC 6238 | T, vectors of the RFC | 6 digits, 30 seconds, SHA-1, as all apps do |
 | Recovery codes | Supported | | T | Ten |
@@ -37,6 +37,7 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Implicit and hybrid flow, password grant | Not supported | | | RFC 9700 advises against them |
 | PKCE | Supported | RFC 7636 | S | `S256` only; required unless a confidential client is exempted |
 | Logout: by the application, back and front channel | Supported | OpenID Connect logout specifications | S | Wardreeve does not sign out of upstream providers |
+| Back-channel logout from an upstream OpenID provider | Supported | OpenID Connect Back-Channel Logout 1.0 | K | Not from SAML providers; no front channel |
 | Refresh, client credentials | Supported | RFC 6749, 9700 | S, T | |
 | Device flow | Supported | RFC 8628 | T | |
 | Token exchange | Limited | RFC 8693 | T | Access tokens of the same tenant only |
@@ -47,6 +48,8 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Client assertions; workload tokens | Supported | RFC 7523, SPIFFE JWT-SVID | T | |
 | Access tokens as JWT | Supported | RFC 9068 | I: `jose`, PyJWT, Nimbus | |
 | Client registration | Limited | RFC 7591 | T | Only with a token; no RFC 7592 |
+| Clients that describe themselves, for MCP | Experimental | Client ID Metadata Documents, draft 03; MCP 2026-07-28 | I: the official TypeScript client of MCP, 2.6.0 | The standard is a draft. Off until an application lets them in ([guide](integrations/mcp.md)) |
+| Protected resource metadata | Supported | RFC 9728 | T | Made by the client libraries, served by your API |
 | FAPI 2.0 | Planned | | | Its parts are here: PAR, DPoP, mTLS, `private_key_jwt`. The profile was not run |
 | CIBA, OpenID4VCI, OpenID4VP | Not supported | | | No user needs them yet |
 | SAML 2.0, both roles | Limited | SAML 2.0 Web SSO | K | In [`wardreeve-saml`](deployment/README.md#the-saml-bridge). No single logout, no artifact binding. Several instances with a [shared memory](deployment/README.md#the-saml-bridge) |
@@ -128,11 +131,12 @@ Evidence: **S** conformance suite of the OpenID Foundation, **K** Keycloak 26.8.
 | Limits per tenant: requests, people, applications, relationships | Supported | `TestTenantLimits`, `TestNoisyTenant`. Requests are counted by each server for itself |
 | A database per tenant | Not supported | Run separate installations |
 | REST, OpenAPI, webhooks, command line | Supported | T |
-| gRPC, GraphQL, message brokers, Terraform | Not supported | |
+| Setup in files, with a plan and a search for changes made by hand | Supported | `wardreeve state` ([how](cli/README.md#common-tasks)), T |
+| gRPC, GraphQL, message brokers, a Terraform provider | Not supported | |
 | Audit log with proof of integrity | Supported | T |
 | Prometheus metrics, JSON logs | Supported | T |
 | Traces | Limited | `TestTrace`: the caller's W3C trace is in the logs and passed on. No spans |
 | Encrypted backup, restore, export and import of a tenant | Supported | Every run |
 | Recovery to a moment | Supported | Weekly, `TestPointInTime`, with tools of PostgreSQL |
 | Keys in a KMS or HSM | Planned | |
-| Languages of the pages | English only | |
+| Languages | English only | Texts of mails can be replaced by each organization: `TestMailTexts` |

@@ -48,6 +48,13 @@ rewritten when things change: a later one supersedes or amends them, and the ear
 | [039](039-names-and-catalogs.md) | People see names, and the server says what there is to choose from | Accepted |
 | [040](040-design-language.md) | A design language of its own, and the console keeps its colors | Accepted |
 | [041](041-navigation-by-task.md) | The console is ordered by tasks, and addresses stay | Accepted |
+| [042](042-ends-of-accounts-and-tenants.md) | Accounts and tenants can end by themselves | Accepted |
+| [043](043-clients-that-nobody-registers.md) | Clients that describe themselves, let in by an application | Accepted |
+| [044](044-changes-at-the-same-time.md) | Two people cannot undo each other's change unnoticed | Accepted |
+| [045](045-how-accounts-arrive.md) | How accounts arrive: import and registration | Accepted |
+| [046](046-networks-for-administration.md) | Networks bind administration and tokens, not sign-in | Accepted |
+| [047](047-an-address-counts-when-proven.md) | An address counts when somebody has read mail there | Accepted |
+| [048](048-setup-in-files.md) | The setup of an organization in files, without a store of its own | Accepted |
 
 The records of Phase 0 (001 to 015) use other headings: *Problem* and *Context* hold the context and requirements,
 *Options* the alternatives, *Why* and *Assessment* the criteria and evidence, *Proposed direction* the decision,

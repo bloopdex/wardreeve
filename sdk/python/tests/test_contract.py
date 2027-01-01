@@ -111,6 +111,16 @@ class Contract(unittest.TestCase):
         self.assertIn("id_token_hint=x.y", c.sign_out_url("https://app.test/", "x.y"))
         self.assertRegex(c.account_url(), "^https://id.example.com/t/a/account/[?]from=.+$")
 
+    def test_describe(self):
+        def at(audience):
+            c = Client("https://id.example.com/t/a", client_id="x", audience=audience)
+            self.addCleanup(c.close)
+            return c.describe(["tools.use"])
+
+        self.assertEqual(at("https://tools.example.com/mcp"), ("https://tools.example.com/.well-known/oauth-protected-resource/mcp",
+            {"resource": "https://tools.example.com/mcp", "authorization_servers": ["https://id.example.com/t/a"], "bearer_methods_supported": ["header"], "scopes_supported": ["tools.use"]}))
+        self.assertRaises(ValueError, at, "app:docs")
+
 
 if __name__ == "__main__":
     unittest.main()

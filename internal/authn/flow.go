@@ -18,6 +18,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/bloopdex/wardreeve/internal/tenant"
+	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/google/uuid"
 )
 
@@ -46,9 +47,15 @@ type Flow struct {
 	Code       *sentCode       `json:"code,omitempty"`
 	Upstream   json.RawMessage `json:"upstream,omitempty"` // state of a sign-in elsewhere
 
+	UpstreamSession string `json:"upstream_session,omitempty"` // what the provider calls the session there
+
 	Risk      int      `json:"risk,omitempty"`
 	Signals   []string `json:"signals,omitempty"`
 	Confirmed bool     `json:"confirmed,omitempty"` // email confirmed because of risk
+
+	hash []byte // under which it is stored, inside With
+
+	SignUp []byte `json:"sign_up,omitempty"` // hash of the link that was opened: the account is made when its password is typed
 }
 
 type sentCode struct {
@@ -110,6 +117,7 @@ func (s *Service) With(ctx context.Context, t uuid.UUID, token string, fn func(*
 		if err != nil {
 			return err
 		}
+		f.hash = secret.Hash(token)
 		if err := fn(tx, &f); soft(err) {
 			answer = err
 		} else if err != nil {
@@ -168,7 +176,7 @@ func (s *Service) next(ctx context.Context, tx *db.Tx, f Flow) (st Step, err err
 		return st, err
 	}
 	st.MinPassword = MinPassword(set, st.Factors)
-	st.SMSCode = set.Login.SMSCode && s.SMS && st.User.PhoneVerified && len(st.Factors.TOTPs) == 0
+	st.SMSCode = set.Login.SMSCode && s.SMS && st.User.PhoneVerified && !st.Factors.Second() // whoever stole a phone number must not get past something better
 	if len(f.AMR) == 0 {
 		return st, nil // step-up with a fixed user who has not proved anything yet
 	}
@@ -329,6 +337,7 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 	var user directory.User
 	var hash, key string
 	noPassword, directories, start := false, false, time.Now()
+	var fresh *signup // the registration that this sign-in finishes
 	// A directory is asked only about people without a password here, and answers at its own pace. So that a refusal
 	// does not tell who has an account where, it comes on a full second.
 	defer func() {
@@ -379,6 +388,12 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 			if len(h) > 0 && !noPassword {
 				hash = h[0]
 			}
+			return nil
+		}
+		if d, err := registered(ctx, tx, f, login); err != nil || d == nil || d.Hash == "" || noPassword {
+			return err
+		} else {
+			fresh, hash = d, d.Hash
 		}
 		return nil
 	})
@@ -428,6 +443,11 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 	return s.With(ctx, t, token, func(tx *db.Tx, f *Flow) error {
 		if !ok || hash == decoy {
 			return s.failed(ctx, tx, user.ID, "password")
+		}
+		if fresh != nil {
+			if user, err = s.join(ctx, tx, f, *fresh); err != nil {
+				return err
+			}
 		}
 		// The password may have been changed while it was being checked.
 		now, err := db.Column[bool](ctx, tx, `SELECT hash = $3 FROM passwords WHERE tenant_id = $1 AND user_id = $2 FOR SHARE`, tx.Tenant, user.ID, hash)
@@ -517,12 +537,39 @@ func (s *Service) Passkey(ctx context.Context, t uuid.UUID, token string, site S
 	})
 }
 
+// LostPasskey gives the ID of the passkey in a response if the account exists and no longer has it, for example
+// since somebody removed it there: the browser can then stop offering it. It says nothing about a passkey of an
+// unknown account, which may belong to another tenant at the same address.
+func (s *Service) LostPasskey(ctx context.Context, t uuid.UUID, response []byte) (id string) {
+	var r struct {
+		RawID    protocol.URLEncodedBase64 `json:"rawId"`
+		Response struct {
+			UserHandle protocol.URLEncodedBase64 `json:"userHandle"`
+		} `json:"response"`
+	}
+	if json.Unmarshal(response, &r) != nil || len(r.RawID) == 0 {
+		return ""
+	}
+	user, err := uuid.FromBytes(r.Response.UserHandle)
+	if err != nil {
+		return ""
+	}
+	_ = s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
+		lost, err := db.Column[bool](ctx, tx, `SELECT NOT EXISTS (SELECT 1 FROM passkeys WHERE tenant_id = $1 AND id = $3) FROM users WHERE tenant_id = $1 AND id = $2`, tx.Tenant, user, []byte(r.RawID))
+		if err == nil && len(lost) == 1 && lost[0] {
+			id = r.RawID.String()
+		}
+		return err
+	})
+	return id
+}
+
 // SendCode sends a code by email or SMS. For someone not yet identified it always reports success.
 func (s *Service) SendCode(ctx context.Context, t uuid.UUID, token, kind, login string) error {
 	var key string
 	if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		f, _, err := load(ctx, tx, token)
-		if key = "send:" + strings.ToLower(strings.TrimSpace(login)); f.User != uuid.Nil {
+		if key = sending(login); f.User != uuid.Nil {
 			key = "send:" + f.User.String() // what they typed does not matter then, so it must not name the count
 		}
 		return err
@@ -537,13 +584,18 @@ func (s *Service) SendCode(ctx context.Context, t uuid.UUID, token, kind, login 
 		if err != nil {
 			return err
 		}
-		var user directory.User
-		if f.User != uuid.Nil {
-			user, err = directory.GetUser(ctx, tx, f.User)
-		} else if kind == "email" && ten.Settings.Login.EmailCode {
-			user, err = directory.FindLogin(ctx, tx, login)
-		} else {
+		// What the page does not offer is not to be had by asking for it either.
+		st, err := s.next(ctx, tx, *f)
+		if err != nil {
+			return err
+		}
+		first := len(f.AMR) == 0
+		if ok := kind == "email" && (first && st.EmailCode || st.Name == "confirm_email") || kind == "sms" && !first && st.SMSCode; !ok {
 			return authz.Invalid{Msg: "Codes are not available here."}
+		}
+		user := st.User
+		if f.User == uuid.Nil {
+			user, err = directory.FindLogin(ctx, tx, login)
 		}
 		if err != nil && err != db.ErrNotFound {
 			return err
@@ -556,7 +608,7 @@ func (s *Service) SendCode(ctx context.Context, t uuid.UUID, token, kind, login 
 			return nil
 		case kind == "email" && user.Email != nil && user.EmailVerified:
 			return mail.Queue(ctx, tx, s.Box, "email", *user.Email, "code", vars)
-		case kind == "sms" && ten.Settings.Login.SMSCode && s.SMS && user.Phone != nil && user.PhoneVerified && len(f.AMR) > 0:
+		case kind == "sms":
 			return mail.Queue(ctx, tx, s.Box, "sms", *user.Phone, "code", vars)
 		}
 		return nil
@@ -655,6 +707,9 @@ func (s *Service) Federated(ctx context.Context, tx *db.Tx, f *Flow, user direct
 
 // ChangePassword sets the password that the flow's current step asks for.
 func (s *Service) ChangePassword(ctx context.Context, t uuid.UUID, token, password string) (finished bool, err error) {
+	if err := s.CheckBreached(ctx, password); err != nil {
+		return false, err
+	}
 	err = s.With(ctx, t, token, func(tx *db.Tx, f *Flow) error {
 		st, err := s.next(ctx, tx, *f)
 		if err != nil {
@@ -679,7 +734,7 @@ func (s *Service) ChangePassword(ctx context.Context, t uuid.UUID, token, passwo
 // ends. Signing in follows as usual, so this alone gives nobody a session.
 func (s *Service) settled(ctx context.Context, tx *db.Tx, f *Flow, user directory.User) error {
 	if f.Kind == "login" {
-		return session.EndUser(ctx, tx, user.ID, "password_changed", f.Session, false)
+		return session.EndUserBut(ctx, tx, user.ID, "password_changed", f.Session, false, f.hash)
 	}
 	if user.Status == "invited" {
 		user.Status, user.EmailVerified = "active", user.Email != nil
@@ -687,7 +742,10 @@ func (s *Service) settled(ctx context.Context, tx *db.Tx, f *Flow, user director
 			return err
 		}
 	}
-	if err := session.EndUser(ctx, tx, user.ID, f.Kind, uuid.Nil, true); err != nil {
+	if err := session.EndUserBut(ctx, tx, user.ID, f.Kind, uuid.Nil, true, f.hash); err != nil {
+		return err
+	}
+	if err := voidLinks(ctx, tx, user.ID, "recover", "invite"); err != nil { // others that were asked for
 		return err
 	}
 	if err := clear(ctx, tx, "pw:"+user.ID.String(), "code:"+user.ID.String()); err != nil {
@@ -807,6 +865,11 @@ func (s *Service) FinishThen(ctx context.Context, t uuid.UUID, token string, the
 		if f.Session != uuid.Nil {
 			// The same person signing in again keeps the session, under a new token.
 			if sess, cookie, err = session.Renew(ctx, tx, f.Session, f.User, f.AMR, f.AAL, f.Risk); err == nil {
+				if f.Connection != nil {
+					if err := session.From(ctx, tx, sess.ID, *f.Connection, f.UpstreamSession); err != nil {
+						return err
+					}
+				}
 				return audit.Record(ctx, tx, audit.Event{Type: "login.renewed", Actor: "user:" + f.User.String(), Target: "session:" + sess.ID.String(), Data: map[string]any{"amr": f.AMR, "aal": f.AAL}})
 			} else if err != db.ErrNotFound {
 				return err
@@ -816,7 +879,7 @@ func (s *Service) FinishThen(ctx context.Context, t uuid.UUID, token string, the
 			}
 		}
 		set := st.Tenant.Settings
-		sess, cookie, err = session.Create(ctx, tx, session.New{UserID: f.User, AMR: f.AMR, AAL: f.AAL, Risk: f.Risk, Idle: set.Idle(), Max: set.Max(), Concurrent: set.Session.MaxConcurrent, Connection: f.Connection})
+		sess, cookie, err = session.Create(ctx, tx, session.New{UserID: f.User, AMR: f.AMR, AAL: f.AAL, Risk: f.Risk, Idle: set.Idle(), Max: set.Max(), Concurrent: set.Session.MaxConcurrent, Connection: f.Connection, Upstream: f.UpstreamSession})
 		if err != nil {
 			return err
 		}

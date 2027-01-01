@@ -33,6 +33,9 @@ const minServerVersion = 180000
 // ErrNotFound is returned by One when no row matches.
 var ErrNotFound = errors.New("not found")
 
+// ErrStale says that a transaction worked with something that has changed since it read it. It is run again.
+var ErrStale = errors.New("changed in the meantime")
+
 type DB struct {
 	Pool *pgxpool.Pool
 
@@ -64,6 +67,16 @@ func Open(ctx context.Context, url string, setRole bool) (*DB, error) {
 		cfg.ConnConfig.ConnectTimeout = connect
 	}
 	cfg.ConnConfig.DialFunc = dial
+	// A standby can be behind, and would permit what was taken away. Whatever the address says, only a primary will do.
+	asked := cfg.ConnConfig.ValidateConnect
+	cfg.ConnConfig.ValidateConnect = func(ctx context.Context, c *pgconn.PgConn) error {
+		if asked != nil {
+			if err := asked(ctx, c); err != nil {
+				return err
+			}
+		}
+		return pgconn.ValidateConnectTargetSessionAttrsPrimary(ctx, c)
+	}
 	cfg.ShouldPing = func(context.Context, pgxpool.ShouldPingParams) bool { return false } // transaction finds out, and does not wait as long
 	cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
 		for name, t := range map[string]struct {
@@ -259,15 +272,19 @@ func (d *DB) InPlatform(ctx context.Context, fn func(pgx.Tx) error) error {
 }
 
 // transaction runs fn after begin, which goes in one message. Until fn runs nothing has happened, so if a connection does
-// not even start a transaction, because the database has moved to another machine, the next one is tried.
+// not even start a transaction, because the database has moved to another machine, the next one is tried. A database that
+// restarted has closed all that were waiting in the pool. That shows at once, so they are passed over however many they are;
+// only those that fall silent cost time, and end it after four.
 func (d *DB) transaction(ctx context.Context, begin string, fn func(pgx.Tx) error) error {
-	for attempt := 0; ; attempt++ {
+	silent := 0
+	for closed := int32(0); ; closed++ {
 		soon, cancel := context.WithTimeout(ctx, turn)
 		c, err := d.Pool.Acquire(soon)
 		cancel()
 		if err != nil {
 			return fmt.Errorf("no connection to the database was free: %w", err)
 		}
+		start := time.Now()
 		soon, cancel = context.WithTimeout(ctx, patience)
 		tx, err := c.BeginTx(soon, pgx.TxOptions{BeginQuery: begin})
 		cancel()
@@ -277,7 +294,10 @@ func (d *DB) transaction(ctx context.Context, begin string, fn func(pgx.Tx) erro
 				return err
 			}
 			c.Hijack() // Release would keep its place in the pool until the end is confirmed, for up to 15 seconds
-			if attempt < 3 && ctx.Err() == nil {
+			if time.Since(start) > patience/2 {
+				silent++
+			}
+			if silent < 4 && closed < d.Pool.Config().MaxConns+3 && ctx.Err() == nil {
 				continue
 			}
 			return err
@@ -349,6 +369,14 @@ func (t *Tx) Change(ctx context.Context, kind string, data any) error {
 	return err
 }
 
+// Live is the condition under which an account works, for users AS u: nobody suspended it, and it has not
+// come to its end. Every query that lets somebody in uses it.
+const Live = `u.status = 'active' AND coalesce(u.valid_until > now(), true)`
+
+// Status is the status of an account as SQL. One whose end has passed is suspended, even before the job
+// that writes it down.
+const Status = `CASE WHEN status = 'active' AND valid_until <= now() THEN 'suspended' ELSE status END`
+
 // Querier is a pool, connection or transaction.
 type Querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
@@ -400,7 +428,7 @@ func BadText(err error) bool {
 
 func retryable(err error) bool {
 	var pg *pgconn.PgError
-	return errors.As(err, &pg) && (pg.Code == "40001" || pg.Code == "40P01")
+	return errors.Is(err, ErrStale) || errors.As(err, &pg) && (pg.Code == "40001" || pg.Code == "40P01")
 }
 
 // Severity is the level at which to log that a request failed. A caller who went away is no failure of ours.

@@ -22,6 +22,12 @@
      "name": {
       "type": "string"
      },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
      "scopes": {
       "items": {
        "type": "string"
@@ -199,6 +205,9 @@
      },
      "min_aal": {
       "type": "integer"
+     },
+     "published_clients": {
+      "$ref": "#/components/schemas/PublishedClients"
      },
      "require_assignment": {
       "type": "boolean"
@@ -493,6 +502,81 @@
     ],
     "type": "object"
    },
+   "Changing": {
+    "properties": {
+     "attributes": {
+      "additionalProperties": {},
+      "type": "object"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "email": {
+      "type": "string"
+     },
+     "email_verified": {
+      "type": "boolean"
+     },
+     "external_id": {
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "last_login_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "managed_by": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "pending_email": {
+      "type": "string"
+     },
+     "phone": {
+      "type": "string"
+     },
+     "phone_verified": {
+      "type": "boolean"
+     },
+     "status": {
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "username": {
+      "type": "string"
+     },
+     "valid_until": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "username",
+     "email_verified",
+     "phone_verified",
+     "name",
+     "status",
+     "attributes",
+     "created_at",
+     "updated_at",
+     "pending_email"
+    ],
+    "type": "object"
+   },
    "Checkpoint": {
     "properties": {
      "at": {
@@ -712,6 +796,9 @@
      "kind": {
       "type": "string"
      },
+     "logout_url": {
+      "type": "string"
+     },
      "name": {
       "type": "string"
      },
@@ -866,6 +953,10 @@
    "CreatedTenant": {
     "properties": {
      "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "delete_at": {
       "format": "date-time",
       "type": "string"
      },
@@ -1706,6 +1797,104 @@
     ],
     "type": "object"
    },
+   "ImportedItem": {
+    "properties": {
+     "code": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "username": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "username"
+    ],
+    "type": "object"
+   },
+   "ImportedUser": {
+    "properties": {
+     "attributes": {
+      "additionalProperties": {},
+      "type": "object"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "email": {
+      "type": "string"
+     },
+     "email_verified": {
+      "type": "boolean"
+     },
+     "external_id": {
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "last_login_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "managed_by": {
+      "type": "string"
+     },
+     "must_change": {
+      "type": "boolean"
+     },
+     "name": {
+      "type": "string"
+     },
+     "password_hash": {
+      "type": "string"
+     },
+     "phone": {
+      "type": "string"
+     },
+     "phone_verified": {
+      "type": "boolean"
+     },
+     "status": {
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "username": {
+      "type": "string"
+     },
+     "valid_until": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "username",
+     "email_verified",
+     "phone_verified",
+     "name",
+     "status",
+     "attributes",
+     "created_at",
+     "updated_at"
+    ],
+    "type": "object"
+   },
    "Info": {
     "properties": {
      "activated_at": {
@@ -2124,6 +2313,68 @@
     ],
     "type": "object"
    },
+   "MailText": {
+    "properties": {
+     "body": {
+      "type": "string"
+     },
+     "example": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "needs": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "own": {
+      "type": "boolean"
+     },
+     "subject": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "title",
+     "subject",
+     "body",
+     "own",
+     "values",
+     "needs",
+     "example"
+    ],
+    "type": "object"
+   },
+   "MailTextPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MailText"
+      },
+      "type": "array"
+     },
+     "next": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   },
    "Me": {
     "properties": {
      "factors": {
@@ -2132,11 +2383,20 @@
      "min_password": {
       "type": "integer"
      },
+     "passkey_domain": {
+      "type": "string"
+     },
+     "pending_email": {
+      "type": "string"
+     },
      "roles": {
       "items": {
        "$ref": "#/components/schemas/Held"
       },
       "type": "array"
+     },
+     "self_delete": {
+      "type": "boolean"
      },
      "session": {
       "$ref": "#/components/schemas/Session"
@@ -2152,7 +2412,9 @@
      "user",
      "tenant",
      "roles",
-     "min_password"
+     "min_password",
+     "self_delete",
+     "passkey_domain"
     ],
     "type": "object"
    },
@@ -2401,6 +2663,12 @@
      "name": {
       "type": "string"
      },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
      "scopes": {
       "items": {
        "type": "string"
@@ -2468,6 +2736,10 @@
       "type": "string"
      },
      "username": {
+      "type": "string"
+     },
+     "valid_until": {
+      "format": "date-time",
       "type": "string"
      }
     },
@@ -3099,6 +3371,10 @@
      },
      "username": {
       "type": "string"
+     },
+     "valid_until": {
+      "format": "date-time",
+      "type": "string"
      }
     },
     "required": [
@@ -3180,6 +3456,27 @@
     },
     "required": [
      "items"
+    ],
+    "type": "object"
+   },
+   "PublishedClients": {
+    "properties": {
+     "hosts": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "scopes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "hosts",
+     "scopes"
     ],
     "type": "object"
    },
@@ -4127,6 +4424,15 @@
      "bound_tokens": {
       "type": "string"
      },
+     "claims": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object"
+     },
+     "claims_in_access_token": {
+      "type": "boolean"
+     },
      "claims_in_id_token": {
       "type": "boolean"
      },
@@ -4134,6 +4440,10 @@
       "type": "string"
      },
      "client_uri": {
+      "type": "string"
+     },
+     "document_until": {
+      "format": "date-time",
       "type": "string"
      },
      "frontchannel_logout_uri": {
@@ -4589,6 +4899,10 @@
       "format": "date-time",
       "type": "string"
      },
+     "delete_at": {
+      "format": "date-time",
+      "type": "string"
+     },
      "id": {
       "format": "uuid",
       "type": "string"
@@ -4663,6 +4977,25 @@
    },
    "TenantSettings": {
     "properties": {
+     "administration": {
+      "properties": {
+       "networks": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "type": "object"
+     },
+     "audit": {
+      "properties": {
+       "personal_days": {
+        "type": "integer"
+       }
+      },
+      "type": "object"
+     },
      "branding": {
       "properties": {
        "color": {
@@ -4694,6 +5027,17 @@
      "governance": {
       "properties": {
        "stale_days": {
+        "type": "integer"
+       }
+      },
+      "type": "object"
+     },
+     "lifecycle": {
+      "properties": {
+       "self_delete": {
+        "type": "boolean"
+       },
+       "suspend_inactive_days": {
         "type": "integer"
        }
       },
@@ -4929,6 +5273,10 @@
      },
      "username": {
       "type": "string"
+     },
+     "valid_until": {
+      "format": "date-time",
+      "type": "string"
      }
     },
     "required": [
@@ -4970,6 +5318,45 @@
      "roles",
      "relations",
      "identities"
+    ],
+    "type": "object"
+   },
+   "UserImport": {
+    "properties": {
+     "dry_run": {
+      "type": "boolean"
+     },
+     "users": {
+      "items": {
+       "$ref": "#/components/schemas/ImportedUser"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "users"
+    ],
+    "type": "object"
+   },
+   "UserImported": {
+    "properties": {
+     "created": {
+      "type": "integer"
+     },
+     "failed": {
+      "type": "integer"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ImportedItem"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "created",
+     "failed",
+     "items"
     ],
     "type": "object"
    },
@@ -6191,6 +6578,15 @@
          "bound_tokens": {
           "type": "string"
          },
+         "claims": {
+          "additionalProperties": {
+           "type": "string"
+          },
+          "type": "object"
+         },
+         "claims_in_access_token": {
+          "type": "boolean"
+         },
          "claims_in_id_token": {
           "type": "boolean"
          },
@@ -6198,6 +6594,10 @@
           "type": "string"
          },
          "client_uri": {
+          "type": "string"
+         },
+         "document_until": {
+          "format": "date-time",
           "type": "string"
          },
          "frontchannel_logout_uri": {
@@ -7462,6 +7862,22 @@
       "required": true,
       "schema": {
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
       }
      }
     ],
@@ -9952,6 +10368,14 @@
      },
      {
       "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
       "name": "limit",
       "required": false,
       "schema": {
@@ -10967,7 +11391,187 @@
     ]
    }
   },
+  "/api/v1/mail-texts": {
+   "get": {
+    "operationId": "get_mail_texts",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MailTextPage"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "What the mails of the organization say, and what can stand in them",
+    "tags": [
+     "mail-texts"
+    ],
+    "x-permission": "tenant:settings.write"
+   }
+  },
+  "/api/v1/mail-texts/{name}": {
+   "delete": {
+    "operationId": "delete_mail_texts_name",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Go back to the usual text of a mail",
+    "tags": [
+     "mail-texts"
+    ],
+    "x-permission": "tenant:settings.write"
+   },
+   "put": {
+    "operationId": "put_mail_texts_name",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "body": {
+          "type": "string"
+         },
+         "subject": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Write a mail in your own words",
+    "tags": [
+     "mail-texts"
+    ],
+    "x-permission": "tenant:settings.write"
+   }
+  },
   "/api/v1/me": {
+   "delete": {
+    "operationId": "delete_me",
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "account.manage"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Delete your account for good, if the organization allows it",
+    "tags": [
+     "me"
+    ]
+   },
    "get": {
     "operationId": "get_me",
     "responses": {
@@ -11512,7 +12116,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/User"
+         "$ref": "#/components/schemas/Changing"
         }
        }
       },
@@ -11539,7 +12143,7 @@
       "session": []
      }
     ],
-    "summary": "Change your address; a link to confirm it is sent there",
+    "summary": "Change your address. It counts once the link that is sent there was opened; until then the old one stays",
     "tags": [
      "me"
     ]
@@ -11574,6 +12178,43 @@
      }
     ],
     "summary": "Send the link again",
+    "tags": [
+     "me"
+    ]
+   }
+  },
+  "/api/v1/me/export": {
+   "get": {
+    "operationId": "get_me_export",
+    "responses": {
+     "200": {
+      "content": {
+       "application/x-ndjson": {}
+      },
+      "description": "One JSON object per line"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "account.manage"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Everything that is kept about you, as one JSON document. Sign-in secrets are not in it",
     "tags": [
      "me"
     ]
@@ -12047,6 +12688,25 @@
   "/api/v1/me/requests": {
    "get": {
     "operationId": "get_me_requests",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -12079,7 +12739,7 @@
       "session": []
      }
     ],
-    "summary": "Your requests for access",
+    "summary": "Your requests for access, newest first",
     "tags": [
      "me"
     ]
@@ -12365,6 +13025,12 @@
          },
          "name": {
           "type": "string"
+         },
+         "networks": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
          },
          "scopes": {
           "items": {
@@ -12821,6 +13487,23 @@
       "schema": {
        "type": "boolean"
       }
+     },
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
      }
     ],
     "responses": {
@@ -13042,6 +13725,25 @@
   "/api/v1/reviews": {
    "get": {
     "operationId": "get_reviews",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -13074,7 +13776,7 @@
       "session": []
      }
     ],
-    "summary": "Access reviews",
+    "summary": "Access reviews, newest first",
     "tags": [
      "reviews"
     ],
@@ -13481,6 +14183,56 @@
     ],
     "x-permission": "tenant:roles.write"
    },
+   "get": {
+    "operationId": "get_roles_name",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Role"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Read a role",
+    "tags": [
+     "roles"
+    ],
+    "x-permission": "tenant:read"
+   },
    "put": {
     "operationId": "put_roles_name",
     "parameters": [
@@ -13563,6 +14315,49 @@
    }
   },
   "/api/v1/sessions": {
+   "delete": {
+    "operationId": "delete_sessions",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "api_tokens",
+      "required": false,
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Done"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Sign out everybody except yourself, here and in applications, and end their tokens",
+    "tags": [
+     "sessions"
+    ],
+    "x-permission": "tenant:settings.write"
+   },
    "get": {
     "operationId": "get_sessions",
     "parameters": [
@@ -14253,6 +15048,128 @@
     "x-permission": "tenant:settings.write"
    }
   },
+  "/api/v1/tenants/{id}/deletion": {
+   "delete": {
+    "operationId": "delete_tenants_id_deletion",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Tenant"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Keep a tenant that was going to be deleted. It stays suspended until it is resumed",
+    "tags": [
+     "tenants"
+    ],
+    "x-permission": "tenant:settings.write"
+   },
+   "put": {
+    "operationId": "put_tenants_id_deletion",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "days": {
+          "type": "integer"
+         },
+         "slug": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Tenant"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Suspend a tenant now and delete it for good after some days. Send its short name as slug; days is 30 unless given, and at least 1",
+    "tags": [
+     "tenants"
+    ],
+    "x-permission": "tenant:settings.write"
+   }
+  },
   "/api/v1/tenants/{id}/limits": {
    "put": {
     "operationId": "put_tenants_id_limits",
@@ -14581,6 +15498,10 @@
          },
          "username": {
           "type": "string"
+         },
+         "valid_until": {
+          "format": "date-time",
+          "type": "string"
          }
         },
         "type": "object"
@@ -14622,6 +15543,69 @@
      }
     ],
     "summary": "Create a user or service account; an invited person gets a link",
+    "tags": [
+     "users"
+    ],
+    "x-permission": "tenant:users.write"
+   }
+  },
+  "/api/v1/users/import": {
+   "post": {
+    "operationId": "post_users_import",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "dry_run": {
+          "type": "boolean"
+         },
+         "users": {
+          "items": {
+           "$ref": "#/components/schemas/ImportedUser"
+          },
+          "type": "array"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UserImported"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Bring up to 200 accounts from another system, with the hashes of their passwords. What is wrong with one does not stop the others",
     "tags": [
      "users"
     ],
@@ -14791,6 +15775,10 @@
           "type": "string"
          },
          "username": {
+          "type": "string"
+         },
+         "valid_until": {
+          "format": "date-time",
           "type": "string"
          }
         },
@@ -15384,6 +16372,12 @@
          "name": {
           "type": "string"
          },
+         "networks": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
          "scopes": {
           "items": {
            "type": "string"
@@ -15637,6 +16631,57 @@
      }
     ],
     "summary": "Remove a webhook with its history and what it has not received yet",
+    "tags": [
+     "webhooks"
+    ],
+    "x-permission": "tenant:webhooks.write"
+   },
+   "get": {
+    "operationId": "get_webhooks_id",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Webhook"
+        }
+       }
+      },
+      "description": "The result"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Refused or failed"
+     }
+    },
+    "security": [
+     {
+      "token": [
+       "admin"
+      ]
+     },
+     {
+      "session": []
+     }
+    ],
+    "summary": "Read a webhook, without its secret",
     "tags": [
      "webhooks"
     ],

@@ -213,6 +213,7 @@ func (s *Service) Callback(ctx context.Context, t uuid.UUID, flow, slug string, 
 		if err != nil || linked {
 			return err
 		}
+		f.UpstreamSession = id.Session
 		return s.Authn.Federated(ctx, tx, f, user, c.ID, level(c, id))
 	})
 }
@@ -294,14 +295,24 @@ var algs = []jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.PS
 
 // verify checks an ID token (OpenID Connect Core §3.1.3.7).
 func (s *Service) verify(ctx context.Context, c Connection, m metadata, token, nonce string) (map[string]any, error) {
+	claims, _, err := s.signed(ctx, c, m, token)
+	if err == nil && claims["nonce"] != nonce {
+		err = errors.New("the token belongs to another sign-in")
+	}
+	return claims, err
+}
+
+// signed checks what every token of a provider needs: who signed it, for whom, and that it is still good. It returns
+// the claims and the type that the token gives itself.
+func (s *Service) signed(ctx context.Context, c Connection, m metadata, token string) (map[string]any, string, error) {
 	jws, err := jose.ParseSignedCompact(token, algs)
 	if err != nil {
-		return nil, errors.New("the ID token is missing, malformed or not signed with a public key algorithm")
+		return nil, "", errors.New("the token is missing, malformed or not signed with a public key algorithm")
 	}
 	kid := jws.Signatures[0].Header.KeyID
 	set, err := s.Net.Keys(ctx, m.JWKS, kid)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var raw []byte
 	for _, k := range set.Keys {
@@ -313,11 +324,11 @@ func (s *Service) verify(ctx context.Context, c Connection, m metadata, token, n
 		}
 	}
 	if raw == nil {
-		return nil, errors.New("the signature of the ID token does not verify")
+		return nil, "", errors.New("the signature of the token does not verify")
 	}
 	var claims map[string]any
 	if err := json.Unmarshal(raw, &claims); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	aud := texts(claims["aud"])
 	azp, _ := claims["azp"].(string)
@@ -326,17 +337,16 @@ func (s *Service) verify(ctx context.Context, c Connection, m metadata, token, n
 	now := float64(time.Now().Unix())
 	switch {
 	case claims["iss"] != c.Settings.Issuer:
-		return nil, errors.New("the ID token has another issuer")
+		return nil, "", errors.New("the token has another issuer")
 	case !slices.Contains(aud, c.Settings.ClientID) || azp != "" && azp != c.Settings.ClientID || len(aud) > 1 && azp == "":
-		return nil, errors.New("the ID token is for another client")
+		return nil, "", errors.New("the token is for another client")
 	case exp < now-60:
-		return nil, errors.New("the ID token has expired")
+		return nil, "", errors.New("the token has expired")
 	case iat > now+300:
-		return nil, errors.New("the ID token is from the future")
-	case claims["nonce"] != nonce:
-		return nil, errors.New("the ID token belongs to another sign-in")
+		return nil, "", errors.New("the token is from the future")
 	}
-	return claims, nil
+	typ, _ := jws.Signatures[0].Protected.ExtraHeaders["typ"].(string)
+	return claims, typ, nil
 }
 
 // texts reads a claim that is a string or a list of strings.
@@ -356,7 +366,7 @@ func texts(v any) (out []string) {
 
 func fromClaims(c Connection, m map[string]any) Identity {
 	str := func(k string) string { s, _ := m[k].(string); return s }
-	id := Identity{Subject: str("sub"), Username: str("preferred_username"), Email: str("email"), Name: str("name"), Attributes: map[string]any{}}
+	id := Identity{Subject: str("sub"), Session: str("sid"), Username: str("preferred_username"), Email: str("email"), Name: str("name"), Attributes: map[string]any{}}
 	switch v := m["email_verified"].(type) {
 	case bool:
 		id.EmailVerified = v

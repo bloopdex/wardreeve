@@ -5,6 +5,75 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- **People who lost an application went on getting tokens for it** (1.0.0-beta.1 to beta.4). With *Only people with a role in it may sign in*, that was asked at the sign-in, but not when a refresh token was used, for up to 90 days, nor for a token that another client got for this application. Decisions by
+  `check` were not affected: they never looked at the token's age. The same holds for the second factor that an application asks for. Both are now asked for every new token.
+- **A registration could be prepared for somebody else** (1.0.0-beta.1 to beta.4), only where a tenant lets anybody register: with another person's address and a password of one's own. If that person clicked the link in the mail, the account existed, with a password that the stranger knew. Now the password has to be typed where the
+  link was opened ([ADR-045](docs/adr/045-how-accounts-arrive.md)).
+- **An imported password hash could demand any amount of memory and time** (1.0.0-beta.1 to beta.4). Only administrators can import. There are limits now.
+- **A code by SMS could stand in for a passkey or an authenticator app** (1.0.0-beta.1 to beta.4), only where a tenant allows SMS codes: whoever had the password and the phone number could ask for one. SMS is now only for accounts with nothing better, as the documentation said.
+- Codes by mail could be asked for by hand where the tenant does not offer them (1.0.0-beta.1 to beta.4).
+- **People's own change of an address counts when the link sent there is opened**, not before ([ADR-047](docs/adr/047-an-address-counts-when-proven.md)). Until 1.0.0-beta.4 the old address stopped working at once, and the answer told which addresses are taken.
+- Older recovery links end when an account is recovered or its password is changed.
+- **A sign-in that somebody else had begun went on after a new password**, after a recovery and after *end all sessions*, for up to 15 minutes (1.0.0-beta.1 to beta.4). It mattered where a second factor is required and the account had none yet: whoever knew the old password could still set up one of their own. Such sign-ins end now too.
+- An address with a wide @ and the like is refused.
+- **A standby of PostgreSQL is never asked** (1.0.0-beta.1 to beta.4). An address that led to one by mistake, such as a proxy's for reading, made `check` answer with what the standby knew, which can be behind: access that had been taken away was still permitted. Of several addresses the primary is now found without `target_session_attrs`.
+- Two changes of the same object at the same moment could lose one that had been answered with 200, also one that took something away (1.0.0-beta.1 to beta.4). They wait for each other now.
+- **Whoever hung up at the right moment kept the keys of an outside client or provider from being read** (1.0.0-beta.1 to beta.4), for everybody and 30 seconds each time. The Go library had the same for the server's keys.
+- The Go and Python libraries accepted the server's known keys for longer than an hour while it was away. After an hour they refuse now, as they always said.
+- Marking somebody's phone number as confirmed needs control over that person, as it does for their address.
+
+### Added
+
+- **Mails in your own words**: an organization can replace the text of each mail and text message (*Settings*, *Mails*; `GET /api/v1/mail-texts`), in any language ([how](docs/authentication/README.md#mails)).
+- **The setup of an organization in files**: `wardreeve state pull`, `plan` and `apply` compare settings, applications, clients, policies, roles, groups, providers, webhooks and assignments with a file for version control ([how](docs/cli/README.md#common-tasks), [ADR-048](docs/adr/048-setup-in-files.md)).
+- **Sign out everybody** at once, for when something was stolen and nobody knows how much: *Sessions* in the console, `wardreeve session end --everybody`, `DELETE /api/v1/sessions`. API tokens too, if asked ([when](docs/security/incident-response.md)).
+- **Whoever signs out at an OpenID provider, or is signed out there, is signed out here**, if the provider sends back-channel logout messages, as Keycloak, authentik and Auth0 do. The address to register is on the page of the connection (`logout_url`).
+- The audit log says with which API token, or through which client, somebody did something (`with`), and can be searched for it.
+- **Import of users** from CSV or JSON, with their password hashes and a trial run: console, `wardreeve user import`, `POST /api/v1/users/import`. Hashes of scrypt and PBKDF2 are understood too.
+- **`ETag` and `If-Match`**: a change is refused if somebody else was faster ([ADR-044](docs/adr/044-changes-at-the-same-time.md)). The console uses it. New: `GET /api/v1/roles/{name}` and `GET /api/v1/webhooks/{id}`.
+- **Networks** from which an organization can be managed (`administration.networks`), and from which an API token works (`networks`), with an event when a token is used elsewhere ([ADR-046](docs/adr/046-networks-for-administration.md)).
+- New passwords can be compared with a list of known ones, such as Have I Been Pwned or a copy of it, without telling it the password (`WARDREEVE_BREACHED_PASSWORDS_URL`).
+- A webhook that nobody answers any more is reported by mail and with the event `webhook.failing`.
+- Browsers are told when a passkey was removed or an account renamed (WebAuthn signals); for pages of your own there is `keepPasskeys` in `wardreeve-client/browser`, and `passkey_domain` in `GET /api/v1/me`.
+- **Assistants and other programs that nobody registers** can use an API that lets them ([guide](docs/integrations/mcp.md), [ADR-043](docs/adr/043-clients-that-nobody-registers.md)), as MCP expects: they describe themselves at an address on the web (`published_clients` of an application). Built on a draft, off by default.
+- Client libraries: `describe` makes what an API says about where to sign in (RFC 9728), and the middleware names it.
+- **Attributes of people in tokens** under names of your choice (`claims` and `claims_in_access_token` of a client).
+
+- **Accounts can end by themselves** ([ADR-042](docs/adr/042-ends-of-accounts-and-tenants.md)): a moment after which nothing of an account works (`valid_until`, `wardreeve user until`), and a rule that suspends unused accounts a week after a warning (`lifecycle.suspend_inactive_days`).
+- **Tenants can be deleted**: suspended at once, erased after a time, with a way back until then (`wardreeve tenant delete` and `keep`, `PUT` and `DELETE /api/v1/tenants/{id}/deletion`, *Settings*, *Tenants*).
+- **People can download what is stored about them** (`GET /api/v1/me/export`) and, if the tenant allows it, delete their account (`DELETE /api/v1/me`, `lifecycle.self_delete`).
+- Names, addresses and IPs in audit records can be erased after a time (`audit.personal_days`).
+- The metric `wardreeve_tls_certificate_expires_timestamp_seconds`, to notice a renewal that stopped.
+- Browsers that were remembered and not used for 400 days are forgotten.
+
+### Changed
+
+- The answer 410 of a webhook's receiver switches the webhook off.
+- `password.blocked` counts at registration too. Where passwords are off, registration does not ask for one and leads to a passkey.
+- The consent page names the application that access is for, and the attributes that the client learns.
+
+### Fixed
+
+- An LDAP directory that answers slowly held up the regular work of all organizations while its accounts were compared: the end of sessions and accounts, seals, new keys (1.0.0-beta.1 to beta.4).
+- **One webhook that never answered delayed the mails of everybody** (1.0.0-beta.1 to beta.4), of other organizations too: codes and links went out when twenty of its messages had been tried, up to three minutes later. Each receiver now waits
+  only for itself, and of the mails that wait, the newest goes first, so that a code does not queue behind a thousand invitations.
+- **The overview was slow in large tenants, and with 90 days failed**: with 3 million audit events and a million decisions it took up to 7 seconds, and 90 days more than the 30 seconds that a request may take. Now 1.8 and
+  4 seconds. What one person did, or what happened to them, is found in the audit log in some milliseconds, however long it is. The upgrade builds two indexes for that, about 5 seconds for each million events.
+- **Old decisions, tokens and messages were deleted all at once**, which PostgreSQL stopped after 30 seconds when there were some millions: then nothing was deleted, and there were more an hour later. They are deleted in pieces now, and trouble with one table does not keep the others. A tenant with a table that takes longer than 30 seconds to read can be exported.
+- Lists that ended silently: the members of a group (the console showed 50), requests for access, reviews and versions of a policy now have `next`. **Somebody who approves for a part of the organization could miss requests** when 200 newer ones were waiting that were not for them.
+- The comparison with LDAP directories waits a minute, not an hour, if the database was away when it was due.
+- Deleting somebody read the whole decision log while all other changes of the organization waited: a quarter of a second for a million entries, and from some ten millions on it failed. The log finds a person by an index now (migration 10).
+- The Go library opened a new connection for nearly every question when more than two were asked at once, which cost time and in the end every port of the machine. It keeps them now, also with an `http.Client` of your own that has no `Transport`.
+- After PostgreSQL had restarted, a server with more than four connections waiting for work answered the first requests with 503, although the database was back (1.0.0-beta.1 to beta.4).
+- Two people of the same name, or one person with two windows, who came from an identity provider for the first time at the same moment: only one got in, the other saw an error.
+- **One person whom a directory no longer knows could keep all others here** (1.0.0-beta.1 to beta.4): if the last owner had left the LDAP directory, or anything else went wrong with one account, people who had left too were not suspended. Each is now treated for themselves.
+- The last owner, whom a group of an identity provider makes owner, could not sign in any more once the provider left that group out. Now they come in and keep it, and the event `identity.groups_refused` says so.
+- A query parameter that is given twice is refused with 400. Until now the first one counted.
+- A member of a group that is neither a user nor a group is refused with 400, not 503.
+- `DELETE /api/v1/applications/{app}/objects/{type}/{id}` and other addresses with an ID that contains a slash, written `%2F`, were not found.
+
 ## [1.0.0-beta.4] - 2026-12-30
 
 Applications can have sign-in and account pages of their own, and the console speaks of people and things by their names. Nothing that worked before works differently for applications

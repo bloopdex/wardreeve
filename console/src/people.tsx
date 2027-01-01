@@ -1,12 +1,12 @@
 // Users, service accounts, groups and sessions.
 import { useState } from 'react';
-import { api, at, called, can, canAll, get, go, p, plain, refresh, useData, type Paged } from './lib';
-import type { AssignmentRow, Delegation, Factors, Group, Member, Session, SessionRow, User, UserAccess } from './types';
+import { api, at, called, can, canAll, get, go, newcomers, p, plain, refresh, useData, type Newcomer, type Paged } from './lib';
+import type { AssignmentRow, Delegation, Factors, Group, ImportedItem, Member, Session, SessionRow, User, UserAccess, UserImported } from './types';
 import { Confirmed, Delegations, Device, Methods, Sessions, Source, Tokens } from './account';
 import { Events } from './events';
 import { ID, Named, RoleName, Thing, Values } from './names';
-import { Facets, groups, people, useModels, type Common } from './select';
-import { Ago, Avatar, Button, Empty, Facts, Go, Head, Lead, Link, Menu, Pages, Panel, Search, Segments, State, Table, Tag, Technical, Wait, When, act, ask, askThen, attempt, many, reveal, sure, sureThen, type Action, type Field } from './ui';
+import { Facets, groups, people, useModels, Value, type Common } from './select';
+import { Ago, Avatar, Button, Empty, Facts, Go, Head, Lead, Link, Menu, Pages, Panel, Search, Segments, State, Table, Tag, Technical, Wait, When, act, ask, askThen, attempt, many, reveal, sure, sureThen, toast, type Action, type Field } from './ui';
 
 /** Attributes, with those that the policies of applications know as suggestions. */
 function KnownFacets({ name, value }: { name: string; value?: Record<string, unknown> }) {
@@ -41,14 +41,52 @@ async function make(service: boolean) {
 export const newUser = () => make(false);
 export const newService = () => make(true);
 
+/** Brings accounts from another system. All of them are tried before the first is made. */
+async function bring() {
+  const list = await ask<Newcomer[]>({
+    title: 'Import users', submit: 'Check', wide: true,
+    text: 'From another system or a spreadsheet: CSV with the names of the columns in the first line, or JSON. username is required; name, email, email_verified, phone, status, attributes.department and others can follow. With password_hash people keep their passwords.',
+    form: [{ name: 'list', label: 'Users', type: 'own', parts: true, view: (c: Common) => <Listed name={c.name} /> }],
+    run: ({ list }) => newcomers(list ?? ''),
+  });
+  if (!list) return;
+  const send = async (dry_run: boolean) => {
+    const out: ImportedItem[] = [];
+    for (let i = 0; i < list.length; i += 100) out.push(...(await api<UserImported>('POST', 'users/import', { users: list.slice(i, i + 100), dry_run })).items);
+    return out;
+  };
+  const refused = (l: ImportedItem[]) => <Table name="Refused" rows={l.filter(x => x.error)} none={null} cols={[['User', x => <span className="name">{x.username || 'No name'}</span>], ['Why not', x => x.error]]} />;
+  const tried = await attempt(() => send(true));
+  if (!tried || tried === true) return;
+  const good = tried.filter(x => !x.error).length, bad = tried.length - good;
+  if (!good) { await ask({ title: 'Nobody can be imported', submit: 'Close', wide: true, body: refused(tried) }); return; }
+  const done = await ask<ImportedItem[]>({
+    title: 'Import ' + many(good, 'user') + '?', submit: 'Import', wide: true, text: bad ? many(bad, 'user') + ' will be left out. You can correct and import them later.' : 'Nothing speaks against it. Nobody is told by email.', body: bad > 0 && refused(tried), run: () => send(false),
+  });
+  if (!done) return;
+  const made = done.filter(x => !x.error).length;
+  if (made < good) await ask({ title: many(made, 'user') + ' imported', submit: 'Close', wide: true, body: refused(done) }); else toast(many(made, 'user') + ' imported.');
+  refresh();
+}
+function Listed({ name }: { name: string }) {
+  const [text, set] = useState('');
+  return <><Value name={name} value={text} problem={text.trim() ? undefined : 'Choose a file, or paste its content.'} />
+    <input type="file" aria-label="File with users" accept=".csv,.json,.jsonl,.ndjson,.txt" onChange={async ev => { const f = ev.target.files?.[0]; if (f) set(await f.text()); }} />
+    <textarea className="code-text" rows={10} aria-label="Content" placeholder={'username,name,email,email_verified\nada,Ada Lovelace,ada@example.com,true'} value={text} onChange={ev => set(ev.target.value)} /></>;
+}
+
 /** What one can do with an account, in its row and on its page. */
 function doings(u: User): Action[] {
   const path = p`users/${u.id}`, name = called(u), service = u.kind === 'service';
   if (!can('tenant:users.write')) return [];
   return [
-    { name: 'Edit', icon: 'edit', run: () => askThen({ title: 'Edit ' + name, form: userForm(u, service), run: v => api('PATCH', path, clean(v)), done: 'The changes were saved.' }) },
+    { name: 'Edit', icon: 'edit', run: async () => {
+      const now = await attempt(() => get<User>(path)); // as it is now, and not as the list had it
+      if (now && now !== true) await askThen({ title: 'Edit ' + name, form: userForm(now, service), run: v => api('PATCH', path, clean(v), undefined, now), done: 'The changes were saved.' });
+    } },
     u.status === 'suspended' ? { name: 'Activate', icon: 'power', run: () => act(() => api('PATCH', path, { status: 'active' }), 'The account is active.') }
       : { name: 'Suspend', icon: 'power', run: () => sureThen('Suspend ' + name + '?', 'All sessions and tokens end at once. The account and its access stay until you activate it again.', 'Suspend', () => api('PATCH', path, { status: 'suspended' }), name + ' is suspended.') },
+    { name: u.valid_until ? 'Change the end date' : 'Set an end date', icon: 'clock', run: () => askThen({ title: 'End of ' + name, text: 'The account is suspended then, by itself, and all its sessions end. For contractors, guests and trials.', form: [{ name: 'valid_until', label: 'Ends on', type: 'when', value: u.valid_until, help: 'Empty: the account has no end.' }], run: v => api('PATCH', path, { valid_until: v.valid_until ?? null }), done: 'The changes were saved.' }) },
     { name: 'Delete', icon: 'trash', danger: true, run: async () => { if (await sure('Delete ' + name + '?', 'The account, its access and its personal data are erased for good.', 'Delete', () => api('DELETE', path), name + ' was deleted.')) { go(service ? 'services' : 'users'); refresh(); } } },
   ];
 }
@@ -59,9 +97,9 @@ export const Services = ([, search, state]: string[]) => <People kind="service" 
 function People({ kind, search: begun = '', state: first = '' }: { kind: 'human' | 'service'; search?: string; state?: string }) {
   const service = kind === 'service', title = service ? 'Service accounts' : 'Users', place = service ? 'services' : 'users', write = can('tenant:users.write'), [search, look] = useState(begun), [status, only] = useState(first);
   const to = (q: string, s: string) => at(place, ...(q || s ? ['search', q, ...(s ? [s] : [])] : []));
-  const add = write && <Button tone="primary" icon="plus" onClick={service ? newService : newUser}>{service ? 'New service account' : 'Add user'}</Button>;
+  const add = write && <Button tone="primary" icon="plus" onClick={service ? newService : newUser}>{service ? 'New service account' : 'Add user'}</Button>, several = write && !service && canAll('tenant:users.write') && <Button onClick={bring}>Import</Button>;
   return <>
-    <Head title={title} lead={service ? 'Accounts for programs that act for themselves. An application client that acts for itself has one of its own.' : 'Everyone in this organization, whether added here, by your directory, or at their first sign-in.'}>{add}</Head>
+    <Head title={title} lead={service ? 'Accounts for programs that act for themselves. An application client that acts for itself has one of its own.' : 'Everyone in this organization, whether added here, by your directory, or at their first sign-in.'}>{several}{add}</Head>
     <div className="toolbar"><Search label={service ? 'Search by name' : 'Search by name, username or email'} value={search} to={q => to(q, status)} change={look} />
       <Segments label="Status" now={status} set={s => { only(s); history.replaceState(null, '', to(search, s)); }} list={[['', 'All'], ['active', 'Active'], ...(service ? [] : [['invited', 'Invited'] as [string, string]]), ['suspended', 'Suspended']]} /></div>
     <Pages<User> path="users" query={{ search, kind, status }} name={title} called={shown} menu={u => [{ name: 'Open', icon: 'arrow', to: at('users', u.id) }, ...doings(u)]}
@@ -98,7 +136,7 @@ function Person({ id, tab = '' }: { id: string; tab?: string }) {
       ['Authenticator apps', f.totps.length || <span className="none">None</span>], ['Recovery codes', f.recovery_codes_left ? many(f.recovery_codes_left, 'code') + ' left' : <span className="none">None</span>], ...(access?.identities.map((x): [string, React.ReactNode] => [x.connection, <>Connected <When at={x.created_at} /><ID of={x.subject} /></>]) ?? [])]} /></Panel>;
   const parts: Record<string, () => React.ReactNode> = {
     '': () => <div className="split">
-      <Panel title="Profile"><Facts list={[service ? ['Purpose', u.name] : ['Name', u.name], ['Username', called(u)], !service && ['Email', u.email && <>{u.email} <Confirmed u={u} /></>], !service && ['Phone', u.phone], ['Created', <When at={u.created_at} />], !service && ['Last sign-in', <When at={u.last_login_at} />],
+      <Panel title="Profile"><Facts list={[service ? ['Purpose', u.name] : ['Name', u.name], ['Username', called(u)], !service && ['Email', u.email && <>{u.email} <Confirmed u={u} /></>], !service && ['Phone', u.phone], ['Created', <When at={u.created_at} />], !service && ['Last sign-in', <When at={u.last_login_at} />], u.valid_until && ['Ends', <When at={u.valid_until} />],
         ['Source', u.managed_by === 'scim' ? 'Your directory (SCIM)' : 'Wardreeve'], ...(Object.keys(u.attributes ?? {}).length > 0 ? [['Attributes', <Values of={u.attributes} />] as [string, React.ReactNode]] : [])]} />
         <Technical of={{ ID: u.id, 'External ID': u.external_id, Attributes: u.attributes }} /></Panel>
       <div>{signin}{access && <Panel title="Access" actions={<Go tone="quiet" to={['users', id, 'access']}>View all</Go>}><Facts list={[['Roles', access.roles.length ? <>{access.roles.slice(0, 5).map((r, i) => <span key={i}>{i > 0 && ', '}<RoleName of={r.role} link /></span>)}{access.roles.length > 5 && ' and ' + (access.roles.length - 5) + ' more'}</> : <span className="none">No roles</span>], ['Groups', inGroups.length ? <>{inGroups.slice(0, 5).map((t, i) => <span key={i}>{i > 0 && ', '}<Named of={t.object} /></span>)}{inGroups.length > 5 && ' and ' + (inGroups.length - 5) + ' more'}</> : <span className="none">No groups</span>]]} /></Panel>}</div>
@@ -133,7 +171,10 @@ export async function newGroup() {
   const g = await ask<Group>({ title: 'Create a group', submit: 'Create group', form: groupForm(), run: v => api('POST', 'groups', v), done: 'The group was created. Now add its members.' });
   if (g) go('groups', g.id);
 }
-const groupDoings = (g: Group): Action[] => canAll('tenant:groups.write') ? [{ name: 'Edit', icon: 'edit', run: () => askThen({ title: 'Edit ' + g.name, form: groupForm(g), run: v => api('PATCH', p`groups/${g.id}`, v), done: 'The changes were saved.' }) },
+const groupDoings = (g: Group): Action[] => canAll('tenant:groups.write') ? [{ name: 'Edit', icon: 'edit', run: async () => {
+  const now = await attempt(() => get<Group>(p`groups/${g.id}`));
+  if (now && now !== true) await askThen({ title: 'Edit ' + g.name, form: groupForm(now), run: v => api('PATCH', p`groups/${g.id}`, v, undefined, now), done: 'The changes were saved.' });
+} },
   { name: 'Delete', icon: 'trash', danger: true, run: async () => { if (await sure('Delete ' + g.name + '?', 'Members lose everything they had through this group.', 'Delete', () => api('DELETE', p`groups/${g.id}`), g.name + ' was deleted.')) { go('groups'); refresh(); } } }] : [];
 
 export function Groups([id, search]: string[]) { return id && id !== 'search' ? <OneGroup id={id} /> : <GroupList begun={search} />; }
@@ -149,9 +190,9 @@ function GroupList({ begun = '' }: { begun?: string }) {
 }
 
 function OneGroup({ id }: { id: string }) {
-  const path = p`groups/${id}`, q = useData(() => Promise.all([get<Group>(path), get<Paged<Member>>(path + '/members'), can('tenant:access.read') ? get<Paged<AssignmentRow>>('assignments', { subject_type: 'group', subject_id: id }) : null]), id);
+  const path = p`groups/${id}`, q = useData(() => Promise.all([get<Group>(path), can('tenant:access.read') ? get<Paged<AssignmentRow>>('assignments', { subject_type: 'group', subject_id: id, limit: 500 }) : null]), id);
   if (!q.data) return <><Head title="Group" up={['Groups', 'groups']} /><Wait on={q} /></>;
-  const [g, m, held] = q.data, write = canAll('tenant:groups.write'), members = write || can('group:members.write', 'group:' + id), off = (x: Member) => api('DELETE', path + p`/members/${x.type}/${x.id}` + '?relation=' + encodeURIComponent(x.relation));
+  const [g, held] = q.data, write = canAll('tenant:groups.write'), members = write || can('group:members.write', 'group:' + id), off = (x: Member) => api('DELETE', path + p`/members/${x.type}/${x.id}` + '?relation=' + encodeURIComponent(x.relation));
   const add = (type: 'user' | 'group') => askThen({
     title: type === 'user' ? 'Add members' : 'Add groups as members', text: type === 'group' && 'All their members become members here too.', submit: 'Add',
     form: [{ name: 'ids', label: type === 'user' ? 'People' : 'Groups', type: 'pick', from: type === 'user' ? people() : groups, many: true, required: true, help: 'Type a part of the name. You can choose several.' }, { name: 'expires_at', label: 'Ends on (optional)', type: 'when' }],
@@ -162,8 +203,8 @@ function OneGroup({ id }: { id: string }) {
     <Head name={g.name} mark={<Avatar name={g.name} kind="group" big />} title={g.name} state={<Tag>{plain(g.kind)}</Tag>} lead={g.description} up={['Groups', 'groups']}>
       {edit && <Button onClick={edit.run!}>Edit</Button>}<Menu label="More actions for the group" items={[{ name: 'Show as a graph', icon: 'explorer', to: at('explorer', 'graph', 'group', id) }, ...more]} /></Head>
     {g.managed_by === 'scim' && <p className="notice">Your directory (SCIM) keeps this group up to date.</p>}
-    <Panel title={<>Members <span className="count-of">{m.items.length}</span></>} actions={members && <><Button onClick={() => add('group')}>Add groups</Button>{adding}</>}>
-      <Table name="Members" rows={m.items} none={<Empty icon="users" title="No members yet" action={adding}>Members get everything that is given to the group.</Empty>} text={x => x.name} bulk={[members && { name: 'Remove', danger: true, run: l => sureThen('Remove ' + l.length + ' from ' + g.name + '?', 'They lose what they had through this group.', 'Remove', async () => { for (const x of l) await off(x); }) }]}
+    <Panel title="Members" actions={members && <><Button onClick={() => add('group')}>Add groups</Button>{adding}</>}>
+      <Pages<Member> path={path + '/members'} query={{ limit: 100 }} name="Members" none={<Empty icon="users" title="No members yet" action={adding}>Members get everything that is given to the group.</Empty>} text={x => x.name} bulk={[members && { name: 'Remove', danger: true, run: l => sureThen('Remove ' + l.length + ' from ' + g.name + '?', 'They lose what they had through this group.', 'Remove', async () => { for (const x of l) await off(x); }) }]}
         menu={x => [members && { name: 'Remove from the group', icon: 'trash', danger: true, run: () => act(() => off(x), x.name + ' was removed.') }]} cols={[['Member', x => <Lead mark={<Avatar name={x.name} kind={x.type === 'group' ? 'group' : 'user'} />}><Named of={{ type: x.type, id: x.id }} /></Lead>, x => x.name], ['Kind', x => x.type === 'user' ? 'Person' : 'Group', x => x.type], ['Membership', x => plain(x.relation), x => x.relation],
           ['Expires', x => <When at={x.expires_at} />, x => x.expires_at ?? '9'], ['Source', x => <Source of={x.source} />]]} />
     </Panel>
@@ -176,7 +217,10 @@ function OneGroup({ id }: { id: string }) {
 
 /** Everybody's sessions. */
 export const AllSessions = () => <>
-  <Head title="Sessions" lead="Who is signed in now, here and in applications. Ending a session also ends its tokens and signs people out of applications that asked to be told." />
+  <Head title="Sessions" lead="Who is signed in now, here and in applications. Ending a session also ends its tokens and signs people out of applications that asked to be told.">
+    {can('tenant:settings.write') && <Button tone="danger" onClick={() => askThen({ title: 'Sign out everybody?', text: 'For when something was stolen and nobody knows how much. Everybody except you has to sign in again, in applications too.', danger: true,
+      form: [{ name: 'api_tokens', label: 'End all API tokens too', type: 'check', help: 'Programs and service accounts that use one stop working until they get a new one.' }], submit: 'Sign out everybody', run: v => api('DELETE', 'sessions' + (v.api_tokens ? '?api_tokens=true' : '')), done: 'Everybody else is signed out.' })}>Sign out everybody</Button>}
+  </Head>
   <Pages<SessionRow> path="sessions" name="Sessions" none={<Empty icon="sessions" title="Nobody is signed in" />} cols={[['User', s => <Lead mark={<Avatar name={s.username} />} note={s.ip}><Link to={['users', s.user_id]}>{s.username}</Link></Lead>], ['Device', s => <Device of={s} />],
     ['Signed in with', s => <><Methods of={s.amr} />{s.aal > 1 && <> <Tag>Two factors</Tag></>}{s.risk > 0 && <> <Tag tone="warn">Unusual</Tag></>}</>], ['Signed in', s => <When at={s.auth_time} />], ['Last active', s => <Ago at={s.last_seen_at} />],
     ['', s => can('tenant:users.write') && <Button onClick={() => sureThen('End this session?', s.username + ' has to sign in again there.', 'End session', () => api('DELETE', p`users/${s.user_id}/sessions/${s.id}`), 'The session has ended.')}>End</Button>]]} />

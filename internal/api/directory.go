@@ -89,6 +89,9 @@ func (s *Server) directory() []Route {
 			}
 			return out, err
 		}, created),
+		route("POST", "/api/v1/users/import", "tenant:users.write", "Bring up to 200 accounts from another system, with the hashes of their passwords. What is wrong with one does not stop the others", func(c *Call, in UserImport) (UserImported, error) {
+			return c.importUsers(in)
+		}, fresh),
 		route("GET", "/api/v1/users/{user}", "tenant:users.read", "Read a user", func(c *Call, in userID) (directory.User, error) {
 			return directory.GetUser(c, c.Tx, in.User)
 		}),
@@ -101,7 +104,7 @@ func (s *Server) directory() []Route {
 			if err != nil {
 				return u, err
 			}
-			u.ID = in.User
+			u.ID, u.UpdatedAt = in.User, old.UpdatedAt
 			if in.has("attributes") {
 				if err := c.may("tenant:users.attributes", c.tenant()); err != nil {
 					return u, err
@@ -131,18 +134,23 @@ func (s *Server) directory() []Route {
 			User     uuid.UUID `path:"user"`
 			Password string    `json:"password"`
 		}) (none, error) {
-			u, err := c.control(in.User)
-			if err != nil {
+			if err := c.OAuth.Authn.CheckBreached(c, in.Password); err != nil {
 				return none{}, err
 			}
-			if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, true); err != nil {
-				return none{}, err
-			}
-			if err := session.EndUser(c, c.Tx, u.ID, "password_reset", uuid.Nil, true); err != nil {
-				return none{}, err
-			}
-			return none{}, c.OAuth.Authn.Notify(c, c.Tx, u, "An administrator set a temporary password for your account.")
-		}, fresh),
+			return none{}, c.begin(func() error {
+				u, err := c.control(in.User)
+				if err != nil {
+					return err
+				}
+				if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, true); err != nil {
+					return err
+				}
+				if err := session.EndUser(c, c.Tx, u.ID, "password_reset", uuid.Nil, true); err != nil {
+					return err
+				}
+				return c.OAuth.Authn.Notify(c, c.Tx, u, "An administrator set a temporary password for your account.")
+			})
+		}, noTx, fresh),
 		route("GET", "/api/v1/users/{user}/factors", "tenant:users.read", "What a user can sign in with", func(c *Call, in userID) (authn.Factors, error) {
 			if _, err := directory.GetUser(c, c.Tx, in.User); err != nil {
 				return authn.Factors{}, err
@@ -196,7 +204,7 @@ func (s *Server) directory() []Route {
 			if u.Kind != "service" {
 				return APIToken{}, bad("people make their own tokens")
 			}
-			if c.Caller.Token {
+			if c.Caller.Token != uuid.Nil {
 				return APIToken{}, problem(403, "forbidden", "An API token cannot make further API tokens.")
 			}
 			return makeToken(c, u.ID, in.NewToken)
@@ -240,9 +248,12 @@ func (s *Server) directory() []Route {
 		}, fresh),
 		route("GET", "/api/v1/groups/{group}/members", "tenant:groups.read|group:read", "Direct members of a group", func(c *Call, in struct {
 			Group uuid.UUID `path:"group"`
+			After string    `query:"after"`
 			Limit int       `query:"limit"`
 		}) (Page[directory.Member], error) {
-			return all(directory.Members(c, c.Tx, in.Group, limited(in.Limit)))
+			n := limited(in.Limit)
+			ms, err := directory.Members(c, c.Tx, in.Group, in.After, n)
+			return page(ms, n, directory.Member.Cursor), err
 		}),
 		route("PUT", "/api/v1/groups/{group}/members/{type}/{id}", "tenant:groups.write|group:members.write", "Add a member: a user, or a group whose members join too", func(c *Call, in struct {
 			Group     uuid.UUID  `path:"group"`

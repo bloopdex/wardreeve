@@ -11,6 +11,7 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `login.failed` | A sign-in failed **!** | A wrong password, code or passkey, a blocked account, or too many attempts. |
 | `login.renewed` | A person confirmed their identity | A person who was signed in proved it again, such as before a sensitive change. |
 | `login.recovery_requested` | A recovery link was requested **!** | Somebody asked for a link to regain an account that exists. |
+| `tenant.signed_out` | Everybody was signed out **!** | All sessions and tokens ended at once, except those of whoever did it. With api_tokens the API tokens too. |
 | `session.ended` | A session ended | Signed out, ended by somebody, or over by its time. |
 
 ## Sign-in methods
@@ -32,8 +33,12 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | Event | What | When |
 |---|---|---|
 | `user.created` | An account was created | By an administrator, by registration, by your directory, or at a first sign-in through a provider. |
+| `user.imported` | Accounts were imported **!** | An administrator brought accounts from another system. Each one also has its own event. |
 | `user.updated` | An account was changed | Its profile, attributes or status. The names of the changed fields are given, not their values. |
 | `user.deleted` | An account was deleted **!** | Its access and personal data were erased. |
+| `user.unused` | An unused account will be suspended | Its owner was told by email, if there is an address. Signing in once keeps the account. |
+| `user.suspended_by_rule` | An account was suspended by itself **!** | Its end has passed, or nobody used it for as long as the settings allow. |
+| `user.data_exported` | A person downloaded their data | From their own account page. |
 | `user.email_verified` | An email address was verified | Somebody opened the link that was sent to it. |
 | `user.invite_link` | An invitation was created | A link with which a new person chooses how to sign in. |
 | `user.recover_link` | A recovery link was created **!** | An administrator made a link to regain an account. |
@@ -102,6 +107,7 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `consent.withdrawn` | Somebody took back an agreement | The client's tokens for this person stopped working. |
 | `grant.revoked` | Tokens were revoked **!** | Because of a sign-out, a change, or because a token was used twice and may be stolen. |
 | `token.created` | An API token was created **!** | A person or an administrator made a long-lived token. |
+| `token.used_elsewhere` | An API token was refused in a foreign network **!** | It is right, but was used outside of the networks it is limited to. Somebody may have stolen it. Recorded once an hour for each token. |
 | `token.revoked` | An API token was revoked |  |
 | `token.exchanged` | A token was exchanged | A service got a token to act for a person at another one. |
 
@@ -126,10 +132,15 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `tenant.active` | The organization was activated | By the operator of the platform. |
 | `tenant.suspended` | The organization was suspended **!** | By the operator of the platform. Nobody can sign in. |
 | `tenant.limits` | Limits were changed | How much the organization may use, by the operator of the platform. |
+| `tenant.deletion_scheduled` | The organization will be deleted **!** | By the operator of the platform. It is suspended, and everything is erased at the given time. |
+| `tenant.kept` | The deletion was cancelled **!** | The organization stays, and is suspended until somebody resumes it. |
+| `tenant.deleted` | An organization was deleted **!** | Recorded in the system tenant, with the end of the audit chain that went with it. |
 | `tenant.exported` | All data was exported **!** | A file with all data except secrets. |
 | `tenant.imported` | The organization was imported **!** | From such a file. |
 | `tenant.restored` | A backup was restored **!** | Changes since the backup are undone. |
 | `tenant.restore_checked` | A restored backup was processed | Somebody confirmed that access is in order again. |
+| `mail_text.changed` | The text of a mail was changed **!** |  |
+| `mail_text.removed` | The usual text of a mail is back |  |
 | `domain.added` | A host name was added |  |
 | `domain.verified` | A host name was verified |  |
 | `domain.removed` | A host name was removed **!** | Passkeys that were made there stopped working. |
@@ -137,6 +148,8 @@ Made from the program by `go test ./cmd/wardreeve -run TestDocuments`. Everythin
 | `key.revoked` | A signing key was revoked **!** | Tokens that were signed with it stopped working. |
 | `audit.exported` | The audit log was exported **!** |  |
 | `webhook.created` | A webhook was added **!** |  |
+| `webhook.failing` | A webhook does not take its messages **!** | Nothing has reached it for about two days. The administrators were told by email, at most once a week. |
+| `webhook.disabled` | A webhook was switched off **!** | Its receiver answered 410, which means that it is gone. |
 | `webhook.updated` | A webhook was changed **!** | Its address, events or state. |
 | `webhook.secret_rotated` | A webhook got a new secret **!** | Messages are signed with the new one from now on. |
 | `webhook.deleted` | A webhook was removed **!** |  |

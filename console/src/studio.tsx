@@ -124,6 +124,7 @@ function Desk({ app, may, path, fresh, all, v, up }: { up: Trail; app: App; may:
   const [texts, set] = useState(start), [saved, keep] = useState(start), [tab, show] = useState<Tab>('policies');
   const [found, find] = useState<{ f?: Findings; broken?: string } | null>(null), [checking, check] = useState(false);
   const dirty = (Object.keys(texts) as (keyof Texts)[]).some(k => texts[k] !== saved[k]), now = useUnsaved(dirty, 'Your changes to this version are not saved.');
+  const last = useRef<object>(v); // as the server had it
   const known = useRef<Model>(v.model); // the last model that could be read, for suggestions
 
   // Checks what is on the screen, also as one types. Only the latest answer counts.
@@ -145,8 +146,9 @@ function Desk({ app, may, path, fresh, all, v, up }: { up: Trail; app: App; may:
 
   const save = async (): Promise<number | undefined> => {
     if (!dirty && !fresh) return n;
-    const r = await attempt(() => fresh ? api<Raw>('POST', path, parse(texts)) : api<Raw>('PUT', path + '/' + n, parse(texts)));
+    const r = await attempt(() => fresh ? api<Raw>('POST', path, parse(texts)) : api<Raw>('PUT', path + '/' + n, parse(texts), undefined, last.current));
     if (!r || r === true) return undefined;
+    last.current = r;
     keep(texts);
     now.current = false;
     toast('Version ' + r.version + ' was saved.');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brings, ceiling, chain, change, grants, kinds, kindWord, lines, nameless, obligation, partsOf, plain, readable, readTuple, settingsOf, slug, suggest, tuple } from './pure.ts';
+import { brings, ceiling, chain, change, grants, kinds, kindWord, lines, nameless, newcomers, obligation, partsOf, plain, readable, readTuple, settingsOf, slug, suggest, tuple } from './pure.ts';
 
 test('a merge patch turns the old into the new', () => {
   const old = { a: 1, b: { c: 1, d: [1] }, e: 'x' }, now = { a: 1, b: { d: [2] }, f: null };
@@ -86,4 +86,12 @@ test('the form of a provider and its settings say the same', () => {
 
 test('an event is chosen by its type or how it begins', () => {
   assert.ok(brings('*', 'user.created') && brings('user.', 'user.created') && brings('user.created', 'user.created') && !brings('role.', 'user.created'));
+});
+
+test('accounts are read from what other systems write', () => {
+  assert.deepEqual(newcomers('\uFEFFusername;name;email_verified;attributes.team\r\nada;"Lovelace; ""Ada""";TRUE;math\r\n\r\nbob;;;\r\n'), [{ username: 'ada', name: 'Lovelace; "Ada"', email_verified: true, attributes: { team: 'math' } }, { username: 'bob' }]);
+  assert.deepEqual(newcomers('username,name\n"a\nb",x'), [{ username: 'a\nb', name: 'x' }]);
+  assert.deepEqual(newcomers('{"username":"a"}\n{"username":"b"}\n'), [{ username: 'a' }, { username: 'b' }]);
+  assert.deepEqual(newcomers('[{"username":"a"}]'), [{ username: 'a' }]);
+  for (const [bad, why] of [['name\nx', /username/], ['username,name\na', /Line 2/], ['username,name\n"a,b', /never closed/], ['username,must_change\na,maybe', /true or false/], ['[{', /not valid JSON/], ['username', /nobody/]] as const) assert.throws(() => newcomers(bad), why);
 });

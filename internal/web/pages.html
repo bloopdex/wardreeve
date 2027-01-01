@@ -27,7 +27,7 @@
 
 {{define "restart"}}<form method="post" action="{{.Base}}/login/restart">{{template "fid" .}}<button class="link">Use another account</button></form>{{end}}
 
-{{define "passkey"}}<form method="post" data-passkey="get" data-options="{{.Base}}/login/passkey/options" action="{{.Base}}/login/passkey" hidden>
+{{define "passkey"}}<form method="post" data-passkey="get" data-options="{{.Base}}/login/passkey/options" action="{{.Base}}/login/passkey"{{if .Lost}} data-lost="{{.Lost}}" data-domain="{{.Domain}}"{{end}} hidden>
 {{template "fid" .}}<input type="hidden" name="response">
 <button class="wide">Use a passkey</button>
 <p class="error" role="alert" hidden></p>
@@ -161,7 +161,8 @@
 {{define "link"}}{{template "head" .}}
 <p>{{if eq .Link "invite"}}An account is waiting for you. Choose how you want to sign in to it.
 {{else if eq .Link "recover"}}You will choose a new way to sign in. All sessions of the account end.
-{{else if eq .Link "signup"}}Your account is created when you go on.
+{{else if eq .Link "signup"}}{{if .Step.Tenant.Settings.Login.NoPassword}}Your account is created when you go on.{{else}}Go on, and sign in with the password you chose. That creates your account.{{end}}
+If it was not you who registered, close this page.
 {{else}}Confirm that this mailbox is yours.{{end}}</p>
 <form method="post" action="{{.Base}}/link"><input type="hidden" name="token" value="{{.Token}}"><button class="primary wide">Continue</button></form>
 {{template "foot" .}}{{end}}
@@ -184,10 +185,10 @@
 <input id="username" name="username" value="{{.Login}}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="128" required>
 <label for="name">Name <span class="small">(optional)</span></label>
 <input id="name" name="name" value="{{.Name}}" autocomplete="name" maxlength="200">
-<label for="password">Password</label>
+{{if not .Step.Tenant.Settings.Login.NoPassword}}<label for="password">Password</label>
 <input id="password" name="password" type="password" autocomplete="new-password" minlength="{{.Step.MinPassword}}" maxlength="1024" required aria-describedby="rule">
 <p class="small" id="rule">At least {{.Step.MinPassword}} characters. Several words are easier to remember than signs and digits.</p>
-<button class="primary wide">Create the account</button>
+{{end}}<button class="primary wide">Create the account</button>
 </form>
 <nav class="below"><a href="{{.Base}}/login">I have an account</a></nav>
 {{template "foot" .}}{{end}}
@@ -196,8 +197,10 @@
 
 {{define "consent"}}{{template "head" .}}
 {{with .Consent}}
-<p><strong>{{.Client.Settings.Name}}</strong> wants to act for <strong>{{$.User.Username}}</strong>:</p>
+<p><strong>{{.Client.Settings.Name}}</strong> wants to act for <strong>{{$.User.Username}}</strong> in <strong>{{.Client.AppName}}</strong>:</p>
 {{template "scopes" .Scopes}}
+{{with .Client.Learns .Scopes}}<p>It also learns from your profile: {{range $i, $x := .}}{{if $i}}, {{end}}<strong>{{$x}}</strong>{{end}}.</p>{{end}}
+{{if .From}}<p>Nobody here has checked this program, and it chose its name itself. It is described at <strong>{{.From}}</strong>. Refuse, unless you have just begun this there.</p>{{end}}
 <p class="small">You return to <strong>{{.Host}}</strong>. You can withdraw this in your account, under “Applications”.</p>
 <form method="post" action="{{$.Base}}/oauth/authorize" class="answer">
 <input type="hidden" name="rid" value="{{.ID}}"><input type="hidden" name="user" value="{{$.User.ID}}">
@@ -219,6 +222,7 @@
 {{with .Device}}
 <p><strong>{{.Client.Settings.Name}}</strong> on another device wants to act for <strong>{{$.User.Username}}</strong>:</p>
 {{template "scopes" .Scopes}}
+{{with .Client.Learns .Scopes}}<p>It also learns from your profile: {{range $i, $x := .}}{{if $i}}, {{end}}<strong>{{$x}}</strong>{{end}}.</p>{{end}}
 <dl><dt>Code</dt><dd><code>{{.Code}}</code></dd><dt>Asked from</dt><dd>{{.IP}}</dd><dt>Program</dt><dd>{{.Agent}}</dd></dl>
 <p class="warning">Only allow this if you started it yourself a moment ago and see the same code there. Nobody from support will ever send you such a code.</p>
 <form method="post" action="{{$.Base}}/device" class="answer">

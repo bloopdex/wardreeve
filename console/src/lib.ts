@@ -48,12 +48,16 @@ export function signIn(level?: number) {
 
 type Query = Record<string, string | number | boolean | undefined | null>;
 
-async function send(method: string, path: string, body?: unknown, query?: Query): Promise<Response> {
+/** The ETags of what was read. */
+const seen = new WeakMap<object, string>();
+
+async function send(method: string, path: string, body?: unknown, query?: Query, was?: object): Promise<Response> {
+  const tag = was && seen.get(was);
   const q = new URLSearchParams(Object.entries(query ?? {}).filter(([, v]) => v !== '' && v !== undefined && v !== null && v !== false).map(([k, v]) => [k, String(v)]));
   let r;
   try {
     r = await fetch(base + '/api/v1/' + path + (q.size ? '?' + q : ''), {
-      method, headers: { 'X-Requested-With': 'fetch', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      method, headers: { 'X-Requested-With': 'fetch', ...(tag && { 'If-Match': tag }), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -66,10 +70,12 @@ async function send(method: string, path: string, body?: unknown, query?: Query)
   throw new Problem(r.status, v);
 }
 
-/** Sends a request of the API. query is an object; empty values are left out. */
-export async function api<T = any>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
-  const text = await (await send(method, path, body, query)).text();
+/** Sends a request of the API. query is an object; empty values are left out. was is what the person saw, as it was
+ *  read from the same address: if somebody has changed it since, the server refuses. */
+export async function api<T = any>(method: string, path: string, body?: unknown, query?: Query, was?: object): Promise<T> {
+  const r = await send(method, path, body, query, was), text = await r.text(), tag = r.headers.get('ETag');
   const v = text ? JSON.parse(text) : null;
+  if (tag && v && typeof v === 'object') seen.set(v, tag);
   if (v?.names && !Array.isArray(v.names)) learn(v.names);
   return v as T;
 }

@@ -1,9 +1,11 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -15,9 +17,12 @@ import (
 	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/federation"
 	"github.com/bloopdex/wardreeve/internal/governance"
+	"github.com/bloopdex/wardreeve/internal/mail"
 	"github.com/bloopdex/wardreeve/internal/oauth"
+	"github.com/bloopdex/wardreeve/internal/ops"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
+	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/google/uuid"
 )
 
@@ -29,6 +34,16 @@ type Me struct {
 	Factors     *authn.Factors   `json:"factors,omitempty"`
 	Roles       []Held           `json:"roles"`
 	MinPassword int              `json:"min_password"`
+	SelfDelete  bool             `json:"self_delete"` // DELETE /api/v1/me is allowed
+
+	PendingEmail  string `json:"pending_email,omitempty"` // a new address, until its link was opened
+	PasskeyDomain string `json:"passkey_domain"`          // to which the passkeys belong, for the signal methods of WebAuthn
+}
+
+// Changing is an account whose address is about to change.
+type Changing struct {
+	directory.User
+	Pending string `json:"pending_email"`
 }
 
 type TenantInfo struct {
@@ -70,10 +85,18 @@ func (s *Server) me() []Route {
 				return out, err
 			}
 			t := c.Site.Tenant
+			out.SelfDelete = t.Settings.Lifecycle.SelfDelete && out.User.ManagedBy == ""
 			out.Tenant, out.Session = TenantInfo{t.ID, t.Slug, t.Name, c.Site.Base}, c.Caller.Sess
 			f, err := authn.GetFactors(c, c.Tx, c.Caller.User)
 			if err != nil {
 				return out, err
+			}
+			if out.PendingEmail, err = authn.PendingEmail(c, c.Tx, c.Caller.User); err != nil {
+				return out, err
+			}
+			out.PasskeyDomain = c.Site.PasskeyDomain()
+			if at, err := c.passkeySite(c.Tx); err == nil { // that of the application that asks, if it has pages of its own
+				out.PasskeyDomain = at.PasskeyDomain()
 			}
 			out.Factors, out.MinPassword = &f, authn.MinPassword(t.Settings, f)
 			out.Roles, err = held(authz.Grants(c, c.Tx, authz.Node{Ref: authz.Ref{Type: "user", ID: c.Caller.User.String()}}))
@@ -89,45 +112,93 @@ func (s *Server) me() []Route {
 			u.Name = in.Name
 			return c.OAuth.Authn.Dir.UpdateUser(c, c.Tx, u)
 		}, scope(oauth.ScopeAccount)),
-		route("PUT", "/api/v1/me/email", "", "Change your address; a link to confirm it is sent there", func(c *Call, in struct {
-			Email string `json:"email"`
-		}) (directory.User, error) {
-			u, err := c.strong()
+		route("GET", "/api/v1/me/export", "", "Everything that is kept about you, as one JSON document. Sign-in secrets are not in it", func(c *Call, _ none) (stream, error) {
+			if _, err := c.strong(); err != nil {
+				return nil, err
+			}
+			raw, err := ops.PersonalData(c, c.Tx, c.Caller.User)
 			if err != nil {
-				return u, err
+				return nil, err
 			}
-			if err := c.OAuth.Authn.Notify(c, c.Tx, u, "The email address of your account is being changed to "+in.Email+"."); err != nil {
-				return u, err
+			if err := audit.Record(c, c.Tx, audit.Event{Type: "user.data_exported", Target: "user:" + c.Caller.User.String()}); err != nil {
+				return nil, err
 			}
-			u.Email, u.EmailVerified = &in.Email, false
-			if u, err = c.OAuth.Authn.Dir.UpdateUser(c, c.Tx, u); err != nil {
-				return u, err
-			}
-			return u, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u, c.Caller.Client)
-		}, manage),
-		route("POST", "/api/v1/me/email/verify", "", "Send the link again", func(c *Call, _ none) (none, error) {
-			u, err := c.me()
+			return func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Disposition", `attachment; filename="my-data.json"`)
+				w.Header().Set("Cache-Control", "no-store")
+				w.Write(raw)
+			}, nil
+		}, manage, snap),
+		route("DELETE", "/api/v1/me", "", "Delete your account for good, if the organization allows it", func(c *Call, _ none) (none, error) {
+			u, err := c.strong()
 			if err != nil {
 				return none{}, err
 			}
-			return none{}, c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u, c.Caller.Client)
-		}, manage),
+			if !c.Site.Tenant.Settings.Lifecycle.SelfDelete {
+				return none{}, problem(403, "not_allowed", "Accounts are managed by your organization. Ask an administrator to delete yours.")
+			}
+			if u.ManagedBy != "" {
+				return none{}, problem(403, "not_allowed", "Your account comes from your organization's directory, which would make it again. Ask an administrator.")
+			}
+			if u.Email != nil && u.EmailVerified {
+				if err := mail.Queue(c, c.Tx, c.OAuth.Authn.Box, "email", *u.Email, "deleted", map[string]string{"Tenant": c.Site.Tenant.Name, "Username": u.Username, "Time": time.Now().UTC().Format("2 January 2006 15:04 UTC")}); err != nil {
+					return none{}, err
+				}
+			}
+			// Everybody may give up what they hold, whatever it is. The last owner still cannot.
+			return none{}, c.OAuth.Authn.Dir.DeleteUser(authz.AsSystem(c), c.Tx, u.ID)
+		}, manage, fresh),
+		route("PUT", "/api/v1/me/email", "", "Change your address. It counts once the link that is sent there was opened; until then the old one stays", func(c *Call, in struct {
+			Email string `json:"email"`
+		}) (out Changing, err error) {
+			if _, err := directory.EmailKey(in.Email); err != nil {
+				return out, err
+			}
+			if err := c.OAuth.Authn.RoomForMail(c, c.Site.Tenant.ID, c.Caller.User, in.Email); err != nil {
+				return out, err
+			}
+			return out, c.begin(func() (err error) {
+				if out.User, err = c.strong(); err != nil {
+					return err
+				}
+				out.Pending = in.Email
+				return c.OAuth.Authn.ChangeEmail(c, c.Tx, c.Site.Site, out.User, c.Caller.Client, in.Email)
+			})
+		}, manage, noTx),
+		route("POST", "/api/v1/me/email/verify", "", "Send the link again", func(c *Call, _ none) (none, error) {
+			if err := c.OAuth.Authn.RoomForMail(c, c.Site.Tenant.ID, c.Caller.User, c.Caller.User.String()); err != nil {
+				return none{}, err
+			}
+			return none{}, c.begin(func() error {
+				u, err := c.me()
+				if err != nil {
+					return err
+				}
+				return c.OAuth.Authn.VerifyEmail(c, c.Tx, c.Site.Site, u, c.Caller.Client)
+			})
+		}, manage, noTx),
 
 		route("PUT", "/api/v1/me/password", "", "Set a new password and end all other sessions", func(c *Call, in struct {
 			Password string `json:"password"`
 		}) (none, error) {
-			u, err := c.strong()
-			if err != nil {
+			if err := c.OAuth.Authn.CheckBreached(c, in.Password); err != nil {
 				return none{}, err
 			}
-			if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, false); err != nil {
-				return none{}, err
-			}
-			if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.keep(), true); err != nil {
-				return none{}, err
-			}
-			return none{}, c.OAuth.Authn.Notify(c, c.Tx, u, "The password of your account was changed.")
-		}, manage),
+			return none{}, c.begin(func() error {
+				u, err := c.strong()
+				if err != nil {
+					return err
+				}
+				if err := c.OAuth.Authn.SetPassword(c, c.Tx, u, in.Password, false); err != nil {
+					return err
+				}
+				if err := session.EndUser(c, c.Tx, u.ID, "password_changed", c.keep(), true); err != nil {
+					return err
+				}
+				return c.OAuth.Authn.Notify(c, c.Tx, u, "The password of your account was changed.")
+			})
+		}, manage, noTx),
 		route("DELETE", "/api/v1/me/password", "", "Remove your password; a passkey must remain", func(c *Call, _ none) (none, error) {
 			u, err := c.strong()
 			if err != nil {
@@ -368,8 +439,13 @@ func (s *Server) me() []Route {
 			rs, err := authz.Roles(c, c.Tx)
 			return all(slices.DeleteFunc(rs, func(r authz.Role) bool { return !r.Settings.Requestable && !r.Settings.Emergency }), err)
 		}),
-		route("GET", "/api/v1/me/requests", "", "Your requests for access", func(c *Call, _ none) (Page[governance.Request], error) {
-			return all(governance.Requests(c, c.Tx, governance.RequestFilter{Requester: c.Caller.User, Limit: 200}))
+		route("GET", "/api/v1/me/requests", "", "Your requests for access, newest first", func(c *Call, in struct {
+			After uuid.UUID `query:"after"`
+			Limit int       `query:"limit"`
+		}) (Page[governance.Request], error) {
+			n := limited(cmp.Or(in.Limit, 200))
+			rs, err := governance.Requests(c, c.Tx, governance.RequestFilter{Requester: c.Caller.User, Before: in.After, Limit: n})
+			return page(rs, n, func(r governance.Request) string { return r.ID.String() }), err
 		}),
 		route("POST", "/api/v1/me/requests", "", "Ask for access, or take emergency access", func(c *Call, in Ask) (governance.Request, error) {
 			return c.Gov.Ask(c, c.Tx, governance.Request{Kind: in.Kind, RequesterID: c.Caller.User, Role: in.Role, Action: in.Action, ObjectType: in.Object.Type, ObjectID: in.Object.ID, Reason: in.Reason, Minutes: in.Minutes})
@@ -570,6 +646,7 @@ type APIToken struct {
 	ExpiresAt  time.Time  `json:"expires_at"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Networks   []string   `json:"networks,omitempty"`     // from where it works; absent: anywhere
 	Token      string     `json:"token,omitempty" db:"-"` // shown once
 }
 
@@ -577,14 +654,18 @@ type NewToken struct {
 	Name   string   `json:"name"`
 	Scopes []string `json:"scopes"` // admin, authz.check, authz.write, scim, clients.register
 	Days   int      `json:"days"`
+
+	Networks []string `json:"networks,omitempty"` // from where it works, such as 192.0.2.0/24; empty: anywhere
 }
+
+const tokenColumns = `id, name, scopes, expires_at, created_at, last_used_at, networks::text[] AS networks`
 
 const scopeSCIM, scopeRegister = "scim", "clients.register"
 
 var tokenScopes = []string{oauth.ScopeAdmin, oauth.ScopeCheck, oauth.ScopeWrite, scopeSCIM, scopeRegister}
 
 func apiTokens(c *Call, user uuid.UUID) ([]APIToken, error) {
-	return db.All[APIToken](c, c.Tx, `SELECT id, name, scopes, expires_at, created_at, last_used_at FROM api_tokens WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at`, c.Tx.Tenant, user)
+	return db.All[APIToken](c, c.Tx, `SELECT `+tokenColumns+` FROM api_tokens WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now() ORDER BY created_at`, c.Tx.Tenant, user)
 }
 
 func makeToken(c *Call, user uuid.UUID, in NewToken) (APIToken, error) {
@@ -602,9 +683,17 @@ func makeToken(c *Call, user uuid.UUID, in NewToken) (APIToken, error) {
 			return APIToken{}, bad("scope %q is not one of %v", s, tokenScopes)
 		}
 	}
+	var from []string // NULL
+	ps, err := tenant.Networks(in.Networks)
+	if err != nil {
+		return APIToken{}, err
+	}
+	for _, p := range ps {
+		from = append(from, p.String())
+	}
 	plain := "agt_" + secret.Token()
-	t, err := db.One[APIToken](c, c.Tx, `INSERT INTO api_tokens (tenant_id, hash, user_id, name, scopes, expires_at) VALUES ($1,$2,$3,$4,$5, now() + make_interval(days => $6))
-		RETURNING id, name, scopes, expires_at, created_at, last_used_at`, c.Tx.Tenant, secret.Hash(plain), user, in.Name, in.Scopes, in.Days)
+	t, err := db.One[APIToken](c, c.Tx, `INSERT INTO api_tokens (tenant_id, hash, user_id, name, scopes, expires_at, networks) VALUES ($1,$2,$3,$4,$5, now() + make_interval(days => $6), $7::text[]::cidr[])
+		RETURNING `+tokenColumns, c.Tx.Tenant, secret.Hash(plain), user, in.Name, in.Scopes, in.Days, from)
 	if err != nil {
 		return t, err
 	}

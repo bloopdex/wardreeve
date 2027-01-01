@@ -45,11 +45,11 @@ export function RequestsPage([state = 'pending']: string[]) {
   return <>
     <Head title={together('requests') ? 'Governance' : 'Access requests'} name="Access requests" lead="Temporary access that people have asked for, and emergencies that need a second look." tabs={together('requests')} />
     <div className="toolbar"><Segments label="Status" now={state} list={[['pending', 'Waiting', at('requests', 'pending')], ['approved', 'Approved', at('requests', 'approved')], ['unchecked', 'Emergencies to review', at('requests', 'unchecked')], ['all', 'All', at('requests', 'all')]]} /></div>
-    <Load of={() => get<Paged<Request>>('requests', state === 'unchecked' ? { unchecked: true } : { state: state === 'all' ? '' : state })} on={[state]}>{q =>
-      <Requests list={q.items} none={<Empty icon="governance" title={title}>{note}</Empty>} actions={r => <>
+    <Pages<Request> path="requests" query={state === 'unchecked' ? { unchecked: true, limit: 50 } : { state: state === 'all' ? '' : state, limit: 50 }} name="Requests" none={<Empty icon="governance" title={title}>{note}</Empty>} list={rows =>
+      <Requests list={rows} none={<Empty icon="governance" title={title}>{note}</Empty>} actions={r => <>
         {r.state === 'pending' && r.requester_id !== me().user.id && <><Button onClick={() => decide(r, false)}>Deny</Button><Button tone="primary" onClick={() => decide(r, true)}>Approve</Button></>}
         {r.state === 'approved' && <Button tone="danger" onClick={() => act(() => api('POST', p`requests/${r.id}/end`), 'The access has ended.')}>End access</Button>}
-        {r.kind === 'emergency' && !r.reviewed_at && r.requester_id !== me().user.id && <Button tone="primary" onClick={() => look(r)}>Review</Button>}</>} />}</Load>
+        {r.kind === 'emergency' && !r.reviewed_at && r.requester_id !== me().user.id && <Button tone="primary" onClick={() => look(r)}>Review</Button>}</>} />} />
   </>;
 }
 
@@ -69,8 +69,8 @@ export function Reviews([id]: string[]) {
   const button = can('tenant:reviews.write') && <Button tone="primary" icon="plus" onClick={start}>Start review</Button>;
   return <>
     <Head title={together('reviews') ? 'Governance' : 'Access reviews'} name="Access reviews" lead="Go through who has what, keep what is needed, and revoke the rest." tabs={together('reviews')}>{button}</Head>
-    <Load of={() => get<Paged<Review>>('reviews')}>{q => <Table name="Reviews" rows={q.items} none={<Empty icon="governance" title="No access reviews yet" action={button}>A regular review finds access that people no longer need. Many standards ask for one every quarter.</Empty>} cols={[['Review', r => <span className="name"><Link to={['reviews', r.id]}>{r.name}</Link></span>], ['Decided', r => <Progress of={r} />], ['Due', r => <When at={r.due_at} />],
-      ['Status', r => r.closed_at ? <Tag>Closed</Tag> : new Date(r.due_at) < new Date() ? <Tag tone="bad">Overdue</Tag> : <Tag tone="warn">Open</Tag>]]} />}</Load>
+    <Pages<Review> path="reviews" query={{ limit: 50 }} name="Reviews" none={<Empty icon="governance" title="No access reviews yet" action={button}>A regular review finds access that people no longer need. Many standards ask for one every quarter.</Empty>} cols={[['Review', r => <span className="name"><Link to={['reviews', r.id]}>{r.name}</Link></span>], ['Decided', r => <Progress of={r} />], ['Due', r => <When at={r.due_at} />],
+      ['Status', r => r.closed_at ? <Tag>Closed</Tag> : new Date(r.due_at) < new Date() ? <Tag tone="bad">Overdue</Tag> : <Tag tone="warn">Open</Tag>]]} />
   </>;
 }
 

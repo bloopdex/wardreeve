@@ -1,6 +1,7 @@
 package federation
 
 import (
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -129,6 +130,11 @@ func TestAnswersRefused(t *testing.T) {
 		t.Error(err)
 	}
 	f.do(func(tx *db.Tx) error { return Unlink(f.ctx, tx, ann, c.ID) })
+
+	// Its secret is changed while somebody is at the provider: the code is redeemed with the new one.
+	if _, _, err := f.signIn(p, "login", uuid.Nil, func(url.Values) { c = f.save(c, "new") }); err != nil || p.auth != "Basic "+base64.StdEncoding.EncodeToString([]byte("wardreeve:new")) {
+		t.Error(p.auth, err)
+	}
 
 	// Switched off, it neither starts nor finishes a sign-in.
 	c.Enabled = false

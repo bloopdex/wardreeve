@@ -137,7 +137,7 @@ func TestKeycloak(t *testing.T) {
 	}
 
 	// Upstream over OpenID Connect.
-	k.do("POST", "/corp/clients", m{"clientId": "acme", "protocol": "openid-connect", "secret": "oidc-secret-of-the-connection", "redirectUris": []string{base + "/login/callback/kc"}, "attributes": m{"pkce.code.challenge.method": "S256"}})
+	k.do("POST", "/corp/clients", m{"clientId": "acme", "protocol": "openid-connect", "secret": "oidc-secret-of-the-connection", "redirectUris": []string{base + "/login/callback/kc"}, "attributes": m{"pkce.code.challenge.method": "S256", "backchannel.logout.url": base + "/login/callback/kc/ended", "backchannel.logout.session.required": "true"}})
 	olga.do("acme", "POST", "/api/v1/connections", m{"slug": "kc", "kind": "oidc", "name": "Keycloak", "enabled": true, "secret": "oidc-secret-of-the-connection",
 		"settings": m{"issuer": k.url + "/realms/corp", "client_id": "acme", "scopes": []string{"openid", "profile", "email"}, "domains": []string{"corp.test"}, "trust_email": true}}, nil)
 	kim := i.person()
@@ -146,6 +146,23 @@ func TestKeycloak(t *testing.T) {
 	if first.User.Email != "kim@corp.test" || !first.User.Verified {
 		t.Errorf("arrived as %+v", first)
 	}
+
+	// Keycloak ends the session there, and tells: it ends here too. Another person stays.
+	var there []struct{ ID string }
+	json.Unmarshal(k.do("GET", "/corp/users?username=kim", nil), &there)
+	k.do("POST", "/corp/users/"+there[0].ID+"/logout", nil)
+	gone := false
+	for range 50 {
+		if kim.call("acme", "GET", "/api/v1/me", nil, nil) == 401 {
+			gone = true
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !gone {
+		t.Error("kim was signed out at Keycloak and goes on here")
+	}
+	who(olga)
 
 	// Upstream over SAML, through the bridge.
 	exe := build(t, "../wardreeve-saml")

@@ -1,7 +1,7 @@
 // What people do with their own account.
-import { useState, type ReactNode } from 'react';
-import { ask as passkey, reason } from '../../internal/web/static/passkey.js';
-import { api, base, can, get, kindWord, me, p, plain, refresh, useData, words, wrong, type Paged } from './lib';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ask as passkey, known, reason } from '../../internal/web/static/passkey.js';
+import { api, base, can, download, get, kindWord, me, p, plain, refresh, useData, words, wrong, type Paged } from './lib';
 import { Brand } from './brands';
 import { Events, device } from './events';
 import { Icon, type IconName } from './icons';
@@ -15,16 +15,19 @@ const keep = async (codes?: string[]) => { if (codes?.length) await reveal('Keep
 export const Confirmed = ({ u }: { u: User }) => u.email_verified ? <Tag tone="good">Verified</Tag> : <Tag tone="warn">Not verified</Tag>;
 
 function Profile() {
-  const u = me().user;
+  const u = me().user, next = me().pending_email;
   const name = () => askThen({ title: 'Your name', form: [{ name: 'name', label: 'Name', value: u.name, max: 200, autocomplete: 'name' }], run: v => api('PATCH', 'me', v) });
   const email = () => askThen({
-    title: 'Your email address', text: 'A link to confirm it is sent to the new address, and a notice to the old one.',
+    title: 'Your email address', text: 'A link goes to the new address. Once you open it, the address is changed; until then the old one stays.', done: 'Now open the link in the mail to the new address.',
     form: [{ name: 'email', label: 'Email', type: 'email', value: u.email, required: true, autocomplete: 'email' }], run: v => api('PUT', 'me/email', v),
   });
+  const leave = async () => { if (await sure('Delete your account?', 'You lose access to everything that you use it for. Nobody can bring it back.', 'Delete my account', () => api('DELETE', 'me'))) location.href = base + '/login'; };
   return <div className="settings">
     <Setting title="Name" note="Shown to colleagues and to applications you sign in to."><Lead mark={<Avatar name={u.name || u.username} big />} note={u.username}>{u.name || 'No name yet'}</Lead><p className="below-it"><Button onClick={name}>Change name</Button></p></Setting>
-    <Setting title="Email" note="Used for sign-in links, codes and security notices.">{u.email ? <p>{u.email} <Confirmed u={u} /></p> : <p className="none">No email address</p>}<div className="row"><Button onClick={email}>{u.email ? 'Change email' : 'Add an email address'}</Button>{u.email && !u.email_verified && <Button onClick={() => attempt(() => api('POST', 'me/email/verify'), 'A verification link is on its way.')}>Send the link again</Button>}</div></Setting>
+    <Setting title="Email" note="Used for sign-in links, codes and security notices.">{u.email ? <p>{u.email} <Confirmed u={u} /></p> : <p className="none">No email address</p>}{next && <p className="small">Waiting for you to open the link that was sent to {next}.</p>}<div className="row"><Button onClick={email}>{u.email ? 'Change email' : 'Add an email address'}</Button>{(next || u.email && !u.email_verified) && <Button onClick={() => attempt(() => api('POST', 'me/email/verify'), 'A verification link is on its way.')}>Send the link again</Button>}</div></Setting>
     <Setting title="Organization"><Facts list={[['Organization', me().tenant.name], !!u.phone && ['Phone', u.phone]]} /></Setting>
+    <Setting title="Your data" note="Everything that is kept about you, as one JSON file."><Button icon="download" onClick={() => attempt(() => download('me/export', 'my-data.json'), 'Your data was saved.')}>Download my data</Button></Setting>
+    {me().self_delete && <Setting title="Delete account" note="Your account, your access and your personal data are erased for good."><Button tone="danger" onClick={leave}>Delete my account</Button></Setting>}
   </div>;
 }
 
@@ -59,8 +62,13 @@ const connect = (x: Provider, strong: boolean) => attempt(async () => {
   else throw wrong(v.detail);
 });
 
+/** An account as passkeys name it: the bytes of its ID. */
+const handle = (id: string) => btoa(String.fromCharCode(...id.replaceAll('-', '').match(/../g)!.map(x => parseInt(x, 16)))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+
 function SignIn() {
   const f = me().factors!, q = useData(() => Promise.all([get<Paged<Account>>('me/identities'), get<Paged<Provider>>('me/connections')]));
+  const { user: u, passkey_domain: domain } = me(), mine = f.passkeys.map(x => x.id);
+  useEffect(() => { known(domain, handle(u.id), mine, u.username, u.name || u.username); }, [domain, u.id, u.username, u.name, mine.join()]);
   if (!q.data) return <Wait on={q} />;
   const [{ items: ids }, { items: providers }] = q.data, others = providers.filter(x => !ids.some(i => i.connection_id === x.id));
   const password = () => askThen({
@@ -173,8 +181,10 @@ function Access({ ask: [verb, wantedRole, type, id] = [] }: { ask?: string[] }) 
 /** A place by the name that the person's own list has. */
 const Mine = ({ of: r, places }: { of: { type: string; id: string }; places: Places }) => { const x = places.roles.find(x => x.type === r.type && x.id === r.id); return x ? <>{plain(x.type)} {x.name}</> : <Thing of={r} />; };
 
+/** Where a program says who it is, if nobody here has registered it. */
+const hostOf = (id: string) => /^https?:/.test(id) ? new URL(id).host : '';
 const Consents = () => <Load of={() => get<Paged<Consented>>('me/consents')}>{r =>
-  <Table name="Applications" rows={r.items} none={<Empty icon="apps" title="No application has access">Applications that ask to act for you appear here once you allow it.</Empty>} cols={[['Application', c => <Lead mark={<Avatar name={c.name} kind="app" />} note={<>Since <When at={c.granted_at} /></>}>{c.name}</Lead>], ['May', c => <Scopes of={c.scopes} />],
+  <Table name="Applications" rows={r.items} none={<Empty icon="apps" title="No application has access">Applications that ask to act for you appear here once you allow it.</Empty>} cols={[['Application', c => <Lead mark={<Avatar name={c.name} kind="app" />} note={<>{hostOf(c.client_id) && 'Described at ' + hostOf(c.client_id) + ' · '}Since <When at={c.granted_at} /></>}>{c.name}</Lead>], ['May', c => <Scopes of={c.scopes} />],
     ['', c => <Button tone="danger" onClick={() => sureThen('Withdraw this access?', c.name + ' can no longer act for you, and asks again next time.', 'Withdraw', () => api('DELETE', p`me/consents/${c.client_id}`), 'The access was withdrawn.')}>Withdraw</Button>]]} />}</Load>;
 
 const allowances: Record<string, string> = { openid: 'Know who you are', profile: 'See your name', email: 'See your email address', phone: 'See your phone number', groups: 'See your groups', roles: 'See your roles', offline_access: 'Stay connected while you are away', account: 'See your account', 'account.manage': 'Change your account' };
@@ -188,12 +198,13 @@ export function Tokens({ path }: { path: string }) {
     const t = await ask({
       title: 'New API token', submit: 'Create token', run: v => api('POST', path, v),
       form: [{ name: 'name', label: 'Name', placeholder: 'Nightly export', help: 'What it is for, so that you recognize it later.', required: true, max: 100 }, { name: 'scopes', label: 'It may', type: 'checks', options: Object.entries(scopeNames).filter(([k]) => ['admin', 'authz.check', 'authz.write', 'scim', 'clients.register'].includes(k)).map(([value, label]) => ({ value, label })), value: ['authz.check'] },
-        { name: 'days', label: 'Expires after', unit: 'days', type: 'number', min: 1, value: 90 }],
+        { name: 'days', label: 'Expires after', unit: 'days', type: 'number', min: 1, value: 90 },
+        { name: 'networks', label: 'Only from these networks (optional)', type: 'lines', rows: 2, placeholder: '203.0.113.0/24', help: 'One per line. A stolen token is then of no use elsewhere.' }],
     });
     if (t) { await reveal('Your new token', 'Copy it now. It is not shown again.', t.token); refresh(); }
   };
   return <Load of={() => get<Paged<APIToken>>(path)} on={[path]}>{r => <Panel title="Active tokens" note="For scripts and the command line. A token acts for this account, limited to what you allow." actions={<Button icon="plus" onClick={make}>New token</Button>}>
-    <Table name="API tokens" rows={r.items} none={<Empty icon="keys" title="No tokens yet">Create one for a script or a scheduled job.</Empty>} cols={[['Name', t => <span className="name">{t.name}</span>], ['May', t => <Scopes of={t.scopes} />], ['Expires', t => <When at={t.expires_at} />], ['Last used', t => <Ago at={t.last_used_at} />],
+    <Table name="API tokens" rows={r.items} none={<Empty icon="keys" title="No tokens yet">Create one for a script or a scheduled job.</Empty>} cols={[['Name', t => <span className="name">{t.name}</span>], ['May', t => <Lead note={t.networks?.length ? 'Only from ' + t.networks.join(', ') : undefined}><Scopes of={t.scopes} /></Lead>], ['Expires', t => <When at={t.expires_at} />], ['Last used', t => <Ago at={t.last_used_at} />],
       ['', t => <Button tone="danger" onClick={() => sureThen('Revoke this token?', 'Programs that use “' + t.name + '” stop working.', 'Revoke', () => api('DELETE', path + p`/${t.id}`), 'The token was revoked.')}>Revoke</Button>]]} /></Panel>}</Load>;
 }
 

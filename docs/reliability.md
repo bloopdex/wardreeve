@@ -11,14 +11,17 @@ What happens when something breaks, how that was tested, how long it takes to be
 |---|---|---|---|---|
 | One of several servers dies | The others answer | The same; nobody is signed out, since servers keep nothing | Start it again | `scripts/multi-service-test.sh` |
 | A server is told to stop | It finishes what it has begun, 20 seconds at most, then ends | The same | | `TestRun` |
-| PostgreSQL restarts, or a standby takes over | 503 meanwhile | 503; what was confirmed is kept | By itself, [in seconds](#measured) | `TestFailover` |
+| PostgreSQL restarts, or a standby takes over | 503 meanwhile | 503; what was confirmed is kept | By itself, [in seconds](#measured) | `TestFailover`, `TestAllConnectionsAreGone` |
 | There is more work than can be done | What gets no connection to PostgreSQL within 3 seconds gets 503; the rest is answered | The same. The client libraries try again | By itself | `TestTooMuchWork`, `TestLoad` |
 | One tenant asks without end | The others are answered: a tenant holds seven of eight connections at most, and [can be limited](administration/operations.md#limits-of-a-tenant) | The same | By itself | `TestOneTenantLeavesRoom`, `TestNoisyTenant` |
+| The address leads to a standby | 503: a standby can be behind and is never asked. `/readyz` says 503 | 503 | By itself, when the address leads to the primary | `TestFailover` |
+| PostgreSQL accepts no changes, as hosters do when a disk is full | Answered, except where a policy wants the permit in the audit log | 503, and nothing is done by halves | By itself, when changes are accepted again | `TestReadOnlyDatabase` |
 | PostgreSQL is slow | Slow, and right | The same; after 45 seconds 503 | By itself | `TestSlowDatabase` |
 | PostgreSQL falls silent | None within 3 to 10 seconds, then 503. `/readyz` says 503 after 2 | The same | By itself | `TestSlowDatabase` |
 | The server is out of reach of an [agent](deployment/agent.md) | From its copy until the maximum age, then refused | Not possible | By itself | `TestAgent` |
 | A policy cannot be evaluated, or a limit is reached | Refused, as `indeterminate` | | Correct the policy | `TestLimitsAndFailuresRefuse` |
 | Mail, SMS or a webhook's receiver is away | Not affected | Work; the message waits, 12 tries over two days | By itself | `TestDeliverEmail`, `TestDeliverWebhook` |
+| A receiver or a directory takes its time | Not affected | Other mails, webhooks and organizations are not delayed: at most 4 webhooks of one are asked at once, and each only waits for itself | By itself | `TestSlowReceivers`, `TestSlowDirectory` |
 | Another identity provider or directory is away | Not affected | Its people cannot sign in; nobody is taken for having left | By itself | `TestLDAP`, `TestFederation` |
 | Two servers do background work at once | Not affected | One at a time, by a lock in the database | | `TestJobs` |
 | Stored data was changed by hand | A bundle, key or token that does not verify is refused; a changed audit log is found | | [Restore](administration/operations.md#restoring) | `TestAgent`, `TestChain` |
@@ -34,7 +37,7 @@ Wardreeve has no state of its own: run two or more behind a load balancer that a
 [with Patroni, step by step](deployment/high-availability.md). Then tell Wardreeve where to look:
 
 - **One address that moves** (a proxy, a virtual address, the name of a managed database): nothing else to do.
-- **Several addresses:** `postgres://…@db1:5432,db2:5432/wardreeve?target_session_attrs=read-write`. The one that accepts changes is used.
+- **Several addresses:** `postgres://…@db1:5432,db2:5432/wardreeve`. The primary is used, never a standby.
 
 Use **synchronous replication** (`synchronous_standby_names`). Without it, a standby can miss the last changes, and with them the suspension of somebody. If that happened,
 run [`wardreeve restored`](administration/operations.md#restoring) as after a restore.
@@ -92,7 +95,7 @@ confirmed anything for 10 seconds.
 | 1 | ~~A tool that promotes by itself in the test~~ | Done in 1.0.0-beta.3: Patroni, above |
 | 2 | ~~Recovery to a moment by archived WAL~~ | Done in 1.0.0-beta.3: [guide](administration/operations.md#to-a-moment) and test |
 | 3 | A week under constant load | Memory, connections and tables do not grow without reason |
-| 4 | A full disk and a database in read-only mode | What happens is known, and written in the table above |
+| 4 | A full disk | Read-only mode is in the table above. If PostgreSQL itself has no room for its log it stops, which is the same as a restart; not tried with a real full disk |
 | 5 | A managed PostgreSQL with its own failover | An entry in [compatibility](compatibility.md) |
 
 Each belongs to what the [plan](project/feature-roadmap.md) needs for 1.0.0, except the last, which needs an account.

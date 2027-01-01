@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -248,6 +249,7 @@ func TestLoad(t *testing.T) {
 		return most
 	}
 	most := full("as many checks as possible", 64, check)
+	debug.SetMaxThreads(100_000) // the one who asks, on Windows, needs a thread for each connection it opens
 	// Twice as much as that: what cannot be done is refused, and the rest still answered before its caller gives up.
 	took, refused := constant(t.Context(), int(2*most), time.Duration(seconds)*time.Second, check)
 	answered := float64(len(took)-refused) / float64(seconds)

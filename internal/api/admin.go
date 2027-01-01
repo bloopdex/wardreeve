@@ -13,6 +13,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/federation"
 	"github.com/bloopdex/wardreeve/internal/keys"
+	"github.com/bloopdex/wardreeve/internal/mail"
 	"github.com/bloopdex/wardreeve/internal/oauth"
 	"github.com/bloopdex/wardreeve/internal/ops"
 	"github.com/bloopdex/wardreeve/internal/secret"
@@ -45,6 +46,7 @@ type connectionPatch struct {
 type ConnectionInfo struct {
 	federation.Connection
 	Callback string `json:"callback_url,omitempty"` // to register at the provider
+	Logout   string `json:"logout_url,omitempty"`   // to register for messages that somebody signed out there (back-channel logout)
 	Provider string `json:"provider"`               // its entry in the catalog
 }
 
@@ -58,6 +60,9 @@ func (c *Call) connection(x federation.Connection) ConnectionInfo {
 	out := ConnectionInfo{Connection: x, Provider: x.Provider()}
 	if x.Kind != "ldap" {
 		out.Callback = federation.CallbackURL(c.Site.Site, x.Slug)
+	}
+	if x.Kind == "oidc" {
+		out.Logout = federation.LogoutURL(c.Site.Site, x.Slug)
 	}
 	return out
 }
@@ -101,6 +106,9 @@ func (c *Call) checkLogin(old, set tenant.Settings) error {
 		} else if err != nil {
 			return err
 		}
+	}
+	if n := set.Administration.Networks; !slices.Equal(n, old.Administration.Networks) && !tenant.Inside(n, audit.Peer(c)) {
+		return bad("administration.networks must contain your own address, %s: otherwise you would lock yourself out", audit.Peer(c))
 	}
 	d := set.Login.PasskeyDomain
 	if d == old.Login.PasskeyDomain {
@@ -152,6 +160,24 @@ func (s *Server) administration() []Route {
 		}, fresh),
 		route("DELETE", "/api/v1/tenant/logo", "tenant:settings.write", "Remove the logo", func(c *Call, _ none) (none, error) {
 			return none{}, tenant.SetLogo(c, c.Tx, nil)
+		}, fresh),
+		route("GET", "/api/v1/mail-texts", "tenant:settings.write", "What the mails of the organization say, and what can stand in them", func(c *Call, _ none) (Page[mail.MailText], error) {
+			return all(mail.Texts(c, c.Tx))
+		}),
+		route("PUT", "/api/v1/mail-texts/{name}", "tenant:settings.write", "Write a mail in your own words", func(c *Call, in struct {
+			Name    string `path:"name"`
+			Subject string `json:"subject"`
+			Body    string `json:"body"`
+		}) (none, error) {
+			if in.Body == "" {
+				return none{}, bad("body is missing; DELETE brings the usual text back")
+			}
+			return none{}, mail.SetText(c, c.Tx, in.Name, in.Subject, in.Body)
+		}, fresh),
+		route("DELETE", "/api/v1/mail-texts/{name}", "tenant:settings.write", "Go back to the usual text of a mail", func(c *Call, in struct {
+			Name string `path:"name"`
+		}) (none, error) {
+			return none{}, mail.SetText(c, c.Tx, in.Name, "", "")
 		}, fresh),
 		route("GET", "/api/v1/domains", "tenant:read", "Host names of the tenant", func(c *Call, _ none) (Page[tenant.Domain], error) {
 			return all(tenant.Domains(c, c.Tx))
@@ -237,8 +263,8 @@ func (s *Server) administration() []Route {
 		}, fresh),
 
 		route("GET", "/api/v1/audit", "tenant:audit.read", "Audit events, newest first", func(c *Call, in struct {
-			Type    string    `query:"type"` // prefix
-			Actor   string    `query:"actor"`
+			Type    string    `query:"type"`  // prefix
+			Actor   string    `query:"actor"` // also api_token:ID or client:ID: what was done with it
 			Target  string    `query:"target"`
 			Since   time.Time `query:"since"`
 			Until   time.Time `query:"until"`
@@ -290,6 +316,9 @@ func (s *Server) administration() []Route {
 			}
 			return w, audit.Record(c, c.Tx, audit.Event{Type: "webhook.created", Target: "webhook:" + id.String(), Data: map[string]any{"url": in.URL, "events": in.Events}})
 		}, fresh, created),
+		route("GET", "/api/v1/webhooks/{id}", "tenant:webhooks.write", "Read a webhook, without its secret", func(c *Call, in byID) (Webhook, error) {
+			return db.One[Webhook](c, c.Tx, webhookSQL+`AND w.id = $2`, c.Tx.Tenant, in.ID)
+		}),
 		route("PUT", "/api/v1/webhooks/{id}", "tenant:webhooks.write", "Change a webhook", func(c *Call, in struct {
 			ID uuid.UUID `path:"id"`
 			WebhookChange
@@ -434,6 +463,30 @@ func (s *Server) administration() []Route {
 				return none{}, err
 			}
 			return none{}, tenant.SetStatus(c, s.OAuth.DB, in.ID, in.Status)
+		}, noTx, fresh),
+		route("PUT", "/api/v1/tenants/{id}/deletion", "tenant:settings.write", "Suspend a tenant now and delete it for good after some days. Send its short name as slug; days is 30 unless given, and at least 1", func(c *Call, in struct {
+			ID   uuid.UUID `path:"id"`
+			Slug string    `json:"slug"`
+			Days *int      `json:"days,omitempty"`
+		}) (tenant.Tenant, error) {
+			if err := c.systemTenant(); err != nil {
+				return tenant.Tenant{}, err
+			}
+			days := 30
+			if in.Days != nil {
+				days = *in.Days
+			}
+			if days < 1 || days > 365 {
+				return tenant.Tenant{}, bad("days is between 1 and 365")
+			}
+			at := time.Now().AddDate(0, 0, days)
+			return tenant.Delete(c, s.OAuth.DB, in.ID, in.Slug, &at)
+		}, noTx, fresh),
+		route("DELETE", "/api/v1/tenants/{id}/deletion", "tenant:settings.write", "Keep a tenant that was going to be deleted. It stays suspended until it is resumed", func(c *Call, in byID) (tenant.Tenant, error) {
+			if err := c.systemTenant(); err != nil {
+				return tenant.Tenant{}, err
+			}
+			return tenant.Delete(c, s.OAuth.DB, in.ID, "", nil)
 		}, noTx, fresh),
 		route("PUT", "/api/v1/tenants/{id}/limits", "tenant:settings.write", "Limit what a tenant may use; 0 or absent means no limit", func(c *Call, in struct {
 			ID uuid.UUID `path:"id"`

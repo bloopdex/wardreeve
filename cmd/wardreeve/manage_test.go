@@ -88,6 +88,25 @@ func TestManageFromScripts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Accounts from another system, as a spreadsheet writes them.
+	table := filepath.Join(dir, "people.csv")
+	if err := os.WriteFile(table, []byte("\ufeffusername;name;email;email_verified;attributes.team\r\neve;\"Eve; the first\";eve@acme.example;TRUE;math\r\nolga;;;;\r\nfay;;;;\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		args []string
+		says string
+	}{{[]string{"--dry-run"}, "2 could be created, 1 refused."}, {nil, "2 created, 1 refused."}, {nil, "0 created, 3 refused."}} {
+		if out, errs, code := i.apart("", append([]string{"user", "import", table}, x.args...)...); code != 1 || !strings.Contains(out, x.says) || !strings.Contains(errs, "2: olga: ") {
+			t.Errorf("import %v: %d %s %s", x.args, code, out, errs)
+		}
+	}
+	if out := i.must("user", "show", "eve"); !strings.Contains(out, "Eve; the first") || !strings.Contains(out, `"team": "math"`) {
+		t.Error(out)
+	}
+	if out, errs, code := i.apart(`{"username":"gus"} {"username":"hal","status":"suspended"}`, "user", "import", "-"); code != 0 || !strings.Contains(out, "2 created, 0 refused.") {
+		t.Errorf("import from standard input: %d %s %s", code, out, errs)
+	}
 	fields := strings.Fields(i.must("user", "create", "ada"))
 	ada := strings.Trim(fields[slices.Index(fields, `"id":`)+1], `",`)
 	ask := client.Question{Principal: ada, Action: "read", Resource: client.Resource{Type: "docs.document", ID: "1"}}
@@ -206,6 +225,8 @@ func TestManageFromScripts(t *testing.T) {
 	}
 	t.Setenv("WARDREEVE_API_TOKEN", owner)
 	i.must("session", "end", "ulf", "all")
+	i.must("session", "end", "--everybody")
+	i.must("session", "list") // whoever does it stays
 	if ulf.call("acme", "GET", "/api/v1/me", nil, nil) != 401 {
 		t.Error("the session goes on")
 	}
@@ -221,7 +242,7 @@ func TestWrongUse(t *testing.T) {
 		"app", "app nonsense", "app show", "app list x", "app create", "app create a b", "app list --colour",
 		"client list", "client create docs", "client create docs web --kind robot", "client show docs",
 		"user", "user show", "user create", "user delete ulf", "role assign auditor", "role show", "role assign auditor ulf --for never", "role assign auditor ulf --for -1h",
-		"permission", "session end olga", "session", "token", "token inspect agt_x", "audit query --limit 0", "audit query --limit x", "audit read", "audit verify",
+		"permission", "session end olga", "session end", "session end olga all --everybody", "session list --everybody", "session end olga all --api-tokens", "session", "token", "token inspect agt_x", "audit query --limit 0", "audit query --limit x", "audit read", "audit verify",
 		"policy simulate docs x olga read docs.document:1", "policy simulate docs 1 olga read", "init", "init Docs!", "migrate now", "backup", "backup file --record 1", "backup --record -1",
 		"restore", "completion", "completion tcsh", "diagnostics now", "doctor now",
 	} {

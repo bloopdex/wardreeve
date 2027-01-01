@@ -558,7 +558,7 @@ func owners(ctx context.Context, tx *db.Tx) (int, error) {
 		ids[i] = h.User
 	}
 	var n int
-	err = tx.QueryRow(ctx, `SELECT count(*) FROM users WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND status = 'active' AND kind = 'human'`, tx.Tenant, ids).Scan(&n)
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM users WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND status = 'active' AND valid_until IS NULL AND kind = 'human'`, tx.Tenant, ids).Scan(&n)
 	return n, err
 }
 

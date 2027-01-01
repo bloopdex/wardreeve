@@ -30,7 +30,7 @@ wardreeve whoami
 
 The login is kept in a file that only you can read, and renews itself. You can do what your roles allow, as in the console.
 
-**In scripts**, set two variables instead. The token comes from the console, under your name, *API tokens*; give it only the scope it needs, or
+**In scripts**, set two variables instead. The token comes from the console, under your name, *API tokens*; give it only the scope it needs and, if the script has a fixed address, its network, or
 better, make a service account with its own.
 
 ```sh
@@ -63,6 +63,7 @@ wardreeve client secret docs CLIENT                                          # o
 ```sh
 wardreeve user create ada --name "Ada L." --email ada@example.com
 wardreeve user invite ada
+wardreeve user import people.csv --dry-run    # many, with their password hashes
 wardreeve role assign auditor ada --for 8h
 wardreeve role assign app_admin ada --on application:docs
 wardreeve role unassign app_admin ada --on application:docs
@@ -75,6 +76,7 @@ wardreeve user suspend ada                    # ends all sessions and tokens at 
 ```sh
 wardreeve session list
 wardreeve session end ada all
+wardreeve session end --everybody             # all but yourself; with --api-tokens those of programs too
 wardreeve token inspect < token.txt           # never as an argument: those stay in the history of the shell
 ```
 
@@ -87,6 +89,41 @@ wardreeve policy push docs ./policy           # a draft
 wardreeve policy simulate docs 4 ada write docs.document:7      # version 4 beside the active one
 wardreeve policy push docs ./policy --activate --note "Editors may export"
 ```
+
+**A whole organization in version control:** settings, applications with clients and policies, roles, groups, providers, webhooks, and which groups and services have which role. No people.
+
+```sh
+wardreeve state pull acme.json                # what it is now, with policies in directories beside it
+wardreeve state plan acme.json                # what would change; ends with 3 if anything would
+wardreeve state apply acme.json
+wardreeve state apply acme.json --delete      # also remove what the file does not name
+```
+
+```json
+{
+  "settings": {"login": {"mfa": "all"}, "session": {"idle_minutes": 60}},
+  "applications": {
+    "docs": {
+      "name": "Documents",
+      "policy": "policies/docs",
+      "clients": {"Web": {"grant_types": ["authorization_code"], "token_endpoint_auth_method": "client_secret_basic",
+        "scopes": ["openid", "email"], "redirect_uris": ["https://docs.example.com/back"]}}
+    }
+  },
+  "roles": {"writer": {"permissions": ["docs.document:read", "docs.document:write"]}},
+  "groups": {"Editors": {"kind": "team"}},
+  "connections": {"corp": {"kind": "oidc", "settings": {"issuer": "https://login.example.com", "client_id": "x"}, "secret": {"env": "CORP_SECRET"}}},
+  "assignments": [{"role": "writer", "group": "Editors"}, {"role": "auditor", "client": "docs/Web", "on": "application:docs"}]
+}
+```
+
+- Each entry has the fields of the [API](../api/README.md). What it leaves out stays as it is, and `null` takes a value away.
+- Things are found by name. A new name in the file makes a new thing, and the old one is reported as not in the file.
+- `--delete` works only within the parts that the file has: a file without `groups` never touches a group. What comes with Wardreeve and what SCIM manages is never removed.
+- Secrets are named by the variable that holds them. The secret of a new client or webhook is not shown; `apply` says how to make one.
+- `apply` stops at the first refusal and names it. Run it again when it is put right.
+
+[Why files and not Terraform](../adr/048-setup-in-files.md).
 
 **Ask and search:**
 

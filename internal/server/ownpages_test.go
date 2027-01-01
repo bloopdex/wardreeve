@@ -555,6 +555,7 @@ func TestOwnPagesRegisterAndRecover(t *testing.T) {
 	if out.str("done") == "" || login["step"] != "identify" {
 		t.Fatal(out.raw)
 	}
+	s.refused("/login/answer", m{"flow": login["flow"], "method": "password", "login": "ben", "password": "not the password"}, 400, "wrong")
 	s.redeem(s.send("/login/answer", m{"flow": login["flow"], "method": "password", "login": "ben", "password": good}))
 	s.refused("/login/link", wanted(m{"token": token, "open": true}), 400, "invalid")
 
@@ -744,5 +745,20 @@ func TestPasskeysOfOtherDomains(t *testing.T) {
 		if at := s.at(ten, "http://"+host, ""); at.PasskeyDomain() != want {
 			t.Error(host, at.PasskeyDomain())
 		}
+	}
+}
+
+// IDs of objects and clients can hold a slash. In an address it is written %2F, and stays part of the ID.
+func TestSlashInAnID(t *testing.T) {
+	s := newShop(t, nil)
+	id, secret := s.newClient(oauth.Settings{Name: "Job", Grants: []string{"client_credentials"}, Scopes: []string{"authz.write"}})
+	token := s.own(id, secret, "authz.write")
+	for _, object := range []string{"plain", "a%2Fb", "a%2Fb%2F", "%2Fa"} {
+		if r := s.api(token, "DELETE", "/applications/store/objects/document/"+object, nil); r.status != 200 && r.status != 204 {
+			t.Error(object, r.status, r.raw)
+		}
+	}
+	if r := s.api(token, "DELETE", "/applications/store/objects/document/a/b", nil); r.status != 404 {
+		t.Error("two parts are not one ID", r.status)
 	}
 }

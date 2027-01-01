@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -285,8 +286,14 @@ func (s *Server) applications() []Route {
 			f, _ := inspect(c.App.Slug, 0, in.Draft)
 			return f, nil
 		}),
-		route("GET", "/api/v1/applications/{app}/versions", "application:read", "Versions of the model and policies, newest first", func(c *Call, _ appID) (Page[authz.Version], error) {
-			return all(authz.Versions(c, c.Tx, c.App.ID))
+		route("GET", "/api/v1/applications/{app}/versions", "application:read", "Versions of the model and policies, newest first", func(c *Call, in struct {
+			App   string `path:"app"`
+			After int    `query:"after"`
+			Limit int    `query:"limit"`
+		}) (Page[authz.Version], error) {
+			n := limited(cmp.Or(in.Limit, 500))
+			vs, err := authz.Versions(c, c.Tx, c.App.ID, in.After, n)
+			return page(vs, n, func(v authz.Version) string { return itoa(v.Version) }), err
 		}),
 		route("POST", "/api/v1/applications/{app}/versions", "application:policies.write", "Store a new draft", func(c *Call, in struct {
 			App string `path:"app"`
