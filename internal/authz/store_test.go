@@ -17,6 +17,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestMain(m *testing.M) {
@@ -1073,4 +1074,29 @@ func TestEveryDelegationCounts(t *testing.T) {
 	if d := ask(); d.Allowed {
 		t.Fatalf("nobody in either chain has the right: %+v", d)
 	}
+}
+
+// A change of a role holds the tenant while it looks for the owners: not for as long as there are relationships.
+func TestOwnersAreFoundAmongMany(t *testing.T) {
+	f := setup(t, "")
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.sys, `INSERT INTO tuples (tenant_id, object_type, object_id, relation, subject_type, subject_id, subject_rel)
+			SELECT $1, 'app.doc', n::text, 'viewer', 'user', n::text, '' FROM generate_series(1, 20000) n`, tx.Tenant)
+		return err
+	})
+	own, err := pgx.Connect(f.sys, f.e.DB.Pool.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.Close(f.sys)
+	if _, err := own.Exec(f.sys, `ANALYZE tuples`); err != nil {
+		t.Fatal(err)
+	}
+	f.do(func(tx *db.Tx) error {
+		plan, err := db.Column[string](f.sys, tx, `EXPLAIN `+holdersSQL, tx.Tenant, []string{"role.owner"}, true)
+		if !strings.Contains(strings.Join(plan, "\n"), "tuples_roles") {
+			t.Error(strings.Join(plan, "\n"))
+		}
+		return err
+	})
 }

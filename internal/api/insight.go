@@ -269,7 +269,7 @@ func (c *Call) overview(days int) (out Overview, err error) {
 		notices = append(notices, `SELECT 'secrets_expiring', count(*)::int FROM connections WHERE tenant_id = $1 AND enabled AND secret IS NOT NULL AND (settings->>'secret_expires_on')::date <= current_date + 30`)
 	}
 	if rights["tenant:webhooks.write"] {
-		notices = append(notices, `SELECT 'deliveries_failing', count(*)::int FROM outbox WHERE tenant_id = $1 AND (done_at IS NULL AND attempts > 1 OR done_at > now() - interval '7 days' AND error <> '')`)
+		notices = append(notices, `SELECT 'deliveries_failing', count(*)::int FROM outbox WHERE tenant_id = $1 AND error <> '' AND (done_at IS NULL AND attempts > 1 OR done_at > now() - interval '7 days')`)
 	}
 	notices = append(notices, `SELECT 'agents_silent' AS kind, count(*)::int AS count FROM agents WHERE tenant_id = $1 AND seen_at < now() - interval '2 minutes'`,
 		`SELECT 'applications_without_policy', count(*)::int FROM applications a WHERE tenant_id = $1 AND active_version IS NULL AND EXISTS (SELECT FROM clients c WHERE c.tenant_id = a.tenant_id AND c.app_id = a.id AND c.settings->'scopes' ? 'authz.check')`,
@@ -314,7 +314,7 @@ func (c *Call) status() (out Status, err error) {
 		}
 	}
 	if out.Queue, err = db.One[Queue](c, c.Tx, `SELECT count(*) FILTER (WHERE done_at IS NULL)::int AS waiting, count(*) FILTER (WHERE done_at IS NULL AND attempts > 1)::int AS failing,
-		count(*) FILTER (WHERE done_at IS NOT NULL AND error <> '')::int AS given_up, min(created_at) FILTER (WHERE done_at IS NULL) AS oldest FROM outbox WHERE tenant_id = $1`, t); err != nil {
+		count(*) FILTER (WHERE done_at IS NOT NULL AND error <> '')::int AS given_up, min(created_at) FILTER (WHERE done_at IS NULL) AS oldest FROM outbox WHERE tenant_id = $1 AND (done_at IS NULL OR error <> '')`, t); err != nil {
 		return out, err
 	}
 	if out.Deliveries, err = db.All[Count](c, c.Tx, `SELECT kind AS name, count(*)::int AS count FROM outbox WHERE tenant_id = $1 AND done_at IS NULL GROUP BY kind ORDER BY kind`, t); err != nil {

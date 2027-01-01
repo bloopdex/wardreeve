@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The next version is not published. What is here is about approvals, what policies can say, and who is still able to get in. Five migrations, which only add ([upgrade guide](docs/deployment/upgrading.md#from-100-beta5)).
+The next version is not published. What is here is about approvals, what policies can say, and who is still able to get in. Six migrations, which only add ([upgrade guide](docs/deployment/upgrading.md#from-100-beta5)).
 
 ### Security
 
@@ -104,6 +104,7 @@ All of it in every version to 1.0.0-beta.5.
 - Jobs that fail no longer look as if they had worked: `wardreeve_jobs_last_success_timestamp_seconds` stands still, and is missing where `WARDREEVE_JOBS` is off. A job that breaks in one tenant does not keep the others waiting.
 - `/readyz` does not fail because all connections are in use, and a server that stops answers agents that wait, instead of hanging up on them after 20 seconds.
 - *Overview* warns of secrets of providers that are about to end. The check of the audit log through the API cannot take a seal that is made meanwhile for a gap.
+- A change of a role, a group or a status no longer looks through all relationships for the owners: 30 ms for each half million of them, in which the organization waited, are 0.1 ms. *Overview* and *Status* do not read everything that was sent in 30 days.
 - A merge patch that names a field in other capitals changes it. Before, it was answered with 200 and did nothing.
 - SCIM keeps the language of a person, and a phone number that stays the same stays confirmed.
 - Signing out works for an application whose ID token is signed with a key that is gone: the person is asked.

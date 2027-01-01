@@ -33,6 +33,7 @@ Nothing has to be done for people and applications. This is about the next versi
 | Tokens for delegations end with a new password, too, and people get a mail when one is made for them or when they let somebody act for them | Nothing |
 | `list-objects` has objects in `conditional_ids` if their policy has an obligation that is not in `supports` | Applications that hide or mask fields name what they do in `supports`, as in `check`. Otherwise their lists get shorter |
 | Migration 20 adds a column for the last number of a version | `wardreeve migrate`. It takes moments |
+| Migration 21 adds an index for the roles among the relationships, and one for messages that could not be delivered | About a second for each million relationships. The servers wait for that time, because migrations 16 to 20 belong to the same transaction |
 | **New accounts from a provider have no address until the person confirms it**, if the provider does not say that it is verified. Accounts that exist stay as they are | Microsoft Entra and others do not say it. Name their domains and choose *trust* in the connection (`trust_email`), then it is as before. Otherwise people get a mail with a link |
 | `tenant:groups.write` is marked as sensitive | Look at who has it, if policies or relationships name groups |
 | A role on an object cannot be taken away through `relations` any more | Use `assignments/remove` |
