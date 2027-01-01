@@ -238,12 +238,13 @@ func (s *Service) Analyze(ctx context.Context, tx *db.Tx, staleDays int) ([]Find
 	if err != nil {
 		return nil, err
 	}
+	known := map[string]*authz.Set{}
 	for _, a := range apps {
 		set, err := s.Authz.Active(ctx, tx, a)
 		if err != nil {
 			return nil, err
 		}
-		if set == nil {
+		if known[a.Slug] = set; set == nil {
 			continue
 		}
 		n, some, err := s.Authz.Misfits(ctx, tx, set)
@@ -252,6 +253,41 @@ func (s *Service) Analyze(ctx context.Context, tx *db.Tx, staleDays int) ([]Find
 		}
 		if n > 0 {
 			out = append(out, Finding{"outdated_relationships", "warning", "application:" + a.ID.String(), a.Name, fmt.Sprintf("%d relationships do not fit the model of today, such as %s. They still count wherever the model knows the relation.", n, some[0]), nil})
+		}
+	}
+	// Programs: what nobody uses can be stolen all the same. Until the use is recorded for long enough, nothing is said.
+	type program struct {
+		ID, Name, App string
+		Used          time.Time
+		Secret        *time.Time // the oldest one that never ends
+	}
+	programs, err := db.All[program](ctx, tx, `SELECT c.id, coalesce(c.settings->>'client_name', '') AS name, a.name AS app, greatest(c.created_at, c.last_used_at, (SELECT at FROM schema_migrations WHERE version = 19)) AS used,
+		(SELECT min((s->>'created_at')::timestamptz) FROM jsonb_array_elements(c.secrets) s WHERE s->>'expires_at' IS NULL) AS secret
+		FROM clients c JOIN applications a ON a.tenant_id = c.tenant_id AND a.id = c.app_id WHERE c.tenant_id = $1 AND c.enabled AND c.id !~ '^https?://' ORDER BY c.id`, tx.Tenant)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range programs {
+		if p.Used.Before(stale) {
+			out = append(out, Finding{"unused_client", "warning", "client:" + p.ID, p.Name, fmt.Sprintf("The client of %s was not used in the last %d days.", p.App, staleDays), nil})
+		} else if p.Secret != nil && p.Secret.Before(time.Now().AddDate(-1, 0, 0)) {
+			out = append(out, Finding{"old_secret", "info", "client:" + p.ID, p.Name, fmt.Sprintf("The client of %s has a secret from %s that never ends.", p.App, p.Secret.Format("2006-01-02")), nil})
+		}
+	}
+	// A permission waits for what it names: an application that is made later with the same key would meet it.
+	for _, r := range u.roles {
+		for _, p := range r.Permissions {
+			typ, act, _ := strings.Cut(p, ":")
+			slug, kind, ok := strings.Cut(typ, ".")
+			if set, there := known[slug]; ok && !there {
+				out = append(out, Finding{"waiting_permission", "warning", "role:" + r.Name, r.Name, fmt.Sprintf("Contains %s, but there is no application “%s”. Whoever holds the role would have this in an application that gets the key later.", p, slug), nil})
+			} else if ok && set != nil && kind != "*" {
+				t, there := set.Model.Types[kind]
+				if _, has := t.Actions[act]; there && (has || act == "*") {
+					continue
+				}
+				out = append(out, Finding{"waiting_permission", "info", "role:" + r.Name, r.Name, fmt.Sprintf("Contains %s, which the active version of the application does not know.", p), nil})
+			}
 		}
 	}
 	order := map[string]int{"critical": 0, "warning": 1, "info": 2}

@@ -21,6 +21,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/tenant"
 	"github.com/bloopdex/wardreeve/internal/testkit"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestMain(m *testing.M) {
@@ -563,6 +564,67 @@ func TestApprovedForTheseValues(t *testing.T) {
 		}) {
 			t.Errorf("%+v", fs)
 		}
+		if err != nil {
+			return err
+		}
+		// Roles may name what is not there, also since an application was deleted.
+		if err := f.Authz.PutRole(f.sys, tx, authz.Role{Name: "waiting", Permissions: []string{"bank.payment:release", "bank.*:read", "bank.payment:*", "bank.payment:relaese", "gone.thing:read"}}); err != nil {
+			return err
+		}
+		fs, err = f.Analyze(f.sys, tx, 0)
+		var got []string
+		for _, x := range fs {
+			if x.Name == "waiting" {
+				got = append(got, x.Level+" "+strings.Fields(x.Detail)[1])
+			}
+		}
+		if want := []string{"warning gone.thing:read,", "info bank.payment:relaese,"}; !slices.Equal(got, want) {
+			t.Errorf("%q", got)
+		}
 		return err
 	})
+}
+
+// Clients that nobody uses are found, but not before their use has been recorded for long enough; and secrets that never end.
+func TestUnusedClients(t *testing.T) {
+	f := setup(t)
+	f.ok(f.sys, func(tx *db.Tx) error {
+		app, err := authz.SaveApp(f.sys, tx, authz.App{Slug: "shop", Name: "Shop", Audience: "https://shop"})
+		if err != nil {
+			return err
+		}
+		for id, more := range map[string][2]string{"idle": {"100 days", "1 day"}, "busy": {"1 day", "400 days"}, "fine": {"1 day", "1 day"}, "never": {"", "1 day"}, "off": {"", "1 day"}} {
+			if _, err := tx.Exec(f.sys, `INSERT INTO clients (tenant_id, id, app_id, settings, secrets, created_at, last_used_at, enabled) VALUES ($1, $2, $3, jsonb_build_object('client_name', $2::text),
+				jsonb_build_array(jsonb_build_object('created_at', now() - $5::interval), jsonb_build_object('created_at', now() - interval '3 years', 'expires_at', now())), now() - interval '2 years', now() - nullif($4, '')::interval, $2 <> 'off')`, tx.Tenant, id, app.ID, more[0], more[1]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	found := func() (out []string) {
+		f.ok(f.sys, func(tx *db.Tx) error {
+			fs, err := f.Analyze(f.sys, tx, 90)
+			for _, x := range fs {
+				if strings.HasPrefix(x.Subject, "client:") {
+					out = append(out, x.Kind+" "+x.Name)
+				}
+			}
+			return err
+		})
+		return out
+	}
+	if got := found(); !slices.Equal(got, []string{"old_secret busy"}) {
+		t.Errorf("just updated: %q", got)
+	}
+	c, err := pgx.Connect(f.sys, testkit.URL(f.db.Pool.Config().ConnConfig.Database))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(f.sys)
+	if _, err := c.Exec(f.sys, `UPDATE schema_migrations SET at = now() - interval '1 year'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := found(); !slices.Equal(got, []string{"unused_client idle", "unused_client never", "old_secret busy"}) {
+		t.Errorf("a year later: %q", got)
+	}
 }

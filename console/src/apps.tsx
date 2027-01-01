@@ -136,7 +136,7 @@ function Clients({ app, may }: { app: App; may: May }) {
   const list = q.data.items, add = may('clients.write') && <Button tone="primary" icon="plus" onClick={() => newClient(app)}>{tr`Add client`}</Button>;
   return <Panel title={tr`Clients`} note={tr`A client is what connects: one for the website, one for the mobile app, one for a nightly job.`} actions={add}>
     <Table name={tr`Clients`} rows={list} text={c => c.settings.client_name} none={<Empty icon="keys" title={tr`No clients yet`} action={add}>{tr`The first client connects ${app.name} to Wardreeve.`}</Empty>} menu={c => [{ name: tr`Connect your code`, icon: 'terminal', to: at('apps', app.slug, 'clients', c.client_id) }, ...doings(app, c, may)]} cols={[[tr`Client`, c => <Lead note={kindOf(c.settings)}><Link to={['apps', app.slug, 'clients', c.client_id]}>{c.settings.client_name}</Link></Lead>, c => c.settings.client_name],
-      [tr`Authenticates with`, c => auths[c.settings.token_endpoint_auth_method] ?? c.settings.token_endpoint_auth_method], [tr`Status`, c => <Enabled c={c} />, c => +c.enabled], [tr`Created`, c => <When at={c.created_at} />, c => c.created_at]]} />
+      [tr`Authenticates with`, c => auths[c.settings.token_endpoint_auth_method] ?? c.settings.token_endpoint_auth_method], [tr`Status`, c => <Enabled c={c} />, c => +c.enabled], [tr`Last used`, c => <When at={c.last_used_at} />, c => c.last_used_at ?? ''], [tr`Created`, c => <When at={c.created_at} />, c => c.created_at]]} />
   </Panel>;
 }
 

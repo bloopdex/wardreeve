@@ -240,7 +240,7 @@ func upgrade(t *testing.T, before, after string) {
 		if had0["schema_migrations"] >= 4 {
 			mode = "ROW EXCLUSIVE" // as every writer does: change 5 only adds tables, which waits for nobody who reads
 		}
-		if _, err := tx.Exec(t.Context(), "LOCK TABLE tenants IN "+mode+" MODE"); err != nil {
+		if _, err := tx.Exec(t.Context(), "LOCK TABLE tenants, passwords IN "+mode+" MODE"); err != nil {
 			t.Fatal(err)
 		}
 		if out, err := command(after, "WARDREEVE_", "migrate").CombinedOutput(); err == nil || !bytes.Contains(out, []byte("Nothing was changed")) {

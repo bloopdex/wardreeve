@@ -105,13 +105,14 @@ const (
 var scopeRE = regexp.MustCompile(`^[\x21\x23-\x5b\x5d-\x7e]{1,100}$`)
 
 type Client struct {
-	ID        string     `json:"client_id"`
-	AppID     uuid.UUID  `json:"app_id"`
-	UserID    *uuid.UUID `json:"service_account_id,omitempty"`
-	Settings  Settings   `json:"settings"`
-	Secrets   []Secret   `json:"secrets"`
-	Enabled   bool       `json:"enabled"`
-	CreatedAt time.Time  `json:"created_at"`
+	ID         string     `json:"client_id"`
+	AppID      uuid.UUID  `json:"app_id"`
+	UserID     *uuid.UUID `json:"service_account_id,omitempty"`
+	Settings   Settings   `json:"settings"`
+	Secrets    []Secret   `json:"secrets"`
+	Enabled    bool       `json:"enabled"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"` // exact to the hour; empty: not since it is recorded
 
 	AppSlug     string            `json:"app"`
 	AppName     string            `json:"app_name"`
@@ -127,7 +128,7 @@ type Secret struct {
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
-const clientSQL = `SELECT c.id, c.app_id, c.user_id, c.settings, c.secrets, c.enabled, c.created_at, a.slug AS app_slug, a.name AS app_name, a.audience, a.settings AS app_settings
+const clientSQL = `SELECT c.id, c.app_id, c.user_id, c.settings, c.secrets, c.enabled, c.created_at, c.last_used_at, a.slug AS app_slug, a.name AS app_name, a.audience, a.settings AS app_settings
 	FROM clients c JOIN applications a ON a.tenant_id = c.tenant_id AND a.id = c.app_id WHERE c.tenant_id = $1 `
 
 func GetClient(ctx context.Context, tx *db.Tx, id string) (Client, error) {

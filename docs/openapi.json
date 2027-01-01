@@ -699,6 +699,10 @@
      "enabled": {
       "type": "boolean"
      },
+     "last_used_at": {
+      "format": "date-time",
+      "type": "string"
+     },
      "secrets": {
       "items": {
        "$ref": "#/components/schemas/Secret"
@@ -2618,6 +2622,10 @@
      },
      "enabled": {
       "type": "boolean"
+     },
+     "last_used_at": {
+      "format": "date-time",
+      "type": "string"
      },
      "secrets": {
       "items": {
