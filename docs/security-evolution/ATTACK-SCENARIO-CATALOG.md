@@ -63,6 +63,10 @@ What was tried against authorization and sign-in, what stops it, and which test 
 | 750 random steps with sign-ins and tokens | Use codes twice, refresh with old tokens, exchange, give back, sign out, be suspended, come back, in any order | After each step every token there ever was counts only if a plain model says so | `TestTokensFollowTheRules` |
 | An application is given offline access in the moment in which everything ends | Both orders, for three ways to end | One waits; afterwards nothing is left | `TestNothingIsGivenWhileItEnds` |
 | The same with API tokens and tokens for delegations | Three requests, answered after the end | Refused | `TestNothingIsLeftBehind` |
+| An invitation is opened after the person came through a provider | With the link, and with a page that was open before | Refused; asked for the second factor | `TestInvitationAfterArrival` |
+| A stranger types 32 wrong codes of four kinds | After having one sent | The person signs in with their app | `TestStrangerCannotLockOut` |
+| One person in a directory has three names | Nine guesses, with each in turn | Slowed down after the fifth | `TestLDAP` |
+| A version is thrown away after somebody read it | Another one is stored | It has another number | `TestPolicyLifecycle` |
 
 **Not stopped:** acting on an old answer. Whoever asks, waits ten minutes and then acts, acts on what was true ten minutes ago. That is the application's ([guarantees](AUTHORIZATION-ARCHITECTURE-REVIEW.md#guarantees-precisely)).
 

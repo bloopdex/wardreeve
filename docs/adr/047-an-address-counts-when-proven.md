@@ -30,4 +30,6 @@ whoever opens the link, who reads its mail. A later change replaces the waiting 
 
 **Security.** T86 in the [threat model](../security/threat-model.md).
 
+**Addendum, 2027-01-01.** The same holds for an address that a provider names and does not vouch for: the new account has none until the link is opened (T138). Before, whoever registered at such a provider with an address of somebody else kept its owner out. Directories set it at once, like administrators.
+
 **Reconsider when** organizations want the change of an address approved.

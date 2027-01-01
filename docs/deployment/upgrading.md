@@ -32,6 +32,11 @@ Nothing has to be done for people and applications. This is about the next versi
 | A new password that the sign-in asks for ends offline access and API tokens of the person, and a session that is ended from a list takes its offline access along | People with API tokens for scripts make new ones after such a change. Use service accounts for what nobody should have to renew |
 | Tokens for delegations end with a new password, too, and people get a mail when one is made for them or when they let somebody act for them | Nothing |
 | `list-objects` has objects in `conditional_ids` if their policy has an obligation that is not in `supports` | Applications that hide or mask fields name what they do in `supports`, as in `check`. Otherwise their lists get shorter |
+| Migration 20 adds a column for the last number of a version | `wardreeve migrate`. It takes moments |
+| **New accounts from a provider have no address until the person confirms it**, if the provider does not say that it is verified. Accounts that exist stay as they are | Microsoft Entra and others do not say it. Name their domains and choose *trust* in the connection (`trust_email`), then it is as before. Otherwise people get a mail with a link |
+| `tenant:groups.write` is marked as sensitive | Look at who has it, if policies or relationships name groups |
+| A role on an object cannot be taken away through `relations` any more | Use `assignments/remove` |
+| An invitation ends when the account becomes active by another way, such as a provider | Nothing |
 | The mail to approvers has what people wrote in quotes; an `action` in a request has to be a name such as `release` | Nothing |
 | The description of a provider has at most 10 KiB, and a set of keys at an address at most 100 keys | Nothing. Those of large providers have 2 KiB and a handful of keys |
 | Failed proofs of clients are recorded up to `WARDREEVE_RATE_LIMIT` in a minute for each network; what comes after is in the log of the server | If you count them, count there as well |

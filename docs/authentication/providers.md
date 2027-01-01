@@ -97,6 +97,7 @@ The provider's buttons are yours to draw; `providers` in the first [stage](own-p
 | The provider says that the redirect address is wrong | It must be equal to the last character. Copy it from the page of the provider |
 | "Signing in with … did not work" | It took longer than 15 minutes, was opened in another browser, or the provider's answer was refused. The log of the server says which, under the ID on the page |
 | "There is already an account with this email address" | The provider does not speak for their domain, so it is not joined to the account. They sign in as usual and connect the provider on their account page |
+| New people have no address, and get a mail that asks for it | The provider does not say that it has checked the address (Microsoft Entra ID does not). Name the domains of your organization and switch on the trust for their addresses (`domains`, `trust_email`): then no question is asked |
 | "There is no account for you here" | *Only people who have an account* is on, and nobody with this identity is known |
 | It worked, and stopped | The secret has ended (Entra, Apple), or somebody withdrew it. *Check* on the provider's page tells most of it |
 | Active Directory finds nobody | *Look up a person* tries it without a password. Look at the filter and at where people are |

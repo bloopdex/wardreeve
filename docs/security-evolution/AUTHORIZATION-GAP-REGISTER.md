@@ -31,6 +31,11 @@ Found by the authors in this cycle. *Since* says in which published versions it 
 | AZG-25 | **A list for somebody who acts for another person did not know what it cannot decide about the one who acts.** If a policy forbids it to them depending on an attribute, the objects were in the list as sure | beta.1 | Medium | They are conditional | `TestListForSomebodyElse`, `TestListsKeepToPolicies` |
 | AZG-26 | **Lists ignored obligations that the application does not know**, where `check` refuses. So did the searches of AuthZEN, which has no words for them | beta.1 | Medium: a list may show what should have been masked | Conditional without `supports`. AuthZEN leaves them out and says that the answer is not complete | `TestListsKeepToPolicies`, `TestAuthZEN` |
 | AZG-27 | `Group::"finance"` in a policy matches nobody, because groups have IDs there. Nothing said so, and a *forbid* like that protects nothing | beta.1 | Low: whoever writes it sees no effect, if they look | *Check* says it, and the guide how to write it | `TestHints` |
+| AZG-28 | **The number of a version that was thrown away was given to the next one**, so an approval could count for a text that the approver had not read | beta.1 | Medium where a second person has to approve | Numbers are given once (migration 20) | `TestPolicyLifecycle` |
+| AZG-29 | Who holds a role for a while could end or shorten what was given for good | beta.1 | Low | The stored end counts | `TestNoEscalation` |
+| AZG-30 | Roles on objects could be taken away with the right to write relationships | beta.1 | Low | Refused | `TestPolicyLifecycle` |
+| AZG-31 | The audit log did not say that a role can now be requested without approval, nor which scopes a client got | beta.1 | Low | Both events say it | Read |
+| AZG-32 | The catalog said that nobody can pass on *access* that they do not hold. That is true of roles, not of what policies and relationships give to groups | beta.1 | Medium: who believes it gives the right to manage groups away too easily | It says what is true, and marks the permission | `TestPermissionCatalog`, for the list |
 
 AZG-19 to AZG-23 were found by a reader without our assumptions, who read what we had written an hour before. AZG-25 and AZG-26 were found by another one, in what had been corrected after the first.
 

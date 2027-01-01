@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The next version is not published. What is here is about approvals, what policies can say, and who is still able to get in. Four migrations, which only add ([upgrade guide](docs/deployment/upgrading.md#from-100-beta5)).
+The next version is not published. What is here is about approvals, what policies can say, and who is still able to get in. Five migrations, which only add ([upgrade guide](docs/deployment/upgrading.md#from-100-beta5)).
 
 ### Security
 
@@ -20,6 +20,14 @@ The next version is not published. What is here is about approvals, what policie
 - **Lists know two more things that `check` refuses** (all versions to 1.0.0-beta.5): with `on_behalf_of`, a policy that forbids something to the one who acts, depending on an attribute; and an obligation such as `mask_fields` that the application does not name in `supports`. Such objects are in `conditional_ids` now, and the searches of AuthZEN leave them out. Medium severity.
   If objects move to `conditional_ids` that were in `ids` before, add `supports` to the question, and carry the obligation out.
 - Tokens that let their holder use a part of somebody's access end with the other tokens of the person, and there is a mail when one is made or when somebody else may act for you. Low severity.
+- **An invitation could get past a second factor** (all versions to 1.0.0-beta.5). If somebody was invited, came through a provider instead and set up a second factor, whoever read their mailbox could still open the invitation, for 72 hours, and choose a new way to sign in. It ends with the arrival now. Medium severity.
+- **Where a second person approves policies, the approval could count for a text that they had not read** (all versions to 1.0.0-beta.5): the number of a version that was thrown away was given to the next one. Medium severity.
+- **Strangers could use up the guesses for somebody's authenticator app** (all versions to 1.0.0-beta.5) where codes by mail are allowed, and keep them out if they have no passkey. Each kind of code has its own count now. Medium severity.
+- **An address that a provider does not vouch for no longer belongs to the new account until it is confirmed** (all versions to 1.0.0-beta.5). Whoever registered at an open provider with an address of somebody else kept them from registering. Medium severity with such a provider. **If you use Microsoft Entra, look at the [upgrade guide](docs/deployment/upgrading.md#from-100-beta5).**
+- Guesses at the password of somebody in a directory count for the person, not for each spelling of their name. Medium severity if the directory takes different spellings for one person.
+- Low severity, all versions to 1.0.0-beta.5: an account elsewhere could still be connected up to 15 minutes after the session was ended; a link for registering worked after registration was closed; somebody with a role for a while could end what others have for good; roles on objects could be taken away with the right to write relationships.
+- The catalog of permissions says what *manage groups* and *manage people* do not check: access that comes from policies, relationships and attributes instead of roles.
+- The audit log says what a role allows besides its permissions, and which scopes a client got.
 - **A provider that was switched off or removed could still finish sign-ins that were under way**, for up to 15 minutes (all versions to 1.0.0-beta.5). Whoever switches a provider off because it was taken over expects that it is over. Low severity: it needs control of a provider that
   was trusted a moment before. Now it lets nobody in from that moment, and one more step ends the sessions and tokens that came from it ([how](docs/authentication/providers.md#when-a-provider-was-taken-over)).
 - **The author of a policy could stop the server for every organization on it** (all versions to 1.0.0-beta.5): a text with conditions nested without end ended the process or kept it busy for minutes. Medium severity: it needs the right to write policies in one of the organizations, and takes nothing but availability.

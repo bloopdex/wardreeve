@@ -34,6 +34,14 @@ Severity is what it *would be* or *was* without the mitigation, after the [examp
 | T133 | Accounts while their owner ends everything | A session or a token of theirs | Ask for an API token again and again, until one request crosses the end | One stays, and the owner believes it is over | Medium: a narrow moment, but it can be tried without end | Was possible. **Fixed**: one waits for the other |
 | T134 | The same | A session | Make a token for a delegation | It works after a new password, for as long as it was made | Low: it is in the list of delegations, and gives no more than one kind of object | Was possible. **Fixed**, and the person gets a mail |
 | T135 | Names and contents of objects in lists | To act for somebody | Opens a list in their name | Sees what a policy denies to the one who acts, if that depends on an attribute; or a record without the mask that the policy asks for, if the application does not know it | Medium | Was possible. **Fixed** |
+| T136 | An account with a second factor | The mailbox of somebody who was invited at most 72 hours ago and came through a provider | Opens the invitation and chooses a passkey | The account, although it has a second factor | Medium | Was possible. **Fixed** |
+| T137 | The same | A name, where codes by mail are allowed | Has codes sent and types wrong ones for the app | The person cannot sign in with app or recovery codes for a day, again and again | Medium, where it is allowed | Was possible. **Fixed** |
+| T138 | Addresses | An account at a provider where anybody can register | Names somebody else's address there | The person cannot register, or come through their own provider | Medium with such a provider | Was possible. **Fixed** |
+| T139 | Accounts after a session was ended | That session, a moment before | Goes to the provider, waits, comes back | A way in that stays, and a mail to the person | Low | Was possible. **Fixed** |
+| T140 | Passwords in a directory | A name | Writes it in many ways | More guesses than five in a row | Medium, if the directory folds letters. Not tried with a real one | Was possible. **Fixed** |
+| T141 | What decides in an application | The right to write policies, and a second person who reads before approving | Throws the version away and submits another under the same number | The approval of what nobody read | Medium | Was possible. **Fixed** |
+| T142 | Roles of others | A role for a while | Names a near end for what they take away | Ends a role that they could not have given | Low: it takes away and gives nothing | Was possible. **Fixed** |
+| T143 | Access by groups, relationships and attributes | The right to manage groups or people | Joins a group that a policy names, or resets somebody's sign-in | Their access in applications | Medium | **Stays**, and is written beside the permissions |
 
 The mitigation and the test of each are in the [threat model](../security/threat-model.md).
 

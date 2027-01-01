@@ -91,7 +91,7 @@ func TestSimulate(t *testing.T) {
 		t.Error("a draft:", a.raw)
 	}
 	// Who keeps a way in that depends on the case has lost the certain one.
-	f.ok(sp, o, "POST", "/api/v1/applications/docs/versions/2/submit", nil)
+	f.ok(sp, o, "POST", fmt.Sprintf("/api/v1/applications/docs/versions/%v/submit", n), nil)
 	n = f.ok(sp, o, "POST", "/api/v1/applications/docs/versions", m{"model": parsed(model), "policies": `@id("open") permit (principal, action == Action::"read", resource) when { resource has class && resource.class == "open" };`}).body["version"]
 	at := fmt.Sprintf("/api/v1/applications/docs/versions/%v/", n)
 	f.ok(sp, o, "POST", at+"submit", nil)

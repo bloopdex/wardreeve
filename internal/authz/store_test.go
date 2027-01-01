@@ -474,6 +474,19 @@ func TestNoEscalation(t *testing.T) {
 		"helper suspends an app's user":   {helper, func(c context.Context, tx *db.Tx) error { return f.e.MayStop(c, tx, uuid.MustParse(worker)) }, true},
 		"helper takes over an app's user": {helper, func(c context.Context, tx *db.Tx) error { return f.e.MayControl(c, tx, uuid.MustParse(worker)) }, false},
 		"admin suspends the owner":        {admin, func(c context.Context, tx *db.Tx) error { return f.e.MayStop(c, tx, uuid.MustParse(owner)) }, false},
+		"for a while, ends what lasts": {temp, func(c context.Context, tx *db.Tx) error {
+			return f.e.Unassign(c, tx, Assignment{Role: "admin", Scope: f.here(), Subject: sub(admin), ExpiresAt: &soon})
+		}, false},
+		"for a while, shortens what lasts": {temp, func(c context.Context, tx *db.Tx) error {
+			return f.e.Assign(c, tx, Assignment{Role: "admin", Scope: f.here(), Subject: sub(admin), ExpiresAt: &soon})
+		}, false},
+		"for a while, ends what is shorter": {temp, func(c context.Context, tx *db.Tx) error {
+			sooner := soon.Add(-time.Minute)
+			if err := f.e.Assign(f.sys, tx, Assignment{Role: "admin", Scope: f.here(), Subject: sub(victim), ExpiresAt: &sooner}); err != nil {
+				return err
+			}
+			return f.e.Unassign(c, tx, Assignment{Role: "admin", Scope: f.here(), Subject: sub(victim)})
+		}, true},
 		"admin removes the owner": {admin, func(c context.Context, tx *db.Tx) error {
 			return f.e.Unassign(c, tx, Assignment{Role: "owner", Scope: f.here(), Subject: sub(owner)})
 		}, false},

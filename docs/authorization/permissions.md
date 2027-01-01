@@ -35,11 +35,11 @@ A server lists both at `GET /api/v1/permissions/catalog`. **!** marks what can w
 | Permission | In words | What it allows | Given for |
 |---|---|---|---|
 | `tenant:groups.read` | See groups | See groups. | the organization |
-| `tenant:groups.write` | Manage groups | Create, change and delete groups. Nobody can pass on access that they do not hold themselves. | the organization |
+| `tenant:groups.write` | Manage groups **!** | Create, change and delete groups. Nobody can pass on roles that they do not hold themselves. Policies and relationships can name groups, so this can give access. | the organization |
 | `tenant:scim` | Provision people and groups **!** | Provision users and groups over SCIM. Meant for your directory, not for people. | the organization |
 | `tenant:users.attributes` | Change people's attributes **!** | Change the attributes of users, which policies can read: this can give access. Policies can read attributes, so this can give access. | the organization |
 | `tenant:users.read` | See people | See users. | the organization |
-| `tenant:users.write` | Manage people **!** | Create, change, suspend and delete users and reset their credentials. Nobody can reset the sign-in of somebody who holds more than they do. | the organization |
+| `tenant:users.write` | Manage people **!** | Create, change, suspend and delete users and reset their credentials. Nobody can reset the sign-in of somebody with roles that they do not hold themselves. Access by relationships, groups or attributes does not count. | the organization |
 | `group:members.write` | Manage a group's members **!** | Add and remove members. Members get everything the group has. | the organization, or one group |
 | `group:read` | See a group | See the group and its members. | the organization, or one group |
 

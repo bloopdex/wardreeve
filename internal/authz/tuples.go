@@ -134,17 +134,21 @@ func (e *Engine) Write(ctx context.Context, tx *db.Tx, app string, add, remove [
 			return err
 		}
 	}
-	members := false
-	for _, t := range slices.Concat(add, remove) {
-		members = members || t.Object.Type == "group"
+	for _, t := range remove {
+		if strings.HasPrefix(t.Relation, "role.") {
+			return invalid("%s: roles are taken away as assignments", t)
+		}
 	}
-	if members {
-		// Joining a group gives its roles; so does making someone its manager.
-		for _, t := range slices.Concat(add, remove) {
-			if t.Object.Type == "group" {
-				if err := e.MayPass(ctx, tx, Node{t.Object, t.Relation}, t.ExpiresAt); err != nil {
-					return err
-				}
+	members := false
+	for i, t := range slices.Concat(add, remove) {
+		if t.Object.Type == "group" { // joining a group gives its roles; so does making someone its manager
+			members = true
+			until, err := reach(ctx, tx, t, i < len(add))
+			if err != nil {
+				return err
+			}
+			if err := e.MayPass(ctx, tx, Node{t.Object, t.Relation}, until); err != nil {
+				return err
 			}
 		}
 	}

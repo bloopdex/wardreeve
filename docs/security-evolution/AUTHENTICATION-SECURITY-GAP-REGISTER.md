@@ -26,8 +26,14 @@ The comparison with NIST SP 800-63B-4, OAuth and WebAuthn, point by point, is in
 | AUG-20 | **What was given in the very moment in which everything ended stayed**: an API token, offline access, a token for a delegation | beta.1 | Medium | Whatever outlasts a session is made while that is held | `TestNothingIsGivenWhileItEnds`, `TestNothingIsLeftBehind` |
 | AUG-21 | Tokens for delegations survived a new password, and nobody was told that one was made | beta.1 | Low | They end, and there is a mail | `TestNothingIsLeftBehind` |
 | AUG-22 | Each use of a dead refresh token counted as a change of the organization: all changes waited for it, and agents asked what was new | Not published | Low | Only the first does | `TestNothingIsGivenWhileItEnds` |
+| AUG-23 | **An invitation outlived the arrival of the person, and got past their second factor** | beta.1 | Medium: needs the mailbox, within 72 hours | It ends when the account becomes active, and asks for the second factor | `TestInvitationAfterArrival` |
+| AUG-24 | Wrong codes by mail and wrong codes of an app had one count. A stranger could fill it, and a right code by mail emptied it | beta.1 | Medium where codes by mail are allowed | One for each kind | `TestStrangerCannotLockOut` |
+| AUG-25 | A provider's unconfirmed address was written into the new account, and nobody else could have it | beta.1 | Medium where anybody can register at the provider | It waits for its link | `TestLinking` |
+| AUG-26 | Connecting an account went on after the session had ended | beta.1 | Low | It needs the session to the end | `TestLinking` |
+| AUG-27 | Each spelling of a name had guesses of its own, if the directory took them for one person | beta.1 | Medium if it does | The entry counts | `TestLDAP` |
+| AUG-28 | A link for registering worked for a day after registration was closed | beta.1 | Low | It says that registration is closed | `TestInviteAndSignUp` |
 
-AUG-09 to AUG-14, AUG-16 and the rest of AUG-04 were found by a reader without our assumptions, in code that is older than this cycle and that our own passes had gone through more than once.
+AUG-09 to AUG-14, AUG-16 and the rest of AUG-04 were found by a reader without our assumptions, in code that is older than this cycle and that our own passes had gone through more than once. So were AUG-20 to AUG-28, by two others.
 
 ## Looked at, and nothing found
 

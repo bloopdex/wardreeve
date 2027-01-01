@@ -122,7 +122,7 @@ In the console under *Sign-in rules* and *Settings*, or `PATCH /api/v1/tenant`:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `login.mfa` | `admins` | Who must have a second factor: whoever administers something (`admins`), everybody (`all`), or nobody (`optional`) |
+| `login.mfa` | `admins` | Who must have a second factor: whoever administers something (`admins`), everybody (`all`), or nobody (`optional`). It is asked at the next sign-in; *Sign out everybody* makes that now |
 | `login.no_password` | `false` | Passwords cannot be used |
 | `login.email_code`, `login.sms_code`, `login.sign_up` | `false` | Sign-in by mail; SMS as a second factor; registration by anybody |
 | `login.application` | | The application whose [own pages](../authentication/own-pages.md) people arrive at who come from nowhere, such as those who were invited |

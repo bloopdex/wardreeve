@@ -354,6 +354,15 @@ func TestPolicyLifecycle(t *testing.T) {
 	third := f.person(sp, "tara")
 	f.assign(sp, third, "owner", sp.tenant())
 	f.ok(sp, f.login(sp, third, 2), "POST", vs+"/3/approve", nil)
+	if a := f.call(sp, o, "POST", "/api/v1/applications/docs/relations", m{"remove": []any{tuple("docs.document:1", "role.admin", "user:"+sp.user.ID.String())}}); a.status != 400 || !strings.Contains(a.raw, "assignments") {
+		t.Error("a role is taken away like a relationship:", a.raw)
+	}
+	// What somebody has read under a number may have been thrown away meanwhile. Another text does not get that number.
+	f.ok(sp, o, "POST", vs, m{"model": mod, "policies": ""})
+	f.ok(sp, o, "DELETE", vs+"/4", nil)
+	if a := f.ok(sp, o, "POST", vs, m{"model": mod, "policies": ""}); a.body["version"] != 5.0 {
+		t.Error("a number is given again:", a.raw)
+	}
 	// Four eyes can only be switched off by who could have set the application up.
 	dev := f.person(sp, "dev")
 	f.assign(sp, dev, "app_admin", authz.Ref{Type: "application", ID: sp.app.ID.String()})
