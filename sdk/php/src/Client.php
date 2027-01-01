@@ -221,15 +221,21 @@ final class Client
                     $this->forgetToken($token);
                     continue;
                 }
-                if (!\in_array($status, [429, 502, 503, 504], true)) throw $failure;
+                if (!self::passing($status)) throw $failure;
             } catch (ConnectionException $e) {
                 $failure = $e;
                 $this->observe?->__invoke(new Exchange($method, $path, $n, 0, '', (hrtime(true) - $start) / 1e9, $e));
             }
             if (!$again || $n >= $this->attempts) throw $failure;
-            usleep((int) (1e6 * (ctype_digit($wait) && (int) $wait <= 30 ? (int) $wait : 0.1 * 2 ** $n * random_int(500, 1000) / 1000)));
+            usleep((int) (1e6 * (ctype_digit($wait) && (int) $wait <= 30 ? (int) $wait : self::pause($n))));
         }
     }
+
+    /** Whether another try may change the answer. */
+    private static function passing(int $status): bool { return \in_array($status, [429, 502, 503, 504], true); }
+
+    /** Seconds to wait after the nth try. */
+    private static function pause(int $n): float { return 0.1 * 2 ** $n * random_int(500, 1000) / 1000; }
 
     private function access(): string
     {
@@ -238,13 +244,21 @@ final class Client
             $kept = $this->cache?->get($this->slot . 'token');
             if (\is_array($kept) && \is_string($kept['value'] ?? null) && \is_int($kept['until'] ?? null)) $this->token = ['value' => $kept['value'], 'until' => $kept['until']];
         }
-        if ($this->token === null || time() >= $this->token['until']) {
-            $t = $this->grant(['grant_type' => 'client_credentials', 'scope' => $this->scopes, 'resource' => $this->issuer . '/api']);
+        if ($this->token !== null && time() < $this->token['until']) return $this->token['value'];
+        for ($n = 1;; ++$n) {
+            try {
+                $t = $this->grant(['grant_type' => 'client_credentials', 'scope' => $this->scopes, 'resource' => $this->issuer . '/api']);
+            } catch (WardreeveException $e) {
+                $passing = $e instanceof OAuthException ? $e->error === 'temporarily_unavailable' : $e instanceof ConnectionException || self::passing($e->status);
+                if (!$passing || $n >= $this->attempts) throw $e;
+                usleep((int) (1e6 * self::pause($n)));
+                continue;
+            }
             $life = $t->expiresIn - min(intdiv($t->expiresIn + 4, 5), 30);
             $this->token = ['value' => $t->accessToken, 'until' => time() + $life];
             if ($life > 0) $this->cache?->set($this->slot . 'token', $this->token, $life);
+            return $t->accessToken;
         }
-        return $this->token['value'];
     }
 
     private function forgetToken(string $token): void

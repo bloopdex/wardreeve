@@ -271,7 +271,9 @@ func TestSignedInLongAgo(t *testing.T) {
 	p := newProvider(t)
 	f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: p.URL, ClientID: "wardreeve", Domains: []string{"corp.test"}}}, "s3cret")
 	then := time.Now().Add(-5 * time.Hour).Truncate(time.Second)
-	claims := func(at any) { p.claims = map[string]any{"email": "ann@corp.test", "email_verified": true, "auth_time": at} }
+	claims := func(at any) {
+		p.claims = map[string]any{"email": "ann@corp.test", "email_verified": true, "auth_time": at}
+	}
 	start := func(in authn.Flow) (flow string, sent url.Values) {
 		in.Kind = "login"
 		f.do(func(tx *db.Tx) (err error) { flow, err = f.Authn.Begin(f.ctx, tx, in); return err })

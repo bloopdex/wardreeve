@@ -1,6 +1,8 @@
 """The cases that every client library must pass. Run: go run ./sdk/contract sdk/python python -m unittest discover tests"""
 
 import os
+import threading
+import time
 import unittest
 import unittest.mock
 
@@ -136,6 +138,44 @@ class Contract(unittest.TestCase):
             h = Client("https://id.example.com/t/a")._http
         self.assertIs(h._transport_for_url(httpx.URL("http://127.0.0.1:8181/")), h._transport)
         self.assertIsNot(h._transport_for_url(httpx.URL("https://id.example.com/")), h._transport)
+
+    def test_silent_server(self):
+        """It keeps nobody waiting longer than one question takes, and nobody who needs no answer."""
+        asked = []
+
+        def silent(r):
+            asked.append(r.url.path)
+            time.sleep(0.5)
+            raise httpx.ReadTimeout("", request=r)
+
+        c = Client("https://id.example.com/t/a", client_id="x", client_secret="y", attempts=1)
+        c._http = httpx.Client(transport=httpx.MockTransport(silent))
+        c._keys, c._keys_at = {"one": 1}, time.monotonic()
+        began, took = time.monotonic(), []
+
+        def run(what):
+            self.assertRaises(httpx.ReadTimeout, what)
+            took.append(time.monotonic() - began)
+
+        threads = [threading.Thread(target=run, args=(what,)) for what in (lambda: c.do("GET", "/api/v1/me"), lambda: c._key("invented")) for _ in range(5)]
+        for t in threads:
+            t.start()
+        time.sleep(0.1)
+        self.assertEqual(c._key("one"), 1)
+        self.assertLess(time.monotonic() - began, 0.4)
+        for t in threads:
+            t.join()
+        self.assertEqual(len(took), 10)
+        self.assertLess(max(took), 1)
+        self.assertEqual(sorted(asked), ["/t/a/oauth/jwks", "/t/a/oauth/token"])
+
+    def test_a_change_is_not_repeated(self):
+        asked = []
+        c = Client("https://id.example.com/t/a", api_token="agt_x")
+        c._http = httpx.Client(transport=httpx.MockTransport(lambda r: asked.append(r.method) or httpx.Response(503, json={"required": [{"kind": "x", "later": 1}]})))
+        self.assertRaises(WardreeveError, c.do, "post", "/api/v1/things", {})
+        self.assertRaises(WardreeveError, c.do, "patch", "/api/v1/things/1", {})
+        self.assertEqual(asked, ["POST", "PATCH"])
 
     def test_begin(self):
         url, login = connect("https://id.example.com/t/a").begin("https://app.test/callback", strong=True)

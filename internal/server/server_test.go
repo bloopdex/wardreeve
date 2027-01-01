@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"github.com/bloopdex/wardreeve/internal/api"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"image"
 	"image/png"
@@ -258,6 +259,15 @@ func TestNoisyTenant(t *testing.T) {
 	}
 	if limited < 14 { // 17, unless a minute began in between
 		t.Error("refused:", limited)
+	}
+	for range 5 {
+		if w := get(a, "http://localhost:8080/t/acme/api/v1/me"); w.Code == 429 {
+			var p api.Problem
+			if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil || p.Code != "too_many_requests" || w.Header().Get("Retry-After") == "" {
+				t.Error("programs cannot read it:", w.Body)
+			}
+			break
+		}
 	}
 	if c := ask("nowhere"); c != 404 {
 		t.Error(c)

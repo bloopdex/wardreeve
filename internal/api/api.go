@@ -238,6 +238,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	if wait := new(authn.ErrThrottled); errors.As(err, wait) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(wait.Until).Seconds())+1))
+	} else if p.Status == http.StatusTooManyRequests {
+		w.Header().Set("Retry-After", "2") // no slot for a password was free
 	}
 	if p.Status == http.StatusUnauthorized {
 		oauth.Challenge(w, &oauth.Error{Code: p.Code, Desc: p.Detail, Status: p.Status})

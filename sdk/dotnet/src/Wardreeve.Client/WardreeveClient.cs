@@ -154,7 +154,7 @@ public sealed class WardreeveClient : IDisposable
     public Task NameAsync(string app, string type, IReadOnlyDictionary<string, string> names, CancellationToken cancel = default) =>
         CallAsync(HttpMethod.Put, $"/api/v1/applications/{Uri.EscapeDataString(app)}/objects", new { objects = names.Select(n => new { type, id = n.Key, name = n.Value }) }, cancel);
 
-    /// <summary>Any request of the API, described in its OpenAPI document. POST and PATCH are not repeated. The names of what the body has are written in snake_case.</summary>
+    /// <summary>Any request of the API, described in its OpenAPI document. POST and PATCH are not repeated. The names of what the body has are written in snake_case, and what is null is left out; to send null, use a dictionary.</summary>
     public Task<Answer> CallAsync(HttpMethod method, string path, object? body = null, CancellationToken cancel = default) => SendAsync(method != HttpMethod.Post && method != HttpMethod.Patch, method, path, body, null, cancel);
 
     /// <summary>The sign-in on the application's own pages, for one browser.</summary>
@@ -233,7 +233,7 @@ public sealed class WardreeveClient : IDisposable
                     }
                     continue;
                 }
-                if (status is not (429 or 502 or 503 or 504)) throw failure;
+                if (!Passing(status)) throw failure;
             }
             catch (WardreeveException e) when (e is { Status: 0, InnerException: not null })
             {
@@ -241,9 +241,15 @@ public sealed class WardreeveClient : IDisposable
                 o.Observe?.Invoke(new(method.Method, path, n, 0, "", Stopwatch.GetElapsedTime(start), e.InnerException));
             }
             if (!again || n >= o.Attempts) throw failure;
-            await Task.Delay(int.TryParse(wait, out var s) && s is >= 0 and <= 30 ? TimeSpan.FromSeconds(s) : TimeSpan.FromMilliseconds(100 * (1 << Math.Min(n, 8)) * (0.5 + Random.Shared.NextDouble() / 2)), cancel).ConfigureAwait(false);
+            await Task.Delay(int.TryParse(wait, out var s) && s is >= 0 and <= 30 ? TimeSpan.FromSeconds(s) : Pause(n), cancel).ConfigureAwait(false);
         }
     }
+
+    /// <summary>Whether another try may change the answer.</summary>
+    static bool Passing(int status) => status is 429 or 502 or 503 or 504;
+
+    /// <summary>How long to wait after the nth try.</summary>
+    static TimeSpan Pause(int n) => TimeSpan.FromMilliseconds(100 * (1 << Math.Min(n, 8)) * (0.5 + Random.Shared.NextDouble() / 2));
 
     /// <summary>The client's own token. Several who need a new one wait for the same, and one that gives up does not take it from the others.</summary>
     Task<string> AccessAsync(CancellationToken cancel)
@@ -260,11 +266,19 @@ public sealed class WardreeveClient : IDisposable
         {
             try
             {
-                var t = await GrantAsync(new Dictionary<string, string> { ["grant_type"] = "client_credentials", ["scope"] = o.Scopes, ["resource"] = issuer + "/api" }, CancellationToken.None).ConfigureAwait(false);
-                lock (tokenLock)
+                for (var n = 1; ; n++)
                 {
-                    until = Environment.TickCount64 + 1000L * t.ExpiresIn - Math.Min(200L * t.ExpiresIn, 30_000);
-                    return token = t.AccessToken;
+                    try
+                    {
+                        var t = await GrantAsync(new Dictionary<string, string> { ["grant_type"] = "client_credentials", ["scope"] = o.Scopes, ["resource"] = issuer + "/api" }, CancellationToken.None).ConfigureAwait(false);
+                        lock (tokenLock)
+                        {
+                            until = Environment.TickCount64 + 1000L * t.ExpiresIn - Math.Min(200L * t.ExpiresIn, 30_000);
+                            return token = t.AccessToken;
+                        }
+                    }
+                    catch (WardreeveException e) when (n < o.Attempts && (e is OAuthException { Error: "temporarily_unavailable" } || e is { Status: 0, InnerException: not null } || Passing(e.Status))) { }
+                    await Task.Delay(Pause(n), CancellationToken.None).ConfigureAwait(false);
                 }
             }
             finally
@@ -305,10 +319,10 @@ public sealed class WardreeveClient : IDisposable
         lock (keysLock)
         {
             var now = Environment.TickCount64;
+            var key = keys.GetValueOrDefault(kid);
+            if (key is not null && now - keysAt < Fresh) return key;
             if (fetching is null)
             {
-                var key = keys.GetValueOrDefault(kid);
-                if (key is not null && now - keysAt < Fresh) return key;
                 if (keys.Count > 0 && now - keysTried < Pause) return key is null || now - keysAt < Old ? key : throw new WardreeveException("the signing keys could not be fetched for an hour");
                 keysTried = now;
                 fetching = Task.Run(FetchKeysAsync, CancellationToken.None);

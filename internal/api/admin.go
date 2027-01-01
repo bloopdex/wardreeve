@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -443,9 +444,20 @@ func (s *Server) administration() []Route {
 			return db.One[Delivery](c, c.Tx, `UPDATE outbox SET next_at = now(), attempts = CASE WHEN done_at IS NULL THEN attempts ELSE 0 END, done_at = NULL
 				WHERE tenant_id = $1 AND id = $2 AND (done_at IS NULL OR kind = 'webhook' AND payload <> '{}') RETURNING `+deliveryColumns, c.Tx.Tenant, in.ID)
 		}),
-		route("GET", "/api/v1/deliveries", "tenant:webhooks.write", "Messages that were not delivered yet, or never", func(c *Call, _ none) (Page[Delivery], error) {
-			return all(db.All[Delivery](c, c.Tx, `SELECT `+deliveryColumns+` FROM outbox
-				WHERE tenant_id = $1 AND (done_at IS NULL OR error <> '') ORDER BY created_at DESC LIMIT 200`, c.Tx.Tenant))
+		route("GET", "/api/v1/deliveries", "tenant:webhooks.write", "Messages that were not delivered yet, or never, newest first", func(c *Call, in struct {
+			After uuid.UUID `query:"after"`
+			Limit int       `query:"limit"`
+		}) (Page[Delivery], error) {
+			n := limited(cmp.Or(in.Limit, 200))
+			if in.After == uuid.Nil {
+				in.After = uuid.Max
+			}
+			rows, err := db.All[Delivery](c, c.Tx, `SELECT `+deliveryColumns+` FROM outbox
+				WHERE tenant_id = $1 AND (done_at IS NULL OR error <> '') AND id < $2 ORDER BY id DESC LIMIT $3`, c.Tx.Tenant, in.After, n)
+			if rows == nil {
+				rows = []Delivery{}
+			}
+			return page(rows, n, func(d Delivery) string { return d.ID.String() }), err
 		}),
 
 		route("GET", "/api/v1/export", "tenant:export", "Everything about the tenant except secrets, one JSON object per line", func(c *Call, _ none) (stream, error) {

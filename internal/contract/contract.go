@@ -381,6 +381,8 @@ func New(base string) *Server {
 	call("a change is not repeated", "away", "post", Call{Status: 503, Code: "unavailable", Requests: 1})
 	call("a removal is repeated", "busy", "delete", Call{OK: true, Requests: 3})
 	call("the name of an object", "busy", "name", Call{OK: true, Requests: 3})
+	call("no token at first", "late", "check", Call{OK: true, Requests: 1})
+	call("no token at first, and a change", "late", "post", Call{OK: true, Requests: 1})
 	call("an agent", "agent", "check", Call{OK: true, Requests: 0, Events: 1})
 	call("an agent that is away", "agent-away", "check", Call{Status: 503, Code: "unavailable", Requests: 0, Events: 3})
 
@@ -469,6 +471,13 @@ func New(base string) *Server {
 		switch r.PostFormValue("grant_type") {
 		case "client_credentials":
 			tokens[n]++
+			if r.PathValue("kind") == "late" && tokens[n] == 1 {
+				answer(w, 503, m{"error": "temporarily_unavailable", "error_description": "Please try again."})
+				return
+			} else if r.PathValue("kind") == "late" && tokens[n] == 2 {
+				answer(w, 502, m{})
+				return
+			}
 			answer(w, 200, m{"access_token": fmt.Sprint("t", tokens[n]), "token_type": "Bearer", "expires_in": 300, "scope": r.PostFormValue("scope")})
 		case "authorization_code":
 			if at, ok := attempts[n]; ok && r.PathValue("kind") == "own" {

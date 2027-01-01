@@ -29,6 +29,7 @@ import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -40,7 +41,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -121,6 +125,8 @@ public final class Wardreeve {
 	private final JWKSource<SecurityContext> keys;
 	private String token = "";
 	private long until; // System.nanoTime
+	private WardreeveException inVain; // why the server last gave no token
+	private long inVainAt;
 
 	/** @param issuer the address of the tenant, as in its tokens */
 	public Wardreeve(String issuer, Options options) {
@@ -215,9 +221,16 @@ public final class Wardreeve {
 	private static String form(Map<String, String> m) { return m.entrySet().stream().map(e -> encode(e.getKey()) + "=" + encode(e.getValue())).collect(Collectors.joining("&")); }
 
 	private HttpResponse<String> fetch(HttpRequest.Builder r) throws IOException {
+		var asked = http.sendAsync(r.timeout(o.timeout).build(), HttpResponse.BodyHandlers.ofString()); // the time of a request ends with the first line of its answer
 		try {
-			return http.send(r.timeout(o.timeout).build(), HttpResponse.BodyHandlers.ofString());
+			return asked.get(o.timeout.toMillis(), TimeUnit.MILLISECONDS);
+		} catch (TimeoutException e) {
+			asked.cancel(true);
+			throw new HttpTimeoutException("no whole answer in " + o.timeout.toMillis() + " ms");
+		} catch (ExecutionException e) {
+			throw e.getCause() instanceof IOException i ? i : new IOException(e.getCause());
 		} catch (InterruptedException e) {
+			asked.cancel(true);
 			Thread.currentThread().interrupt();
 			throw new WardreeveException("interrupted", e);
 		}
@@ -275,25 +288,46 @@ public final class Wardreeve {
 					}
 					continue;
 				}
-				if (status != 429 && status != 502 && status != 503 && status != 504) throw failure;
+				if (!passing(status)) throw failure;
 			} catch (IOException e) {
 				failure = new WardreeveException("the server cannot be reached", e);
 				observe(new Exchange(method, path, n, 0, "", Duration.ofNanos(System.nanoTime() - start), e));
 			}
 			if (!again || n >= o.attempts) throw failure;
-			pause(wait.matches("[0-2]?\\d|30") ? 1000 * Integer.parseInt(wait) : 100 * (1 << n) * ThreadLocalRandom.current().nextDouble(0.5, 1));
+			pause(wait.matches("[0-2]?\\d|30") ? 1000 * Integer.parseInt(wait) : after(n));
 		}
 	}
 
-	private synchronized String access() {
+	/** Whether another try may change the answer. */
+	private static boolean passing(int status) { return status == 429 || status == 502 || status == 503 || status == 504; }
+
+	/** Milliseconds to wait after the nth try. */
+	private static double after(int n) { return 100 * (1 << n) * ThreadLocalRandom.current().nextDouble(0.5, 1); }
+
+	private String access() {
 		if (o.apiToken != null) return o.apiToken;
-		if (token.isEmpty() || System.nanoTime() - until >= 0) {
-			var t = grant(Map.of("grant_type", "client_credentials", "scope", o.scopes, "resource", issuer + "/api"));
-			long life = ((Number) t.get("expires_in")).longValue();
-			token = (String) t.get("access_token");
-			until = System.nanoTime() + Duration.ofSeconds(life - Math.min(life / 5, 30)).toNanos();
+		long began = System.nanoTime();
+		synchronized (this) {
+			if (inVain != null && inVainAt - began > 0) throw inVain; // asked and failed while this thread waited: the same again would take as long
+			for (int n = 1; token.isEmpty() || System.nanoTime() - until >= 0; n++) {
+				try {
+					var t = grant(Map.of("grant_type", "client_credentials", "scope", o.scopes, "resource", issuer + "/api"));
+					long life = ((Number) t.get("expires_in")).longValue();
+					token = (String) t.get("access_token");
+					until = System.nanoTime() + Duration.ofSeconds(life - Math.min(life / 5, 30)).toNanos();
+				} catch (WardreeveException e) {
+					if (e.getCause() instanceof InterruptedException) throw e; // which concerns this thread alone
+					boolean passing = e instanceof WardreeveException.OAuth x ? "temporarily_unavailable".equals(x.error()) : e.getCause() instanceof IOException || passing(e.status());
+					if (!passing || n >= o.attempts) {
+						inVain = e;
+						inVainAt = System.nanoTime();
+						throw e;
+					}
+					pause(after(n));
+				}
+			}
+			return token;
 		}
-		return token;
 	}
 
 	/** Asks the token endpoint, for example with grant_type refresh_token, and returns its answer. */

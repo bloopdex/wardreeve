@@ -42,7 +42,7 @@ What would change the order: a person who runs Wardreeve and writes in one of th
 | Users, groups, roles, sessions, providers | By the general call, untyped | They are administration: an application should rarely hold such rights. [OpenAPI](../openapi.json) generates types for those who want them |
 | Checking tokens; asking the server about one | `verify`; introspection only by HTTP | `check` with the token asks the server anyway |
 | Errors, tries, timeouts, giving up | Yes | An error is never a permit, an answer without a verdict is an error |
-| Pages of lists, conditional changes | By hand | `cursor`; `If-Match` over plain HTTP |
+| Pages of lists, conditional changes | By hand | `after`; `If-Match` over plain HTTP |
 | Checking webhooks | Yes, **new** | 17 shared cases |
 | Watching | Yes | One hook per request, with everything a trace needs; no dependency on OpenTelemetry |
 | Test helpers | No | A stand-in that says yes would reach production one day. `wardreeve` itself starts in a second with a database; `sdk/contract` serves the library's own tests |

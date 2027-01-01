@@ -466,4 +466,13 @@ func TestDomainsBelongToWhoProvesThem(t *testing.T) {
 	if c := prove(&f.other); c != 400 || owner() != "acme" {
 		t.Error("the name changed hands:", c, owner())
 	}
+	f.no(&f.acme, f.acme.ownerSID, "DELETE", "/api/v1/domains/id.nobody.test", nil, 404, "")
+	f.ok(&f.other, f.other.ownerSID, "DELETE", "/api/v1/domains/"+host, nil) // theirs, which was never proved
+	if owner() != "acme" {
+		t.Error("removed for everybody")
+	}
+	f.ok(&f.acme, f.acme.ownerSID, "DELETE", "/api/v1/domains/"+host, nil)
+	if owner() != "" {
+		t.Error("the name still leads to the tenant")
+	}
 }

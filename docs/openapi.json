@@ -10003,6 +10003,25 @@
   "/api/v1/deliveries": {
    "get": {
     "operationId": "get_deliveries",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -10035,7 +10054,7 @@
       "session": []
      }
     ],
-    "summary": "Messages that were not delivered yet, or never",
+    "summary": "Messages that were not delivered yet, or never, newest first",
     "tags": [
      "deliveries"
     ],

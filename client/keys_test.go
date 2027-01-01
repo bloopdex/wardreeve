@@ -3,7 +3,10 @@ package client
 import (
 	"context"
 	"errors"
+	"net/http"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
@@ -27,7 +30,7 @@ func TestKeysOfTheServer(t *testing.T) {
 			t.Errorf("%s: %v %v, asked %d times", id, key != nil, err, asked)
 		}
 	}
-	find(gone, "one", true, false, 1) // the caller is gone, the keys are there for the next one
+	k.find(gone, "one") // the caller is gone, the keys are there for the next one
 	find(t.Context(), "one", true, false, 1)
 	find(t.Context(), "invented", false, false, 1)
 	away = true
@@ -37,4 +40,52 @@ func TestKeysOfTheServer(t *testing.T) {
 	k.at, k.last = k.at.Add(-11*time.Minute), k.last.Add(-time.Minute)
 	find(t.Context(), "one", false, true, 3)
 	find(t.Context(), "one", false, true, 3) // between two tries too
+}
+
+type silent struct{ asked int }
+
+func (s *silent) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.asked++
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+// A server that says nothing keeps nobody waiting longer than one question takes, and nobody who needs no answer.
+func TestSilentServer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		server := &silent{}
+		c, err := New("https://id.test/t/a", Options{ClientID: "c", ClientSecret: "s", Attempts: 1, HTTP: &http.Client{Transport: server}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.keys.set, c.keys.at = &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{KeyID: "one", Key: []byte("k")}}}, time.Now()
+		began := time.Now()
+		took := func(what string, want time.Duration, fails bool, err error) {
+			if d := time.Since(began); d != want || (err != nil) != fails {
+				t.Errorf("%s: %v after %v", what, err, d)
+			}
+		}
+		var all sync.WaitGroup
+		for range 5 {
+			all.Go(func() {
+				_, err := c.Do(t.Context(), http.MethodGet, "/api/v1/me", nil, nil)
+				took("token", 10*time.Second, true, err)
+			})
+			all.Go(func() {
+				_, err := c.keys.find(t.Context(), "invented")
+				took("unknown key", 10*time.Second, true, err)
+			})
+		}
+		synctest.Wait()
+		_, err = c.keys.find(t.Context(), "one")
+		took("known key", 0, false, err)
+		soon, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		_, err = c.Do(soon, http.MethodGet, "/api/v1/me", nil, nil)
+		took("token for somebody in a hurry", time.Second, true, err)
+		all.Wait()
+		if server.asked != 2 {
+			t.Errorf("asked %d times", server.asked)
+		}
+	})
 }

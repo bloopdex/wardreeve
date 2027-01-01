@@ -162,6 +162,31 @@ public class Behaviour
     }
 
     [Fact]
+    public async Task AKeyThatIsKnownDoesNotWaitForOneThatIsNot()
+    {
+        await using var s = await Server.StartAsync();
+        using var w = new WardreeveClient(s.Options());
+        await w.VerifyAsync(s.Token(), Stop);
+        typeof(WardreeveClient).GetField("keysTried", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(w, Environment.TickCount64 - 31_000);
+        s.Before = c => c.Request.Path == "/oauth/jwks" ? Task.Delay(1500) : Task.CompletedTask;
+        var known = s.Token();
+        s.Rotate();
+        var other = w.VerifyAsync(s.Token(), Stop);
+        await w.VerifyAsync(known, Stop);
+        Assert.False(other.IsCompleted);
+        await other;
+    }
+
+    [Fact]
+    public async Task NullInADictionaryGoesAlong()
+    {
+        await using var s = await Server.StartAsync();
+        using var w = new WardreeveClient(s.Options());
+        await w.CallAsync(HttpMethod.Patch, "/api/v1/users/1", new Dictionary<string, object?> { ["email"] = null }, Stop);
+        Assert.Equal("""{"email":null}""", s.Heard.Last().Body);
+    }
+
+    [Fact]
     public async Task ATokenIsRenewedBeforeItEnds()
     {
         await using var s = await Server.StartAsync();
