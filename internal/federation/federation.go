@@ -360,6 +360,11 @@ func (s *Service) resolve(ctx context.Context, tx *db.Tx, c Connection, id Ident
 	if id.Subject == "" || len(id.Subject) > 1000 {
 		return none, errors.New("the provider gave no usable subject")
 	}
+	if now, err := Get(ctx, tx, c.ID); errors.Is(err, db.ErrNotFound) || err == nil && !now.Enabled { // switched off while it was asked
+		return none, authn.ErrFlow
+	} else if err != nil {
+		return none, err
+	}
 	ctx = authz.AsSystem(ctx)
 	known := func() ([]uuid.UUID, error) {
 		return db.Column[uuid.UUID](ctx, tx, `UPDATE external_identities SET last_login_at = now() WHERE tenant_id = $1 AND connection_id = $2 AND subject = $3 RETURNING user_id`, tx.Tenant, c.ID, id.Subject)

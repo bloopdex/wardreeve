@@ -189,6 +189,9 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T117 | Somebody who writes policies for one organization ends the server for all, or keeps it busy, with conditions that are nested without end. **Possible until 1.0.0-beta.5** | How deep and how long a policy is, is weighed before it is read: in one pass, without recursion. What is refused was never parsed. The same check guards what was stored before | `TestNestedConditions`, `TestStrangeInput` |
 | T118 | A directory, or the filter for it, does the same: nested filters, an answer of gigabytes. **Possible until 1.0.0-beta.5** | A filter of 1000 bytes, messages of 4 MiB, five seconds in all. **How many messages come in five seconds is not limited** | `TestHostileDirectory` |
 | T119 | A policy is written so that an agent does not see that it needs what only the server has, and the agent decides with a zero in its place | The agent looks at the parsed policy, where every way of writing a name is the same | `TestReplicaLeavesToTheCenter` |
+| T120 | Somebody with an account adds a passkey with a key so large that each sign-in with it takes the server minutes. **Possible until 1.0.0-beta.5** | An answer of an authenticator has at most 16 KiB, which bounds the key and the signature. Keys of clients and providers are limited by the JOSE library | `TestPasskeys` |
+| T121 | A requester misleads the approvers: a value that looks like another one, an action or object that is a text, a mail that says something else than the request | What others wrote stands in quotes, signs that turn the line around are shown as codes, an action has to look like one. **A reason may still be a lie** | `TestValuesAreLegible`, `TestApprovedForTheseValues` |
+| T122 | Approvers are flooded, so that they approve without reading | 20 requests that wait for each person, and 20 withdrawn in an hour | `TestRequestsInARow` |
 
 ## What remains
 

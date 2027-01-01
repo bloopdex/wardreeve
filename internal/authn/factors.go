@@ -423,6 +423,10 @@ func (s *Service) BeginPasskey(ctx context.Context, tx *db.Tx, site Site, user d
 	return opt, session, err
 }
 
+// maxAnswer bounds what an authenticator answers, and with it the size of the keys and signatures that are checked: the
+// library takes an RSA key of any size, and a large one takes minutes.
+const maxAnswer = 16 << 10
+
 // FinishPasskey verifies the browser's answer and stores the passkey.
 func (s *Service) FinishPasskey(ctx context.Context, tx *db.Tx, site Site, user directory.User, session json.RawMessage, name string, response []byte) (uv bool, err error) {
 	rp, err := site.rp()
@@ -432,6 +436,9 @@ func (s *Service) FinishPasskey(ctx context.Context, tx *db.Tx, site Site, user 
 	var sess webauthn.SessionData
 	if err := json.Unmarshal(session, &sess); err != nil {
 		return false, err
+	}
+	if len(response) > maxAnswer {
+		return false, ErrWrong
 	}
 	parsed, err := protocol.ParseCredentialCreationResponseBytes(response)
 	if err != nil {
@@ -492,6 +499,9 @@ func (s *Service) checkPasskey(ctx context.Context, tx *db.Tx, site Site, sessio
 	}
 	var sess webauthn.SessionData
 	if json.Unmarshal(session, &sess) != nil {
+		return none(ErrWrong)
+	}
+	if len(response) > maxAnswer {
 		return none(ErrWrong)
 	}
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(response)

@@ -206,11 +206,15 @@ func tooDeep(text string) *Problem {
 		work += depth * depth
 		return depth > most || work > all
 	}
+	named := false // what came last is a name, so that a "(" calls it
 	word := func(c byte) bool { return c == '_' || c >= '0' && c <= '9' || c|32 >= 'a' && c|32 <= 'z' }
 	for i := 0; i < len(text); i++ {
 		c := text[i]
 		if start == 0 && c > ' ' {
 			start = line
+		}
+		if c > ' ' && !strings.HasPrefix(text[i:], "//") && c != '(' {
+			named = word(c)
 		}
 		switch {
 		case c == '\n':
@@ -238,11 +242,17 @@ func tooDeep(text string) *Problem {
 		case c == '(' || c == '[' || c == '{':
 			if open++; c == '[' {
 				path++
+			} else if c == '(' && named { // calls in a row: a.contains(b).contains(c)
+				joins++
 			}
+			named = false
 			deepest = max(deepest, open)
 		case c == ')' || c == ']' || c == '}':
 			open--
 		case c == '.':
+			path++
+		case strings.HasPrefix(text[i:], "::"):
+			i++
 			path++
 		case strings.HasPrefix(text[i:], "&&"), strings.HasPrefix(text[i:], "||"):
 			i++
@@ -267,6 +277,14 @@ func tooDeep(text string) *Problem {
 	return nil
 }
 
+// brief cuts a message that repeats what somebody wrote, or the same mistake for each place.
+func brief(s string) string {
+	if len(s) > 1000 {
+		s = strings.ToValidUTF8(s[:1000], "") + "…"
+	}
+	return s
+}
+
 // Compile parses and type-checks a version. All problems are returned, not only the first.
 func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 	if err := m.Validate(); err != nil {
@@ -285,7 +303,7 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 	s := &Set{App: app, Version: version, Model: m, usersets: m.usersets(app), policies: cedar.NewPolicySet(), known: cedar.NewPolicySet(), scopes: cedar.NewPolicySet(), info: map[string]PolicyInfo{}, check: check}
 	parsed, err := cedar.NewPolicyListFromBytes("policies", []byte(text))
 	if err != nil {
-		return nil, []Problem{{Line: lineOf(err.Error()), Message: err.Error()}}
+		return nil, []Problem{{Line: lineOf(err.Error()), Message: brief(err.Error())}}
 	}
 	if len(parsed) > maxPolicies {
 		return nil, []Problem{{Message: fmt.Sprintf("more than %d policies", maxPolicies)}}
@@ -298,7 +316,7 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 		if id == "" {
 			id = "policy" + strconv.Itoa(i+1)
 		}
-		bad := func(f string, a ...any) { problems = append(problems, Problem{id, line, fmt.Sprintf(f, a...)}) }
+		bad := func(f string, a ...any) { problems = append(problems, Problem{id, line, brief(fmt.Sprintf(f, a...))}) }
 		if !idRE.MatchString(id) || strings.HasPrefix(id, "sys.") {
 			bad("policy id %q is not valid; use lower-case letters, digits, '-', '_' and '.', not starting with sys.", id)
 			continue
@@ -345,11 +363,7 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 		}
 		mistyped := check.Policy(id, (*xast.Policy)(p.AST()))
 		if mistyped != nil {
-			what := strings.Split(strings.TrimPrefix(mistyped.Error(), "for policy `"+id+"`, "), "\n")
-			if len(what) > 10 { // one for each place, which can be megabytes
-				what = append(what[:10], fmt.Sprintf("and %d more", len(what)-10))
-			}
-			bad("%s", strings.Join(what, "\n"))
+			bad("%s", strings.TrimPrefix(mistyped.Error(), "for policy `"+id+"`, "))
 		}
 		scope, err := inspect(p, &inf)
 		if err != nil {

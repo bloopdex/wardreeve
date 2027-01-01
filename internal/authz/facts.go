@@ -159,17 +159,18 @@ func (d Details) Empty() bool { return len(d.Attributes)+len(d.Context) == 0 }
 func (d Details) String() string {
 	var out []string
 	for _, k := range slices.Sorted(maps.Keys(d.Attributes)) {
-		out = append(out, fmt.Sprintf("%s=%s", k, legible(d.Attributes[k])))
+		out = append(out, fmt.Sprintf("%s=%s", k, Legible(d.Attributes[k])))
 	}
 	for _, k := range slices.Sorted(maps.Keys(d.Context)) {
-		out = append(out, fmt.Sprintf("context.%s=%s", k, legible(d.Context[k])))
+		out = append(out, fmt.Sprintf("context.%s=%s", k, Legible(d.Context[k])))
 	}
 	return strings.Join(out, ", ")
 }
 
 var plainRE = regexp.MustCompile(`^[\pL\pM\pN][\pL\pM\pN .:@/_-]*$`)
 
-func legible(v any) string {
+// Legible is a value that somebody else chose, for the one who decides by it.
+func Legible(v any) string {
 	switch v := v.(type) {
 	case string:
 		if !plainRE.MatchString(v) {
@@ -181,7 +182,7 @@ func legible(v any) string {
 	case []any:
 		var l []string
 		for _, x := range v {
-			l = append(l, legible(x))
+			l = append(l, Legible(x))
 		}
 		return "[" + strings.Join(l, ", ") + "]"
 	}

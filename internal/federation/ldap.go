@@ -263,6 +263,9 @@ func (s *Service) Outside(ctx context.Context, t uuid.UUID, login, password stri
 			out.User = u.ID
 			return err
 		})
+		if errors.Is(err, authn.ErrFlow) { // the directory was switched off meanwhile
+			return nil, nil
+		}
 		return out, err
 	}
 	return nil, nil

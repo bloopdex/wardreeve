@@ -467,6 +467,18 @@ func TestPasskeys(t *testing.T) {
 	}
 	dev := &testkit.Authenticator{Origin: "https://id.test", RPID: "id.test", UV: true, Synced: true}
 	f.ok(reg(bob, dev))
+	// An answer with room for a key that takes minutes to check.
+	f.ok(f.DB.InTenant(f.ctx, f.t, func(tx *db.Tx) error {
+		opt, sess, err := f.BeginPasskey(f.ctx, tx, f.site, ana)
+		if err != nil {
+			return err
+		}
+		other := &testkit.Authenticator{Origin: "https://id.test", RPID: "id.test", UV: true}
+		if _, err := f.FinishPasskey(f.ctx, tx, f.site, ana, sess, "key", append(other.Register(opt), strings.Repeat(" ", maxAnswer)...)); err != ErrWrong {
+			t.Error("an endless answer was read:", err)
+		}
+		return nil
+	}))
 	in := func(a *testkit.Authenticator, fl Flow) (string, error) {
 		tok := f.begin(fl)
 		opt, err := f.PasskeyOptions(f.ctx, f.t, tok, f.site)

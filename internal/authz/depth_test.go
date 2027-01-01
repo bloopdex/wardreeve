@@ -30,6 +30,8 @@ func TestNestedConditions(t *testing.T) {
 		"a path of a word if": func(n int) string { return "resource has " + r("verif.", n) + "verif" },
 		"indexes":             func(n int) string { return "resource" + r(`["a"]`, n) + " == 1" },
 		"calls":               func(n int) string { return "context" + r(`.contains(1)`, n) },
+		"calls of questions":  func(n int) string { return "[1]" + r(".contains // (\n (1<2)", n) },
+		"a name of names":     func(n int) string { return "resource is " + r("a::", n) + "a" },
 	} {
 		for _, n := range []int{5000, 60000} {
 			if text := policy("x", build(n)); len(text) <= maxPolicyBytes {
@@ -71,14 +73,14 @@ func TestNestedConditions(t *testing.T) {
 	}
 }
 
-// The same mistake in a thousand places is told ten times.
+// The same mistake in a thousand places is not told a thousand times.
 func TestManyMistakes(t *testing.T) {
 	m, err := UnmarshalModel([]byte(testModel))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, p := Compile("app", 1, m, `permit(principal, action, resource) when { [`+strings.Repeat("principal.nothing, ", 1000)+`"x"].contains("y") };`)
-	if len(p) == 0 || len(p[0].Message) > 2000 || !strings.Contains(p[0].Message, "more") {
+	if len(p) == 0 || len(p[0].Message) > 2000 || !strings.HasSuffix(p[0].Message, "…") {
 		t.Errorf("%d bytes: %.3000s", len(fmt.Sprint(p)), fmt.Sprint(p))
 	}
 }

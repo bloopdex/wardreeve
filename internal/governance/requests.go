@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -113,12 +114,16 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 	if user.Status != "active" {
 		return r, invalid("the account is not active")
 	}
-	var waiting int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM access_requests WHERE tenant_id = $1 AND requester_id = $2 AND state = 'pending' AND expires_at > now()`, tx.Tenant, r.RequesterID).Scan(&waiting); err != nil {
+	var waiting, withdrawn int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state = 'pending' AND expires_at > now()), count(*) FILTER (WHERE state = 'cancelled' AND created_at > now() - interval '1 hour')
+		FROM access_requests WHERE tenant_id = $1 AND requester_id = $2`, tx.Tenant, r.RequesterID).Scan(&waiting, &withdrawn); err != nil {
 		return r, err
 	}
 	if waiting >= maxWaiting && r.Kind != "emergency" { // each one writes to up to 50 people
 		return r, invalid("%d of your requests are waiting; withdraw one or wait for an answer", waiting)
+	}
+	if withdrawn >= maxWaiting && r.Kind != "emergency" { // or the limit would be none
+		return r, invalid("you withdrew many requests within an hour; try again later")
 	}
 	if _, err := authz.ParseRef(r.scope().String()); err != nil {
 		return r, invalid("%v", err)
@@ -160,6 +165,9 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 			return r, invalid("an approved operation is open for 1 minute to 7 days")
 		}
 		r.Role, r.Needed = "", max(1, r.Needed)
+		if !actionRE.MatchString(r.Action) { // approvers get it by mail
+			return r, invalid("the action is not valid")
+		}
 		if err := s.Authz.CheckDetails(ctx, tx, r.ObjectType, r.Details); err != nil {
 			return r, err
 		}
@@ -204,28 +212,30 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 			return r, err
 		}
 		if r.Kind == "emergency" {
-			return r, s.tellApprovers(ctx, tx, r, user.Username+" has taken emergency access: "+what+". Reason: "+oneLine(r.Reason)+". Please review it.")
+			return r, s.tellApprovers(ctx, tx, r, user.Username+" has taken emergency access: "+what+". Reason: "+quote(r.Reason)+". Please review it.")
 		}
 		return r, nil
 	}
-	if err := s.tellApprovers(ctx, tx, r, user.Username+" asks for "+what+". Reason: "+oneLine(r.Reason)); err != nil {
+	if err := s.tellApprovers(ctx, tx, r, user.Username+" asks for "+what+". Reason: "+quote(r.Reason)); err != nil {
 		return r, err
 	}
 	return GetRequest(ctx, tx, r.ID)
 }
 
-// oneLine keeps what somebody wrote from looking like another part of the mail.
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+var actionRE = regexp.MustCompile(`^[a-z][a-z0-9_.]{0,100}$`)
+
+// quote keeps what somebody wrote from looking like another part of the mail.
+func quote(s string) string { return strconv.Quote(strings.Join(strings.Fields(s), " ")) }
 
 func (r Request) what() string {
+	on := r.ObjectType + ":" + authz.Legible(r.ObjectID)
 	if r.Kind == "operation" {
-		on := r.scope().String()
 		if !r.Details.Empty() {
 			on += " (" + r.Details.String() + ")"
 		}
 		return fmt.Sprintf("permission to %s %s", r.Action, on)
 	}
-	return fmt.Sprintf("the role %s on %s for %d minutes", r.Role, r.scope(), r.Minutes)
+	return fmt.Sprintf("the role %s on %s for %d minutes", r.Role, on, r.Minutes)
 }
 
 // free makes sure that the temporary role would not replace a lasting one.

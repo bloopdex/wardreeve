@@ -131,6 +131,16 @@ func TestRequestsInARow(t *testing.T) {
 	if err == nil {
 		t.Errorf("%d requests are waiting", maxWaiting+1)
 	}
+	// Nor as many as somebody likes, one after the other.
+	for n := range maxWaiting + 1 {
+		r, err := f.ask("ann", Request{Kind: "role", Role: "helper"})
+		if (err == nil) != (n < maxWaiting) {
+			t.Fatal("after", n, "that were withdrawn:", err)
+		}
+		if err == nil {
+			f.ok(f.sys, func(tx *db.Tx) error { return f.End(f.sys, tx, r.ID, f.who["ann"]) })
+		}
+	}
 }
 
 func TestReviewRules(t *testing.T) {

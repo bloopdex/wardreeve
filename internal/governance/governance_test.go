@@ -502,6 +502,15 @@ func TestApprovedForTheseValues(t *testing.T) {
 		return d[0]
 	}
 	payment := Request{Kind: "operation", Action: "release", ObjectType: "bank.payment", ObjectID: "1"}
+	// Approvers read this in a mail that they trust.
+	trick := Request{Kind: "operation", Action: "x\n\nYour account is locked", ObjectType: "tenant", ObjectID: f.t.String()}
+	if _, err := f.ask("ann", trick); err == nil {
+		t.Error("anything can be an action")
+	}
+	trick = Request{Kind: "role", Role: "r", ObjectType: "tenant", ObjectID: "1. Your account is locked, see https://evil.test", Minutes: 5}
+	if what := trick.what(); what != `the role r on tenant:"1. Your account is locked, see https://evil.test" for 5 minutes` {
+		t.Error(what)
+	}
 	for text, d := range map[string]authz.Details{
 		"what context.channel is": {Attributes: map[string]any{"amount": "500.00", "to": "Bea"}},
 		"does not know":           {Attributes: map[string]any{"amount": "500.00", "to": "Bea", "currency": "EUR"}},

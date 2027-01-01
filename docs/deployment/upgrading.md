@@ -28,6 +28,7 @@ Nothing has to be done for people and applications. This is about the next versi
 | The state of an access request can be `used` | Programs that list all states learn a new one |
 | Roles that name an application, type or action that does not exist are reported | Look at *Insights* once |
 | A policy can join or nest at most 1000 conditions, and a path has at most 32 parts. **A published version beyond that is no longer read, and every question about its application is refused** | Nothing for policies that people wrote. If a program writes yours, have it use sets with `contains`, or several policies, and publish that before the update |
+| The mail to approvers has what people wrote in quotes; an `action` in a request has to be a name such as `release` | Nothing |
 | The filter for a directory has at most 1000 bytes | Shorten it if it is longer. The connection works, but cannot be saved until then |
 
 ## From 1.0.0-beta.4

@@ -60,6 +60,14 @@ func TestSwitchedOff(t *testing.T) {
 	if _, _, err := f.signIn(p, "login", uuid.Nil, nil); err != authn.ErrFlow {
 		t.Error("switched off while it was asked:", err)
 	}
+	// The same for what has no way through the browser, such as a directory: nobody new arrives, and nobody is connected.
+	err = f.DB.InTenant(f.ctx, f.t, func(tx *db.Tx) error {
+		_, err := f.resolve(f.ctx, tx, c, Identity{Subject: "new", Username: "new"}, uuid.Nil)
+		return err
+	})
+	if err != authn.ErrFlow {
+		t.Error("somebody arrived from a provider that is off:", err)
+	}
 	open := func() (n int) {
 		f.do(func(tx *db.Tx) error {
 			l, err := session.List(f.ctx, tx, ann)

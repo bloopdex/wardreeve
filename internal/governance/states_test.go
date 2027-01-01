@@ -86,13 +86,16 @@ func TestRequestsFollowTheRules(t *testing.T) {
 				if amount != "" {
 					q = Request{Kind: "operation", Action: "release", ObjectType: "bank.payment", ObjectID: "1", Details: authz.Details{Attributes: map[string]any{"amount": amount}}}
 				}
-				waiting := 0
+				waiting, withdrawn := 0, 0
 				for _, x := range all {
+					if x.who == who && x.state == "cancelled" {
+						withdrawn++
+					}
 					if x.who == who && x.state == "pending" && !x.over {
 						waiting++
 					}
 				}
-				what, want = fmt.Sprintf("%s asks for %q", who, amount), !suspended[who] && !open(who, amount) && waiting < maxWaiting
+				what, want = fmt.Sprintf("%s asks for %q", who, amount), !suspended[who] && !open(who, amount) && waiting < maxWaiting && withdrawn < maxWaiting
 				var out Request
 				if out, err = f.ask(who, q); err == nil {
 					all = append(all, &expected{id: out.ID, who: who, amount: amount, state: "pending"})
