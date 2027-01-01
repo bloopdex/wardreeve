@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -95,7 +96,7 @@ func (c *Call) first(b Browser) (cl oauth.Client, err error) {
 		}
 		cl, err = oauth.GetClient(c, tx, c.Caller.Client)
 		return err
-	}); err != nil && err != db.ErrNotFound {
+	}); err != nil && !errors.Is(err, db.ErrNotFound) {
 		return cl, err
 	}
 	if err != nil || !slices.Contains(c.Caller.Scopes, oauth.ScopeLogin) || !cl.FirstParty() || cl.UserID == nil || *cl.UserID != c.Caller.User {
@@ -158,8 +159,10 @@ func (s *Server) login() []Route {
 				}
 				if in.AccessToken != "" {
 					t, err := c.OAuth.Inspect(c, tx, c.Site, in.AccessToken)
-					if err != nil {
+					if errors.Is(err, oauth.ErrToken) {
 						return problem(400, "invalid", "The access token of the person is not valid.")
+					} else if err != nil {
+						return err
 					}
 					sid, _ := uuid.Parse(t.Session)
 					if t.Client != cl.ID || sid == uuid.Nil {
@@ -384,7 +387,15 @@ func (c *Call) loginStep(cl oauth.Client, flow string, codes []string) (LoginSte
 	keys, fixed, fresh := len(cl.Settings.LoginOrigins) > 0, st.Flow.Fixed, st.Flow.Kind != "login"
 	switch st.Name {
 	case "identify":
-		offer(!set.NoPassword && (!fixed || st.Factors.Password || c.hasDirectory()), "password")
+		password := !set.NoPassword && (!fixed || st.Factors.Password)
+		if !set.NoPassword && !password {
+			known, err := c.hasDirectory()
+			if err != nil {
+				return out, err
+			}
+			password = known
+		}
+		offer(password, "password")
 		offer(keys && (!fixed || len(st.Factors.Passkeys) > 0), "passkey")
 		offer(st.EmailCode, "email")
 		offer(len(buttons) > 0, "provider")
@@ -422,11 +433,11 @@ func (c *Call) loginStep(cl oauth.Client, flow string, codes []string) (LoginSte
 }
 
 // hasDirectory reports whether a password may be one that a directory knows.
-func (c *Call) hasDirectory() (ok bool) {
-	c.OAuth.DB.InTenant(c, c.Site.Tenant.ID, func(tx *db.Tx) error {
+func (c *Call) hasDirectory() (ok bool, err error) {
+	err = c.OAuth.DB.InTenant(c, c.Site.Tenant.ID, func(tx *db.Tx) error {
 		return tx.QueryRow(c, `SELECT EXISTS (SELECT 1 FROM connections WHERE tenant_id = $1 AND kind = 'ldap' AND enabled)`, tx.Tenant).Scan(&ok)
 	})
-	return ok
+	return ok, err
 }
 
 // toProvider returns the address of a provider, or nothing if none speaks for the domain of login.
@@ -457,7 +468,7 @@ func (c *Call) toProvider(cl oauth.Client, key, slug, login, to string) (string,
 func (c *Call) linkAccount(slug, to string, b Browser) (out LinkStart, err error) {
 	var cl oauth.Client
 	if err := c.OAuth.DB.InTenant(c, c.Site.Tenant.ID, func(tx *db.Tx) (err error) {
-		if cl, err = oauth.GetClient(c, tx, c.Caller.Client); err == db.ErrNotFound || err == nil && !slices.Contains(cl.Settings.Scopes, oauth.ScopeLogin) {
+		if cl, err = oauth.GetClient(c, tx, c.Caller.Client); errors.Is(err, db.ErrNotFound) || err == nil && !slices.Contains(cl.Settings.Scopes, oauth.ScopeLogin) {
 			return problem(403, "insufficient_scope", "This is for applications with their own sign-in pages; others lead people to the account page.")
 		} else if err != nil {
 			return err

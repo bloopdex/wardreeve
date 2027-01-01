@@ -15,6 +15,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/authz"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
+	"github.com/bloopdex/wardreeve/internal/keys"
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
@@ -144,7 +145,7 @@ const validGrant = `g.revoked_at IS NULL AND g.expires_at > now() AND EXISTS (SE
 
 func getGrant(ctx context.Context, tx *db.Tx, id uuid.UUID) (grant, error) {
 	g, err := db.One[grant](ctx, tx, `SELECT `+grantColumns+` FROM grants g WHERE g.tenant_id = $1 AND g.id = $2 AND `+validGrant, tx.Tenant, id)
-	if err == db.ErrNotFound {
+	if errors.Is(err, db.ErrNotFound) {
 		err = fail("invalid_grant", "The authorization has ended.")
 	}
 	return g, err
@@ -375,8 +376,13 @@ func (s *Server) Inspect(ctx context.Context, tx *db.Tx, site Site, token string
 			return c, ErrToken
 		}
 	} else {
-		if len(token) > 16<<10 || s.Keys.Verify(ctx, tx, token, typAccess, &c) != nil {
+		if len(token) > 16<<10 {
 			return c, ErrToken
+		}
+		if err := s.Keys.Verify(ctx, tx, token, typAccess, &c); errors.Is(err, keys.ErrInvalid) {
+			return c, ErrToken
+		} else if err != nil { // the token may be right
+			return c, err
 		}
 		var revoked bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM seen_ids WHERE tenant_id = $1 AND kind = 'revoked' AND hash = $2)`, tx.Tenant, secret.Hash(c.ID)).Scan(&revoked); err != nil {

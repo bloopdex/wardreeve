@@ -92,7 +92,10 @@ func (s *Service) approveOn(ctx context.Context, tx *db.Tx, scope authz.Ref) (au
 		return scope, nil
 	}
 	id, err := db.Column[uuid.UUID](ctx, tx, `SELECT id FROM applications WHERE tenant_id = $1 AND slug = $2`, tx.Tenant, app)
-	if err != nil || len(id) == 0 {
+	if err != nil {
+		return scope, err
+	}
+	if len(id) == 0 {
 		return scope, invalid("application %q does not exist", app)
 	}
 	return authz.Ref{Type: "application", ID: id[0].String()}, nil
@@ -131,7 +134,7 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 	switch r.Kind {
 	case "role", "emergency":
 		role, err := authz.GetRole(ctx, tx, r.Role)
-		if err != nil && err != db.ErrNotFound {
+		if err != nil && !errors.Is(err, db.ErrNotFound) {
 			return r, err
 		}
 		if r.Kind == "role" && !role.Settings.Requestable || r.Kind == "emergency" && !role.Settings.Emergency {
@@ -489,7 +492,7 @@ func (s *Service) Decide(ctx context.Context, tx *db.Tx, id, who uuid.UUID, appr
 func (s *Service) enough(ctx context.Context, tx *db.Tx, r Request) (bool, error) {
 	if r.Kind == "role" {
 		role, err := authz.GetRole(ctx, tx, r.Role)
-		if err != nil && err != db.ErrNotFound {
+		if err != nil && !errors.Is(err, db.ErrNotFound) {
 			return false, err
 		}
 		if !role.Settings.Requestable || r.Minutes > role.Settings.MaxMinutes {

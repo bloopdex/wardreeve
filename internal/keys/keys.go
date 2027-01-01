@@ -161,7 +161,7 @@ func (s *Service) Sign(ctx context.Context, tx *db.Tx, alg, typ string, claims a
 // ErrInvalid means a token was not signed by this tenant, or not as the expected type.
 var ErrInvalid = errors.New("token signature is not valid")
 
-// Verify checks a compact JWS made by Sign. The key ID is looked up inside the tenant only.
+// Verify checks a compact JWS made by Sign. An error that is not ErrInvalid says nothing about the token. The key ID is looked up inside the tenant only.
 func (s *Service) Verify(ctx context.Context, tx *db.Tx, token, typ string, claims any) error {
 	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.ES256, jose.RS256, jose.EdDSA})
 	if err != nil || len(jws.Signatures) != 1 {
@@ -185,7 +185,10 @@ func (s *Service) Verify(ctx context.Context, tx *db.Tx, token, typ string, clai
 	if err != nil {
 		return ErrInvalid
 	}
-	return json.Unmarshal(payload, claims)
+	if json.Unmarshal(payload, claims) != nil {
+		return ErrInvalid
+	}
+	return nil
 }
 
 // JWKS returns the public keys that verifiers need now or soon.

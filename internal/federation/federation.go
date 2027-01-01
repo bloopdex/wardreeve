@@ -331,23 +331,14 @@ func Links(ctx context.Context, tx *db.Tx, user uuid.UUID) ([]Link, error) {
 
 // Unlink removes an outside identity, unless the person could then no longer sign in.
 func Unlink(ctx context.Context, tx *db.Tx, user, connection uuid.UUID) error {
-	f, err := authn.GetFactors(ctx, tx, user)
-	if err != nil {
+	if err := authn.Remove(ctx, tx, user, func() error {
+		c, err := tx.Exec(ctx, `DELETE FROM external_identities WHERE tenant_id = $1 AND user_id = $2 AND connection_id = $3`, tx.Tenant, user, connection)
+		if err == nil && c.RowsAffected() == 0 {
+			err = db.ErrNotFound
+		}
 		return err
-	}
-	ls, err := Links(ctx, tx, user)
-	if err != nil {
+	}); err != nil {
 		return err
-	}
-	if !f.Password && len(f.Passkeys) == 0 && len(ls) < 2 {
-		return invalid("this is the only way to sign in to the account; add a password or passkey first")
-	}
-	c, err := tx.Exec(ctx, `DELETE FROM external_identities WHERE tenant_id = $1 AND user_id = $2 AND connection_id = $3`, tx.Tenant, user, connection)
-	if err != nil {
-		return err
-	}
-	if c.RowsAffected() == 0 {
-		return db.ErrNotFound
 	}
 	return audit.Record(ctx, tx, audit.Event{Type: "identity.unlinked", Target: "user:" + user.String(), User: user, Data: map[string]any{"connection": connection}})
 }

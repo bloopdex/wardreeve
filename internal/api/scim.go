@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -436,7 +437,6 @@ func patchUser(u *directory.User, op, path string, v any) error {
 			p := phoneNoise.Replace(*u.Phone)
 			u.Phone = &p
 		}
-		u.PhoneVerified = false // nobody proved that the person can receive messages there
 	default:
 		return nil // an attribute without a place here
 	}
@@ -500,7 +500,9 @@ func (c *Call) updateUser(old, n directory.User) (int, any, error) {
 	status := n.Status
 	n.Status = old.Status
 	var err error
-	if !sameUser(old, n) {
+	// Most systems send everything each time. That a number is theirs is what the person has proved, not what these say.
+	n.PhoneVerified = old.PhoneVerified && value(n.Phone) == value(old.Phone)
+	if !reflect.DeepEqual(old, n) {
 		ctx := c.Context
 		// A new address can take an account over. That is the other system's right for the people it
 		// manages, except where the account administers Wardreeve itself.
@@ -508,6 +510,9 @@ func (c *Call) updateUser(old, n directory.User) (int, any, error) {
 			ctx = authz.AsSystem(ctx)
 		}
 		if n, err = d.UpdateUser(ctx, c.Tx, n); err != nil {
+			return 0, nil, err
+		}
+		if err := c.readdressed(old, n); err != nil {
 			return 0, nil, err
 		}
 	}
@@ -522,10 +527,6 @@ func (c *Call) updateUser(old, n directory.User) (int, any, error) {
 		}
 	}
 	return 200, c.user(n), nil
-}
-
-func sameUser(a, b directory.User) bool {
-	return a.Username == b.Username && a.Name == b.Name && value(a.Email) == value(b.Email) && a.EmailVerified == b.EmailVerified && value(a.Phone) == value(b.Phone) && value(a.ExternalID) == value(b.ExternalID)
 }
 
 var (

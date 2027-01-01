@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -26,6 +27,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/secret"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Settings of a client. Names follow RFC 7591 where it has them.
@@ -523,8 +525,10 @@ func (s *Server) RotateSecret(ctx context.Context, tx *db.Tx, id string, overlap
 		return "", err
 	}
 	var raw []byte
-	if err := tx.QueryRow(ctx, `SELECT secrets FROM clients WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tx.Tenant, id).Scan(&raw); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT secrets FROM clients WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tx.Tenant, id).Scan(&raw); errors.Is(err, pgx.ErrNoRows) {
 		return "", db.ErrNotFound
+	} else if err != nil {
+		return "", err
 	}
 	var list []Secret
 	if err := json.Unmarshal(raw, &list); err != nil {

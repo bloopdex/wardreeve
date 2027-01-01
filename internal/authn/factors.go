@@ -226,6 +226,9 @@ func StoreHash(ctx context.Context, tx *db.Tx, user uuid.UUID, hash string, must
 
 // RemovePassword makes an account passwordless. It must keep another way to sign in.
 func (s *Service) RemovePassword(ctx context.Context, tx *db.Tx, user directory.User) error {
+	if err := oneByOne(ctx, tx, user.ID); err != nil {
+		return err
+	}
 	f, err := GetFactors(ctx, tx, user.ID)
 	if err != nil {
 		return err
@@ -530,7 +533,8 @@ func (s *Service) checkPasskey(ctx context.Context, tx *db.Tx, site Site, sessio
 			if err != nil {
 				return nil, err
 			}
-			return who, find(id)
+			err = find(id)
+			return who, err
 		}, sess, parsed)
 	}
 	if err != nil {
@@ -557,8 +561,39 @@ func (s *Service) checkPasskey(ctx context.Context, tx *db.Tx, site Site, sessio
 	return who.ID, amr, uv, nil
 }
 
-// RemoveFactor deletes a passkey or an authenticator app. The account must stay reachable, and
-// must keep a second factor where one is required.
+// oneByOne makes the removals of ways to sign in to an account wait for each other: of two that go at the same moment
+// each would see the other one still there.
+func oneByOne(ctx context.Context, tx *db.Tx, user uuid.UUID) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('ways' || $1::text || $2::text, 0))`, tx.Tenant, user)
+	return err
+}
+
+// Remove takes something away with which a person can sign in, unless it was the last one that works.
+func Remove(ctx context.Context, tx *db.Tx, user uuid.UUID, take func() error) error {
+	if err := oneByOne(ctx, tx, user); err != nil {
+		return err
+	}
+	if err := take(); err != nil {
+		return err
+	}
+	t, err := tenant.Get(ctx, tx)
+	if err != nil {
+		return err
+	}
+	var left bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM passkeys WHERE tenant_id = $1 AND user_id = $2)
+		OR EXISTS (SELECT 1 FROM external_identities e JOIN connections c ON c.tenant_id = e.tenant_id AND c.id = e.connection_id AND c.enabled WHERE e.tenant_id = $1 AND e.user_id = $2)
+		OR $3 AND EXISTS (SELECT 1 FROM passwords WHERE tenant_id = $1 AND user_id = $2)
+		OR $4 AND EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND id = $2 AND email_verified)`, tx.Tenant, user, !t.Settings.Login.NoPassword, t.Settings.Login.EmailCode).Scan(&left); err != nil {
+		return err
+	}
+	if !left {
+		return authz.Invalid{Msg: "This is the only way to sign in to the account. Add another one first."}
+	}
+	return nil
+}
+
+// RemoveFactor deletes a passkey or an authenticator app. Where a second factor is required, the next sign-in asks for a new one.
 func (s *Service) RemoveFactor(ctx context.Context, tx *db.Tx, user directory.User, kind string, id []byte) error {
 	var q string
 	switch kind {
@@ -569,23 +604,21 @@ func (s *Service) RemoveFactor(ctx context.Context, tx *db.Tx, user directory.Us
 	default:
 		return authz.Invalid{Msg: "unknown kind of sign-in method"}
 	}
-	c, err := tx.Exec(ctx, q, tx.Tenant, user.ID, id)
-	if err != nil {
+	take := func() error {
+		c, err := tx.Exec(ctx, q, tx.Tenant, user.ID, id)
+		if err == nil && c.RowsAffected() == 0 {
+			err = db.ErrNotFound
+		}
 		return err
 	}
-	if c.RowsAffected() == 0 {
-		return db.ErrNotFound
+	err := error(nil)
+	if kind == "passkey" {
+		err = Remove(ctx, tx, user.ID, take)
+	} else { // nobody signs in with an app alone
+		err = take()
 	}
-	f, err := GetFactors(ctx, tx, user.ID)
 	if err != nil {
 		return err
-	}
-	linked, err := db.Column[int](ctx, tx, `SELECT count(*)::int FROM external_identities WHERE tenant_id = $1 AND user_id = $2`, tx.Tenant, user.ID)
-	if err != nil {
-		return err
-	}
-	if !f.Password && len(f.Passkeys) == 0 && linked[0] == 0 {
-		return authz.Invalid{Msg: "This is the only way to sign in to the account. Add another one first."}
 	}
 	if err := audit.Record(ctx, tx, audit.Event{Type: "credential." + kind + "_removed", Target: "user:" + user.ID.String()}); err != nil {
 		return err

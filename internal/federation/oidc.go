@@ -104,7 +104,7 @@ func CallbackURL(site authn.Site, slug string) string { return site.Base + "/log
 
 func find(ctx context.Context, tx *db.Tx, slug string) (Connection, error) {
 	c, err := db.One[Connection](ctx, tx, `SELECT `+columns+` FROM connections WHERE tenant_id = $1 AND slug = $2 AND enabled AND kind <> 'ldap'`, tx.Tenant, slug)
-	if err == db.ErrNotFound {
+	if errors.Is(err, db.ErrNotFound) {
 		err = invalid("This way to sign in is not available.")
 	}
 	return c, err

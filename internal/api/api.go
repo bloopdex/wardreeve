@@ -730,7 +730,7 @@ func read(r io.Reader, v any, unknown bool) error {
 			err = errors.New("more than one value")
 		}
 	}
-	if err == io.EOF {
+	if errors.Is(err, io.EOF) {
 		return bad("the request needs a JSON body")
 	}
 	var tooBig *http.MaxBytesError
@@ -816,10 +816,43 @@ func (m Merge[T]) Into(old T) (out T, err error) {
 	if _, ok := b.(map[string]any); !ok {
 		return out, bad("the body must be a JSON object")
 	}
+	if b, err = spelled(reflect.TypeFor[T](), b); err != nil {
+		return out, err
+	}
 	if x, err = json.Marshal(mergePatch(a, b)); err != nil {
 		return out, err
 	}
 	return out, strict(bytes.NewReader(x), &out)
+}
+
+// spelled gives the fields of a patch the names that they have in t. encoding/json takes other capitals for them as well,
+// and "Status" beside the "status" that is there would change nothing. The names in a map are left as they are.
+func spelled(t reflect.Type, patch any) (any, error) {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	p, ok := patch.(map[string]any)
+	if !ok || t.Kind() != reflect.Struct {
+		return patch, nil
+	}
+	out := make(map[string]any, len(p))
+	for k, v := range p {
+		for f := range t.Fields() {
+			if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" && strings.EqualFold(name, k) {
+				var err error
+				if v, err = spelled(f.Type, v); err != nil {
+					return nil, err
+				}
+				k = name
+				break
+			}
+		}
+		if _, twice := out[k]; twice {
+			return nil, bad("the body is not valid: %s is there twice", k)
+		}
+		out[k] = v
+	}
+	return out, nil
 }
 
 func mergePatch(target, patch any) any {

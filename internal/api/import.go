@@ -81,7 +81,7 @@ func (c *Call) importUsers(in UserImport) (out UserImported, err error) {
 		}
 		return audit.Record(c, tx, audit.Event{Type: "user.imported", Target: "tenant:" + tx.Tenant.String(), Data: map[string]any{"created": out.Created, "failed": out.Failed}})
 	})
-	if err == errDryRun {
+	if errors.Is(err, errDryRun) {
 		for i := range out.Items {
 			out.Items[i].ID = nil // of an account that does not exist
 		}

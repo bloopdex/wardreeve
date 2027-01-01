@@ -227,7 +227,7 @@ func (p *Pages) passkey(w http.ResponseWriter, r *http.Request, site oauth.Site)
 	if token, ok := p.flow(w, r, site); ok {
 		response := []byte(r.PostForm.Get("response"))
 		err, v := p.OAuth.Authn.Passkey(r.Context(), site.Tenant.ID, token, site.Site, response), view{}
-		if err == authn.ErrWrong {
+		if errors.Is(err, authn.ErrWrong) {
 			if v.Lost = p.OAuth.Authn.LostPasskey(r.Context(), site.Tenant.ID, response); v.Lost != "" {
 				v.Domain = site.PasskeyDomain()
 			}
@@ -301,7 +301,7 @@ func (p *Pages) keysForProvider(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	switch {
-	case err == db.ErrNotFound:
+	case errors.Is(err, db.ErrNotFound):
 		answerJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 	case err != nil:
 		answerJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "temporarily_unavailable"})

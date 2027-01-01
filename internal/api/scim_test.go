@@ -65,10 +65,42 @@ func TestSCIM(t *testing.T) {
 		t.Error(a.raw)
 	}
 	// Entra ID sends a language as "pt-BR"; one that is not spoken here is no reason to refuse somebody.
-	for sent, want := range map[string]any{"pt-BR": "pt", "ar": "ar", "ko": nil} {
-		if a = f.ok(sp, tok, "PATCH", path, patchOp(m{"op": "Add", "path": "preferredLanguage", "value": sent})); a.body["preferredLanguage"] != want {
-			t.Errorf("preferredLanguage %s: %s", sent, a.raw)
+	for _, x := range [][2]string{{"ar", "ar"}, {"pt-BR", "pt"}, {"ko", "pt"}} {
+		f.ok(sp, tok, "PATCH", path, patchOp(m{"op": "Add", "path": "preferredLanguage", "value": x[0]}))
+		if a = f.ok(sp, tok, "GET", path, nil); a.body["preferredLanguage"] != x[1] {
+			t.Errorf("preferredLanguage %s: %s", x[0], a.raw)
 		}
+	}
+	// A number that the person has confirmed stays confirmed as long as it is the same. The old address hears of a new one.
+	f.ok(sp, tok, "PATCH", path, patchOp(m{"op": "Add", "path": "phoneNumbers", "value": []any{m{"value": "+49 170 1234567"}}}, m{"op": "Add", "path": "emails", "value": []any{m{"value": "k2@acme.test"}}}))
+	stored := func() (u directory.User) {
+		f.in(sp, func(tx *db.Tx) (err error) {
+			u, err = directory.GetUser(f.ctx, tx, uuid.MustParse(id))
+			return err
+		})
+		return u
+	}
+	if stored().PhoneVerified {
+		t.Error("nobody has confirmed the number")
+	}
+	f.in(sp, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE users SET phone_verified = true WHERE tenant_id = $1 AND id = $2::uuid`, tx.Tenant, id)
+		return err
+	})
+	mails := func() (n int) {
+		f.in(sp, func(tx *db.Tx) error {
+			return tx.QueryRow(f.ctx, `SELECT count(*) FROM outbox WHERE tenant_id = $1 AND kind = 'email'`, tx.Tenant).Scan(&n)
+		})
+		return n
+	}
+	before := mails()
+	f.ok(sp, tok, "PATCH", path, patchOp(m{"op": "Replace", "path": "phoneNumbers", "value": []any{m{"value": "+491701234567"}}}, m{"op": "Replace", "path": "displayName", "value": "Kimberly"}))
+	if !stored().PhoneVerified || mails() != before {
+		t.Error("the same number has to be confirmed again, or somebody heard of it")
+	}
+	f.ok(sp, tok, "PATCH", path, patchOp(m{"op": "Replace", "path": "phoneNumbers", "value": []any{m{"value": "+491709999999"}}}, m{"op": "Replace", "path": "emails", "value": []any{m{"value": "k3@acme.test"}}}))
+	if stored().PhoneVerified || mails() != before+1 {
+		t.Error("another number counts as confirmed, or the old address heard nothing")
 	}
 	if a = f.call(sp, tok, "PATCH", path, m{"Operations": []any{}}); a.status != 400 {
 		t.Error(a.raw)

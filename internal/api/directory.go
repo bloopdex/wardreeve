@@ -126,16 +126,8 @@ func (s *Server) directory() []Route {
 			if u, err = d.UpdateUser(c, c.Tx, u); err != nil {
 				return u, err
 			}
-			// Links and codes go there from now on. The old address hears of it, in case it was not the person who asked for it.
-			if value(u.Email) != value(old.Email) {
-				if u.Email == nil {
-					err = c.OAuth.Authn.Notify(c, c.Tx, old, "The email address of your account was removed.")
-				} else {
-					err = c.OAuth.Authn.Notify(c, c.Tx, old, "The email address of your account was changed to "+*u.Email+".")
-				}
-				if err != nil {
-					return u, err
-				}
+			if err := c.readdressed(old, u); err != nil {
+				return u, err
 			}
 			if u.PhoneVerified && (!old.PhoneVerified || value(u.Phone) != value(old.Phone)) {
 				to := old
@@ -331,4 +323,16 @@ func (c *Call) member(group uuid.UUID, relation, typ, id string, until *time.Tim
 		return db.ErrNotFound
 	}
 	return c.OAuth.Authz.Write(c, c.Tx, "", nil, []authz.Tuple{t})
+}
+
+// readdressed tells the old address of an account about a new one: links and codes go there from now on, and it may not
+// have been the person who asked for it.
+func (c *Call) readdressed(old, now directory.User) error {
+	switch {
+	case value(now.Email) == value(old.Email):
+		return nil
+	case now.Email == nil:
+		return c.OAuth.Authn.Notify(c, c.Tx, old, "The email address of your account was removed.")
+	}
+	return c.OAuth.Authn.Notify(c, c.Tx, old, "The email address of your account was changed to "+*now.Email+".")
 }

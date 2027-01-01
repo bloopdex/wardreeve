@@ -2,6 +2,7 @@ package oauth
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -158,7 +159,7 @@ func (s *Server) fromDevice(ctx context.Context, tx *db.Tx, site Site, c Client,
 	}](ctx, tx, `SELECT client_id, data, grant_id, denied, consumed_at IS NOT NULL AS used, expires_at > now() AS live,
 		coalesce(last_poll_at > now() - make_interval(secs => interval_s) + interval '0.5 seconds', false) AS early
 		FROM device_codes WHERE tenant_id = $1 AND hash = $2 FOR UPDATE`, tx.Tenant, hash)
-	if err == db.ErrNotFound || err == nil && x.ClientID != c.ID {
+	if errors.Is(err, db.ErrNotFound) || err == nil && x.ClientID != c.ID {
 		return nil, fail("invalid_grant", "The device code is not valid.")
 	} else if err != nil {
 		return nil, err

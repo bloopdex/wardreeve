@@ -810,3 +810,21 @@ func TestGuideForApprovals(t *testing.T) {
 	}
 	f.no(sp, f.login(sp, hana, 2), "POST", "/api/v1/requests/"+ask("5000.00")+"/decide", m{"approve": true}, 403, "")
 }
+
+// A database that goes away while a token is looked at does not make it an invalid one, which its holder would throw away.
+func TestABrokenDatabaseRefusesNoToken(t *testing.T) {
+	f := setup(t)
+	svc := f.service(&f.acme, "docs", "authz.check")
+	ask := m{"requests": []any{q(f.acme.user.ID.String(), "read", "docs.document", "1")}}
+	var a answer
+	testkit.Cut(t, f.OAuth.DB, func() error {
+		if a = f.call(&f.acme, svc, "POST", "/api/v1/check", ask); a.status != 200 {
+			return fmt.Errorf("%s", a.raw)
+		}
+		return nil
+	}, func(n int, _ error) {
+		if a.status != 200 && a.status != 503 {
+			t.Errorf("cut before query %d: %d %s", n, a.status, a.raw)
+		}
+	})
+}

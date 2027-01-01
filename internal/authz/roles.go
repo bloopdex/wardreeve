@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"regexp"
 	"slices"
@@ -289,7 +290,7 @@ func (e *Engine) assign(ctx context.Context, tx *db.Tx, a Assignment, add bool) 
 		return err
 	}
 	role, err := GetRole(ctx, tx, a.Role)
-	if err == db.ErrNotFound {
+	if errors.Is(err, db.ErrNotFound) {
 		return invalid("role %q does not exist", a.Role)
 	} else if err != nil {
 		return err

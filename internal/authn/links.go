@@ -41,7 +41,7 @@ type Ticket struct {
 func Redeem(ctx context.Context, tx *db.Tx, token string) (Ticket, error) {
 	t, err := db.One[Ticket](ctx, tx, `UPDATE one_time_tokens SET consumed_at = now() WHERE tenant_id = $1 AND hash = $2 AND consumed_at IS NULL AND expires_at > now() RETURNING purpose, user_id, data`,
 		tx.Tenant, secret.Hash(token))
-	if err == db.ErrNotFound {
+	if errors.Is(err, db.ErrNotFound) {
 		err = authz.Invalid{Msg: "This link has expired or was already used."}
 	}
 	return t, err
@@ -107,7 +107,7 @@ func (s *Service) Recover(ctx context.Context, t uuid.UUID, site Site, login, cl
 	}
 	return s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		user, err := directory.FindLogin(ctx, tx, login)
-		if err == db.ErrNotFound || err == nil && (user.Status != "active" || user.Email == nil || !user.EmailVerified) {
+		if errors.Is(err, db.ErrNotFound) || err == nil && (user.Status != "active" || user.Email == nil || !user.EmailVerified) {
 			return nil
 		}
 		if err != nil {
@@ -138,15 +138,18 @@ func (s *Service) RoomForMail(ctx context.Context, t, user uuid.UUID, email stri
 }
 
 // sending counts messages to somebody, however their name is written.
-func sending(login string) string {
+func sending(login string) string { return "send:" + sameName(login) }
+
+// sameName is one spelling for all that FindLogin takes for the same name.
+func sameName(login string) string {
 	login = strings.TrimSpace(login)
 	if k, err := directory.EmailKey(login); err == nil {
-		return "send:" + k
+		return k
 	}
 	if k, err := directory.Key(login); err == nil {
-		return "send:" + k
+		return k
 	}
-	return "send:" + strings.ToLower(login)
+	return strings.ToLower(login)
 }
 
 // VerifyEmail sends a link that confirms the address that the user is changing to, or else the present one.
@@ -318,7 +321,7 @@ func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, 
 	return s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		if u, err := directory.FindEmail(ctx, tx, email); err == nil {
 			return mail.Queue(ctx, tx, s.Box, "email", *u.Email, u.Reads(ctx), "signup_exists", map[string]string{"Tenant": ten.Name, "Username": u.Username})
-		} else if err != db.ErrNotFound {
+		} else if !errors.Is(err, db.ErrNotFound) {
 			return err
 		}
 		token, err := Issue(ctx, tx, "signup", uuid.Nil, signup{username, email, name, hash, client, i18n.From(ctx)}, 24*time.Hour)
@@ -334,7 +337,7 @@ func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, 
 func PeekLink(ctx context.Context, tx *db.Tx, token string) (purpose, username string, err error) {
 	p, err := db.One[struct{ Purpose, Username string }](ctx, tx, `SELECT purpose, coalesce(u.username, '') AS username FROM one_time_tokens t LEFT JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.user_id
 		WHERE t.tenant_id = $1 AND t.hash = $2 AND t.consumed_at IS NULL AND t.expires_at > now()`, tx.Tenant, secret.Hash(token))
-	if err == db.ErrNotFound {
+	if errors.Is(err, db.ErrNotFound) {
 		err = authz.Invalid{Msg: "This link has expired or was already used."}
 	}
 	return p.Purpose, p.Username, err
@@ -423,7 +426,7 @@ func (s *Service) openSignUp(ctx context.Context, tx *db.Tx, token string, f Flo
 // pending is the registration behind a link that has not been finished yet.
 func pending(ctx context.Context, tx *db.Tx, hash []byte) (*signup, error) {
 	k, err := db.One[Ticket](ctx, tx, `SELECT purpose, user_id, data FROM one_time_tokens WHERE tenant_id = $1 AND hash = $2 AND purpose = 'signup' AND consumed_at IS NULL AND expires_at > now()`, tx.Tenant, hash)
-	if err == db.ErrNotFound {
+	if errors.Is(err, db.ErrNotFound) {
 		return nil, authz.Invalid{Msg: "This link has expired or was already used."}
 	}
 	d := new(signup)
@@ -439,8 +442,10 @@ func registered(ctx context.Context, tx *db.Tx, f Flow, login string) (*signup, 
 		return nil, nil
 	}
 	d, err := pending(ctx, tx, f.SignUp)
-	if err != nil {
+	if errors.As(err, new(authz.Invalid)) {
 		return nil, nil // finished or too old: like any other name that is not known
+	} else if err != nil {
+		return nil, err
 	}
 	login = strings.TrimSpace(login)
 	name, _ := directory.Key(login)

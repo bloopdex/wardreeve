@@ -11,6 +11,7 @@ import (
 
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/db"
+	"github.com/bloopdex/wardreeve/internal/keys"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/google/uuid"
 )
@@ -41,7 +42,12 @@ func (s *Server) Logout(w http.ResponseWriter, r *http.Request, site Site) {
 		ctx, q := r.Context(), r.Form
 		var hint struct{ Iss, Sub, Aud, Sid string }
 		if h := q.Get("id_token_hint"); h != "" { // an expired one is still good
-			if s.Keys.Verify(ctx, tx, h, typID, &hint) != nil || hint.Iss != site.Issuer() || q.Get("client_id") != "" && q.Get("client_id") != hint.Aud {
+			err := s.Keys.Verify(ctx, tx, h, typID, &hint)
+			if err != nil && !errors.Is(err, keys.ErrInvalid) {
+				return err
+			}
+			// Whoever stays signed in for long has one whose key is gone. It proves nothing any more, so the person is asked.
+			if err == nil && (hint.Iss != site.Issuer() || q.Get("client_id") != "" && q.Get("client_id") != hint.Aud) {
 				return fail("invalid_request", "The sign-out request is not valid.")
 			}
 		}

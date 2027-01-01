@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -254,7 +255,7 @@ type Checkpoint struct {
 
 func head(ctx context.Context, tx *db.Tx) (Checkpoint, error) {
 	c, err := db.One[Checkpoint](ctx, tx, `SELECT n, hash, at FROM audit_seals WHERE tenant_id = $1 ORDER BY n DESC LIMIT 1`, tx.Tenant)
-	if err == db.ErrNotFound {
+	if errors.Is(err, db.ErrNotFound) {
 		return Checkpoint{Hash: make([]byte, 32)}, nil
 	}
 	return c, err
@@ -280,7 +281,7 @@ func Verify(ctx context.Context, tx *db.Tx, outside *Checkpoint) (Report, error)
 	fail := func(f string, a ...any) (Report, error) { r.Problem = fmt.Sprintf(f, a...); return r, nil }
 	prev := make([]byte, 32)
 	first := Checkpoint{N: 1}
-	if err := tx.QueryRow(ctx, `SELECT n, at FROM audit_seals WHERE tenant_id = $1 ORDER BY n LIMIT 1`, tx.Tenant).Scan(&first.N, &first.At); err != nil && err != pgx.ErrNoRows {
+	if err := tx.QueryRow(ctx, `SELECT n, at FROM audit_seals WHERE tenant_id = $1 ORDER BY n LIMIT 1`, tx.Tenant).Scan(&first.N, &first.At); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return r, err
 	}
 	matched := outside == nil || outside.N == 0
@@ -313,7 +314,7 @@ func Verify(ctx context.Context, tx *db.Tx, outside *Checkpoint) (Report, error)
 			Hash   []byte `db:"hash"`
 		}
 		s, err := db.One[seal](ctx, tx, `SELECT events, prev, hash FROM audit_seals WHERE tenant_id = $1 AND n = $2`, tx.Tenant, n)
-		if err == db.ErrNotFound {
+		if errors.Is(err, db.ErrNotFound) {
 			break
 		} else if err != nil {
 			return r, err
@@ -399,7 +400,7 @@ func lastCut(ctx context.Context, tx *db.Tx) (c cut, err error) {
 	raw, err := db.One[struct {
 		Data json.RawMessage `db:"data"`
 	}](ctx, tx, `SELECT data FROM audit_events WHERE tenant_id = $1 AND type = 'audit.shortened' ORDER BY id DESC LIMIT 1`, tx.Tenant)
-	if err == db.ErrNotFound {
+	if errors.Is(err, db.ErrNotFound) {
 		return c, nil
 	} else if err != nil {
 		return c, err
@@ -420,7 +421,7 @@ func Shorten(ctx context.Context, tx *db.Tx, days int) (more bool, err error) {
 			WHERE tenant_id = $1 AND at < now() - make_interval(days => $2) AND n < (SELECT max(n) FROM audit_seals WHERE tenant_id = $1) ORDER BY n LIMIT $3)
 		SELECT n, encode(hash, 'hex'), sum FROM old WHERE (sum <= $3 OR i = 1)
 			AND (SELECT at FROM audit_seals WHERE tenant_id = $1 ORDER BY n LIMIT 1) < now() - make_interval(days => $2 + 1) ORDER BY n DESC LIMIT 1`, tx.Tenant, days, atOnce).Scan(&last.Seal, &last.Hash, &last.Events)
-	if err == pgx.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	} else if err != nil {
 		return false, err

@@ -63,6 +63,7 @@ type Flow struct {
 type sentCode struct {
 	Kind    string    `json:"kind"`
 	User    uuid.UUID `json:"user,omitzero"`
+	Name    string    `json:"name,omitempty"` // who was asked for, as a hash, if there is nobody: guesses at them count as well
 	Hash    []byte    `json:"hash"`
 	Tries   int       `json:"tries"`
 	Expires time.Time `json:"expires"`
@@ -72,6 +73,14 @@ const flowLife = 15 * time.Minute
 
 // ErrFlow means that the sign-in expired or went on elsewhere.
 var ErrFlow = errors.New("This sign-in has expired or continued in another window. Please start again.")
+
+// deleted makes a sign-in end whose account is no longer there. Any other error stays what it is.
+func deleted(err error) error {
+	if errors.Is(err, db.ErrNotFound) {
+		return ErrFlow
+	}
+	return err
+}
 
 // OwnKey is under which a sign-in on a client's own pages is kept. With the client in it, the token
 // works neither for another client nor on the hosted pages: their cookie cannot carry the zero byte.
@@ -93,7 +102,7 @@ func load(ctx context.Context, tx *db.Tx, token string) (f Flow, version int, er
 		Data    Flow
 		Version int
 	}](ctx, tx, `SELECT data, version FROM login_flows WHERE tenant_id = $1 AND hash = $2 AND expires_at > now()`, tx.Tenant, secret.Hash(token))
-	if err == db.ErrNotFound {
+	if errors.Is(err, db.ErrNotFound) {
 		err = ErrFlow
 	}
 	return r.Data, r.Version, err
@@ -101,7 +110,7 @@ func load(ctx context.Context, tx *db.Tx, token string) (f Flow, version int, er
 
 // soft errors are answers to the person; what was recorded about the attempt is kept.
 func soft(err error) bool {
-	return err == ErrWrong || isThrottled(err) || errors.As(err, new(authz.Invalid))
+	return errors.Is(err, ErrWrong) || isThrottled(err) || errors.As(err, new(authz.Invalid))
 }
 
 // With runs one step of a flow. The version makes sure that of two parallel steps only one counts,
@@ -169,7 +178,7 @@ func (s *Service) next(ctx context.Context, tx *db.Tx, f Flow) (st Step, err err
 		return st, nil
 	}
 	if st.User, err = directory.GetUser(ctx, tx, f.User); err != nil {
-		return st, ErrFlow
+		return st, deleted(err)
 	}
 	if st.User.Status != "active" && !(f.Kind == "invite" && st.User.Status == "invited") {
 		return st, ErrFlow
@@ -393,10 +402,10 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 		} else {
 			user, err = directory.FindLogin(ctx, tx, login)
 		}
-		if err != nil && err != db.ErrNotFound {
+		if err != nil && !errors.Is(err, db.ErrNotFound) {
 			return err
 		}
-		key = "pw:?" + hex.EncodeToString(secret.Hash(strings.ToLower(login))[:12])
+		key = "pw:?" + hex.EncodeToString(secret.Hash(sameName(login))[:12])
 		hash = decoy
 		if err == nil {
 			key = "pw:" + user.ID.String()
@@ -451,8 +460,10 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 			return err
 		} else if who != nil {
 			return s.With(ctx, t, token, func(tx *db.Tx, f *Flow) error {
-				if user, err = directory.GetUser(ctx, tx, who.User); err != nil {
+				if user, err = directory.GetUser(ctx, tx, who.User); errors.Is(err, db.ErrNotFound) {
 					return s.failed(ctx, tx, uuid.Nil, "directory")
+				} else if err != nil {
+					return err
 				}
 				if err := s.Federated(ctx, tx, f, user, who.Connection, who.Level); err != nil {
 					return err
@@ -492,7 +503,7 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 			return s.failed(ctx, tx, user.ID, "password")
 		}
 		if user, err = directory.GetUser(ctx, tx, user.ID); err != nil {
-			return ErrFlow
+			return deleted(err)
 		}
 		if err := s.accept(ctx, tx, f, user); err != nil {
 			return err
@@ -525,7 +536,7 @@ func (s *Service) PasskeyOptions(ctx context.Context, t uuid.UUID, token string,
 		if f.User != uuid.Nil {
 			u, err := directory.GetUser(ctx, tx, f.User)
 			if err != nil {
-				return ErrFlow
+				return deleted(err)
 			}
 			user = &u
 		}
@@ -548,7 +559,7 @@ func (s *Service) Passkey(ctx context.Context, t uuid.UUID, token string, site S
 			fixed = &f.User
 		}
 		id, amr, uv, err := s.checkPasskey(ctx, tx, site, challenge, fixed, response)
-		if err == ErrWrong {
+		if errors.Is(err, ErrWrong) {
 			return s.failed(ctx, tx, f.User, "passkey")
 		} else if err != nil {
 			return err
@@ -610,8 +621,10 @@ func (s *Service) SendCode(ctx context.Context, t uuid.UUID, token, kind, login 
 	}); err != nil {
 		return err
 	}
-	if err := errors.Join(reserve(ctx, s.DB, t, "send:"+network(audit.IP(ctx)), 20), reserve(ctx, s.DB, t, key, 3)); err != nil {
+	if err := errors.Join(reserve(ctx, s.DB, t, "send:"+network(audit.IP(ctx)), 20), reserve(ctx, s.DB, t, key, 3)); isThrottled(err) {
 		return ErrThrottled{time.Now().Add(time.Minute)}
+	} else if err != nil {
+		return err
 	}
 	return s.With(ctx, t, token, func(tx *db.Tx, f *Flow) error {
 		ten, err := tenant.Get(ctx, tx)
@@ -631,11 +644,14 @@ func (s *Service) SendCode(ctx context.Context, t uuid.UUID, token, kind, login 
 		if f.User == uuid.Nil {
 			user, err = directory.FindLogin(ctx, tx, login)
 		}
-		if err != nil && err != db.ErrNotFound {
+		if err != nil && !errors.Is(err, db.ErrNotFound) {
 			return err
 		}
 		code := secret.Digits(8)
 		f.Code = &sentCode{Kind: kind, User: user.ID, Hash: secret.Hash(token + code), Expires: time.Now().Add(10 * time.Minute)}
+		if user.ID == uuid.Nil {
+			f.Code.Name = "?" + hex.EncodeToString(secret.Hash(sameName(login))[:12])
+		}
 		vars := map[string]string{"Tenant": ten.Name, "Code": code}
 		switch {
 		case err != nil || user.Status != "active":
@@ -657,18 +673,22 @@ func (s *Service) Code(ctx context.Context, t uuid.UUID, token, kind, code strin
 		return ErrWrong
 	}
 	var user uuid.UUID
+	var who string
 	if err := s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 		f, _, err := load(ctx, tx, token)
 		if user = f.User; f.Code != nil && user == uuid.Nil && (kind == "email" || kind == "sms") { // an app and recovery codes are a second factor only
-			user = f.Code.User
+			user, who = f.Code.User, f.Code.Name
+		}
+		if user != uuid.Nil {
+			who = user.String()
 		}
 		return err
 	}); err != nil {
 		return err
 	}
 	// Each kind has its own count: whoever can have codes sent must not use up the guesses for the app, nor get new ones for it.
-	key := "code:" + kind + ":" + user.String()
-	if user != uuid.Nil {
+	key := "code:" + kind + ":" + who
+	if who != "" {
 		if err := reserve(ctx, s.DB, t, key, 5); err != nil {
 			return err
 		}
@@ -919,7 +939,7 @@ func (s *Service) FinishThen(ctx context.Context, t uuid.UUID, token string, the
 					}
 				}
 				return audit.Record(ctx, tx, audit.Event{Type: "login.renewed", Actor: "user:" + f.User.String(), Target: "session:" + sess.ID.String(), Data: map[string]any{"amr": f.AMR, "aal": f.AAL}})
-			} else if err != db.ErrNotFound {
+			} else if !errors.Is(err, db.ErrNotFound) {
 				return err
 			}
 			if err := session.End(ctx, tx, "replaced", f.Session); err != nil {

@@ -106,7 +106,7 @@ func (c *Call) checkWebhook(w WebhookChange) error {
 // checkLogin looks at the settings that depend on more than themselves.
 func (c *Call) checkLogin(old, set tenant.Settings) error {
 	if id := set.Login.Application; id != "" && id != old.Login.Application {
-		if cl, err := oauth.GetClient(c, c.Tx, id); err == db.ErrNotFound || err == nil && (!cl.Enabled || cl.Settings.LoginURI == "" && cl.Settings.URI == "") {
+		if cl, err := oauth.GetClient(c, c.Tx, id); errors.Is(err, db.ErrNotFound) || err == nil && (!cl.Enabled || cl.Settings.LoginURI == "" && cl.Settings.URI == "") {
 			return bad("login.application must be an enabled client with client_uri or initiate_login_uri")
 		} else if err != nil {
 			return err

@@ -3,6 +3,7 @@ package authz
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/audit"
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Version is one state of an application's model and policies. Once submitted it cannot change.
@@ -238,8 +240,10 @@ func SaveDraft(ctx context.Context, tx *db.Tx, app uuid.UUID, n int, v Version) 
 func Discard(ctx context.Context, tx *db.Tx, app uuid.UUID, n int) error {
 	var state string
 	err := tx.QueryRow(ctx, `DELETE FROM policy_versions WHERE tenant_id = $1 AND app_id = $2 AND version = $3 AND state <> 'published' RETURNING state`, tx.Tenant, app, n).Scan(&state)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return invalid("version %d does not exist or is published", n)
+	} else if err != nil {
+		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{Type: "policy.discarded", Target: "application:" + app.String(), Data: map[string]any{"version": n, "state": state}})
 }

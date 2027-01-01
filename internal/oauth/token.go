@@ -2,6 +2,7 @@ package oauth
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -65,7 +66,7 @@ func (s *Server) fromCode(ctx context.Context, tx *db.Tx, site Site, c Client, r
 		RedirectURI, Challenge, Nonce, DpopJKT string
 		Live                                   bool
 	}](ctx, tx, `UPDATE auth_codes SET consumed_at = now() WHERE tenant_id = $1 AND hash = $2 AND consumed_at IS NULL RETURNING grant_id, redirect_uri, challenge, nonce, dpop_jkt, expires_at > now() AS live`, tx.Tenant, code)
-	if err == db.ErrNotFound {
+	if errors.Is(err, db.ErrNotFound) {
 		used, err := db.Column[uuid.UUID](ctx, tx, `SELECT grant_id FROM auth_codes WHERE tenant_id = $1 AND hash = $2`, tx.Tenant, code)
 		if err != nil {
 			return nil, err
@@ -152,7 +153,7 @@ func (s *Server) fromRefresh(ctx context.Context, tx *db.Tx, site Site, c Client
 		GrantID    uuid.UUID
 		Used, Live bool
 	}](ctx, tx, `SELECT grant_id, consumed_at IS NOT NULL AS used, expires_at > now() AS live FROM refresh_tokens WHERE tenant_id = $1 AND hash = $2 FOR UPDATE`, tx.Tenant, hash)
-	if err == db.ErrNotFound {
+	if errors.Is(err, db.ErrNotFound) {
 		return nil, fail("invalid_grant", "The refresh token is not valid.")
 	} else if err != nil {
 		return nil, err
@@ -258,7 +259,7 @@ func (s *Server) exchange(ctx context.Context, tx *db.Tx, site Site, c Client, r
 		return nil, fail("invalid_request", "Only access tokens can be exchanged, and the client itself is the actor.")
 	}
 	sub, err := s.Inspect(ctx, tx, site, f.Get("subject_token"))
-	if err == ErrToken {
+	if errors.Is(err, ErrToken) {
 		return nil, fail("invalid_grant", "The subject token is not valid.")
 	} else if err != nil {
 		return nil, err
@@ -341,7 +342,7 @@ func (s *Server) Introspect(w http.ResponseWriter, r *http.Request, site Site) {
 				Expires time.Time
 				GrantID uuid.UUID
 			}](ctx, tx, `SELECT expires_at AS expires, grant_id FROM refresh_tokens WHERE tenant_id = $1 AND hash = $2 AND consumed_at IS NULL AND expires_at > now()`, tx.Tenant, secret.Hash(token))
-			if err == db.ErrNotFound {
+			if errors.Is(err, db.ErrNotFound) {
 				return inactive, nil
 			} else if err != nil {
 				return nil, err
@@ -355,7 +356,7 @@ func (s *Server) Introspect(w http.ResponseWriter, r *http.Request, site Site) {
 			return map[string]any{"active": true, "client_id": g.ClientID, "sub": g.UserID, "scope": strings.Join(g.Scopes, " "), "exp": x.Expires.Unix(), "iss": site.Issuer()}, nil
 		}
 		cl, err := s.Inspect(ctx, tx, site, token)
-		if err == ErrToken || err == nil && cl.Audience != c.Audience && cl.Client != c.ID {
+		if errors.Is(err, ErrToken) || err == nil && cl.Audience != c.Audience && cl.Client != c.ID {
 			return inactive, nil
 		} else if err != nil {
 			return nil, err
@@ -390,7 +391,7 @@ func (s *Server) Revoke(w http.ResponseWriter, r *http.Request, site Site) {
 			return done, err
 		}
 		cl, err := s.Inspect(ctx, tx, site, token)
-		if err == ErrToken || err == nil && cl.Client != c.ID {
+		if errors.Is(err, ErrToken) || err == nil && cl.Client != c.ID {
 			return done, nil
 		} else if err != nil {
 			return nil, err
