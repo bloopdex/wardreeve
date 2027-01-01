@@ -875,6 +875,21 @@ func TestLogout(t *testing.T) {
 	if r := out("id_token_hint", hint); !strings.HasPrefix(r.Body.String(), "SIGNOUT ask=id_token_hint") {
 		t.Error("the hint of an earlier session ended this one", r.Body)
 	}
+	// A hint that somebody changed is none. One whose key is gone proves nothing, but is no reason to keep the person here.
+	part := strings.Split(hint, ".")
+	if r := out("id_token_hint", part[0]+"."+part[1]+"."+strings.Repeat("A", len(part[2]))); r.Code != 400 {
+		t.Error("a changed hint:", r.Code, r.Body)
+	}
+	if r := out("id_token_hint", "garbage"); r.Code != 400 {
+		t.Error("garbage:", r.Code, r.Body)
+	}
+	f.do(func(tx *db.Tx) error {
+		_, err := tx.Exec(f.ctx, `UPDATE signing_keys SET state = 'revoked', retired_at = now() WHERE tenant_id = $1`, tx.Tenant)
+		return err
+	})
+	if r := out("id_token_hint", hint); !strings.HasPrefix(r.Body.String(), "SIGNOUT ask=id_token_hint") {
+		t.Error("a hint whose key is gone:", r.Code, r.Body)
+	}
 	if r := f.post("/oauth/logout", vals("answer", "yes"), "Cookie", "sid="+f.cookie); r.Code != 303 || r.Header().Get("X-Forget") != "" {
 		t.Error("another site's form signed the person out", r.Header())
 	}

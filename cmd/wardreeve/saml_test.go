@@ -125,15 +125,18 @@ func TestSAML(t *testing.T) {
 	idp.file("client", cl.Secret)
 	idp.run(m{"issuer": base + "/t/corp", "apps": m{"acme": m{"metadata_file": "sp.xml", "client_id": cl.ID, "client_secret_file": "client"}}})
 
-	arrive := func() {
+	arrive := func(again bool) {
 		t.Helper()
-		carl.open("/t/acme/login").submit("Corp Login").sees("SAMLResponse")
+		if carl.open("/t/acme/login").submit("Corp Login"); again { // the bridges pass it on that somebody is to sign in again
+			carl.passkey()
+		}
+		carl.sees("SAMLResponse")
 		if carl.code != 200 || carl.at.Host == i.host {
 			t.Fatalf("at %s", carl.at)
 		}
 		carl.submit("SAMLResponse").lands("/t/acme/account/")
 	}
-	arrive()
+	arrive(false)
 	var me struct {
 		User struct {
 			Username, ID, Email string
@@ -145,7 +148,7 @@ func TestSAML(t *testing.T) {
 		t.Errorf("arrived as %+v", me)
 	}
 	id := me.User.ID
-	arrive()
+	arrive(true)
 	if carl.do("acme", "GET", "/api/v1/me", nil, &me); me.User.ID != id {
 		t.Error("the second sign-in made another account")
 	}

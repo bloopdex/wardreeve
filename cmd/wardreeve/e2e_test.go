@@ -400,7 +400,8 @@ func TestFederation(t *testing.T) {
 		t.Errorf("arrived as %+v", me)
 	}
 	id := me.User.ID
-	carl.open("/t/acme/login").submit("Corp Login").lands("/t/acme/account/")
+	// Who is signed in and opens the page signs in again, and that means at corp, too.
+	carl.open("/t/acme/login").submit("Corp Login").passkey().lands("/t/acme/account/")
 	if carl.do("acme", "GET", "/api/v1/me", nil, &me); me.User.ID != id {
 		t.Error("the second sign-in made another account")
 	}
@@ -413,7 +414,7 @@ func TestFederation(t *testing.T) {
 	}
 	olga.do("acme", "PATCH", "/api/v1/connections/"+saved.Items[0].ID, m{"settings": m{"client_auth": "key"}}, &with)
 	carl.do("corp", "PATCH", "/api/v1/applications/acme/clients/"+cl.ID, m{"settings": m{"token_endpoint_auth_method": "private_key_jwt", "jwks_uri": with.Keys}}, nil)
-	carl.open("/t/acme/login").submit("Corp Login").lands("/t/acme/account/")
+	carl.open("/t/acme/login").submit("Corp Login").passkey().lands("/t/acme/account/")
 	if carl.do("acme", "GET", "/api/v1/me", nil, &me); me.User.ID != id {
 		t.Error("the sign-in with a key made another account")
 	}

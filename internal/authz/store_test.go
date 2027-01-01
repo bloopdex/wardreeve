@@ -1095,7 +1095,7 @@ func TestOwnersAreFoundAmongMany(t *testing.T) {
 			SELECT $1, 'app.doc', n::text, 'viewer', 'user', n::text, '' FROM generate_series(1, 20000) n`, tx.Tenant)
 		return err
 	})
-	own, err := pgx.Connect(f.sys, f.e.DB.Pool.Config().ConnString())
+	own, err := pgx.ConnectConfig(f.sys, f.e.DB.Pool.Config().ConnConfig)
 	if err != nil {
 		t.Fatal(err)
 	}

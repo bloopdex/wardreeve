@@ -378,7 +378,10 @@ func TestRefusalsTakeEquallyLong(t *testing.T) {
 func TestConfirmingAsksForOneself(t *testing.T) {
 	f := setup(t, nil)
 	u, asked := f.user("ana", ""), ""
-	f.Outside = func(_ context.Context, _ uuid.UUID, login, _ string, _ func(string) error) (*Proven, error) { asked = login; return nil, nil }
+	f.Outside = func(_ context.Context, _ uuid.UUID, login, _ string, _ func(string) error) (*Proven, error) {
+		asked = login
+		return nil, nil
+	}
 	if err := f.Password(f.ctx, f.t, f.begin(Flow{User: u.ID, Fixed: true}), "bob", "a guess"); err != ErrWrong || asked != "ana" {
 		t.Errorf("the directory was asked for %q: %v", asked, err)
 	}

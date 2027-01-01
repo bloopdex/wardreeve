@@ -5,17 +5,18 @@ import type { TabList } from './ui';
 import { tr } from './i18n.ts';
 
 /** What one has to be allowed for a page; one of them is enough. */
-const rights: Record<string, string[]> = {
+const rights = {
   overview: ['tenant:read'], apps: ['application:read'], users: ['tenant:users.read'], groups: ['tenant:groups.read'], services: ['tenant:users.read'], sessions: ['tenant:users.read'],
   explorer: ['application:decisions.explain'], roles: ['tenant:read'], assignments: ['tenant:access.read'],
   requests: ['tenant:requests.approve', 'application:requests.approve', 'group:requests.approve', 'tenant:access.read'], reviews: ['tenant:access.read', 'tenant:reviews.write'], analysis: ['tenant:access.read'],
   authentication: ['tenant:read'], keys: ['tenant:keys.read'], connections: ['tenant:connections.read'], developers: ['application:read', 'tenant:read'], webhooks: ['tenant:webhooks.write'],
   audit: ['tenant:audit.read'], status: ['tenant:read'], organization: ['tenant:read'], tenants: ['tenant:read'],
-};
-export const may = (key: string) => (key !== 'tenants' || me().tenant.slug === 'system') && !!rights[key]?.some(x => can(x));
+} satisfies Record<string, string[]>;
+type Key = keyof typeof rights; // a name that was translated is none
+export const may = (key: string) => (key !== 'tenants' || me().tenant.slug === 'system') && !!rights[key as Key]?.some(x => can(x));
 
 /** Pages that stand together under one entry of the navigation, as its tabs. */
-const kin: [string, string][][] = [
+const kin: [Key, string][][] = [
   [['roles', tr`Roles`], ['assignments', tr`Assignments`]],
   [['requests', tr`Requests`], ['reviews', tr`Access reviews`], ['analysis', tr`Insights`]],
   [['authentication', tr`Sign-in rules`], ['keys', tr`Signing keys`]],
@@ -25,7 +26,7 @@ export function together(now: string): TabList | undefined {
   return list && list.length > 1 ? { now, list: list.map(([k, name]) => [name, k]) } : undefined;
 }
 
-export type Place = { icon: IconName; name: string; /** The first that one may see is where it leads. */ keys: string[] };
+export type Place = { icon: IconName; name: string; /** The first that one may see is where it leads. */ keys: Key[] };
 export const nav: [string, Place[]][] = [
   ['', [{ icon: 'overview', name: tr`Overview`, keys: ['overview'] }, { icon: 'apps', name: tr`Applications`, keys: ['apps'] }]],
   [tr`Directory`, [{ icon: 'users', name: tr`Users`, keys: ['users'] }, { icon: 'groups', name: tr`Groups`, keys: ['groups'] }, { icon: 'services', name: tr`Service accounts`, keys: ['services'] }, { icon: 'sessions', name: tr`Sessions`, keys: ['sessions'] }]],

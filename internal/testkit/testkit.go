@@ -82,10 +82,18 @@ func DropTemplate() {
 	}
 }
 
-// Open returns a database opened with the runtime role.
+// Open returns a database opened with the runtime role. It has as many connections on every machine: by itself the pool goes
+// by the number of processors, and what waits for what would depend on that.
 func Open(t testing.TB) *db.DB {
 	t.Helper()
-	d, err := db.Open(context.Background(), Database(t), true)
+	u, err := url.Parse(Database(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("pool_max_conns", "8")
+	u.RawQuery = q.Encode()
+	d, err := db.Open(context.Background(), u.String(), true)
 	if err != nil {
 		t.Fatal(err)
 	}

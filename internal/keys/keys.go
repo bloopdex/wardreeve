@@ -161,6 +161,9 @@ func (s *Service) Sign(ctx context.Context, tx *db.Tx, alg, typ string, claims a
 // ErrInvalid means a token was not signed by this tenant, or not as the expected type.
 var ErrInvalid = errors.New("token signature is not valid")
 
+// ErrGone is the ErrInvalid of a token that names a key which is not there, or no longer.
+var ErrGone = fmt.Errorf("%w: its key is gone", ErrInvalid)
+
 // Verify checks a compact JWS made by Sign. An error that is not ErrInvalid says nothing about the token. The key ID is looked up inside the tenant only.
 func (s *Service) Verify(ctx context.Context, tx *db.Tx, token, typ string, claims any) error {
 	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.ES256, jose.RS256, jose.EdDSA})
@@ -174,7 +177,7 @@ func (s *Service) Verify(ctx context.Context, tx *db.Tx, token, typ string, clai
 	k, err := db.One[row](ctx, tx, `SELECT id, alg, state, public, private, created_at, activated_at, retired_at
 		FROM signing_keys WHERE tenant_id = $1 AND id = $2 AND state <> 'revoked'`, tx.Tenant, h.KeyID)
 	if errors.Is(err, db.ErrNotFound) {
-		return ErrInvalid
+		return ErrGone
 	} else if err != nil {
 		return err
 	}

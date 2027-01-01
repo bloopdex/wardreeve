@@ -272,7 +272,7 @@ func TestFindings(t *testing.T) {
 			return err
 		}
 		pay := authz.Ref{Type: "bank.payment", ID: "1"}
-		if err := f.Authz.Write(f.sys, tx, "", []authz.Tuple{{Object: pay, Relation: "clerk", Subject: f.user("ben")}, {Object: pay, Relation: "denied", Subject: f.user("ben")}}, nil); err != nil {
+		if err := f.Authz.Write(f.sys, tx, "", []authz.Tuple{{Object: pay, Relation: "clerk", Subject: f.user("ben")}, {Object: pay, Relation: "denied", Subject: f.user("ben")}, {Object: pay, Relation: "denied.release", Subject: f.user("ben")}}, nil); err != nil {
 			return err
 		}
 		_, err = tx.Exec(f.sys, `UPDATE users SET status = 'suspended' WHERE tenant_id = $1 AND id = $2`, tx.Tenant, f.who["ann"])
@@ -293,6 +293,9 @@ func TestFindings(t *testing.T) {
 	f.ok(f.sys, func(tx *db.Tx) (err error) { fs, err = f.Analyze(f.sys, tx, 0); return err })
 	got := map[string]string{}
 	for i, x := range fs {
+		if x.Kind == "contradiction" && !strings.Contains(x.Detail, "clerk") {
+			t.Error("a denial contradicts no denial:", x.Detail)
+		}
 		got[x.Kind+" "+x.Name] = x.Level
 		if i > 0 && fs[i-1].Level == "info" && x.Level != "info" {
 			t.Error("the important ones are not first")

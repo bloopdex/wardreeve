@@ -506,10 +506,10 @@ export function Pages<T, P extends Paged<T> = Paged<T>>({ path, query, cols = []
 
 /** A search that finds while one types. The address keeps what was looked for, so that going back works. */
 export function Search({ label, value = '', to, change }: { label: string; value?: string; /** The address for what is looked for. */ to: (q: string) => string; change: (q: string) => void }) {
-  const [text, type] = useState(value), timer = useRef(0);
+  const [text, type] = useState(value), timer = useRef(0), sent = useRef(value);
   useEffect(() => () => clearTimeout(timer.current), []);
-  useEffect(() => { if (value !== text.trim()) type(value); }, [value]); // such as when all filters are cleared
-  const say = (s: string) => { clearTimeout(timer.current); change(s.trim()); history.replaceState(null, '', to(s.trim())); };
+  useEffect(() => { if (value !== sent.current) { clearTimeout(timer.current); type(sent.current = value); } }, [value]); // such as when all filters are cleared
+  const say = (s: string) => { clearTimeout(timer.current); sent.current = s.trim(); change(s.trim()); history.replaceState(null, '', to(s.trim())); };
   return <div className="find-in" role="search"><Icon name="search" /><input type="search" aria-label={label} placeholder={label} value={text} maxLength={200} onChange={ev => { const s = ev.target.value; type(s); clearTimeout(timer.current); timer.current = setTimeout(() => say(s), 250) as unknown as number; }} onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); say(text); } }} /></div>;
 }
 

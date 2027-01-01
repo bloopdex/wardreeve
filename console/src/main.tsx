@@ -41,7 +41,7 @@ function Shell() {
   if (!seen.length || place[0] === 'account') { location.replace(mine + '#' + (place[0] === 'account' ? place.slice(1) : place).join('/')); return null; } // nothing to manage here
   const [name = '', ...rest] = place, key = name || seen[0]![1][0]!.keys[0]!, View = may(key) ? views[key]! : Missing;
   return <><Frame shell={shell} home={tr`Sections`} note="Wardreeve" logo={<Mark size={26} />} find={() => find(true)}
-    nav={seen.map(([title, list]) => [title, list.map(x => ({ icon: x.icon, name: x.name, to: at(x.keys[0]!), now: x.keys.includes(key) }))])}
+    nav={seen.map(([title, list]) => [title, list.map(x => ({ icon: x.icon, name: x.name, to: at(x.keys[0]!), now: x.keys.some(k => k === key) }))])}
     extra={dev && <button type="button" className="pill" data-tip={tr`Identifiers and raw data are shown. Switch this off.`} onClick={() => technical.set(false)}><Icon name="terminal" /><span>{tr`Technical view`}</span><Icon name="no" /></button>}
     items={[{ name: tr`Your account`, icon: 'account', to: mine }, { name: tr`${dev ? tr`Hide` : tr`Show`} technical details`, icon: 'terminal', run: () => technical.set(!dev) }, { name: tr`Documentation`, icon: 'book', run: () => { open(docs, '_blank', 'noreferrer'); } }]}>
     <Page of={View} rest={rest} /></Frame>{finding && <Finder close={() => find(false)} />}</>;

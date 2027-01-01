@@ -45,3 +45,17 @@ test('a change is not repeated, however its method is written', async t => {
   await assert.rejects(c.do('patch', '/api/v1/things/1', {}));
   assert.deepEqual(methods, ['POST', 'PATCH']);
 });
+
+test('a caller who hangs up does not wait for the token that others want', async t => {
+  const server = createServer(() => {}); // says nothing
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const c = new Client(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, { clientID: 'x', clientSecret: 'y', timeout: 1_000, attempts: 1 });
+  const q = { principal: 'p', action: 'read', resource: { type: 'docs.document', id: '1' } }, hung = new AbortController(), since = performance.now();
+  const other = assert.rejects(c.check(q)), one = assert.rejects(c.check(q, hung.signal), { name: 'AbortError' });
+  hung.abort();
+  await one;
+  assert.ok(performance.now() - since < 500);
+  await other;
+  assert.ok(performance.now() - since > 900); // it goes on for the other
+});

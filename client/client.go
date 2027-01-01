@@ -431,7 +431,7 @@ func (c *Client) send(ctx context.Context, again bool, method, path string, in, 
 			return "", err
 		}
 		wait := pause(n)
-		if s, e := strconv.Atoi(head.Get("Retry-After")); e == nil && s <= 30 {
+		if s, e := strconv.Atoi(head.Get("Retry-After")); e == nil && s >= 0 && s <= 30 {
 			wait = time.Duration(s) * time.Second
 		}
 		select {

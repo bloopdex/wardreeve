@@ -292,7 +292,7 @@ func (a *analysis) contradictions(ctx context.Context) error {
 	denied, err := db.All[struct{ Relation, Object, Subject, Name string }](ctx, a.tx, `SELECT g.relation, g.object_type || ':' || g.object_id AS object, g.subject_type || ':' || g.subject_id AS subject, coalesce(u.username, '') AS name
 		FROM tuples d JOIN tuples g ON g.tenant_id = d.tenant_id AND g.object_type = d.object_type AND g.object_id = d.object_id AND g.subject_type = d.subject_type AND g.subject_id = d.subject_id AND g.subject_rel = d.subject_rel
 		LEFT JOIN users u ON u.tenant_id = g.tenant_id AND u.id::text = g.subject_id AND g.subject_type = 'user'
-		WHERE d.tenant_id = $1 AND d.relation = 'denied' AND g.relation <> 'denied' AND g.relation <> 'parent' LIMIT 1000`, a.tx.Tenant)
+		WHERE d.tenant_id = $1 AND d.relation = 'denied' AND split_part(g.relation, '.', 1) NOT IN ('denied', 'parent') LIMIT 1000`, a.tx.Tenant)
 	if err != nil {
 		return err
 	}

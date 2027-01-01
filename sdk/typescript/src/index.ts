@@ -279,6 +279,13 @@ const passing = (status: number) => [429, 502, 503, 504].includes(status);
 const repeatable = (method: string) => !/^(post|patch)$/i.test(method);
 /** Milliseconds to wait after the nth try. */
 const pause = (n: number) => 100 * 2 ** n * (0.5 + Math.random() / 2);
+/** Waits for something that goes on for others, until this caller hangs up. */
+const unless = <T>(signal: AbortSignal | undefined, p: Promise<T>) => !signal ? p : new Promise<T>((done, stop) => {
+  const no = () => stop(signal.reason as Error);
+  if (signal.aborted) no();
+  signal.addEventListener('abort', no, { once: true });
+  p.then(done, stop).finally(() => signal.removeEventListener('abort', no));
+});
 
 /**
  * Finds keys of the server. A withdrawn one stops working after ten minutes; an unknown ID fetches them again, at most every 30 seconds, so
@@ -395,7 +402,7 @@ export class Client {
     method = method.toUpperCase(); // fetch does it for some of them only
     let renewed = false;
     for (let n = 1; ; n++) {
-      const own = by?.token === undefined, token = by?.token ?? await this.#access();
+      const own = by?.token === undefined, token = by?.token ?? await unless(signal, this.#access());
       let failure: unknown, wait: string | null = null;
       const caller = this.#o.requestID?.(), start = performance.now();
       const observe = (status: number, requestID: string, error?: unknown) => this.#o.observe?.({ method, path, attempt: n, status, requestID, milliseconds: performance.now() - start, error });
@@ -420,7 +427,7 @@ export class Client {
       }
       if (!again || n >= (this.#o.attempts ?? 3)) throw failure;
       const seconds = Number(wait);
-      await new Promise((done, stop) => { signal?.addEventListener('abort', () => stop(signal.reason as Error), { once: true }); setTimeout(done, wait !== null && seconds >= 0 && seconds <= 30 ? seconds * 1000 : pause(n)); });
+      await unless(signal, new Promise<void>(done => { setTimeout(done, wait !== null && seconds >= 0 && seconds <= 30 ? seconds * 1000 : pause(n)); }));
     }
   }
 

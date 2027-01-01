@@ -47,7 +47,7 @@ func (s *Server) Logout(w http.ResponseWriter, r *http.Request, site Site) {
 				return err
 			}
 			// Whoever stays signed in for long has one whose key is gone. It proves nothing any more, so the person is asked.
-			if err == nil && (hint.Iss != site.Issuer() || q.Get("client_id") != "" && q.Get("client_id") != hint.Aud) {
+			if err != nil && !errors.Is(err, keys.ErrGone) || err == nil && (hint.Iss != site.Issuer() || q.Get("client_id") != "" && q.Get("client_id") != hint.Aud) {
 				return fail("invalid_request", "The sign-out request is not valid.")
 			}
 		}

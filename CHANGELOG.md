@@ -117,6 +117,7 @@ All of it in every version to 1.0.0-beta.5.
 - `list-objects` has the objects that other people approved for somebody, and with a delegation it takes half the time or less.
 - **Libraries: a server that says nothing keeps nobody waiting longer than one question takes.** Threads that needed a token or a key waited one after another (Go, Python, Java), and a token with an invented key held up those with known ones (Go, Python, .NET), for 10 seconds each.
 - Libraries: no token, because the server has no time, is asked for again like everything else that is safe to repeat. TypeScript keeps the known keys while the server is away: they do for an hour, as in the other libraries.
+- Library for TypeScript: a caller who hangs up does not wait for the token that others want, too.
 - Library for Java: the time for a request includes the body of the answer. Libraries for TypeScript and Python: a change is not repeated if its method is written in small letters. Library for Python: obligations may have fields of later versions.
 - `GET /api/v1/deliveries` has pages (`after`, `limit`) instead of ending after 200 messages in silence. 429 says with `Retry-After` how long to wait in every case, and what the server refuses before it knows the operation is a problem in JSON, too.
 - *Findings* names the managers of a group inside a group with an administrative role, not only those of the group itself.
