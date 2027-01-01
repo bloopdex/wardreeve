@@ -50,6 +50,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
+      id-token: write # only the job workload-identity takes it; without it here the whole workflow does not start
 
   build:
     needs: check
