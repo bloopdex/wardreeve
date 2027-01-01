@@ -68,7 +68,8 @@ type Relation struct {
 type Type struct {
 	Attributes map[string]string   `json:"attributes,omitempty"` // name -> one of attrTypes, "?" = optional
 	Relations  map[string]Relation `json:"relations,omitempty"`
-	Actions    map[string][]string `json:"actions"` // action -> relations that grant it; empty: only roles and policies
+	Actions    map[string][]string `json:"actions"`           // action -> relations that grant it; empty: only roles and policies
+	Approve    string              `json:"approve,omitempty"` // whoever has this action on an object decides about requests for it, besides the approvers of the application
 }
 
 // Model is an application's vocabulary. It is versioned together with the policies that use it.
@@ -132,6 +133,9 @@ func (m Model) Validate() error {
 		}
 		if len(t.Actions) == 0 {
 			return fmt.Errorf("type %s has no actions", tn)
+		}
+		if _, ok := t.Actions[t.Approve]; !ok && t.Approve != "" {
+			return fmt.Errorf("%s: approve names %q, which is not an action of it", tn, t.Approve)
 		}
 		for rn, r := range t.Relations {
 			if !nameRE.MatchString(rn) || rn == "denied" || rn == "role" {

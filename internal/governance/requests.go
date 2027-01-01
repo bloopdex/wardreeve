@@ -239,7 +239,7 @@ func (s *Service) free(ctx context.Context, tx *db.Tx, r Request) error {
 	return nil
 }
 
-// tellApprovers writes to at most 50 people who can approve.
+// tellApprovers writes to at most 50 people who can approve. Those who may through the object itself come first.
 func (s *Service) tellApprovers(ctx context.Context, tx *db.Tx, r Request, text string) error {
 	on, err := s.approveOn(ctx, tx, r.scope())
 	if err != nil {
@@ -249,11 +249,31 @@ func (s *Service) tellApprovers(ctx context.Context, tx *db.Tx, r Request, text 
 	if err != nil {
 		return err
 	}
-	for _, x := range l.Users {
+	people := l.Users
+	if with, err := s.Authz.ApproveWith(ctx, tx, r.ObjectType); err != nil {
+		return err
+	} else if with != "" && r.Kind != "emergency" {
+		near, err := s.Authz.ListSubjects(ctx, tx, authz.Request{Action: with, Resource: authz.Resource{Ref: r.scope()}}, 50)
+		if err != nil {
+			return err
+		}
+		for _, x := range near.Users { // policies have the last word, with the values of this request
+			if id, err := uuid.Parse(x.ID); err != nil {
+				return err
+			} else if may, err := s.MayDecide(ctx, tx, []Request{r}, id); err != nil {
+				return err
+			} else if may[r.ID] {
+				people = append([]authz.SubjectEntry{x}, people...)
+			}
+		}
+	}
+	told := map[uuid.UUID]bool{r.RequesterID: true}
+	for _, x := range people {
 		id, err := uuid.Parse(x.ID)
-		if err != nil || id == r.RequesterID {
+		if err != nil || told[id] || len(told) > 50 {
 			continue
 		}
+		told[id] = true
 		u, err := directory.GetUser(ctx, tx, id)
 		if err == nil && u.Status == "active" && u.Kind == "human" {
 			err = s.Authn.Notify(ctx, tx, u, text)
@@ -286,34 +306,102 @@ func (s *Service) grant(ctx context.Context, tx *db.Tx, r Request) (Request, err
 	return GetRequest(ctx, tx, r.ID)
 }
 
-// MayDecide reports whether a person has a say in a request.
-func (s *Service) MayDecide(ctx context.Context, tx *db.Tx, r Request, who uuid.UUID) (bool, error) {
-	err := s.approver(ctx, tx, r, who)
-	var no authz.Invalid
-	if errors.Is(err, ErrNotApprover) || errors.As(err, &no) {
-		return false, nil
+// MayDecide says about which of these requests a person may decide: with requests.approve, or with the action that the
+// model names for it on the object itself, and never about one's own. An emergency is for the first only.
+func (s *Service) MayDecide(ctx context.Context, tx *db.Tx, rs []Request, who uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	// ask puts the same question once, however many requests depend on it.
+	ask := func(question func(Request) (*authz.Request, error)) error {
+		of := map[string][]uuid.UUID{}
+		var reqs []authz.Request
+		var keys []string
+		for _, r := range rs {
+			if out[r.ID] || r.RequesterID == who {
+				continue
+			}
+			q, err := question(r)
+			if err != nil {
+				return err
+			}
+			if q == nil {
+				continue
+			}
+			q.Principal = who.String()
+			key := q.Action + " " + q.Resource.Ref.String()
+			if len(q.Resource.Attributes)+len(q.Context) > 0 {
+				key += " " + r.ID.String()
+			}
+			if of[key] == nil {
+				reqs, keys = append(reqs, *q), append(keys, key)
+			}
+			of[key] = append(of[key], r.ID)
+		}
+		for len(reqs) > 0 {
+			n := min(len(reqs), 100)
+			ds, err := s.Authz.CheckTx(ctx, tx, reqs[:n], authz.Options{})
+			if err != nil {
+				return err
+			}
+			for i, d := range ds {
+				for _, id := range of[keys[i]] {
+					out[id] = d.Allowed
+				}
+			}
+			reqs, keys = reqs[n:], keys[n:]
+		}
+		return nil
 	}
-	return err == nil, err
+	on, with := map[string]*authz.Ref{}, map[string]string{}
+	if err := ask(func(r Request) (*authz.Request, error) {
+		scope := r.scope()
+		if app, _, owned := strings.Cut(scope.Type, "."); owned {
+			if _, known := on[app]; !known {
+				ref, err := s.approveOn(ctx, tx, scope)
+				var gone authz.Invalid
+				if errors.As(err, &gone) {
+					on[app] = nil
+				} else if err != nil {
+					return nil, err
+				} else {
+					on[app] = &ref
+				}
+			}
+			if on[app] == nil {
+				return nil, nil
+			}
+			scope = *on[app]
+		}
+		return &authz.Request{Action: "requests.approve", Resource: authz.Resource{Ref: scope}}, nil
+	}); err != nil {
+		return nil, err
+	}
+	err := ask(func(r Request) (*authz.Request, error) {
+		action, known := with[r.ObjectType]
+		if !known {
+			var err error
+			if action, err = s.Authz.ApproveWith(ctx, tx, r.ObjectType); err != nil {
+				return nil, err
+			}
+			with[r.ObjectType] = action
+		}
+		if action == "" || r.Kind == "emergency" {
+			return nil, nil
+		}
+		return &authz.Request{Action: action, Resource: authz.Resource{Ref: r.scope(), Attributes: r.Details.Attributes}, Context: r.Details.Context}, nil
+	})
+	return out, err
 }
 
-// approver checks that a person may decide about a request: it needs requests.approve, and it is
-// never one's own request.
+// approver checks that a person may decide about a request.
 func (s *Service) approver(ctx context.Context, tx *db.Tx, r Request, who uuid.UUID) error {
 	if who == r.RequesterID {
 		return invalid("nobody decides about their own request")
 	}
-	on, err := s.approveOn(ctx, tx, r.scope())
-	if err != nil {
-		return err
+	may, err := s.MayDecide(ctx, tx, []Request{r}, who)
+	if err == nil && !may[r.ID] {
+		err = ErrNotApprover
 	}
-	d, err := s.Authz.CheckTx(ctx, tx, []authz.Request{{Principal: who.String(), Action: "requests.approve", Resource: authz.Resource{Ref: on}}}, authz.Options{})
-	if err != nil {
-		return err
-	}
-	if !d[0].Allowed {
-		return ErrNotApprover
-	}
-	return nil
+	return err
 }
 
 // ErrNotApprover refuses someone who has no say in a request, or may not take emergency access.
@@ -395,11 +483,11 @@ func (s *Service) enough(ctx context.Context, tx *db.Tx, r Request) (bool, error
 	}
 	n := 0
 	for _, w := range who {
-		may, err := s.MayDecide(ctx, tx, r, w)
+		may, err := s.MayDecide(ctx, tx, []Request{r}, w)
 		if err != nil {
 			return false, err
 		}
-		if may {
+		if may[r.ID] {
 			n++
 		} else if _, err := tx.Exec(ctx, `DELETE FROM approvals WHERE tenant_id = $1 AND request_id = $2 AND approver_id = $3`, tx.Tenant, r.ID, w); err != nil {
 			return false, err

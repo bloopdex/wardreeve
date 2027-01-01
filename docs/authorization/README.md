@@ -99,6 +99,7 @@ the same way, for your pipeline.
 | `implies` | Whoever has this relation has those too, on the same object |
 | `inherit` | Whoever has one of these relations on a `parent` has this one here |
 | `actions` | Each action with the relations that grant it. An empty list: only roles and policies grant it |
+| `approve` | One of the actions. Whoever may do it to an object also decides about requests for that object, besides those with *requests: approve* ([approvals](policies.md#approvals)) |
 | `principal` | Attributes of people that policies may read. They come from the directory, never from the caller |
 | `context` | Values that the application may send |
 

@@ -138,6 +138,15 @@ export const Requests = ({ list, actions, none }: { list: Request[]; actions: (r
   [tr`Access`, r => { const on = <Thing of={{ type: r.object_type, id: r.object_id }} />; return <Lead note={r.kind === 'operation' ? <>{tr`on ${on}`}</> : <>{on}{r.minutes ? ' · ' + duration(r.minutes) : ''}</>}>{r.kind === 'operation' ? plain(r.action ?? '') : <RoleName of={r.role ?? ''} />}{r.kind === 'emergency' && <> <Tag tone="bad">{tr`Emergency`}</Tag></>}</Lead>; }],
   [tr`Reason`, r => r.details ? <Lead note={tr`only for ${valuesOf(r.details)}`}>{r.reason}</Lead> : r.reason], [tr`Status`, r => <Lead note={r.state === 'pending' ? trn(r.needed, '{0} of # approval', '{0} of # approvals', r.approvals) : r.expires_at && <>{tr`until ${<When at={r.expires_at} />}`}</>}><State of={r.state} /></Lead>], ['', r => <div className="row">{actions(r)}</div>]]} />;
 
+/** The two answers to a request that waits for somebody else than the one who asked. */
+export function Decide({ on: r }: { on: Request }) {
+  const decide = (r: Request, approve: boolean) => askThen({
+    title: approve ? tr`Approve this request?` : tr`Deny this request?`, text: r.requester + ': ' + r.reason, danger: !approve, submit: approve ? tr`Approve` : tr`Deny`,
+    form: [{ name: 'comment', label: tr`Comment (optional)`, max: 1000 }], run: v => api('POST', p`requests/${r.id}/decide`, { approve, comment: v.comment }), done: approve ? tr`The request was approved.` : tr`The request was denied.`,
+  });
+  return r.state === 'pending' && r.requester_id !== me().user.id && <><Button onClick={() => decide(r, false)}>{tr`Deny`}</Button><Button tone="primary" onClick={() => decide(r, true)}>{tr`Approve`}</Button></>;
+}
+
 const duration = (min: number) => min % 1440 === 0 ? trn(min / 1440, '# day', '# days') : min % 60 === 0 ? trn(min / 60, '# hour', '# hours') : trn(min, '# minute', '# minutes');
 
 export const Delegations = ({ list, end, mine }: { list: Delegation[]; end: (d: Delegation) => Promise<unknown>; mine: (d: Delegation) => boolean }) => <Table name={tr`Delegations`} rows={list} none={tr`Nobody has delegated anything.`} cols={[
@@ -155,9 +164,9 @@ function OwnThing({ name, of }: { name: string; of: OwnObject[] }) {
 
 /** ask names a role, and perhaps the type and ID of a place: an application or a colleague can send such a link. */
 function Access({ ask: [verb, wantedRole, type, id] = [] }: { ask?: string[] }) {
-  const q = useData(() => Promise.all([get<Paged<Role>>('me/roles'), get<Paged<Request>>('me/requests'), get<MyDelegations>('me/delegations'), get<Places>('me/places')]));
+  const q = useData(() => Promise.all([get<Paged<Role>>('me/roles'), get<Paged<Request>>('me/requests'), get<MyDelegations>('me/delegations'), get<Places>('me/places'), get<Paged<Request>>('requests', { state: 'pending' })]));
   if (!q.data) return <Wait on={q} />;
-  const [roles, requests, delegations, places] = q.data;
+  const [roles, requests, delegations, places, waiting] = q.data;
   const demand = (emergency: boolean) => askThen({
     title: emergency ? tr`Use emergency access` : tr`Request access`, danger: emergency, submit: emergency ? tr`Get access now` : tr`Send request`,
     text: emergency ? tr`You get the role at once. The administrators are told, and someone will look at what you did.` : tr`You hold the role for a limited time once it is approved.`,
@@ -178,6 +187,7 @@ function Access({ ask: [verb, wantedRole, type, id] = [] }: { ask?: string[] }) 
   };
   return <>
     {verb === 'ask' && roles.items.some(r => r.name === wantedRole && r.settings.requestable) && <p className="notice">{tr`You were invited to request the role “${roles.items.find(r => r.name === wantedRole)!.settings.title || word(wantedRole!)}”.`}{' '}<Button tone="primary" onClick={() => demand(false)}>{tr`Request it`}</Button></p>}
+    {waiting.items.length > 0 && <Panel title={tr`Waiting for your decision`} note={tr`What others want to do with something that you are in charge of.`}><Requests list={waiting.items} none="" actions={r => <Decide on={r} />} /></Panel>}
     <Panel title={tr`Your roles`}><Table name={tr`Your roles`} rows={me().roles} none={tr`You hold no administrative role.`} cols={[[tr`Role`, r => <span className="name"><RoleName of={r.role} /></span>], [tr`Applies to`, r => r.scope.type === 'tenant' ? tr`The whole organization` : <Mine of={r.scope} places={places} />]]} /></Panel>
     <Panel title={tr`Your requests`} note={tr`Roles you asked for. You hold them for a limited time.`} actions={<>{roles.items.some(r => r.settings.emergency) && can('tenant:emergency.use') && <Button tone="danger" onClick={() => demand(true)}>{tr`Emergency access`}</Button>}{roles.items.some(r => r.settings.requestable) && <Button icon="plus" onClick={() => demand(false)}>{tr`Request access`}</Button>}</>}>
       <Requests list={requests.items} none={tr`You have not requested anything.`} actions={r => ['pending', 'approved'].includes(r.state) && <Button onClick={() => act(() => api('POST', p`requests/${r.id}/end`))}>{r.state === 'pending' ? tr`Withdraw` : tr`Give back`}</Button>} />

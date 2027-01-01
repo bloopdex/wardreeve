@@ -628,3 +628,88 @@ func TestUnusedClients(t *testing.T) {
 		t.Errorf("a year later: %q", got)
 	}
 }
+
+// The model can name who decides about an object: those who may do a certain thing with it, by relationships and policies.
+func TestApprovedByThoseInCharge(t *testing.T) {
+	f := setup(t)
+	pay := authz.Ref{Type: "bank.payment", ID: "1"}
+	f.ok(f.sys, func(tx *db.Tx) error {
+		app, err := authz.SaveApp(f.sys, tx, authz.App{Slug: "bank", Name: "Bank", Audience: "https://bank"})
+		if err != nil {
+			return err
+		}
+		n, err := authz.SaveDraft(f.sys, tx, app.ID, 0, authz.Version{Model: []byte(`{"types":{
+				"team":{"relations":{"head":{"subjects":["user"]}},"actions":{"see":["head"]}},
+				"payment":{"attributes":{"amount":"decimal"},"relations":{"parent":{"subjects":["team"]},"clerk":{"subjects":["user"]},"head":{"subjects":["user"],"inherit":["head"]}},"actions":{"release":["clerk"],"sign":["head"]},"approve":"sign"}}}`),
+			Policies: `@id("two") @obligation("require_approval 1, amount") permit(principal, action == Action::"release", resource is payment) when { context.sys.granted };
+				@id("big") forbid(principal, action == Action::"sign", resource is payment) when { resource.amount.greaterThan(decimal("1000.0")) };`})
+		if err == nil {
+			err = authz.Submit(f.sys, tx, app.ID, n)
+		}
+		if err == nil {
+			err = f.Authz.Activate(f.sys, tx, app.ID, n)
+		}
+		if err != nil {
+			return err
+		}
+		team := authz.Ref{Type: "bank.team", ID: "north"}
+		return f.Authz.Write(f.sys, tx, "", []authz.Tuple{{Object: pay, Relation: "clerk", Subject: f.user("ann")}, {Object: pay, Relation: "parent", Subject: authz.Node{Ref: team}},
+			{Object: team, Relation: "head", Subject: f.user("dan")}, {Object: team, Relation: "head", Subject: f.user("ann")}}, nil)
+	})
+	f.role(authz.Role{Name: "payer", Permissions: []string{"bank.payment:release"}, Settings: authz.RoleSettings{Requestable: true, Emergency: true, Approvals: 1, MaxMinutes: 30}})
+	mails := func() (count int) {
+		f.ok(f.sys, func(tx *db.Tx) error {
+			return tx.QueryRow(f.sys, `SELECT count(*) FROM outbox WHERE tenant_id = $1 AND kind = 'email'`, tx.Tenant).Scan(&count)
+		})
+		return count
+	}
+	ask := func(amount string) Request {
+		t.Helper()
+		r, err := f.ask("ann", Request{Kind: "operation", Action: "release", ObjectType: pay.Type, ObjectID: pay.ID, Details: authz.Details{Attributes: map[string]any{"amount": amount}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	before := mails()
+	small, between := ask("500.0"), mails()
+	big := ask("5000.0")
+	if between-before != 4 || mails()-between != 3 { // ben, cat and root each time, dan for what they may sign
+		t.Errorf("mails: %d for the small one, %d for the big one", between-before, mails()-between)
+	}
+	if _, err := f.decide("ann", small.ID, true); err == nil {
+		t.Error("the head of the team approved their own request")
+	}
+	if _, err := f.decide("dan", big.ID, true); !errors.Is(err, ErrNotApprover) {
+		t.Errorf("signed beyond the limit: %v", err)
+	}
+	if r, err := f.decide("dan", small.ID, true); err != nil || r.State != "approved" {
+		t.Errorf("%+v %v", r, err)
+	}
+	if r, err := f.decide("ben", big.ID, true); err != nil || r.State != "approved" { // an approver of the whole organization
+		t.Errorf("%+v %v", r, err)
+	}
+	role, err := f.ask("ann", Request{Kind: "role", Role: "payer", ObjectType: pay.Type, ObjectID: pay.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.decide("dan", role.ID, true); !errors.Is(err, ErrNotApprover) { // without an amount nobody can tell whether it is too big
+		t.Errorf("signed without the amount that the policy needs: %v", err)
+	}
+	f.ok(f.sys, func(tx *db.Tx) error {
+		_, err := tx.Exec(f.sys, `UPDATE access_requests SET kind = 'emergency' WHERE tenant_id = $1 AND id = $2`, tx.Tenant, small.ID)
+		if err != nil {
+			return err
+		}
+		r, err := GetRequest(f.sys, tx, small.ID)
+		if err != nil {
+			return err
+		}
+		for n, want := range map[string]bool{"dan": false, "ben": true} {
+			if got, err := f.MayDecide(f.sys, tx, []Request{r, big}, f.who[n]); err != nil || got[small.ID] != want || got[big.ID] != want {
+				t.Errorf("%s about an emergency and a big one: %v %v", n, got, err)
+			}
+		}
+		return nil
+	})
+}

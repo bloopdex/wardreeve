@@ -61,8 +61,8 @@ func TestRequestRules(t *testing.T) {
 	may := func(n string, want bool) {
 		t.Helper()
 		f.ok(f.sys, func(tx *db.Tx) error {
-			ok, err := f.MayDecide(f.sys, tx, r, f.who[n])
-			if ok != want {
+			got, err := f.MayDecide(f.sys, tx, []Request{r}, f.who[n])
+			if ok := got[r.ID]; ok != want {
 				t.Errorf("%s may decide: %v", n, ok)
 			}
 			return err

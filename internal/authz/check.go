@@ -262,6 +262,19 @@ func (e *Engine) CheckDetails(ctx context.Context, tx *db.Tx, typ string, d Deta
 	return nil
 }
 
+// ApproveWith is the action whose holders decide about requests for objects of a type, as the active model says. Mostly none.
+func (e *Engine) ApproveWith(ctx context.Context, tx *db.Tx, typ string) (string, error) {
+	app, name, owned := strings.Cut(typ, ".")
+	if !owned {
+		return "", nil
+	}
+	sets, _, err := e.active(ctx, tx, []Request{{Resource: Resource{Ref: Ref{Type: typ}}}}, Options{})
+	if err != nil || sets[app] == nil {
+		return "", err
+	}
+	return sets[app].Model.Types[name].Approve, nil
+}
+
 type appRow struct {
 	ID            uuid.UUID
 	Slug          string

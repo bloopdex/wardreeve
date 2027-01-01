@@ -250,15 +250,15 @@ func (s *Server) access() []Route {
 					return out, err
 				}
 				more, seen = len(rs) == max(n, 100), seen+len(rs)
-				for _, r := range rs {
-					ok := seeAll
-					if !ok {
-						if ok, err = s.Gov.MayDecide(c, c.Tx, r, c.Caller.User); err != nil {
-							return out, err
-						}
+				may := map[uuid.UUID]bool{}
+				if !seeAll {
+					if may, err = s.Gov.MayDecide(c, c.Tx, rs, c.Caller.User); err != nil {
+						return out, err
 					}
+				}
+				for _, r := range rs {
 					in.After = r.ID
-					if ok {
+					if seeAll || may[r.ID] {
 						out.Items = append(out.Items, r)
 						about = append(about, authz.Ref{Type: r.ObjectType, ID: r.ObjectID})
 						if len(out.Items) == n {
