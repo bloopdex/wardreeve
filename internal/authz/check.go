@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -237,6 +238,28 @@ func zone(name string) *time.Location {
 		return l
 	}
 	return time.UTC
+}
+
+// CheckDetails reports values that the model does not know or that are of another type.
+func (e *Engine) CheckDetails(ctx context.Context, tx *db.Tx, typ string, d Details) error {
+	if d.Empty() {
+		return nil
+	}
+	if len(d.Attributes)+len(d.Context) > 50 || len(mustJSON(d)) > 8<<10 {
+		return invalid("details are at most 50 values in 8 KiB")
+	}
+	sets, _, err := e.active(ctx, tx, []Request{{Resource: Resource{Ref: Ref{Type: typ}}}}, Options{})
+	if err != nil {
+		return err
+	}
+	app, _, _ := strings.Cut(typ, ".")
+	s := sets[app]
+	// Compared with themselves as they will be read from the database.
+	var stored Details
+	if s == nil || json.Unmarshal(mustJSON(d), &stored) != nil || !s.same(typ, stored, Request{Resource: Resource{Attributes: d.Attributes}, Context: d.Context}) {
+		return invalid("details has a name that the model does not know, or a value of another type")
+	}
+	return nil
 }
 
 type appRow struct {

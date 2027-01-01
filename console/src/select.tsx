@@ -151,12 +151,14 @@ export function Where({ value, only, change, name, required, id, ...common }: Co
 
 // ------------------------------------------------------------------ values with a type
 
-/** One value of a type of the model: string, long, bool, user or set<string>. */
+/** One value of a type of the model: see attrTypes in internal/authz/model.go. */
 export function Typed({ type, value, change, id, label }: { type: string; value: unknown; change: (v: unknown) => void; id?: string; label?: string }) {
   switch (type.replace(/\?$/, '')) {
     case 'bool': return <select id={id} aria-label={label} value={value === undefined ? '' : String(value)} onChange={ev => change(ev.target.value === '' ? undefined : ev.target.value === 'true')}><option value="">{tr`Not set`}</option><option value="true">{tr`Yes`}</option><option value="false">{tr`No`}</option></select>;
     case 'long': return <input id={id} aria-label={label} type="number" step={1} value={value === undefined ? '' : String(value)} onChange={ev => change(ev.target.value === '' ? undefined : Number(ev.target.value))} />;
     case 'set<string>': return <input id={id} aria-label={label} placeholder={tr`one, two, three`} defaultValue={Array.isArray(value) ? value.join(', ') : ''} onChange={ev => { const l = ev.target.value.split(',').map(s => s.trim()).filter(Boolean); change(l.length ? l : undefined); }} />;
+    case 'decimal': return <input id={id} aria-label={label} type="number" step="0.0001" value={value === undefined ? '' : String(value)} onChange={ev => change(ev.target.value || undefined)} />;
+    case 'datetime': return <input id={id} aria-label={label} type="datetime-local" defaultValue={typeof value === 'string' && value ? local(value) : ''} onChange={ev => change(ev.target.value ? new Date(ev.target.value).toISOString() : undefined)} />;
     case 'user': return <Select id={id ?? ''} name="" label={label} from={people()} value={typeof value === 'string' ? value : undefined} change={change} />;
     default: return <input id={id} aria-label={label} value={value === undefined ? '' : String(value)} onChange={ev => change(ev.target.value || undefined)} />;
   }

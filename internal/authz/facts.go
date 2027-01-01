@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -74,7 +75,7 @@ type facts struct {
 	parents   map[Ref][]Ref
 	held      []Tuple             // tuples on the resource or above whose subject is the principal or one of its sets
 	roles     map[string][]string // effective permissions of the held roles
-	approvals int
+	approvals []approval
 	overflow  string // the limit that was exceeded, if any
 }
 
@@ -136,13 +137,78 @@ SELECT 'l', x.object_type, x.object_id, x.relation, x.subject_type, x.subject_id
 
 const principalSQL = `SELECT id::text, kind, username, status, attributes, valid_until FROM users WHERE tenant_id = $1 AND id = $2`
 
-const approvalSQL = `SELECT action, object_type, object_id, max(c)::int FROM (
-    SELECT r.action, r.object_type, r.object_id, count(*) FILTER (WHERE p.approve) AS c FROM access_requests r
+const approvalSQL = `SELECT r.action, r.object_type, r.object_id, r.details, (count(*) FILTER (WHERE p.approve))::int FROM access_requests r
       JOIN approvals p ON p.tenant_id = r.tenant_id AND p.request_id = r.id
       JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.approver_id AND ` + db.Live + `
      WHERE r.tenant_id = $1 AND r.requester_id = $2 AND r.kind = 'operation' AND r.state = 'approved' AND r.expires_at > now()
-     GROUP BY r.id, r.action, r.object_type, r.object_id) x
-  GROUP BY 1, 2, 3`
+     GROUP BY r.tenant_id, r.id`
+
+// Details are what an approval was given for, besides the action and the object. It counts only while they are the same.
+type Details struct {
+	Attributes map[string]any `json:"attributes,omitempty"` // of the object
+	Context    map[string]any `json:"context,omitempty"`
+}
+
+// Empty reports that nothing was named: the approval counts whatever the values are.
+func (d Details) Empty() bool { return len(d.Attributes)+len(d.Context) == 0 }
+
+// String lists the values, as in "amount=500, context.channel=web".
+func (d Details) String() string {
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(d.Attributes)) {
+		out = append(out, fmt.Sprintf("%s=%v", k, d.Attributes[k]))
+	}
+	for _, k := range slices.Sorted(maps.Keys(d.Context)) {
+		out = append(out, fmt.Sprintf("context.%s=%v", k, d.Context[k]))
+	}
+	return strings.Join(out, ", ")
+}
+
+// Names reports whether the details say something about a value, written as in an obligation.
+func (d Details) Names(name string) bool {
+	in := d.Attributes
+	if c, ok := strings.CutPrefix(name, "context."); ok {
+		name, in = c, d.Context
+	}
+	return in[name] != nil
+}
+
+// approval is how many people approved an operation, and for what.
+type approval struct {
+	n       int
+	details Details
+	any     bool // of a scenario: for whatever it says
+}
+
+// approved is the largest number of approvals that one request has for this question, among those that name all of names.
+func (f *facts) approved(q want, r Request, names []string) int {
+	n := 0
+	for _, a := range f.approvals {
+		if a.n > n && (a.any || q.set != nil && q.set.same(q.resource.Type, a.details, r) && !slices.ContainsFunc(names, func(x string) bool { return !a.details.Names(x) })) {
+			n = a.n
+		}
+	}
+	return n
+}
+
+// same reports whether a question has the values that somebody approved. A value that the model does not know any more, or
+// that cannot be read, is not the same.
+func (s *Set) same(typ string, d Details, r Request) bool {
+	for _, x := range []struct {
+		decl      map[string]string
+		then, now map[string]any
+	}{{s.Model.Types[strings.TrimPrefix(typ, s.App+".")].Attributes, d.Attributes, r.Resource.Attributes}, {s.Model.Context, d.Context, r.Context}} {
+		for name, v := range x.then {
+			t := strings.TrimSuffix(x.decl[name], "?")
+			was, err1 := value(t, v)
+			is, err2 := value(t, x.now[name])
+			if err1 != nil || err2 != nil || !was.Equal(is) {
+				return false
+			}
+		}
+	}
+	return true
+}
 
 // load reads the slices for several questions in one round trip. Questions about one principal share
 // their queries, which is what makes long lists affordable; an explanation gets queries of its own.
@@ -159,7 +225,7 @@ func load(ctx context.Context, tx *db.Tx, ws []want) ([]*facts, error) {
 		facts     facts
 		on        map[Ref][]Tuple
 		ancestors int
-		approvals map[operation]int
+		approvals map[operation][]approval
 	}
 	shares := map[key]*share{}
 	b := &pgx.Batch{}
@@ -169,7 +235,7 @@ func load(ctx context.Context, tx *db.Tx, ws []want) ([]*facts, error) {
 			k.explain = i
 		}
 		if shares[k] == nil {
-			shares[k] = &share{w: w, on: map[Ref][]Tuple{}, approvals: map[operation]int{},
+			shares[k] = &share{w: w, on: map[Ref][]Tuple{}, approvals: map[operation][]approval{},
 				facts: facts{member: map[Node]string{}, parents: map[Ref][]Ref{}, roles: map[string][]string{}}}
 		}
 		shares[k].ws = append(shares[k].ws, i)
@@ -194,11 +260,11 @@ func load(ctx context.Context, tx *db.Tx, ws []want) ([]*facts, error) {
 		b.Queue(approvalSQL, tx.Tenant, id).Query(func(rows pgx.Rows) error {
 			for rows.Next() {
 				var o operation
-				var n int
-				if err := rows.Scan(&o.action, &o.on.Type, &o.on.ID, &n); err != nil {
+				var a approval
+				if err := rows.Scan(&o.action, &o.on.Type, &o.on.ID, &a.details, &a.n); err != nil {
 					return err
 				}
-				sh.approvals[o] = n
+				sh.approvals[o] = append(sh.approvals[o], a)
 			}
 			return rows.Err()
 		})

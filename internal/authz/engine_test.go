@@ -478,3 +478,54 @@ func TestFewVersionsAreKept(t *testing.T) {
 		t.Error("that of another application is gone")
 	}
 }
+
+// Amounts, times and addresses are compared as what they are, not as text.
+func TestTypedAttributes(t *testing.T) {
+	m, err := UnmarshalModel([]byte(`{"types":{
+		"decimal":{"actions":{"see":[]}},
+		"contract":{"attributes":{"amount":"decimal","ends":"datetime?"},"relations":{"clerk":{"subjects":["user"]}},"actions":{"sign":["clerk"]}}},
+		"context":{"ip":"ip?"},"principal":{"limit":"decimal?"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, problems := Compile("app", 1, m, `
+		@id("limit") forbid(principal, action, resource is contract) unless { principal has limit && resource.amount.lessThanOrEqual(principal.limit) };
+		@id("ended") forbid(principal, action, resource is contract) when { resource has ends && resource.ends < context.sys.time };
+		@id("office") forbid(principal, action, resource is contract) unless { context has ip && context.ip.isInRange(ip("10.0.0.0/8")) };`)
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	suite := Suite{Users: map[string]*Principal{"ana": {Attributes: map[string]any{"limit": 999.95}}}, Tuples: []string{"app.contract:1#clerk@user:ana"}}
+	for name, c := range map[string]struct {
+		amount, ends, ip any
+		want             string
+	}{
+		"all is well":             {"999.95", "2027-06-01", "10.1.2.3", Allow},
+		"a whole number":          {json.Number("7"), nil, "10.1.2.3", Allow},
+		"a cent too much":         {"999.96", nil, "10.1.2.3", Deny},
+		"text would say less":     {"1000.5", nil, "10.1.2.3", Deny},
+		"ended":                   {"1.0", "2026-12-31T23:59:59+01:00", "10.1.2.3", Deny},
+		"written in two families": {"1.0", nil, "::ffff:10.1.2.3", Allow},
+		"from elsewhere":          {"1.0", nil, "192.0.2.1", Deny},
+		"elsewhere, two families": {"1.0", nil, "::ffff:192.0.2.1", Deny},
+		"no address":              {"1.0", nil, nil, Deny},
+		"not an address":          {"1.0", nil, "10.1.2.3/8", Indeterminate},
+		"not an amount":           {"1,5", nil, "10.1.2.3", Indeterminate},
+		"too exact":               {"1.00001", nil, "10.1.2.3", Indeterminate},
+		"not a time":              {"1.0", "soon", "10.1.2.3", Indeterminate},
+		"yes is not an amount":    {true, nil, "10.1.2.3", Indeterminate},
+	} {
+		suite.Tests = []Scenario{{Name: name, Principal: "ana", Action: "sign", At: new(time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)), Context: map[string]any{"ip": c.ip},
+			Resource: Resource{Ref: Ref{"app.contract", "1"}, Attributes: map[string]any{"amount": c.amount, "ends": c.ends}}}}
+		out, err := suite.Run(set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := out[0].Decision; d.Result != c.want {
+			t.Errorf("%s: %+v", name, d)
+		}
+	}
+	if s, problems := Compile("app", 1, m, `forbid(principal, action, resource is contract) when { resource.amount > 5 };`); s != nil || len(problems) == 0 {
+		t.Error("an amount was compared with a whole number")
+	}
+}

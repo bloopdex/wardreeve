@@ -94,7 +94,7 @@ the same way, for your pipeline.
 
 | Part | Meaning |
 |---|---|
-| `attributes` of a type | `string`, `long`, `bool`, `user` or `set<string>`; `?` makes it optional. The application sends the values with the request. A missing, unknown or wrongly typed one makes the answer *indeterminate* |
+| `attributes` of a type | `string`, `long`, `decimal` (up to four places), `bool`, `datetime` (`2027-01-31T08:00:00Z` or `2027-01-31`), `ip`, `user` or `set<string>`; `?` makes it optional. The application sends the values with the request. A missing, unknown or wrongly typed one makes the answer *indeterminate* |
 | `relations` | `subjects` lists what may stand on the other side: `user`, `user:*` (everybody), `group#member`, another type, or another type's relation |
 | `implies` | Whoever has this relation has those too, on the same object |
 | `inherit` | Whoever has one of these relations on a `parent` has this one here |
@@ -113,7 +113,7 @@ relations, and `user`, `group`, `tenant` and `application` as names of types.
 
 - **`context.sys`**, which nobody can send: `granted` (a relation or role gives this action), `denied`,
   `relations`, `roles`, `aal`, `amr`, `auth_age`, `risk`, `approvals`, `emergency`, `delegated`,
-  `client`, `now`, `hour`, `weekday` (1 is Monday; in the time zone of the tenant).
+  `client`, `time`, `now` (the same in seconds since 1970), `hour`, `weekday` (1 is Monday; in the time zone of the tenant).
 - **Two policies that are always there:** `sys.grant` permits when `context.sys.granted`; `sys.denied`
   forbids when `context.sys.denied`.
 - **Annotations:** `@id`, `@message` (shown on refusal), `@description`, `@obligation`. Others are errors.
@@ -177,6 +177,7 @@ forbid that does not name it: `unless { context.sys.emergency }`.
 | `require_aal N` | Wardreeve | The session needs level N; otherwise `step_up_required` |
 | `reauthenticate SECONDS` | Wardreeve | The last sign-in must be that recent. Without a session it never is |
 | `require_approval N` | Wardreeve | N other people approved this action on this object, in Wardreeve |
+| `require_approval N, amount, context.channel` | Wardreeve | The same, and for exactly these values: who asks has to name them in `details`, the approvers see them, and with another amount the approval does not count (`TestApprovedForTheseValues`). Lists leave such objects out |
 | `audit` | Wardreeve | The permit is recorded in the audit log in the same transaction, or there is no permit |
 | `mask_fields A,B`, `limit_fields A,B` | Application | Hide these fields, or show only these |
 | `no_export`, `rate N/SECONDS`, `expires_in SECONDS` | Application | As named |

@@ -28,24 +28,25 @@ func invalid(f string, a ...any) error { return authz.Invalid{Msg: fmt.Sprintf(f
 
 // Request asks for something that others must approve.
 type Request struct {
-	ID          uuid.UUID  `json:"id"`
-	Kind        string     `json:"kind"` // role: hold a role for a while; operation: do one thing; emergency: a role at once, reviewed afterwards
-	RequesterID uuid.UUID  `json:"requester_id"`
-	Requester   string     `json:"requester"`
-	Role        string     `json:"role,omitempty"`
-	Action      string     `json:"action,omitempty"`
-	ObjectType  string     `json:"object_type"`
-	ObjectID    string     `json:"object_id"`
-	Reason      string     `json:"reason"`
-	Minutes     int        `json:"minutes"`
-	Needed      int        `json:"needed"`
-	Approvals   int        `json:"approvals"`
-	State       string     `json:"state"` // pending, approved, rejected, cancelled, expired
-	CreatedAt   time.Time  `json:"created_at"`
-	DecidedAt   *time.Time `json:"decided_at,omitempty"`
-	ExpiresAt   time.Time  `json:"expires_at"`
-	ReviewedBy  *string    `json:"reviewed_by,omitempty"`
-	ReviewedAt  *time.Time `json:"reviewed_at,omitempty"`
+	ID          uuid.UUID     `json:"id"`
+	Kind        string        `json:"kind"` // role: hold a role for a while; operation: do one thing; emergency: a role at once, reviewed afterwards
+	RequesterID uuid.UUID     `json:"requester_id"`
+	Requester   string        `json:"requester"`
+	Role        string        `json:"role,omitempty"`
+	Action      string        `json:"action,omitempty"`
+	ObjectType  string        `json:"object_type"`
+	ObjectID    string        `json:"object_id"`
+	Details     authz.Details `json:"details,omitzero"` // of an operation: the values it is approved for
+	Reason      string        `json:"reason"`
+	Minutes     int           `json:"minutes"`
+	Needed      int           `json:"needed"`
+	Approvals   int           `json:"approvals"`
+	State       string        `json:"state"` // pending, approved, rejected, cancelled, expired
+	CreatedAt   time.Time     `json:"created_at"`
+	DecidedAt   *time.Time    `json:"decided_at,omitempty"`
+	ExpiresAt   time.Time     `json:"expires_at"`
+	ReviewedBy  *string       `json:"reviewed_by,omitempty"`
+	ReviewedAt  *time.Time    `json:"reviewed_at,omitempty"`
 }
 
 func (r Request) scope() authz.Ref { return authz.Ref{Type: r.ObjectType, ID: r.ObjectID} }
@@ -60,7 +61,7 @@ func (r Request) source() string {
 // maxWaiting is how many requests of one person can wait at a time.
 const maxWaiting = 20
 
-const requestSQL = `SELECT r.id, r.kind, r.requester_id, u.username AS requester, r.role, r.action, r.object_type, r.object_id, r.reason, r.minutes, r.needed,
+const requestSQL = `SELECT r.id, r.kind, r.requester_id, u.username AS requester, r.role, r.action, r.object_type, r.object_id, r.details, r.reason, r.minutes, r.needed,
 	(SELECT count(*)::int FROM approvals a WHERE a.tenant_id = r.tenant_id AND a.request_id = r.id AND a.approve) AS approvals,
 	r.state, r.created_at, r.decided_at, r.expires_at, r.reviewed_by, r.reviewed_at
 	FROM access_requests r JOIN users u ON u.tenant_id = r.tenant_id AND u.id = r.requester_id WHERE r.tenant_id = $1 `
@@ -159,7 +160,10 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 			return r, invalid("an approved operation is open for 1 minute to 7 days")
 		}
 		r.Role, r.Needed = "", max(1, r.Needed)
-		d, err := s.Authz.CheckTx(ctx, tx, []authz.Request{{Principal: r.RequesterID.String(), Action: r.Action, Resource: authz.Resource{Ref: r.scope()}}}, authz.Options{})
+		if err := s.Authz.CheckDetails(ctx, tx, r.ObjectType, r.Details); err != nil {
+			return r, err
+		}
+		d, err := s.Authz.CheckTx(ctx, tx, []authz.Request{{Principal: r.RequesterID.String(), Action: r.Action, Resource: authz.Resource{Ref: r.scope(), Attributes: r.Details.Attributes}, Context: r.Details.Context}}, authz.Options{})
 		if err != nil {
 			return r, err
 		}
@@ -171,6 +175,11 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 				if n, err := strconv.Atoi(o.Args[0]); err == nil {
 					r.Needed = max(r.Needed, n)
 				}
+				for _, name := range o.Args[1:] {
+					if !r.Details.Names(name) {
+						return r, invalid("this is approved for certain values only: say in details what %s is", name)
+					}
+				}
 			}
 		}
 		if r.Needed > 10 {
@@ -179,11 +188,14 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 	default:
 		return r, invalid("kind is role, operation or emergency")
 	}
-	if err := tx.QueryRow(ctx, `INSERT INTO access_requests (tenant_id, kind, requester_id, role, action, object_type, object_id, reason, minutes, needed, expires_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now() + interval '7 days') RETURNING id`, tx.Tenant, r.Kind, r.RequesterID, r.Role, r.Action, r.ObjectType, r.ObjectID, r.Reason, r.Minutes, r.Needed).Scan(&r.ID); err != nil {
+	if r.Kind != "operation" && !r.Details.Empty() {
+		return r, invalid("only an operation has details")
+	}
+	if err := tx.QueryRow(ctx, `INSERT INTO access_requests (tenant_id, kind, requester_id, role, action, object_type, object_id, reason, minutes, needed, details, expires_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now() + interval '7 days') RETURNING id`, tx.Tenant, r.Kind, r.RequesterID, r.Role, r.Action, r.ObjectType, r.ObjectID, r.Reason, r.Minutes, r.Needed, r.Details).Scan(&r.ID); err != nil {
 		return r, err
 	}
-	if err := audit.Record(ctx, tx, audit.Event{Type: "access.requested", Target: "request:" + r.ID.String(), Data: map[string]any{"kind": r.Kind, "role": r.Role, "action": r.Action, "scope": r.scope().String(), "minutes": r.Minutes, "reason": r.Reason}}); err != nil {
+	if err := audit.Record(ctx, tx, audit.Event{Type: "access.requested", Target: "request:" + r.ID.String(), Data: map[string]any{"kind": r.Kind, "role": r.Role, "action": r.Action, "scope": r.scope().String(), "minutes": r.Minutes, "details": r.Details, "reason": r.Reason}}); err != nil {
 		return r, err
 	}
 	what := r.what()
@@ -204,7 +216,11 @@ func (s *Service) Ask(ctx context.Context, tx *db.Tx, r Request) (Request, error
 
 func (r Request) what() string {
 	if r.Kind == "operation" {
-		return fmt.Sprintf("permission to %s %s", r.Action, r.scope())
+		on := r.scope().String()
+		if !r.Details.Empty() {
+			on += " (" + r.Details.String() + ")"
+		}
+		return fmt.Sprintf("permission to %s %s", r.Action, on)
 	}
 	return fmt.Sprintf("the role %s on %s for %d minutes", r.Role, r.scope(), r.Minutes)
 }

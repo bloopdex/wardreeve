@@ -16,7 +16,7 @@ import (
 
 // Obligation is a condition attached to a permit.
 //
-// Kinds Wardreeve settles itself: require_aal N, reauthenticate SECONDS, require_approval N, audit.
+// Kinds Wardreeve settles itself: require_aal N, reauthenticate SECONDS, require_approval N[,VALUE...], audit.
 // Kinds the application must carry out: mask_fields, limit_fields, no_export, rate N/SECONDS,
 // expires_in SECONDS, and anything starting with x_. A caller that does not name a kind it is
 // given gets a refusal instead (AZ-12).
@@ -46,7 +46,7 @@ func parseObligations(s string) ([]Obligation, error) {
 			}
 		}
 		number := func(max int) error {
-			if len(o.Args) == 1 {
+			if len(o.Args) == 1 || kind == "require_approval" && len(o.Args) > 1 {
 				if n, err := strconv.Atoi(o.Args[0]); err == nil && n > 0 && n <= max {
 					return nil
 				}
@@ -97,7 +97,15 @@ func combine(all []Obligation) []Obligation {
 		key := o.Kind
 		prev, seen := out[key]
 		switch o.Kind {
-		case "require_aal", "require_approval":
+		case "require_approval": // the most people, for all values that any policy names
+			if seen {
+				n := prev.Args[0]
+				if atoi(o.Args[0]) > atoi(n) {
+					n = o.Args[0]
+				}
+				o = Obligation{o.Kind, append([]string{n}, uniq(slices.Concat(prev.Args[1:], o.Args[1:]))...)}
+			}
+		case "require_aal":
 			if seen && atoi(prev.Args[0]) > atoi(o.Args[0]) {
 				o = prev
 			}
@@ -236,6 +244,20 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 		if o, ok := ann["obligation"]; ok {
 			if inf.Obligations, err = parseObligations(string(o)); err != nil {
 				bad("%v", err)
+			}
+			for _, x := range inf.Obligations {
+				if x.Kind != "require_approval" {
+					continue
+				}
+				for _, name := range x.Args[1:] {
+					path := "resource." + name
+					if strings.HasPrefix(name, "context.") {
+						path = name
+					}
+					if name == "context.sys" || strings.HasPrefix(name, "context.sys.") || strings.Count(path, ".") != 1 || !m.declares(path) {
+						bad("require_approval names %q, which is neither an attribute of a type nor context.NAME of the model", name)
+					}
+				}
 			}
 			if inf.Effect == "forbid" {
 				// On a forbid these are hints: what the person could do to be let through.

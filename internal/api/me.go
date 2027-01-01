@@ -464,19 +464,20 @@ func (s *Server) me() []Route {
 			return page(rs, n, func(r governance.Request) string { return r.ID.String() }), err
 		}),
 		route("POST", "/api/v1/me/requests", "", "Ask for access, or take emergency access", func(c *Call, in Ask) (governance.Request, error) {
-			return c.Gov.Ask(c, c.Tx, governance.Request{Kind: in.Kind, RequesterID: c.Caller.User, Role: in.Role, Action: in.Action, ObjectType: in.Object.Type, ObjectID: in.Object.ID, Reason: in.Reason, Minutes: in.Minutes})
+			return c.Gov.Ask(c, c.Tx, governance.Request{Kind: in.Kind, RequesterID: c.Caller.User, Role: in.Role, Action: in.Action, ObjectType: in.Object.Type, ObjectID: in.Object.ID, Details: in.Details, Reason: in.Reason, Minutes: in.Minutes})
 		}, fresh, created),
 	}
 }
 
 // Ask is a request for access.
 type Ask struct {
-	Kind    string    `json:"kind"` // role, operation or emergency
-	Role    string    `json:"role,omitempty"`
-	Action  string    `json:"action,omitempty"`
-	Object  authz.Ref `json:"object"`
-	Reason  string    `json:"reason"`
-	Minutes int       `json:"minutes,omitempty"`
+	Kind    string        `json:"kind"` // role, operation or emergency
+	Role    string        `json:"role,omitempty"`
+	Action  string        `json:"action,omitempty"`
+	Object  authz.Ref     `json:"object"`
+	Details authz.Details `json:"details,omitzero"` // for an operation: the values it is asked for; the approval counts only for the same
+	Reason  string        `json:"reason"`
+	Minutes int           `json:"minutes,omitempty"`
 }
 
 type PasskeyStart struct {

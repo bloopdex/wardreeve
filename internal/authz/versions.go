@@ -153,7 +153,7 @@ func (s Suite) Run(set *Set) ([]Outcome, error) {
 		w := want{principal: sc.Principal, action: sc.Action, resource: sc.Resource.Ref, parents: sc.Resource.Parents, set: set, explain: true,
 			implicit: []Ref{{"tenant", "this"}, {"application", "this"}}}
 		f := st.load(w, at)
-		f.approvals = sc.Approvals
+		f.approvals = []approval{{n: sc.Approvals, any: true}}
 		d := decide(w, f, r, env{now: at, zone: time.UTC})
 		o := Outcome{Name: sc.Name, Decision: d}
 		var got []string

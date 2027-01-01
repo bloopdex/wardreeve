@@ -310,7 +310,7 @@ func decide(q want, f *facts, r Request, e env) (d Decision) {
 				unknownForbid = true
 			}
 		}
-		d = q.set.combine(d, f, diag, r, e)
+		d = q.set.combine(d, q, f, diag, r, e)
 		if unknownForbid && d.Allowed || unknownPermit && d.Reason == ReasonNoMatch {
 			d.Obligations = nil
 			return d.with(conditional, "", "")
@@ -318,13 +318,13 @@ func decide(q want, f *facts, r Request, e env) (d Decision) {
 		return d
 	}
 	_, diag := cedar.Authorize(q.set.policies, entities, req)
-	return q.set.combine(d, f, diag, r, e)
+	return q.set.combine(d, q, f, diag, r, e)
 }
 
 // combine applies the rule of docs/authorization/README.md: a forbid that is true refuses; a forbid
 // that failed, or missing facts, cannot permit; only then does a permit count. Cedar on its own
 // would skip a failing forbid, so its verdict is not used.
-func (s *Set) combine(d Decision, f *facts, diag cedar.Diagnostic, r Request, e env) Decision {
+func (s *Set) combine(d Decision, q want, f *facts, diag cedar.Diagnostic, r Request, e env) Decision {
 	// Reasons holds either all forbids that are true or, when there are none, all permits.
 	var permits, forbids []string
 	var forbidFailed, permitFailed bool
@@ -382,11 +382,11 @@ func (s *Set) combine(d Decision, f *facts, diag cedar.Diagnostic, r Request, e 
 	for _, id := range permits {
 		all = append(all, s.info[id].Obligations...)
 	}
-	return settle(d, combine(all), f.approvals, r, e)
+	return settle(d, combine(all), func(names []string) int { return f.approved(q, r, names) }, r, e)
 }
 
 // settle checks the obligations Wardreeve can judge itself and hands the others to the application.
-func settle(d Decision, all []Obligation, approvals int, r Request, e env) Decision {
+func settle(d Decision, all []Obligation, approvals func(names []string) int, r Request, e env) Decision {
 	refuse := func(o Obligation, reason, detail string) Decision {
 		d.Obligations = nil
 		d.Required = []Obligation{o}
@@ -403,8 +403,8 @@ func settle(d Decision, all []Obligation, approvals int, r Request, e env) Decis
 				return refuse(o, ReasonReauth, "the sign-in is too old")
 			}
 		case "require_approval":
-			if approvals < atoi(o.Args[0]) {
-				return refuse(o, ReasonApproval, fmt.Sprintf("%d of %s approvals", approvals, o.Args[0]))
+			if n := approvals(o.Args[1:]); n < atoi(o.Args[0]) {
+				return refuse(o, ReasonApproval, fmt.Sprintf("%d of %s approvals", n, o.Args[0]))
 			}
 		case "audit":
 			d.audit = true
@@ -429,7 +429,7 @@ func (f *facts) entities(q want, r Request, st standing, e env) (cedar.EntityMap
 		"granted": st.granted, "denied": st.denied, "emergency": st.emergency, "delegated": e.delegated,
 		"relations": slices.Sorted(maps.Keys(st.relations)), "roles": slices.Sorted(maps.Keys(st.roles)),
 		"aal": int64(r.Session.AAL), "amr": r.Session.AMR, "auth_age": age, "risk": int64(r.Session.Risk), "client": r.Session.Client,
-		"approvals": int64(f.approvals), "now": e.now.Unix(), "hour": int64(now.Hour()), "weekday": int64((now.Weekday()+6)%7 + 1),
+		"approvals": int64(f.approved(q, r, nil)), "now": e.now.Unix(), "time": e.now.UTC().Format(time.RFC3339Nano), "hour": int64(now.Hour()), "weekday": int64((now.Weekday()+6)%7 + 1),
 	}
 	if r.Session.AMR == nil {
 		sys["amr"] = []string{}

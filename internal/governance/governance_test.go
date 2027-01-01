@@ -467,3 +467,77 @@ func TestReviewAndAnalysis(t *testing.T) {
 		return err
 	})
 }
+
+// An approval is for what the approvers saw: another amount or receiver needs another one, and a policy can insist that
+// they see it.
+func TestApprovedForTheseValues(t *testing.T) {
+	f := setup(t)
+	f.ok(f.sys, func(tx *db.Tx) error {
+		app, err := authz.SaveApp(f.sys, tx, authz.App{Slug: "bank", Name: "Bank", Audience: "https://bank"})
+		if err != nil {
+			return err
+		}
+		n, err := authz.SaveDraft(f.sys, tx, app.ID, 0, authz.Version{Model: []byte(`{"context":{"channel":"string?"},"types":{"payment":{"attributes":{"amount":"decimal","to":"string"},"relations":{"clerk":{"subjects":["user"]}},"actions":{"release":["clerk"],"print":["clerk"]}}}}`),
+			Policies: `@id("four-eyes") @obligation("require_approval 1, amount, to, context.channel") permit(principal, action == Action::"release", resource is payment) when { resource.amount.greaterThan(decimal("100.0")) };
+				@id("none") forbid(principal, action == Action::"print", resource) when { context.sys.approvals == 0 };`})
+		if err != nil {
+			return err
+		}
+		if err := authz.Submit(f.sys, tx, app.ID, n); err != nil {
+			return err
+		}
+		if err := f.Authz.Activate(f.sys, tx, app.ID, n); err != nil {
+			return err
+		}
+		return f.Authz.Write(f.sys, tx, "", []authz.Tuple{{Object: authz.Ref{Type: "bank.payment", ID: "1"}, Relation: "clerk", Subject: f.user("ann")}}, nil)
+	})
+	check := func(action, channel string, attributes map[string]any) authz.Decision {
+		t.Helper()
+		d, err := f.Authz.Check(f.sys, f.t, []authz.Request{{Principal: f.who["ann"].String(), Action: action, Context: map[string]any{"channel": channel}, Resource: authz.Resource{Ref: authz.Ref{Type: "bank.payment", ID: "1"}, Attributes: attributes}}}, authz.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d[0]
+	}
+	payment := Request{Kind: "operation", Action: "release", ObjectType: "bank.payment", ObjectID: "1"}
+	for text, d := range map[string]authz.Details{
+		"what context.channel is": {Attributes: map[string]any{"amount": "500.00", "to": "Bea"}},
+		"does not know":           {Attributes: map[string]any{"amount": "500.00", "to": "Bea", "currency": "EUR"}},
+		"another type":            {Attributes: map[string]any{"amount": "much", "to": "Bea"}},
+	} {
+		payment.Details = d
+		if _, err := f.ask("ann", payment); err == nil || !strings.Contains(err.Error(), text) {
+			t.Errorf("%v: %v", d, err)
+		}
+	}
+	payment.Details = authz.Details{Attributes: map[string]any{"amount": "500.00", "to": "Bea"}, Context: map[string]any{"channel": "web"}}
+	r, err := f.ask("ann", payment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err = f.decide("ben", r.ID, true); err != nil || r.Details.String() != "amount=500.00, to=Bea, context.channel=web" {
+		t.Fatal(r, err)
+	}
+	if d := check("release", "web", map[string]any{"amount": 500, "to": "Bea"}); !d.Allowed {
+		t.Errorf("the approved payment: %+v", d)
+	}
+	for name, d := range map[string]authz.Decision{
+		"another amount":   check("release", "web", map[string]any{"amount": "500.01", "to": "Bea"}),
+		"another receiver": check("release", "web", map[string]any{"amount": "500.00", "to": "Eve"}),
+		"another channel":  check("release", "phone", map[string]any{"amount": "500.00", "to": "Bea"}),
+	} {
+		if d.Allowed || d.Reason != authz.ReasonApproval {
+			t.Errorf("%s: %+v", name, d)
+		}
+	}
+	// A policy that only counts sees the same.
+	if r, err = f.ask("ann", Request{Kind: "operation", Action: "print", ObjectType: "bank.payment", ObjectID: "1", Details: authz.Details{Attributes: map[string]any{"amount": "1", "to": "Bea"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.decide("ben", r.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if !check("print", "web", map[string]any{"amount": "1.0", "to": "Bea"}).Allowed || check("print", "web", map[string]any{"amount": "2.0", "to": "Bea"}).Allowed {
+		t.Error("context.sys.approvals counts an approval of something else")
+	}
+}

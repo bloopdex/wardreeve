@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	cedar "github.com/cedar-policy/cedar-go"
 	"github.com/cedar-policy/cedar-go/x/exp/schema"
@@ -63,7 +66,7 @@ type Relation struct {
 
 // Type is a kind of resource in one application.
 type Type struct {
-	Attributes map[string]string   `json:"attributes,omitempty"` // name -> string|long|bool|user|set<string>, "?" = optional
+	Attributes map[string]string   `json:"attributes,omitempty"` // name -> one of attrTypes, "?" = optional
 	Relations  map[string]Relation `json:"relations,omitempty"`
 	Actions    map[string][]string `json:"actions"` // action -> relations that grant it; empty: only roles and policies
 }
@@ -75,7 +78,9 @@ type Model struct {
 	Context   map[string]string `json:"context,omitempty"`   // values the application sends with a request
 }
 
-var attrTypes = map[string]string{"string": "String", "long": "Long", "bool": "Bool", "user": "User", "set<string>": "Set<String>"}
+var attrTypes = map[string]string{"string": "String", "long": "Long", "bool": "Bool", "user": "User", "set<string>": "Set<String>",
+	// With their namespace, because a type of the application may have the same name.
+	"decimal": "__cedar::decimal", "datetime": "__cedar::datetime", "ip": "__cedar::ipaddr"}
 
 func checkAttrs(where string, m map[string]string) error {
 	for name, typ := range m {
@@ -83,7 +88,7 @@ func checkAttrs(where string, m map[string]string) error {
 			return fmt.Errorf("%s: attribute name %q is not valid", where, name)
 		}
 		if attrTypes[strings.TrimSuffix(typ, "?")] == "" {
-			return fmt.Errorf("%s.%s: type %q is not one of string, long, bool, user, set<string>, optionally followed by ?", where, name, typ)
+			return fmt.Errorf("%s.%s: type %q is not one of string, long, decimal, bool, datetime, ip, user, set<string>, optionally followed by ?", where, name, typ)
 		}
 	}
 	return nil
@@ -96,7 +101,7 @@ var builtinUser = map[string]string{"kind": "string", "username": "string", "gro
 var sysContext = map[string]string{
 	"granted": "bool", "denied": "bool", "relations": "set<string>", "roles": "set<string>",
 	"aal": "long", "amr": "set<string>", "auth_age": "long", "risk": "long", "approvals": "long",
-	"emergency": "bool", "delegated": "bool", "client": "string", "now": "long", "hour": "long", "weekday": "long",
+	"emergency": "bool", "delegated": "bool", "client": "string", "now": "long", "time": "datetime", "hour": "long", "weekday": "long",
 }
 
 // Validate reports the first problem in the model.
@@ -348,6 +353,42 @@ func value(typ string, v any) (cedar.Value, error) {
 			return cedar.Long(n), nil
 		case int64:
 			return cedar.Long(n), nil
+		}
+	case "decimal": // as text, or a number as JSON writes it
+		var s string
+		switch n := v.(type) {
+		case string:
+			s = n
+		case json.Number:
+			s = n.String()
+		case float64:
+			s = strconv.FormatFloat(n, 'f', -1, 64)
+		case int:
+			s = strconv.Itoa(n)
+		default:
+			return nil, fmt.Errorf("expected decimal, got %T", v)
+		}
+		if !strings.Contains(s, ".") {
+			s += ".0"
+		}
+		return cedar.ParseDecimal(s)
+	case "datetime":
+		if s, ok := v.(string); ok {
+			for _, form := range []string{time.RFC3339, time.DateOnly} {
+				if t, err := time.Parse(form, s); err == nil {
+					return cedar.NewDatetime(t), nil
+				}
+			}
+			return nil, fmt.Errorf("%q is not a time such as 2027-01-31T08:00:00Z, or a day such as 2027-01-31", s)
+		}
+	case "ip":
+		if s, ok := v.(string); ok {
+			a, err := netip.ParseAddr(s)
+			if err != nil || a.Zone() != "" {
+				return nil, fmt.Errorf("%q is not an IP address", s)
+			}
+			// ::ffff:10.0.0.1 is 10.0.0.1. Left as it is, it would be outside every range of IPv4.
+			return cedar.ParseIPAddr(a.Unmap().String())
 		}
 	case "set<string>":
 		var vs []cedar.Value
