@@ -70,7 +70,7 @@ func locked(ctx context.Context, fn func() error) error {
 		return err
 	}
 	f += ".lock"
-	for {
+	for began := time.Now(); ; {
 		l, err := os.OpenFile(f, os.O_CREATE|os.O_EXCL, 0o600)
 		if err == nil {
 			l.Close()
@@ -79,8 +79,8 @@ func locked(ctx context.Context, fn func() error) error {
 		}
 		if s, e := os.Stat(f); e == nil && time.Since(s.ModTime()) > 30*time.Second {
 			os.Remove(f) // left behind by one that was killed
-		} else if !errors.Is(err, os.ErrExist) && !errors.Is(err, os.ErrPermission) {
-			return err
+		} else if !errors.Is(err, os.ErrExist) && (!errors.Is(err, os.ErrPermission) || time.Since(began) > 5*time.Second) {
+			return err // Windows refuses for a moment what is just being deleted; a folder that may not be written to, for good
 		}
 		select {
 		case <-ctx.Done():

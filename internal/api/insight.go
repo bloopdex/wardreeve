@@ -440,13 +440,14 @@ func (s *Server) insight() []Route {
 			return out, nil
 		}),
 		route("GET", "/api/v1/audit/export", "tenant:audit.read", "Matching audit events, oldest last, one JSON object per line", func(c *Call, in struct {
-			Type   string    `query:"type"`
-			Actor  string    `query:"actor"`
-			Target string    `query:"target"`
-			Since  time.Time `query:"since"`
-			Until  time.Time `query:"until"`
+			Type    string    `query:"type"`
+			Actor   string    `query:"actor"`
+			Target  string    `query:"target"`
+			Since   time.Time `query:"since"`
+			Until   time.Time `query:"until"`
+			Request string    `query:"request"`
 		}) (stream, error) {
-			if err := audit.Record(c, c.Tx, audit.Event{Type: "audit.exported", Target: c.tenant().String(), Data: map[string]any{"type": in.Type, "actor": in.Actor, "target": in.Target}}); err != nil {
+			if err := audit.Record(c, c.Tx, audit.Event{Type: "audit.exported", Target: c.tenant().String(), Data: map[string]any{"type": in.Type, "actor": in.Actor, "target": in.Target, "request": in.Request}}); err != nil {
 				return nil, err
 			}
 			ctx, id := c.Context, c.Site.Tenant.ID
@@ -455,7 +456,7 @@ func (s *Server) insight() []Route {
 				w.Header().Set("Content-Disposition", `attachment; filename="audit.ndjson"`)
 				enc := json.NewEncoder(w)
 				enc.SetEscapeHTML(false)
-				f := audit.Filter{Type: in.Type, Actor: in.Actor, Target: in.Target, Since: in.Since, Until: in.Until, Limit: 1000, Personal: true}
+				f := audit.Filter{Type: in.Type, Actor: in.Actor, Target: in.Target, Since: in.Since, Until: in.Until, Request: in.Request, Limit: 1000, Personal: true}
 				for {
 					var rows []audit.Row
 					if err := s.OAuth.DB.InTenant(ctx, id, func(tx *db.Tx) (err error) { rows, err = audit.List(ctx, tx, f); return err }); err != nil {

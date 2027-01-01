@@ -33,7 +33,7 @@ async function verify() {
 
 export function Audit([type = '', actor = '', target = '', since = '', until = '', request = '']: string[]) {
   const dev = technical.use(), who = refOf(actor), from = useMemo(() => spans[since] ? new Date(Date.now() - spans[since][1] * 864e5).toISOString() : since, [since]);
-  const now = [type, actor, target, since, until, request], query = { type, actor, target, since: from, until };
+  const now = [type, actor, target, since, until, request], query = { type, actor, target, since: from, until, request };
   const to = (change: Record<number, string>) => at('audit', ...now.map((x, i) => change[i] ?? x)).replace(/\/+$/, '');
   const [open, show] = useState(!!(actor || target || until || request || since && !spans[since]));
   const time = (s: string) => new Date(s).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
@@ -52,6 +52,6 @@ export function Audit([type = '', actor = '', target = '', since = '', until = '
       <Button icon="search" aria-expanded={open} onClick={() => show(!open)}>{tr`More filters`}</Button></div>
     {open && <Load of={() => get<Paged<Kind>>('events')}>{all => { const l = list(all.items); return <form key={now.join()} className="ask filters" onSubmit={ev => { ev.preventDefault(); const root = ev.currentTarget; attempt(async () => go(await read(root, l))); }}><div className="cols"><Fields list={l} /></div><Row><button className="primary">{tr`Apply filters`}</button></Row></form>; }}</Load>}
     {chips.length > 0 && <ul className="chips" aria-label={tr`Filters in use`}>{chips.map(([name, what, i]) => <li key={i}><span className="small">{name}</span> {what}<a className="button quiet" href={to({ [i]: '' })} aria-label={tr`Remove filter ${name}`}><Icon name="no" /></a></li>)}<li className="bare"><a href={at('audit')}>{tr`Clear all`}</a></li></ul>}
-    <Events path="audit" query={{ ...query, request }} none={now.some(Boolean) ? <Empty icon="search" title={tr`No event matches`} action={<a className="button" href={at('audit')}>{tr`Clear filters`}</a>}>{tr`Try a longer time or fewer filters.`}</Empty> : undefined} />
+    <Events path="audit" query={query} none={now.some(Boolean) ? <Empty icon="search" title={tr`No event matches`} action={<a className="button" href={at('audit')}>{tr`Clear filters`}</a>}>{tr`Try a longer time or fewer filters.`}</Empty> : undefined} />
   </>;
 }

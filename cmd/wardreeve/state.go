@@ -275,6 +275,9 @@ func (r remote) look(ctx context.Context, want *desired) (now present, err error
 		}
 		list, err := r.all(ctx, path)
 		for _, x := range list {
+			if strings.Contains(field(x, "client_id"), "/") { // it described itself, under any name it likes, and nobody set it up
+				continue
+			}
 			name := field(x, key)
 			if out[name] != nil {
 				return nil, fmt.Errorf("two of the %s are called %q. Give one another name first", path, name)
@@ -324,16 +327,9 @@ func (r remote) look(ctx context.Context, want *desired) (now present, err error
 	now.clients = map[string]map[string]obj{}
 	for slug := range now.apps {
 		_, about := w.Applications[slug]["clients"]
-		all, err := named(want == nil || about || links, "applications/"+url.PathEscape(slug)+"/clients", "settings.client_name")
-		if err != nil {
+		if now.clients[slug], err = named(want == nil || about || links, "applications/"+url.PathEscape(slug)+"/clients", "settings.client_name"); err != nil {
 			return now, err
 		}
-		for name, c := range all {
-			if strings.Contains(field(c, "client_id"), "/") { // it described itself, and nobody set it up
-				delete(all, name)
-			}
-		}
-		now.clients[slug] = all
 	}
 	if !links {
 		return now, nil

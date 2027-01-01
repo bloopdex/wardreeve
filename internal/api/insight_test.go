@@ -286,7 +286,7 @@ func TestSessionsTokensAndAuditExport(t *testing.T) {
 	}
 }
 
-// What one request did can be found under the ID that the log and the answer give it.
+// What one request did can be found, and taken along, under the ID that the log and the answer give it.
 func TestAuditByRequest(t *testing.T) {
 	f := setup(t)
 	sp := &f.acme
@@ -299,6 +299,9 @@ func TestAuditByRequest(t *testing.T) {
 	}
 	if a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/audit?request=def", nil); len(a.items()) != 1 || a.items()[0].(m)["type"] != "test.def" {
 		t.Error(a.raw)
+	}
+	if out := f.ok(sp, sp.ownerSID, "GET", "/api/v1/audit/export?request=def", nil).raw; strings.Count(out, "\n") != 1 || !strings.Contains(out, "test.def") {
+		t.Error("the export has other events than the list:", out)
 	}
 }
 
