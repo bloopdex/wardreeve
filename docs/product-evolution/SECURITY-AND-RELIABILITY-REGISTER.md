@@ -30,6 +30,9 @@ Weight as in [incident response](../security/incident-response.md). Released wit
 | *Use a secret* in the console took the trust away first and made the secret second. If the second was refused, the program was locked out | Medium | `1ef75b1` | `TestSecretOrProof` |
 | If the list of leaked passwords did not answer, the log held five characters of the SHA-1 of the password that somebody had just chosen | Low | `fbb6b0a` | `TestBreachedPasswords` |
 | The notice about a new phone number went to the new address, if both changed together | Low | `1ef75b1` | `TestOwnAccount` |
+| What was delegated or approved for an object outlived it, and counted for an object or application that got the same name later. Found after the cycle, while preparing 1.0.0-beta.5, like the next two | Low | `9e2d909` | `TestDeletedObjectsLeaveNoAuthority` |
+| The approval of somebody who was suspended, or had lost the right to approve, still counted together with the next one; and a role was granted that could no longer be requested | Low | `9e2d909` | `TestApprovalsOfThisMoment` |
+| The review of a group left out its managers, who have all that its members have | Low | `9e2d909` | `TestReviewAndAnalysis` |
 
 ## Reviewed and left
 

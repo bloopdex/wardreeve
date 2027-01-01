@@ -46,7 +46,7 @@ Published with 1.0.0-beta.5, for both registers. Older versions keep these gaps.
 | [GHSA-f38x-23xh-5q8j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-f38x-23xh-5q8j) | Two changes at once | Medium | beta.1 to beta.4 |
 | [GHSA-rv8v-p38x-5hqw](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-rv8v-p38x-5hqw) | Answers from a standby | Medium | beta.1 to beta.4 |
 | [GHSA-q97m-rxm9-g52r](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-q97m-rxm9-g52r) | Keys older than an hour in the Go and Python libraries | Low | beta.1 to beta.4 |
-| [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j) | Eight smaller gaps together | Low | beta.1 to beta.4 |
+| [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j) | Eleven smaller gaps together | Low | beta.1 to beta.4 |
 
 Without an advisory, because nothing was broken that had been promised: signing everybody out at once, the token in the audit log, sign-out at a provider, and the mails about new ways into an account are protections that did not exist before. Also none:
 the limits for imported hashes and for compiled policies, which only the operator or an administrator could reach to their own harm, and deleting a person in a very large log, which failed with an error that was seen.

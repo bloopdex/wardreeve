@@ -33,6 +33,9 @@ Still a beta, and examined by nobody outside the project.
 - **Whoever hung up at the right moment kept the keys of an outside client or provider from being read** (1.0.0-beta.1 to beta.4), for everybody and 30 seconds each time. The Go library had the same for the server's keys. [GHSA-54vj-2jrw-j99h](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-54vj-2jrw-j99h).
 - The Go and Python libraries accepted the server's known keys for longer than an hour while it was away. After an hour they refuse now, as they always said. [GHSA-q97m-rxm9-g52r](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-q97m-rxm9-g52r).
 - After signing out nobody is sent to an application that was switched off (1.0.0-beta.1 to beta.4). Its address may belong to somebody else by now. [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
+- **What was delegated or approved for an object ends when the object or its application is deleted** (1.0.0-beta.1 to beta.4). Until now it waited, and counted again for an object that got the same name later. [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
+- Approvals count only from people whose account works and who may still decide, at the moment the last one is given; and a role that can no longer be requested is not granted on an older request (1.0.0-beta.1 to beta.4). [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
+- A review of a group lists its managers too. They have all that its members have, and were missing (1.0.0-beta.1 to beta.4). [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
 - Marking somebody's phone number as confirmed needs control over that person, as it does for their address. [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
 
 ### Added
@@ -85,6 +88,7 @@ Still a beta, and examined by nobody outside the project.
 
 ### Fixed
 
+- With several delegations for the same thing, one whose giver had lost the right hid another one that still worked. Each is tried now, the newest ten.
 - A decision in an access review that was made while somebody else closed the review was stored and not carried out (1.0.0-beta.1 to beta.4). [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
 - An LDAP directory that answers slowly held up the regular work of all organizations while its accounts were compared: the end of sessions and accounts, seals, new keys (1.0.0-beta.1 to beta.4). [GHSA-q898-fv79-94px](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-q898-fv79-94px).
 - **One webhook that never answered delayed the mails of everybody** (1.0.0-beta.1 to beta.4), of other organizations too: codes and links went out when twenty of its messages had been tried, up to three minutes later. Each receiver now waits
