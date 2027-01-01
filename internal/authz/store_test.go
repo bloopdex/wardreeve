@@ -689,6 +689,17 @@ func TestPreviewReportsChangedAnswers(t *testing.T) {
 		if im.Compared != 2 || im.Skipped != 1 || len(im.Changes) != 2 || im.Misfits != 0 {
 			t.Errorf("%+v", im)
 		}
+		// A sign-in was as old as it was when the question was asked, however old the question is.
+		if _, err := tx.Exec(f.sys, `UPDATE decision_log SET at = at - interval '2 hours', request = jsonb_set(request, '{session}', jsonb_build_object('present', true, 'aal', 1, 'auth_at', at - interval '2 hours')) WHERE tenant_id = $1 AND request IS NOT NULL`, f.tenant); err != nil {
+			return err
+		}
+		fresh := mustSet(t, testModel, `@id("b") @obligation("reauthenticate 600") permit(principal, action, resource is folder) when { principal.username == "b" };`)
+		if im, err = f.e.Preview(f.sys, tx, fresh, 1000); err != nil {
+			return err
+		}
+		if len(im.Changes) != 1 || im.Changes[0].Principal != b || im.Changes[0].After != "allow" {
+			t.Errorf("%+v", im)
+		}
 		// A model that knows fewer relationships does not delete them, and says so.
 		fewer := mustSet(t, strings.Replace(testModel, `"viewer": {"subjects": ["user", "user:*", "group#member", "team#member"]`, `"viewer": {"subjects": ["group#member"]`, 1), "")
 		if im, err = f.e.Preview(f.sys, tx, fewer, 1000); err != nil {

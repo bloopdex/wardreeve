@@ -75,6 +75,7 @@ The next version is not published. What is here is about approvals, what policie
 - An application that renews its tokens for fewer scopes gets an ID token for these, too. Low severity: it was entitled to what it got (all versions to 1.0.0-beta.5).
 - What a device was allowed with a code is listed among the applications with access, where the person can end it (all versions to 1.0.0-beta.5).
 - When an address is changed through SCIM, the old one hears of it, as with every other change. Low severity.
+- An agent on a machine that slept answered the first questions from a copy older than `WARDREEVE_AGENT_MAX_AGE` allows (all versions to 1.0.0-beta.5). Low severity.
 
 ### Added
 
@@ -108,6 +109,12 @@ All of it in every version to 1.0.0-beta.5.
 - A merge patch that names a field in other capitals changes it. Before, it was answered with 200 and did nothing.
 - SCIM keeps the language of a person, and a phone number that stays the same stays confirmed.
 - Signing out works for an application whose ID token is signed with a key that is gone: the person is asked.
+- `wardreeve state` passes over clients that described themselves, whose name may be that of another one. The commands say within 5 seconds that the folder with the sign-in cannot be written to, instead of waiting without end.
+- People are found by the commands also if many others have a name that begins the same.
+- The export of the audit log takes the same filter for a request as the page does.
+- The preview of a policy compares a sign-in that was as old as it was when the question was asked. Every question from yesterday was *sign in again* before, so a change was not seen.
+- `list-objects` has the objects that other people approved for somebody, and with a delegation it takes half the time or less.
+- *Findings* names the managers of a group inside a group with an administrative role, not only those of the group itself.
 
 ## [1.0.0-beta.5] - 2027-01-01
 

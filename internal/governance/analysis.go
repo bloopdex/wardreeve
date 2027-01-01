@@ -203,12 +203,24 @@ func (s *Service) Analyze(ctx context.Context, tx *db.Tx, staleDays int) ([]Find
 	if err != nil {
 		return nil, err
 	}
+	// Who is in a group is also in those around it, so its managers decide about what they hold.
+	around, err := db.All[struct{ Inner, Outer string }](ctx, tx, `WITH RECURSIVE up(inner_id, outer_id) AS (
+		SELECT object_id, object_id FROM tuples WHERE tenant_id = $1 AND object_type = 'group' AND relation = 'manager'
+		UNION SELECT up.inner_id, x.object_id FROM up JOIN tuples x ON x.tenant_id = $1 AND x.subject_type = 'group' AND x.subject_id = up.outer_id AND x.object_type = 'group' AND (x.expires_at IS NULL OR x.expires_at > now()))
+		SELECT inner_id AS inner, outer_id AS outer FROM up`, tx.Tenant)
+	if err != nil {
+		return nil, err
+	}
+	up := map[string][]string{}
+	for _, a := range around {
+		up[a.Inner] = append(up[a.Inner], a.Outer)
+	}
 	for _, m := range managers {
-		if m.Object.Type != "group" || m.Subject.Type != "user" {
+		if m.Object.Type != "group" || m.Subject.Type != "user" || m.ExpiresAt != nil && m.ExpiresAt.Before(time.Now()) {
 			continue
 		}
 		for _, t := range all {
-			if t.Subject.Ref == m.Object && authz.Administrative(u.roles[t.Relation[5:]].Effective) {
+			if t.Subject.Type == "group" && slices.Contains(up[m.Object.ID], t.Subject.ID) && authz.Administrative(u.roles[t.Relation[5:]].Effective) {
 				out = append(out, Finding{"escalation_path", "warning", m.Subject.String(), who[m.Subject.ID].Username, fmt.Sprintf("Manages the group %s, which holds %s on %s, and so decides who gets it.", names[m.Object.ID], t.Relation[5:], t.Object), nil})
 			}
 		}

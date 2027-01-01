@@ -149,6 +149,10 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 	}
 	var parts []part
 	var ws []want
+	delegated := e.chains
+	if opt.listing {
+		delegated = e.chainsOnce()
+	}
 	for i, r := range reqs {
 		out[i].Revision = rev
 		if r.Explain {
@@ -173,7 +177,7 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 		}
 		ways := []part{{req: i, who: r.Principal, first: true}}
 		if r.Capability != "" || r.OnBehalfOf != "" {
-			chains, err := e.chains(ctx, tx, r, false)
+			chains, _, err := delegated(ctx, tx, r, false)
 			if err != nil {
 				return nil, err
 			}
@@ -429,7 +433,7 @@ const (
 
 // chains finds the delegations the request can rely on, newest first, each with everything it was derived from.
 // Every link must be live and cover the request; with every also those for other objects of the type, for lists.
-func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) ([][]delegation, error) {
+func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) ([][]delegation, bool, error) {
 	const cols = `id, parent_id AS parent, delegator_id AS delegator, delegatee_id AS delegatee, actions, object_type, object_id,
 		revoked_at IS NULL AND not_before <= now() AND expires_at > now() AS live`
 	var starts []delegation
@@ -446,7 +450,7 @@ func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) (
 			ORDER BY created_at DESC LIMIT 100`, tx.Tenant, id, r.Resource.Type, r.Resource.ID, r.Action, r.OnBehalfOf, every)
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var out [][]delegation
 	for _, d := range starts {
@@ -458,7 +462,7 @@ func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) (
 		ok := d.covers(r.Action, on)
 		for ok && d.Parent != nil {
 			if d, err = db.One[delegation](ctx, tx, `SELECT `+cols+` FROM delegations WHERE tenant_id = $1 AND id = $2`, tx.Tenant, *d.Parent); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			list = append(list, d)
 			ok = len(list) <= maxChain && d.covers(r.Action, on)
@@ -469,7 +473,38 @@ func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) (
 			}
 		}
 	}
-	return out, nil
+	return out, len(starts) < 100, nil
+}
+
+// chainsOnce is chains for the many questions of a list, which differ in nothing but the object or the one who asks: it reads
+// the delegations of each only once.
+func (e *Engine) chainsOnce() func(context.Context, *db.Tx, Request, bool) ([][]delegation, bool, error) {
+	type known struct {
+		chains [][]delegation
+		all    bool
+	}
+	seen := map[[5]string]known{}
+	return func(ctx context.Context, tx *db.Tx, r Request, _ bool) ([][]delegation, bool, error) {
+		key := [5]string{r.Principal, r.OnBehalfOf, r.Capability, r.Resource.Type, r.Action}
+		k, ok := seen[key]
+		if !ok {
+			var err error
+			if k.chains, k.all, err = e.chains(ctx, tx, r, true); err != nil {
+				return nil, false, err
+			}
+			seen[key] = k
+		}
+		if !k.all {
+			return e.chains(ctx, tx, r, false)
+		}
+		var out [][]delegation
+		for _, ds := range k.chains {
+			if len(out) < maxWays && !slices.ContainsFunc(ds, func(d delegation) bool { return !d.covers(r.Action, r.Resource.Ref) }) {
+				out = append(out, ds)
+			}
+		}
+		return out, true, nil
+	}
 }
 
 // ---------------------------------------------------------------- decision log and usage

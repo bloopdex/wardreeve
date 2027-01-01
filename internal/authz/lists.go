@@ -75,9 +75,10 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 	usT, usR, impT, impR, impI := set.closure()
 	// Who counts: for a delegation, everybody in the chains that lead to an answer.
 	who := []string{r.Principal}
+	// An object that a policy mentions may be refused or permitted although nothing else says so.
 	named := slices.Clone(set.named)
 	if r.Capability != "" || r.OnBehalfOf != "" {
-		chains, err := e.chains(ctx, tx, r, true)
+		chains, all, err := e.chains(ctx, tx, r, true)
 		if err != nil {
 			return out, err
 		}
@@ -89,9 +90,16 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 				named = append(named, Ref{ds[0].ObjectType, ds[0].ObjectID})
 			}
 		}
-		who, out.Complete = uniq(who), len(chains) < 100
+		who, out.Complete = uniq(who), all
 	}
-	// An object that a policy mentions may be refused or permitted although nothing else says so.
+	// So may one that other people approved for somebody.
+	approved, err := db.All[Ref](ctx, tx, `SELECT DISTINCT object_type AS type, object_id AS id FROM access_requests
+		WHERE tenant_id = $1 AND requester_id = ANY($2) AND kind = 'operation' AND state = 'approved' AND expires_at > now() AND action = $3 AND object_type = $4 LIMIT $5`,
+		tx.Tenant, db.UUIDs(who), r.Action, typ, maxCandidates+1)
+	if err != nil {
+		return out, err
+	}
+	named = append(named, approved...)
 	var namedT, namedI []string
 	for _, x := range named {
 		if slices.Contains(types, x.Type) {

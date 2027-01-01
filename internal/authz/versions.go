@@ -485,7 +485,10 @@ func (e *Engine) Preview(ctx context.Context, tx *db.Tx, set *Set, limit int) (I
 	if im.Misfits, im.Examples, err = e.Misfits(ctx, tx, set); err != nil {
 		return im, err
 	}
-	raws, err := db.Column[[]byte](ctx, tx, `SELECT request FROM (SELECT DISTINCT ON (request) request, at FROM decision_log
+	raws, err := db.All[struct {
+		Request []byte
+		At      time.Time
+	}](ctx, tx, `SELECT request, at FROM (SELECT DISTINCT ON (request) request, at FROM decision_log
 		WHERE tenant_id = $1 AND starts_with(object, $2) AND request IS NOT NULL ORDER BY request, at DESC) x ORDER BY at DESC LIMIT $3`, tx.Tenant, set.App+".", limit)
 	if err != nil {
 		return im, err
@@ -493,9 +496,12 @@ func (e *Engine) Preview(ctx context.Context, tx *db.Tx, set *Set, limit int) (I
 	var reqs []Request
 	for _, raw := range raws {
 		var r Request
-		if err := json.Unmarshal(raw, &r); err != nil {
+		if err := json.Unmarshal(raw.Request, &r); err != nil {
 			im.Skipped++
 			continue
+		}
+		if !r.Session.AuthAt.IsZero() { // the sign-in is as long ago as it was then: a question is not answered differently because it is an old one
+			r.Session.AuthAt = r.Session.AuthAt.Add(time.Since(raw.At))
 		}
 		reqs = append(reqs, r)
 	}

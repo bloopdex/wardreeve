@@ -358,6 +358,21 @@ func TestApprovedOperation(t *testing.T) {
 	if !check("1").Allowed || check("2").Allowed {
 		t.Error("approval has no or too much effect", check("1"), check("2"))
 	}
+	// Nothing but the approval leads to this one, and the list has it.
+	if r, err = f.ask("ann", Request{Kind: "operation", Action: "release", ObjectType: "bank.payment", ObjectID: "3"}); err != nil {
+		t.Fatal(err)
+	}
+	f.decide("ben", r.ID, true)
+	if _, err := f.decide("cat", r.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.ok(f.sys, func(tx *db.Tx) error {
+		l, err := f.Authz.ListObjects(f.sys, tx, authz.Request{Principal: f.who["ann"].String(), Action: "release", Resource: authz.Resource{Ref: authz.Ref{Type: "bank.payment"}}})
+		if !slices.Equal(l.IDs, []string{"1", "3"}) || l.All {
+			t.Error(l)
+		}
+		return err
+	})
 }
 
 func TestReviewAndAnalysis(t *testing.T) {
@@ -374,6 +389,22 @@ func TestReviewAndAnalysis(t *testing.T) {
 		}
 		return f.Authz.Write(f.sys, tx, "", []authz.Tuple{{Object: authz.Ref{Type: "group", ID: g.ID.String()}, Relation: "member", Subject: f.user("dan")}, {Object: authz.Ref{Type: "group", ID: g.ID.String()}, Relation: "manager", Subject: f.user("cat")}}, nil)
 	})
+	// Ben manages a group inside a group with a role.
+	f.ok(f.sys, func(tx *db.Tx) error {
+		outer, err := f.Authn.Dir.SaveGroup(f.sys, tx, directory.Group{Name: "Heads"})
+		if err != nil {
+			return err
+		}
+		inner, err := f.Authn.Dir.SaveGroup(f.sys, tx, directory.Group{Name: "Helpers"})
+		if err != nil {
+			return err
+		}
+		in, out := authz.Ref{Type: "group", ID: inner.ID.String()}, authz.Ref{Type: "group", ID: outer.ID.String()}
+		if err := f.Authz.Assign(f.sys, tx, authz.Assignment{Role: "admin", Scope: f.root, Subject: authz.Node{Ref: out, Rel: "member"}}); err != nil {
+			return err
+		}
+		return f.Authz.Write(f.sys, tx, "", []authz.Tuple{{Object: out, Relation: "member", Subject: authz.Node{Ref: in, Rel: "member"}}, {Object: in, Relation: "manager", Subject: f.user("ben")}}, nil)
+	})
 	f.role(authz.Role{Name: "handy", Permissions: []string{"tenant:users.write"}, Settings: authz.RoleSettings{Requestable: true, MaxMinutes: 30}})
 	// Ann used her role yesterday, Dan's account is old and has never used his.
 	f.ok(f.sys, func(tx *db.Tx) error {
@@ -385,7 +416,7 @@ func TestReviewAndAnalysis(t *testing.T) {
 	})
 	var fs []Finding
 	f.ok(f.sys, func(tx *db.Tx) (err error) { fs, err = f.Analyze(f.sys, tx, 30); return err })
-	want := map[string]bool{"unused dan": false, "overprivileged ann": false, "redundant dan": false, "self_service_role handy": false, "escalation_path cat": false, "dormant dan": false}
+	want := map[string]bool{"unused dan": false, "overprivileged ann": false, "redundant dan": false, "self_service_role handy": false, "escalation_path cat": false, "escalation_path ben": false, "dormant dan": false}
 	for _, x := range fs {
 		k := x.Kind + " " + x.Name
 		if _, ok := want[k]; ok {
