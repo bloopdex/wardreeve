@@ -117,6 +117,8 @@ relations, and `user`, `group`, `tenant` and `application` as names of types.
   `client`, `time`, `now` (the same in seconds since 1970), `hour`, `weekday` (1 is Monday; in the time zone of the tenant).
 - **Two policies that are always there:** `sys.grant` permits when `context.sys.granted`; `sys.denied`
   forbids when `context.sys.denied`.
+- **A policy sees the groups and attributes of `principal` only.** Of anybody else, such as `resource.owner`, it can ask whether they are `principal`, and nothing more; *Check* refuses the rest. If a rule depends on the department of the owner, the
+  application sends that as an attribute of the resource.
 - **Annotations:** `@id`, `@message` (shown on refusal), `@description`, `@obligation`. Others are errors.
 
 At most 1000 policies and 512 KiB per application. `TestCompileFindsMistakes` covers what is found

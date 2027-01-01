@@ -40,6 +40,11 @@ The comparison with NIST SP 800-63B-4, OAuth and WebAuthn, point by point, is in
 | AUG-34 | Mail and page for confirming an address did not say for which account | beta.1 | Low, Medium where anybody can register | They name it | `TestChangeEmail` |
 | AUG-35 | A port in the address of a request got into mailed links, for tenants with a host name of their own | beta.1 | Low | The port of the configuration | `TestRouting` |
 | AUG-36 | The list of allowed applications said *see your account* for what also changes the name and ends sessions; two questions in the console promised that all tokens end at once | beta.1 | Low: untrue | The words of the page for consent; what stays valid, and how long | Read |
+| AUG-37 | The name of an organization, and in new code the username, could carry a link into mails to strangers | beta.1 | Low: an administrator of a tenant, on a server for many | Such names are refused, or left out of the mail | `TestLeaving`, `TestChangeEmail` |
+| AUG-38 | The download of one's own data had the network address and browser of administrators | beta.2 | Low | Without them, as on the page | `TestLeaving` |
+| AUG-39 | **A file that is not encrypted was restored like an encrypted one.** Whoever can write where the backups are could put their own there | beta.3 | Low: that access, and an operator who overlooks a line | It needs `--plain` | `TestBackupAndRestore` |
+| AUG-40 | The failure of a webhook said which inner address a name has | beta.1 | Low | Only that it is not allowed | `TestResolvedAddressIsChecked` |
+| AUG-41 | A change through SCIM crossed the end of its token; a `PUT` without `active` brought a suspended person back | beta.1 | Low | As the API; the status stays | `TestSCIM` |
 
 AUG-09 to AUG-14, AUG-16 and the rest of AUG-04 were found by a reader without our assumptions, in code that is older than this cycle and that our own passes had gone through more than once. So were AUG-20 to AUG-28, by two others.
 

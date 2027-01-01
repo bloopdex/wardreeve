@@ -75,4 +75,4 @@ A server lists both at `GET /api/v1/permissions/catalog`. **!** marks what can w
 | `tenant:connections.write` | Manage identity providers **!** | Configure identity providers. Only owners decide for which email domains a provider speaks. | the organization |
 | `tenant:keys.read` | See signing keys | See signing keys. Private keys are never shown. | the organization |
 | `tenant:keys.write` | Manage signing keys **!** | Rotate and revoke signing keys. | the organization |
-| `tenant:webhooks.write` | Manage webhooks **!** | Configure event delivery. A webhook sends events to an address outside. | the organization |
+| `tenant:webhooks.write` | Manage webhooks **!** | Configure event delivery. A webhook sends events of the audit log to an address outside. | the organization |

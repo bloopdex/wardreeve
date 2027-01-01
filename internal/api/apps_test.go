@@ -116,6 +116,9 @@ func TestDecisions(t *testing.T) {
 	f.no(sp, svc, "GET", "/api/v1/users", nil, 403, "")
 
 	f.ok(sp, svc, "DELETE", "/api/v1/applications/docs/objects/document/2", nil)
+	if a := f.ok(sp, sp.ownerSID, "GET", "/api/v1/audit?type=relationships.changed&limit=1", nil); !strings.Contains(a.raw, "docs.document:2#") {
+		t.Error("what went with the object is not in the log:", a.raw)
+	}
 	if got := allowed(f.ok(sp, svc, "POST", "/api/v1/check", m{"requests": []any{q(ulf, "write", "docs.document", "2")}})); got != "-" {
 		t.Error("a forgotten object still permits")
 	}

@@ -42,6 +42,13 @@ Nothing has to be done for people and applications. This is about the next versi
 | A tenant with a host name of its own is found at the default port or at the port in `WARDREEVE_PUBLIC_URL`. Another port was taken from the request | Only if your proxy serves such names at another port than the rest: put both on one |
 | The libraries refuse an account without a token, and `.` or `..` as an ID | Nothing. It was a mistake before |
 | The mail `verify` names the account (`{username}`) | If your organization wrote its own text for it, add the name |
+| `restore`, `backup --check` and `backup --open` refuse a file that is not encrypted | For a dump of your own, made with `backup --plain`, with `pg_dump` or by `backup.sh` before beta.3: add `--plain`, also to `restore.sh` |
+| No object can have the ID `*` | Nothing, unless somebody wrote relationships to `*`: they open nothing in lists any more. Remove them with `DELETE /api/v1/applications/{app}/objects/{type}/*`, and give what counts for all at the application |
+| **A policy about groups or attributes of somebody else than `principal` can no longer be published.** One that is published goes on as before: it never applied | Look for `resource.owner in`, `resource.owner has` and the like, in prohibitions first. *Check* in the studio names them. Send what they need as an attribute |
+| `assignments/remove` answers 404 if exactly this assignment does not exist | Name the whole subject: for a group, `"relation": "member"` |
+| `at` in a scenario counts hours in the zone it is written in, no longer in UTC | Scenarios with `Z` stay as they are |
+| A `PUT` through SCIM without `active` leaves the status as it is | Nothing. Directories send it |
+| The name of an organization has at most 100 characters and no address of a web page | Nothing for the name you have, until you change it |
 | While servers of both versions run, one of beta.5 does not know `details` of a request nor that an approval is used | Let applications send `details` and call `use` only when no server of beta.5 runs any more |
 | An invitation ends when the account becomes active by another way, such as a provider | Nothing |
 | The mail to approvers has what people wrote in quotes; an `action` in a request has to be a name such as `release` | Nothing |

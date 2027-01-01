@@ -461,7 +461,7 @@ func TestEngineAgreesWithReference(t *testing.T) {
 
 // Whoever publishes a version every hour does not fill the memory of a server that all tenants share.
 func TestFewVersionsAreKept(t *testing.T) {
-	e, one, other := &Engine{}, setKey{uuid.New(), uuid.New(), 0}, setKey{uuid.New(), uuid.New(), 1}
+	e, one, other := &Engine{}, setKey{uuid.New(), uuid.New(), 0, 0}, setKey{uuid.New(), uuid.New(), 0, 1}
 	e.keep(other, &Set{})
 	for i := range 100 {
 		one.version = i

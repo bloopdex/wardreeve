@@ -138,7 +138,7 @@ func (s Suite) Run(set *Set) ([]Outcome, error) {
 	}
 	out := []Outcome{}
 	for _, sc := range s.Tests {
-		at := time.Now()
+		at := time.Now().UTC()
 		if sc.At != nil {
 			at = *sc.At
 		}
@@ -156,7 +156,7 @@ func (s Suite) Run(set *Set) ([]Outcome, error) {
 			implicit: []Ref{{"tenant", "this"}, {"application", "this"}}}
 		f := st.load(w, at)
 		f.approvals = []approval{{n: sc.Approvals, any: true}}
-		d := decide(w, f, r, env{now: at, zone: time.UTC})
+		d := decide(w, f, r, env{now: at, zone: at.Location()})
 		o := Outcome{Name: sc.Name, Decision: d}
 		var got []string
 		for _, x := range d.Obligations {
@@ -183,6 +183,15 @@ func Inspect(app string, version int, model []byte, policies string, scenarios [
 		return nil, nil, []Problem{{Message: "model: " + err.Error()}}
 	}
 	set, problems := Compile(app, version, m, policies)
+	if len(problems) > 0 {
+		return nil, nil, problems
+	}
+	// Said here and not by Compile: a version that was published before this was noticed goes on deciding.
+	for _, p := range set.Policies() {
+		if p.strangers {
+			problems = append(problems, Problem{p.ID, p.Line, "a policy sees groups and attributes of principal only. Of anybody else, such as resource.owner, it can only ask whether they are principal; for the rest the application sends an attribute of the resource"})
+		}
+	}
 	if len(problems) > 0 {
 		return nil, nil, problems
 	}

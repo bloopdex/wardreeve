@@ -41,6 +41,8 @@ wardreeve policy test docs ./policy
 It runs the engine of the server on your machine, without a server, and ends with 3 when a scenario fails. Run it in your
 pipeline ([example](../cli/README.md#automation)). The server runs the scenarios again and takes no version that fails.
 
+`at` gives a scenario its time. Policies that ask for the hour or the day see it in the zone it is written in: `2027-01-04T23:30:00+02:00` is 23 o'clock. Use the zone of your tenant.
+
 When all scenarios pass, *hints* say what they leave open: policies that no scenario shows deciding, and relations that lead to nothing. A hint stops nobody. A policy that no
 scenario reaches may do what you think, or the opposite; write the scenario.
 

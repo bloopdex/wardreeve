@@ -512,13 +512,19 @@ func TestPasskeys(t *testing.T) {
 		}
 		return tok, f.Passkey(f.ctx, f.t, tok, f.site, a.Sign(opt))
 	}
+	long := f.begin(Flow{})
+	opt, err := f.PasskeyOptions(f.ctx, f.t, long, f.site)
+	f.ok(err)
+	if err := f.Passkey(f.ctx, f.t, long, f.site, append(dev.Sign(opt), strings.Repeat(" ", maxAnswer)...)); err != ErrWrong {
+		t.Error("an endless answer was read:", err)
+	}
 	tok, err := in(dev, Flow{})
 	f.ok(err)
 	if st := f.want(tok, "done"); st.User.ID != bob.ID || st.Flow.AAL != 2 || !slices.Contains(st.Flow.AMR, "swk") {
 		t.Fatalf("%+v", st.Flow)
 	}
 	// Used once.
-	opt, _ := f.PasskeyOptions(f.ctx, f.t, tok, f.site)
+	opt, _ = f.PasskeyOptions(f.ctx, f.t, tok, f.site)
 	ans := dev.Sign(opt)
 	f.ok(f.Passkey(f.ctx, f.t, tok, f.site, ans))
 	if err := f.Passkey(f.ctx, f.t, tok, f.site, ans); err != ErrWrong {

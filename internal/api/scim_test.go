@@ -53,6 +53,10 @@ func TestSCIM(t *testing.T) {
 	if a.body["active"] != false || !strings.Contains(a.raw, "k2@acme.test") {
 		t.Error(a.raw)
 	}
+	// Who is suspended stays so as long as the other system does not say a word about it.
+	if a = f.ok(sp, tok, "PUT", path, m{"userName": "Kim@acme.test", "displayName": "Kim K"}); a.body["active"] != false {
+		t.Error("active again:", a.raw)
+	}
 	// Okta sends no path.
 	if a = f.ok(sp, tok, "PATCH", path, patchOp(m{"op": "replace", "value": m{"active": true}})); a.body["active"] != true {
 		t.Error(a.raw)

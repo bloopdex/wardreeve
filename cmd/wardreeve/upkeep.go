@@ -108,7 +108,7 @@ func backup(ctx context.Context, args []string) error {
 			ways++
 		}
 	}
-	if err != nil || ways != 1 || size < 0 || keep < 0 || (keep > 0 || plain || check) && len(rest) == 0 || check && (keep > 0 || plain) {
+	if err != nil || ways != 1 || size < 0 || keep < 0 || (keep > 0 || check || plain && !unseal) && len(rest) == 0 || check && keep > 0 {
 		return errUsage
 	}
 	c, err := config()
@@ -126,7 +126,7 @@ func backup(ctx context.Context, args []string) error {
 			return err
 		}
 		defer f.Close()
-		what, err := inspect(ctx, box, f)
+		what, err := inspect(ctx, box, f, plain)
 		if err != nil {
 			return err
 		}
@@ -134,7 +134,7 @@ func backup(ctx context.Context, args []string) error {
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return err
 		}
-		_, r, err := contents(box, f)
+		_, r, err := contents(box, f, plain)
 		if err != nil {
 			return err
 		}
@@ -148,7 +148,7 @@ func backup(ctx context.Context, args []string) error {
 		fmt.Printf("%s. The file is complete.\n", what.about)
 		return nil
 	case unseal: // for pg_restore on another machine
-		_, r, err := contents(box, os.Stdin)
+		_, r, err := contents(box, os.Stdin, plain)
 		if err != nil {
 			return err
 		}
@@ -301,7 +301,7 @@ func dump(ctx context.Context, c server.Config, box *secret.Box, line about, fil
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return 0, err
 	}
-	if _, err := inspect(ctx, box, f); err != nil {
+	if _, err := inspect(ctx, box, f, box == nil); err != nil {
 		return 0, err
 	}
 	s, err := f.Stat()
@@ -319,10 +319,14 @@ type inspected struct {
 	sql   string // the statements that make tables and give rights
 }
 
-// contents opens a backup, encrypted or not.
-func contents(box *secret.Box, f io.Reader) (string, io.Reader, error) {
+// contents opens a backup. One that is not encrypted may come from anybody who can write where the backups are, and restoring
+// runs what is in it as the owner of the database: that has to be asked for.
+func contents(box *secret.Box, f io.Reader, plain bool) (string, io.Reader, error) {
 	b := bufio.NewReader(f)
 	if head, _ := b.Peek(5); string(head) == "PGDMP" {
+		if !plain {
+			return "", nil, errors.New("this file is not encrypted, so nothing shows who made it. If you know that it is yours, say --plain")
+		}
 		return "A dump that is not encrypted", b, nil
 	}
 	if box == nil {
@@ -342,8 +346,8 @@ func contents(box *secret.Box, f io.Reader) (string, io.Reader, error) {
 }
 
 // inspect reads a backup to its end, which proves that it is whole and unchanged if it is encrypted, and its table of contents.
-func inspect(ctx context.Context, box *secret.Box, f io.Reader) (out inspected, err error) {
-	about, r, err := contents(box, f)
+func inspect(ctx context.Context, box *secret.Box, f io.Reader, plain bool) (out inspected, err error) {
+	about, r, err := contents(box, f, plain)
 	if err != nil {
 		return out, err
 	}
@@ -367,8 +371,11 @@ func inspect(ctx context.Context, box *secret.Box, f io.Reader) (out inspected, 
 }
 
 func restore(ctx context.Context, args []string) error {
-	lost := true
-	rest, err := parse(args, 1, 1, func(f *flag.FlagSet) { f.BoolFunc("nothing-lost", "", func(string) error { lost = false; return nil }) })
+	lost, plain := true, false
+	rest, err := parse(args, 1, 1, func(f *flag.FlagSet) {
+		f.BoolFunc("nothing-lost", "", func(string) error { lost = false; return nil })
+		f.BoolVar(&plain, "plain", false, "")
+	})
 	if err != nil {
 		return err
 	}
@@ -401,7 +408,7 @@ func restore(ctx context.Context, args []string) error {
 		return err
 	}
 	defer f.Close()
-	what, err := inspect(ctx, box, f)
+	what, err := inspect(ctx, box, f, plain)
 	if err != nil {
 		return fmt.Errorf("%s: %w. Nothing was changed", rest[0], err)
 	}
@@ -422,7 +429,7 @@ func restore(ctx context.Context, args []string) error {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	if _, run.Stdin, err = contents(box, f); err != nil {
+	if _, run.Stdin, err = contents(box, f, plain); err != nil {
 		return err
 	}
 	if err := run.Run(); err != nil {

@@ -18,6 +18,7 @@ import (
 	cedar "github.com/cedar-policy/cedar-go"
 	"github.com/cedar-policy/cedar-go/x/exp/schema"
 	"github.com/cedar-policy/cedar-go/x/exp/schema/validate"
+	"github.com/google/uuid"
 )
 
 // Ref names an object or a principal. Types owned by an application are written "app.type".
@@ -54,8 +55,14 @@ func (r Ref) check() error {
 	if r.ID == "" || len(r.ID) > idBytes || strings.ContainsFunc(r.ID, func(c rune) bool { return c < ' ' || c == 0x7f || c == 0xfffd }) {
 		return fmt.Errorf("object ID %q is empty, longer than %d bytes or contains control characters", r.ID, idBytes)
 	}
+	if r.ID == "*" && strings.Contains(r.Type, ".") {
+		return fmt.Errorf("%s does not mean every object: what counts for all is given at the application", r)
+	}
 	return nil
 }
+
+// unknown is the ID of an object nothing is known about. No object can have it: check refuses it.
+const unknown = "\x01"
 
 // Relation declares who can hold it and what it brings with it.
 type Relation struct {
@@ -274,6 +281,21 @@ func (m Model) declares(path string) bool {
 	return true
 }
 
+// person reports whether a path may lead to somebody: an attribute of the type user.
+func (m Model) person(path string) bool {
+	on, name, _ := strings.Cut(path, ".")
+	is := func(x map[string]string) bool { return strings.TrimSuffix(x[name], "?") == "user" }
+	switch on {
+	case "context":
+		return is(m.Context)
+	case "principal":
+		return is(m.Principal)
+	case "resource":
+		return slices.ContainsFunc(slices.Collect(maps.Values(m.Types)), func(t Type) bool { return is(t.Attributes) })
+	}
+	return false
+}
+
 func (m Model) validator() (*validate.Validator, error) {
 	var s schema.Schema
 	if err := s.UnmarshalCedar([]byte(m.CedarSchema())); err != nil {
@@ -335,7 +357,11 @@ func value(typ string, v any) (cedar.Value, error) {
 		}
 	case "user":
 		if s, ok := v.(string); ok {
-			return cedar.NewEntityUID("User", cedar.String(strings.TrimPrefix(s, "user:"))), nil
+			s = strings.TrimPrefix(s, "user:")
+			if id, err := uuid.Parse(s); err == nil { // written like principal, or nobody would be the owner
+				s = id.String()
+			}
+			return cedar.NewEntityUID("User", cedar.String(s)), nil
 		}
 	case "bool":
 		if b, ok := v.(bool); ok {

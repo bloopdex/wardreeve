@@ -223,6 +223,10 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T151 | Somebody registers as `client-…` with the name of another person and appears as them in the console. **Possible until 1.0.0-beta.5** where people choose their username | Only accounts of programs are called by their name | `pure.test.ts` |
 | T152 | Somebody has their account confirmed with the address of a person who takes the mail for their own. **Possible until 1.0.0-beta.5** | Mail and page name the account | `TestChangeEmail` |
 | T153 | A stranger asks for a recovery link with another port in the address, and a proxy passes it on. **Possible until 1.0.0-beta.5** for tenants with a host name of their own; the token gets lost only to who answers on that port with a valid certificate | The port is that of the configuration | `TestRouting` |
+| T154 | Somebody gets a relationship or role at the object `*` and sees everything of its type in lists. **Possible until 1.0.0-beta.5** where IDs can be chosen | No object has this ID | `TestNoObjectIsCalledStar` |
+| T155 | A prohibition asks for the groups of `resource.owner`, never applies, and nobody notices. **Possible until 1.0.0-beta.5** | Such a policy is not published | `TestPoliciesSeeOnlyPrincipal` |
+| T156 | Whoever can write where the backups are puts a file of their own there, which the next restore runs as the owner of the database. **Possible until 1.0.0-beta.5** if the operator overlooked a line | What is not encrypted needs `--plain` | `TestBackupAndRestore` |
+| T157 | The name of an organization or person carries a link into mails to strangers. **Possible until 1.0.0-beta.5** for the organization | Refused or left out | `TestLeaving`, `TestChangeEmail` |
 
 ## What remains
 

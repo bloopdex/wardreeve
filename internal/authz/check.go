@@ -1,6 +1,7 @@
 package authz
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,7 @@ func NewEngine(d *db.DB) *Engine { return &Engine{DB: d, log: make(chan logged, 
 
 type setKey struct {
 	tenant, app uuid.UUID
+	epoch       int // a tenant that came back from an export may have another text under the same number
 	version     int
 }
 
@@ -150,7 +152,11 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 		if r.Explain {
 			out[i].Explanation = &Explanation{Source: "central"}
 		}
-		if err := errors.Join(r.Resource.check(), checkParents(r.Resource, sets)); err != nil {
+		err := checkParents(r.Resource, sets)
+		if !opt.listing || r.Resource.ID != unknown {
+			err = errors.Join(r.Resource.check(), err)
+		}
+		if err != nil {
 			out[i] = out[i].with(Indeterminate, ReasonInvalid, err.Error())
 			continue
 		}
@@ -307,6 +313,7 @@ type appRow struct {
 	ID            uuid.UUID
 	Slug          string
 	ActiveVersion *int
+	Epoch         int
 }
 
 func (e *Engine) active(ctx context.Context, tx *db.Tx, reqs []Request, opt Options) (map[string]*Set, map[string]uuid.UUID, error) {
@@ -320,7 +327,7 @@ func (e *Engine) active(ctx context.Context, tx *db.Tx, reqs []Request, opt Opti
 	if len(slugs) == 0 {
 		return sets, ids, nil
 	}
-	rows, err := db.All[appRow](ctx, tx, `SELECT id, slug, active_version FROM applications WHERE tenant_id = $1 AND slug = ANY($2)`, tx.Tenant, slugs)
+	rows, err := db.All[appRow](ctx, tx, `SELECT id, slug, active_version, (SELECT epoch FROM tenants WHERE id = $1) AS epoch FROM applications WHERE tenant_id = $1 AND slug = ANY($2)`, tx.Tenant, slugs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -329,7 +336,7 @@ func (e *Engine) active(ctx context.Context, tx *db.Tx, reqs []Request, opt Opti
 		if s := opt.Sets[a.Slug]; s != nil {
 			sets[a.Slug] = s
 		} else if a.ActiveVersion != nil {
-			if sets[a.Slug], err = e.set(ctx, tx, a.ID, a.Slug, *a.ActiveVersion); err != nil {
+			if sets[a.Slug], err = e.set(ctx, tx, a); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -342,12 +349,17 @@ func (e *Engine) Active(ctx context.Context, tx *db.Tx, a App) (*Set, error) {
 	if a.ActiveVersion == nil {
 		return nil, nil
 	}
-	return e.set(ctx, tx, a.ID, a.Slug, *a.ActiveVersion)
+	var epoch int
+	if err := tx.QueryRow(ctx, `SELECT epoch FROM tenants WHERE id = $1`, tx.Tenant).Scan(&epoch); err != nil {
+		return nil, err
+	}
+	return e.set(ctx, tx, appRow{a.ID, a.Slug, a.ActiveVersion, epoch})
 }
 
-// set returns a compiled version.
-func (e *Engine) set(ctx context.Context, tx *db.Tx, app uuid.UUID, slug string, version int) (*Set, error) {
-	key := setKey{tx.Tenant, app, version}
+// set returns the compiled version that is active.
+func (e *Engine) set(ctx context.Context, tx *db.Tx, a appRow) (*Set, error) {
+	app, slug, version := a.ID, a.Slug, *a.ActiveVersion
+	key := setKey{tx.Tenant, app, a.Epoch, version}
 	if s, ok := e.sets.Load(key); ok {
 		return s.(*Set), nil
 	}
@@ -379,16 +391,16 @@ const kept = 4 // versions of one application: the active one, and some that are
 // fill the memory that all tenants share.
 func (e *Engine) keep(key setKey, s *Set) {
 	e.sets.Store(key, s)
-	var others []int
+	var others []setKey
 	e.sets.Range(func(k, _ any) bool {
 		if x := k.(setKey); x.tenant == key.tenant && x.app == key.app && x != key {
-			others = append(others, x.version)
+			others = append(others, x)
 		}
 		return true
 	})
-	slices.Sort(others)
+	slices.SortFunc(others, func(a, b setKey) int { return cmp.Or(a.epoch-b.epoch, a.version-b.version) })
 	for i := range len(others) - (kept - 1) {
-		e.sets.Delete(setKey{key.tenant, key.app, others[i]})
+		e.sets.Delete(others[i])
 	}
 }
 

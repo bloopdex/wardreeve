@@ -42,6 +42,13 @@ Found by the authors in this cycle. *Since* says in which published versions it 
 | AZG-36 | The Go library followed redirects with an HTTP client of one's own, and so did the agent | beta.1 | Low | It does not | `TestNothingGoesElsewhere` |
 | AZG-37 | A person could appear in the console under the name of another | beta.1 | Low, Medium where anybody can register | Only programs are called by their name | `pure.test.ts` |
 | AZG-38 | The question before an approval repeated only the reason | beta.1 | Low | It says what for, with the values | Read |
+| AZG-39 | **An object with the ID `*` opened all objects of its type in lists.** The list used the same character for *an object nothing is known about* | beta.1 | Medium where somebody can choose IDs or takes `*` for a wildcard | No object has this ID, and lists use one that nobody can have | `TestNoObjectIsCalledStar` |
+| AZG-40 | **A prohibition about the groups or attributes of somebody else** (`resource.owner in Group::"…"`) **never applied, and nothing said so** | beta.1 | Medium with such a policy and no scenario for it | *Check*, submitting and publishing refuse it | `TestPoliciesSeeOnlyPrincipal` |
+| AZG-41 | The ID of a person in an attribute, sent in capitals, was somebody else: an owner was not recognized | beta.1 | Low | Written alike | `TestOwnersInCapitals` |
+| AZG-42 | A tenant that was deleted, imported again and given another version 2 was decided by the old version 2 until the server restarted | beta.1 | Low: operators only | What is in memory belongs to one life of the tenant | `TestPoliciesOfAnotherEpoch` |
+| AZG-43 | `assignments/remove` with half of an assignment answered that it was removed, and so did the log; it was not | beta.1 | Low | 404 | `TestApplicationRules` |
+| AZG-44 | What went with a deleted object, roles among them, was not in the audit log | beta.1 | Low | It is | `TestDecisions` |
+| AZG-45 | Scenarios counted hours in UTC only, and agents learned a new audience with the next other change | beta.1 | Low | The zone of the time in the scenario; at once | `TestScenariosHaveTheirZone` |
 
 AZG-19 to AZG-23 were found by a reader without our assumptions, who read what we had written an hour before. AZG-25 and AZG-26 were found by another one, in what had been corrected after the first.
 

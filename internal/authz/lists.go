@@ -126,13 +126,13 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 		refs, out.Complete = refs[:maxCandidates], false
 	}
 	slices.SortFunc(refs, func(a, b Ref) int { return strings.Compare(a.String(), b.String()) })
-	// "*" stands for an object nothing is known about, alone or inside each container.
-	r.Resource = Resource{Ref: Ref{typ, "*"}}
+	// First an object nothing is known about, alone and then inside each container.
+	r.Resource = Resource{Ref: Ref{typ, unknown}}
 	reqs := []Request{r}
 	for _, o := range refs {
 		r.Resource = Resource{Ref: o}
 		if o.Type != typ {
-			r.Resource = Resource{Ref: Ref{typ, "*"}, Parents: []Ref{o}}
+			r.Resource = Resource{Ref: Ref{typ, unknown}, Parents: []Ref{o}}
 		}
 		reqs = append(reqs, r)
 	}
@@ -307,7 +307,7 @@ func (e *Engine) Delegate(ctx context.Context, tx *db.Tx, d Delegation) (Delegat
 	if len(d.Actions) == 0 || len(d.Actions) > 100 || !strings.Contains(d.ObjectType, ".") {
 		return d, "", invalid("a delegation names actions and an application type")
 	}
-	if err := (Ref{d.ObjectType, d.ObjectID}).check(); err != nil {
+	if err := (Ref{d.ObjectType, d.ObjectID}).check(); err != nil && d.ObjectID != "*" {
 		return d, "", Invalid{err.Error()}
 	}
 	if !d.ExpiresAt.After(d.NotBefore) || time.Until(d.ExpiresAt) > 366*24*time.Hour {

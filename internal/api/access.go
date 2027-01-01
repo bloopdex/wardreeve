@@ -2,6 +2,7 @@ package api
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 	"time"
 
@@ -178,11 +179,13 @@ func (s *Server) access() []Route {
 			if err := c.mayAssign(in.Scope); err != nil {
 				return none{}, err
 			}
-			found, err := authz.Find(c, c.Tx, authz.Filter{Object: in.Scope, Relation: "role." + in.Role, Subject: in.Subject.Ref, Limit: 1})
+			found, err := authz.Find(c, c.Tx, authz.Filter{Object: in.Scope, Relation: "role." + in.Role, Subject: in.Subject.Ref})
 			if err != nil {
 				return none{}, err
 			}
-			if len(found) == 0 {
+			if !slices.ContainsFunc(found, func(t authz.Tuple) bool { // exactly this one, or the log would say that something ended
+				return t.Object == in.Scope && t.Relation == "role."+in.Role && t.Subject == in.Subject
+			}) {
 				return none{}, db.ErrNotFound
 			}
 			return none{}, c.OAuth.Authz.Unassign(c, c.Tx, in)

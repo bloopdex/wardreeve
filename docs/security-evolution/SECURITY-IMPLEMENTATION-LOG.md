@@ -47,3 +47,7 @@ Each looks from another side. "Material" means of high or medium weight, in a pu
 | 19 | Every event that ends access against everything that lasts, in one test | – | – |
 | 20 | Reader 9: the six client libraries, run against false servers | `..` as an ID; proxies between an application and its agent | Six |
 | 21 | Reader 10: what people see and click | Where anybody can register: names in the console, mails that confirm an address | Four |
+| 22 | All of the last batch again, line by line, by the authors | – | – |
+| 23 | Reader 11: does the same question get the same answer everywhere? | The object `*`; policies about somebody else | Four, and two doubts that were right |
+| 24 | Reader 12: programs at the edges, such as SCIM, webhooks, backups, mails | – | Six |
+| 25 | Guards in sign-in, clients, providers and sessions switched off one after the other | – | Two without a test |

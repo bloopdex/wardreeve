@@ -45,7 +45,7 @@ func TestResolvedAddressIsChecked(t *testing.T) {
 	defer s.Close()
 	u := strings.Replace(s.URL, "127.0.0.1", "localhost", 1)
 	req, _ := http.NewRequest("GET", u, nil)
-	if _, _, _, err := New(nil, true).Do(req); !errors.Is(err, ErrBlocked) || hit {
+	if _, _, _, err := New(nil, true).Do(req); err != ErrBlocked || hit { // and not a word about what the name stands for
 		t.Fatal(err, hit)
 	}
 }

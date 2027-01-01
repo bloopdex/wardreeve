@@ -307,7 +307,11 @@ func (e *Engine) RemoveObject(ctx context.Context, tx *db.Tx, o Ref) error {
 	if err := endAuthority(ctx, tx, `object_type = $2 AND object_id = $3`, o.Type, o.ID); err != nil {
 		return err
 	}
-	return e.Guarded(ctx, tx, func() error { return drop(ctx, tx, append(ts, as...)) })
+	ts = append(ts, as...)
+	if err := e.Guarded(ctx, tx, func() error { return drop(ctx, tx, ts) }); err != nil || len(ts) == 0 || !strings.Contains(o.Type, ".") {
+		return err // people, groups and applications have an event of their own
+	}
+	return audit.Record(ctx, tx, audit.Event{Type: "relationships.changed", Target: "tenant:" + tx.Tenant.String(), Data: map[string]any{"added": []string{}, "removed": texts(ts)}})
 }
 
 // endAuthority ends delegations, requests and approved operations for the objects that match.

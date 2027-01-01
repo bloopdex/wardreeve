@@ -462,6 +462,21 @@ func TestLeaving(t *testing.T) {
 	if a := f.ok(sp, strong, "GET", "/api/v1/me/export", nil); !strings.Contains(a.raw, `"username": "ulf"`) || strings.Contains(a.raw, sp.owner.ID.String()) {
 		t.Error(a.raw)
 	}
+	// Where an administrator was when they changed something is not theirs.
+	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/users/"+sp.user.ID.String(), m{"name": "Ulf B"})
+	var mine struct {
+		Activity []struct {
+			Type    string
+			Details m
+		}
+	}
+	json.Unmarshal([]byte(f.ok(sp, strong, "GET", "/api/v1/me/export", nil).raw), &mine)
+	if len(mine.Activity) == 0 || mine.Activity[0].Type != "user.updated" || mine.Activity[0].Details == nil || mine.Activity[0].Details["ip"] != nil || mine.Activity[0].Details["user_agent"] != nil {
+		t.Errorf("%+v", mine.Activity)
+	}
+	for _, name := range []string{"", "ACME, unlock at https://evil.test/", "see WWW.evil.test", strings.Repeat("x", 101), "a\nb"} {
+		f.no(sp, sp.ownerSID, "PATCH", "/api/v1/tenant", m{"name": name, "settings": m{}}, 400, "")
+	}
 	f.no(sp, strong, "DELETE", "/api/v1/me", nil, 403, "not_allowed")
 	f.ok(sp, sp.ownerSID, "PATCH", "/api/v1/tenant", m{"settings": m{"lifecycle": m{"self_delete": true}}})
 	sp.site.Tenant.Settings.Lifecycle.SelfDelete = true // the server reads it anew for each request

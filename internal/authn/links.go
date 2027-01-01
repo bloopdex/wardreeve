@@ -195,7 +195,11 @@ func (s *Service) prove(ctx context.Context, tx *db.Tx, site Site, user director
 	if err != nil {
 		return err
 	}
-	return s.link(ctx, tx, site, client, p.Email, user.Reads(ctx), "verify", token, user.Username, "24 hours")
+	name := user.Username
+	if strings.Contains(name, "/") || strings.HasPrefix(name, "www.") { // it may go to a stranger, who is not to find a link of somebody else in it
+		name = "…"
+	}
+	return s.link(ctx, tx, site, client, p.Email, user.Reads(ctx), "verify", token, name, "24 hours")
 }
 
 // proved ends what prove began.

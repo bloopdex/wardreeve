@@ -163,6 +163,7 @@ type PolicyInfo struct {
 	Line        int          `json:"line"`
 	Text        string       `json:"text"`
 
+	strangers  bool  // asks for groups or attributes of somebody else than principal: it will not see them
 	unknowable bool  // depends on attributes that only the application has
 	names      []Ref // entities it mentions, with the types as the policy writes them
 }
@@ -367,7 +368,7 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 		if mistyped != nil {
 			bad("%s", strings.TrimPrefix(mistyped.Error(), "for policy `"+id+"`, "))
 		}
-		scope, err := inspect(p, &inf)
+		scope, err := inspect(p, m, &inf)
 		if err != nil {
 			bad("%v", err)
 			continue
@@ -406,7 +407,7 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 }
 
 // inspect finds the attributes a policy reads and returns the policy without its conditions.
-func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
+func inspect(p *cedar.Policy, model Model, inf *PolicyInfo) (*cedar.Policy, error) {
 	raw, err := p.MarshalJSON()
 	if err != nil {
 		return nil, err
@@ -427,6 +428,17 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 			}
 		}
 		return ""
+	}
+	var somebody func(any) bool // an entity of which only the ID is known: an attribute that holds a person, or one that is written out
+	somebody = func(n any) bool {
+		m, _ := n.(map[string]any)
+		if v, ok := m["Value"].(map[string]any); ok {
+			return v["__entity"] != nil
+		}
+		if x, ok := m["if-then-else"].(map[string]any); ok {
+			return somebody(x["then"]) || somebody(x["else"])
+		}
+		return model.person(path(n))
 	}
 	who, _ := doc["principal"].(map[string]any)
 	named := who["op"] != "All"
@@ -454,6 +466,9 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 					if !strings.HasPrefix(full, "principal.") && full != "context.sys" && !strings.HasPrefix(full, "context.sys.") {
 						inf.unknowable = true
 					}
+				}
+				if a, ok := arg.(map[string]any); ok && (slices.Contains([]string{".", "has", "in"}, op) || op == "is" && a["in"] != nil) && somebody(a["left"]) {
+					inf.strangers = true
 				}
 				walk(arg)
 			}

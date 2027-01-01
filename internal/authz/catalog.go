@@ -50,7 +50,7 @@ var words = map[string]map[string]about{
 		"keys.read":          {"See signing keys", "Security", false, "Private keys are never shown."},
 		"keys.write":         {"Manage signing keys", "Security", true, ""},
 		"audit.read":         {"Read the audit log", "Security", true, "It holds names and network addresses."},
-		"webhooks.write":     {"Manage webhooks", "Security", true, "A webhook sends events to an address outside."},
+		"webhooks.write":     {"Manage webhooks", "Security", true, "A webhook sends events of the audit log to an address outside."},
 	},
 	"application": {
 		"use":               {"Use the application", "Applications", false, "Counts only for applications that let in assigned people only."},
