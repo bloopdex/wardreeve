@@ -20,7 +20,8 @@ New here? [Getting started](getting-started/README.md) takes you from nothing to
 
 For reference: [what is supported](compatibility.md), [performance](performance.md), [testing](testing.md), [architecture](architecture.md),
 [decisions](adr/INDEX.md), [requirements](requirements.md), [extending](extending.md), [maintenance](maintenance.md),
-[design system of the console](design/README.md), [the project](project/overview.md), [what changes next](security-evolution/SECURITY-EVOLUTION-PLAN.md).
+[design system of the console](design/README.md), [the project](project/overview.md), [what changes next](security-evolution/SECURITY-EVOLUTION-PLAN.md),
+[how good the code is](engineering-quality/FINAL-ENGINEERING-QUALITY-ASSESSMENT.md).
 
 This is a beta. Every guide says where that matters. Commands, links, tests and quoted code in these documents are checked by
 `TestDocuments`; the example applications run against a real server in `TestExamples`.

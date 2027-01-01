@@ -20,7 +20,7 @@ What is known to be less than it should be in the code and its tools, and when i
 
 ## Should be refactored
 
-Nothing that would justify the risk now. The structure in [architecture](../architecture.md) held through the console, the command line and the rename without a move
+Nothing that would justify the risk now. The [review after beta.5](../engineering-quality/REFACTORING-PLAN.md) divided six functions and says what it left, and why. The structure in [architecture](../architecture.md) held through the console, the command line and the rename without a move
 between packages.
 
 ## Should not
