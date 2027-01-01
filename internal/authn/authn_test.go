@@ -186,42 +186,67 @@ func TestPasswordRules(t *testing.T) {
 	}
 }
 
+// Whoever floods one tenant, or brought passwords there that take long to compare, keeps nobody else from signing in.
+func TestHashesLeaveRoom(t *testing.T) {
+	h := NewHasher(4)
+	hold, busy := make(chan struct{}), uuid.New()
+	var wg sync.WaitGroup
+	var inside atomic.Int32
+	for range 20 {
+		wg.Go(func() {
+			if err := h.run(t.Context(), busy, argonMemory*4, func() { inside.Add(1); <-hold }); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	for inside.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	soon, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := h.run(soon, uuid.New(), argonMemory, func() {}); err != nil {
+		t.Error("another tenant:", err)
+	}
+	close(hold)
+	wg.Wait()
+}
+
 func TestHashes(t *testing.T) {
 	h := NewHasher(2)
 	ctx := context.Background()
-	a, err := h.Hash(ctx, "étude pathétique")
+	a, err := h.Hash(ctx, uuid.Nil, "étude pathétique")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, up, _ := h.Verify(ctx, a, "étude pathétique"); !ok || up {
+	if ok, up, _ := h.Verify(ctx, uuid.Nil, a, "étude pathétique"); !ok || up {
 		t.Error("the same password in another Unicode form does not match")
 	}
-	if ok, _, _ := h.Verify(ctx, a, "etude pathétique"); ok {
+	if ok, _, _ := h.Verify(ctx, uuid.Nil, a, "etude pathétique"); ok {
 		t.Error("a wrong password matches")
 	}
 	// Known answer from the Argon2 reference implementation, and an old bcrypt hash.
-	if ok, up, err := h.Verify(ctx, "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "password"); !ok || !up || err != nil {
+	if ok, up, err := h.Verify(ctx, uuid.Nil, "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "password"); !ok || !up || err != nil {
 		t.Errorf("argon2id reference vector: %v %v %v", ok, up, err)
 	}
 	old, _ := bcrypt.GenerateFromPassword([]byte("imported"), 10)
-	if ok, up, err := h.Verify(ctx, string(old), "imported"); !ok || !up || err != nil || CheckHash(string(old)) != nil {
+	if ok, up, err := h.Verify(ctx, uuid.Nil, string(old), "imported"); !ok || !up || err != nil || CheckHash(string(old)) != nil {
 		t.Errorf("bcrypt: %v %v %v", ok, up, err)
 	}
-	if ok, _, _ := h.Verify(ctx, string(old), "Imported"); ok {
+	if ok, _, _ := h.Verify(ctx, uuid.Nil, string(old), "Imported"); ok {
 		t.Error("bcrypt: a wrong password matches")
 	}
 	// Made with Python's hashlib. PBKDF2 also as passlib writes it: without "i=", and with dots.
 	for _, x := range []string{"$scrypt$ln=15,r=8,p=1$MDEyMzQ1Njc4OWFiY2RlZg$T2euJX5vg1zx2laQu3JFcA/dMnc3Qw8uBkuHZ06Q1lY", "$pbkdf2-sha256$i=27500$MDEyMzQ1Njc4OWFiY2RlZg$/AhKrlqolLAOKZzfEojSN3klwp0QyWEsZoW92ehFoV0",
 		"$pbkdf2-sha512$27500$MDEyMzQ1Njc4OWFiY2RlZg==$6hWxEazjJze9gZspEzbTQGx.WglceD28K.bmcPIdRBS9yoaAbq3ENmLh/zi1dFEtD1k1OwEyIHVm94g244nYhQ=="} {
-		if ok, up, err := h.Verify(ctx, x, "imported"); !ok || !up || err != nil {
+		if ok, up, err := h.Verify(ctx, uuid.Nil, x, "imported"); !ok || !up || err != nil {
 			t.Errorf("%s: %v %v %v", x[:16], ok, up, err)
 		}
-		if ok, _, _ := h.Verify(ctx, x, "Imported"); ok {
+		if ok, _, _ := h.Verify(ctx, uuid.Nil, x, "Imported"); ok {
 			t.Errorf("%s: a wrong password matches", x[:16])
 		}
 	}
 	// One that needs more memory than there is room for takes all of it, and does not wait for ever.
-	if ok, _, err := NewHasher(1).Verify(ctx, "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "password"); !ok || err != nil {
+	if ok, _, err := NewHasher(1).Verify(ctx, uuid.Nil, "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "password"); !ok || err != nil {
 		t.Errorf("a big hash with little room: %v %v", ok, err)
 	}
 	for _, bad := range []string{"", "x", "$argon2id$v=19$m=1048576,t=1,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc", "$argon2id$v=19$m=131072,t=9,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc",
@@ -232,7 +257,7 @@ func TestHashes(t *testing.T) {
 			t.Errorf("%q accepted", bad)
 		}
 	}
-	if ok, _, err := h.Verify(ctx, decoy, "x"); ok || err != nil {
+	if ok, _, err := h.Verify(ctx, uuid.Nil, decoy, "x"); ok || err != nil {
 		t.Error("the decoy hash cannot be checked", err)
 	}
 }

@@ -429,7 +429,7 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 	if err := reserve(ctx, s.DB, t, key, 5); err != nil {
 		return err
 	}
-	ok, upgrade, err := s.Hash.Verify(ctx, hash, password)
+	ok, upgrade, err := s.Hash.Verify(ctx, t, hash, password)
 	if err != nil {
 		return err
 	}
@@ -453,7 +453,7 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 		}
 	}
 	if ok && upgrade {
-		if hash2, err := s.Hash.Hash(ctx, password); err == nil {
+		if hash2, err := s.Hash.Hash(ctx, t, password); err == nil {
 			defer func(old string) {
 				s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
 					_, err := tx.Exec(ctx, `UPDATE passwords SET hash = $4 WHERE tenant_id = $1 AND user_id = $2 AND hash = $3`, tx.Tenant, user.ID, old, hash2)

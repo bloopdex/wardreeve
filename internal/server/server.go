@@ -99,7 +99,7 @@ func Open(ctx context.Context, c Config, version string) (*App, error) {
 	a.Fed = &federation.Service{DB: d, Box: box, Dir: dir, Net: client, Authn: an}
 	an.Outside = a.Fed.Outside
 	a.Gov = &governance.Service{Authz: eng, Authn: an}
-	a.OAuth = &oauth.Server{DB: d, Keys: &keys.Service{Box: box}, Authn: an, Authz: eng, Net: client, ClientCAs: c.ClientCAs}
+	a.OAuth = &oauth.Server{DB: d, Keys: &keys.Service{Box: box}, Authn: an, Authz: eng, Net: client, ClientCAs: c.ClientCAs, Record: newLimiter(c.RateLimit).allow}
 	a.pages = web.New(a.OAuth, a.Fed)
 	a.OAuth.UI = a.pages
 	a.Worker = &ops.Worker{OAuth: a.OAuth, Fed: a.Fed, Gov: a.Gov, Box: box, Net: client}

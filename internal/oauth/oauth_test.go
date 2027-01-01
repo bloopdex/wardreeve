@@ -393,17 +393,43 @@ func TestClientAuthentication(t *testing.T) {
 	}
 	wrong, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	use(sign(wrong, nil)).want(t, 401, "invalid_client")
+	// Whoever fails all the time does not fill the log.
+	failures := func() (n int) {
+		f.do(func(tx *db.Tx) error {
+			return tx.QueryRow(f.ctx, `SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND type = 'client.authentication_failed'`, tx.Tenant).Scan(&n)
+		})
+		return n
+	}
+	before := failures()
+	f.Record = func(string) bool { return false }
+	use(sign(wrong, nil)).want(t, 401, "invalid_client")
+	f.Record = func(string) bool { return true }
+	use(sign(wrong, nil)).want(t, 401, "invalid_client")
+	if n := failures() - before; n != 1 {
+		t.Errorf("%d recorded, want 1", n)
+	}
 
 	// A workload of another platform
-	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(set) }))
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n := f.DB.Pool.Stat().AcquiredConns(); n > 0 { // somebody else's server could be slow
+			t.Errorf("%d connections to the database wait for somebody else's server", n)
+		}
+		json.NewEncoder(w).Encode(set)
+	}))
 	defer idp.Close()
+	asked := false
+	down := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
+	defer down.Close()
 	job, _ := f.add(Settings{Name: "Job", Auth: "private_key_jwt", Grants: []string{grantClient}, Scopes: []string{"orders.read"},
-		Workloads: []Workload{{Issuer: "https://ci.test", JWKSURI: idp.URL, Audience: f.site.Base, Subject: "repo:acme/shop:ref:main", Claims: map[string]string{"repository": "acme/shop"}}}})
+		Workloads: []Workload{{Issuer: "https://down.test", JWKSURI: down.URL, Audience: f.site.Base, Subject: "x"}, {Issuer: "https://ci.test", JWKSURI: idp.URL, Audience: f.site.Base, Subject: "repo:acme/shop:ref:main", Claims: map[string]string{"repository": "acme/shop"}}}})
 	ci := func(sub, repo, aud string) reply {
 		return f.post("/oauth/token", vals("client_id", job.ID, "grant_type", grantClient, "client_assertion_type", assertionType, "client_assertion",
 			signed(t, key, "JWT", map[string]any{"iss": "https://ci.test", "sub": sub, "repository": repo, "aud": aud, "exp": time.Now().Add(time.Minute).Unix()})))
 	}
 	ci("repo:acme/shop:ref:main", "acme/shop", f.site.Base).want(t, 200, "")
+	if asked {
+		t.Error("a platform that did not issue the token was asked for its keys")
+	}
 	ci("repo:acme/shop:ref:evil", "acme/shop", f.site.Base).want(t, 401, "invalid_client")
 	ci("repo:acme/shop:ref:main", "evil/shop", f.site.Base).want(t, 401, "invalid_client")
 	ci("repo:acme/shop:ref:main", "acme/shop", "https://other.test").want(t, 401, "invalid_client")

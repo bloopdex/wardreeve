@@ -42,6 +42,7 @@ func (s *Service) Ended(ctx context.Context, t uuid.UUID, slug, token string) er
 	_, about := events[loggedOut].(map[string]any)
 	_, nonce := claims["nonce"]
 	exp, _ := claims["exp"].(float64)
+	iat, _ := claims["iat"].(float64)
 	sub, sid, id := str("sub"), str("sid"), str("jti")
 	switch {
 	case typ != "" && !slices.Contains([]string{"logout+jwt", "jwt"}, strings.TrimPrefix(strings.ToLower(typ), "application/")):
@@ -50,9 +51,12 @@ func (s *Service) Ended(ctx context.Context, t uuid.UUID, slug, token string) er
 		return invalid("The message is not valid: it does not say that somebody signed out.")
 	case sub == "" && sid == "" || id == "":
 		return invalid("The message is not valid: it does not say who, or has no ID.")
+	case iat < float64(time.Now().Unix()-24*3600):
+		return invalid("The message is not valid: it is older than a day.")
 	}
 	return s.DB.InTenant(ctx, t, func(tx *db.Tx) error {
-		n, err := tx.Exec(ctx, `INSERT INTO seen_ids (tenant_id, kind, hash, expires_at) VALUES ($1, 'logout', $2, $3) ON CONFLICT DO NOTHING`, tx.Tenant, secret.Hash(c.ID.String()+" "+id), time.Unix(int64(exp), 0).Add(5*time.Minute))
+		until := time.Unix(int64(min(exp, float64(time.Now().Unix()+24*3600))), 0).Add(5 * time.Minute) // not for ever: nothing older than a day is taken
+		n, err := tx.Exec(ctx, `INSERT INTO seen_ids (tenant_id, kind, hash, expires_at) VALUES ($1, 'logout', $2, $3) ON CONFLICT DO NOTHING`, tx.Tenant, secret.Hash(c.ID.String()+" "+id), until)
 		if err != nil || n.RowsAffected() == 0 { // told twice
 			return err
 		}

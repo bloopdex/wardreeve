@@ -180,13 +180,13 @@ func (s *Service) SetPassword(ctx context.Context, tx *db.Tx, user directory.Use
 		if err != nil {
 			return err
 		}
-		if same, _, err := s.Hash.Verify(ctx, old[0], password); err != nil {
+		if same, _, err := s.Hash.Verify(ctx, tx.Tenant, old[0], password); err != nil {
 			return err
 		} else if same {
 			return authz.Invalid{Msg: "This is your current password. Choose another one."}
 		}
 	}
-	hash, err := s.Hash.Hash(ctx, password)
+	hash, err := s.Hash.Hash(ctx, tx.Tenant, password)
 	if err != nil {
 		return err
 	}

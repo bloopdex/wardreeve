@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -75,8 +76,29 @@ func (l *LDAP) check(n *safehttp.Client) error {
 }
 
 // A directory that an organization chose may answer whatever it likes. Without this one message could be 2 GiB long.
-// shortcut: how many messages come within the 5 seconds of a question is not limited, only by the line; count them when somebody hosts organizations that they do not know.
 func init() { ber.MaxPacketLengthBytes = 4 << 20 }
+
+// short is a connection that takes at most 8 MiB and 20 seconds for an answer, however many messages that is. Each
+// question begins anew: one connection asks about everybody in the directory.
+type short struct {
+	net.Conn
+	got atomic.Int64
+}
+
+func (s *short) Write(p []byte) (int, error) {
+	s.got.Store(0)
+	s.Conn.SetDeadline(time.Now().Add(20 * time.Second))
+	return s.Conn.Write(p)
+}
+
+func (s *short) Read(p []byte) (int, error) {
+	if s.got.Load() > 8<<20 {
+		return 0, errors.New("the directory sent too much")
+	}
+	n, err := s.Conn.Read(p)
+	s.got.Add(int64(n))
+	return n, err
+}
 
 // dial connects and proves the server's identity.
 func (s *Service) dial(l *LDAP) (*ldap.Conn, error) {
@@ -96,10 +118,24 @@ func (s *Service) dial(l *LDAP) (*ldap.Conn, error) {
 		}
 		return err
 	}}
-	c, err := ldap.DialURL(l.URL, ldap.DialWithDialer(d), ldap.DialWithTLSConfig(cfg))
+	port := u.Port()
+	if port == "" {
+		port = map[bool]string{true: "636", false: "389"}[u.Scheme == "ldaps"]
+	}
+	raw, err := d.Dial("tcp", net.JoinHostPort(u.Hostname(), port))
 	if err != nil {
 		return nil, err
 	}
+	var line net.Conn = &short{Conn: raw}
+	if u.Scheme == "ldaps" {
+		line = tls.Client(line, cfg)
+		if err := line.(*tls.Conn).Handshake(); err != nil {
+			raw.Close()
+			return nil, err
+		}
+	}
+	c := ldap.NewConn(line, u.Scheme == "ldaps")
+	c.Start()
 	c.SetTimeout(5 * time.Second)
 	if l.StartTLS {
 		if err := c.StartTLS(cfg); err != nil {

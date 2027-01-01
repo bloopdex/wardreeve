@@ -1,0 +1,39 @@
+# Threat model expansion
+
+What this cycle added to the [threat model](../security/threat-model.md), T108 to T126, with what an examiner asks for besides. The threat model itself is the lasting document; this is the record of 2027-01-01.
+
+Severity is what it *would be* or *was* without the mitigation, after the [examples](../security/incident-response.md) that the project uses. "Was possible" means: in every published version to 1.0.0-beta.5.
+
+| ID | Assets | What the attacker needs | Path | Impact | Severity | State |
+|---|---|---|---|---|---|---|
+| T108 | Accounts that come through a provider | Control of a provider that an organization trusted a moment before | Begin a sign-in, be switched off, finish it within 15 minutes | A session after the trust ended | Low | Was possible. **Fixed** |
+| T109 | Operations that need a second person | A requester with one approval | Get 50 approved, send 50,000 | The approval means nothing | High for who relies on it | Was how the feature was built and described. **Fixed** for policies that name values; without names it is still so |
+| T110 | The same | The same | Use one approval twice, or twice at once | An operation repeated | Medium | **Fixed** for applications that use it up. Others: open, [documented](../authorization/policies.md#approvals) |
+| T111 | The same | Two people who agree, or the right to hand out the action that approves | Approve for each other | Four eyes are two | Medium | Partly. **Agreement between people cannot be stopped**; who can approve is visible and recorded |
+| T112 | The same | A client of the application | Ask in the name of somebody who never did | Approvers believe a request that nobody made | Medium | Prevented: needs that person's token |
+| T113 | Rules about networks and times | Any user behind a changed notation | Send `::ffff:10.0.0.1` | A rule does not match | Medium | Prevented by one reading for each type |
+| T114 | Objects of a future application | A role made long ago | Wait until a name exists | Access that nobody decided on | Low | Detected, not prevented |
+| T115 | Everything | A database that fails at the worst moment | Cut before any query of a step | More access than was told, guesses that are not counted | High | Tested at every query; nothing found |
+| T116 | Fields of records | An application that forgets | Ignore the obligation | Salaries on the screen | Medium | Function in six libraries. **Applications that do not use it: theirs** |
+| T117 | Availability of all organizations | The right to write policies in one | Conditions nested hundreds of thousands of times | The process ends; repeated, for as long as somebody likes | Medium | Was possible. **Fixed** |
+| T118 | The same | The right to set up connections in one | The filter for a directory, or a directory that sends gigabytes | The same | Medium | Was possible. **Fixed** |
+| T119 | Decisions by an agent | The right to write policies | Write a name with escapes, so that the agent decides with a zero | A wrong decision for one's own application | Low | Was possible. **Fixed** |
+| T120 | Availability of all organizations | Any account, or a tenant where anybody registers | A passkey with a key of a million bits | 20 seconds of a processor for each sign-in | Medium | Was possible. **Fixed** |
+| T121 | The judgement of approvers | Any member | A value, an action or an object that reads like something else | An approval for what nobody saw | Medium | Values: never published. Action and object in mails: was possible, **fixed** |
+| T122 | The attention of approvers | Any member | Ask, withdraw, ask again | Up to 50 mails each time | Low | Was possible. **Fixed** |
+| T123 | Availability of all organizations | The right to set up clients or connections in one, and a server | Thousands of addresses with a megabyte of keys each | Memory ends, and the process with it | Medium | Was possible. **Fixed** |
+| T124 | The same | The same, or a published client where these are allowed | Keys on a server that takes ten seconds | Seven eighths of the connections wait | Medium | Was possible. **Fixed** |
+| T125 | The same | The right to import people, or many addresses | Passwords that take a second to compare, and many sign-ins | Nobody signs in, anywhere | Medium | Was possible. **Fixed**, with more than one processor |
+| T126 | The audit log | Nothing | Clients that do not exist, without end | The disk fills with what nobody can delete | Low | Was possible. **Fixed** for each network |
+
+The mitigation and the test of each are in the [threat model](../security/threat-model.md).
+
+## What is assumed, and would change the picture
+
+- **Organizations on one server do not attack each other's availability with processor time.** They share the processors. What one can take is bounded by its [share of connections](../reliability.md) and by 45 seconds for each request, not by a quota. Organizations that distrust each other need servers of their own.
+- **Whoever writes policies decides who gets in.** T117 and T119 are about reaching beyond the own application, not about writing a bad rule.
+- Approvers read. Nothing here helps against one who approves everything.
+
+## Not looked at
+
+Side channels of the processor, the supply chain of Go and npm beyond [what the build checks](../security/README.md), physical access, and the operating system. They were not looked at in the cycles before either.

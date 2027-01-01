@@ -13,10 +13,17 @@ The next version is not published. What is here is about approvals, what policie
   was trusted a moment before. Now it lets nobody in from that moment, and one more step ends the sessions and tokens that came from it ([how](docs/authentication/providers.md#when-a-provider-was-taken-over)).
 - **The author of a policy could stop the server for every organization on it** (all versions to 1.0.0-beta.5): a text with conditions nested without end ended the process or kept it busy for minutes. Medium severity: it needs the right to write policies in one of the organizations, and takes nothing but availability.
   It matters where people who do not trust each other share a server. There are limits now: 1000 joined or nested conditions in a policy, 32 parts in a path.
-- **Whoever may set up connections could do the same with the filter of a directory** (all versions to 1.0.0-beta.5), or connect a directory that answers with gigabytes. Medium severity, for the same reason. A filter has at most 1000 bytes, a message of a directory 4 MiB.
+- **Whoever may set up connections could do the same with the filter of a directory** (all versions to 1.0.0-beta.5), or connect a directory that answers with gigabytes. Medium severity, for the same reason. A filter has at most 1000 bytes.
 - **Approvers can no longer be misled by a value.** A text such as `x, amount=5` looked in the mail and on the page like a second value. It stands in quotes now, and large amounts are written out instead of `1.25e+07`. Not in any published version.
 - **Whoever has an account could keep the server busy with a passkey** (all versions to 1.0.0-beta.5): one with an RSA key of more than a million bits was accepted, and each sign-in with it took 20 seconds of a processor. Medium severity: nothing but availability, but any member could do it, and anybody where a tenant lets people register. An answer of an authenticator
   has at most 16 KiB now.
+- **One organization could take memory, connections and processors from the others** on the same server (all versions to 1.0.0-beta.5), if it meant to. Medium severity where organizations that do not trust each other share a server, none where there is only one:
+  - Keys and descriptions that other servers publish were kept in memory without an end: up to 1 MiB for each of 10,000 addresses. Now 2000, each with at most 100 keys and nothing but the keys.
+  - While Wardreeve waited for the keys of a client on a slow server, for up to 10 seconds, a connection to the database waited too. The keys are read before.
+  - Comparing passwords has places for all. One organization gets at most three quarters of them.
+  - An answer of a directory ends after 8 MiB or 20 seconds.
+- Whoever fails to prove a client all the time no longer fills the audit log: after as many failures in a minute as `WARDREEVE_RATE_LIMIT` says, they are only in the log of the server. Low severity.
+- A notice of a provider that somebody signed out is remembered for a day at most, whatever end it names, and one that is older is refused (only 1.0.0-beta.5). Low severity.
 - What people write in a request stands in quotes in the mail to the approvers, and an action has to look like one. Until 1.0.0-beta.5 a member could send up to 50 approvers a mail with paragraphs of their own, as often as they liked: requests that are withdrawn count towards the limit now. Low severity.
 - A directory that is switched off while it checks a password connects and creates no account any more (to 1.0.0-beta.5). It let nobody in. Low severity.
 - An agent looks at policies as they were understood, not at their text, to know what it has to leave to the server. A name written with escapes was overlooked.

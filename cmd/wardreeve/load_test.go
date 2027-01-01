@@ -25,6 +25,7 @@ import (
 	"github.com/bloopdex/wardreeve/client"
 	"github.com/bloopdex/wardreeve/internal/authn"
 	"github.com/bloopdex/wardreeve/internal/testkit"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -260,7 +261,7 @@ func TestLoad(t *testing.T) {
 
 	// Sign-in with a password: page, form, session. Fifty people with the same password.
 	const password = "seven quiet harbours"
-	hash, err := authn.NewHasher(1).Hash(t.Context(), password)
+	hash, err := authn.NewHasher(1).Hash(t.Context(), uuid.Nil, password)
 	if err != nil {
 		t.Fatal(err)
 	}

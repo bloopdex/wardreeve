@@ -1,0 +1,39 @@
+# Authentication security gap register
+
+The comparison with NIST SP 800-63B-4, OAuth and WebAuthn, point by point, is in the [conformance record](../security/conformance.md#nist-sp-800-63b-4). It is a comparison by the authors. **Wardreeve is not evaluated against any of them.**
+
+| ID | Gap | Since | Weight | What became of it | Test |
+|---|---|---|---|---|---|
+| AUG-01 | **A provider that was switched off or removed could finish sign-ins** for up to 15 minutes, and nothing ended the sessions it had opened | beta.1 | Low | Asked again when the answer comes and when the sign-in ends; one step ends its sessions | `TestSwitchedOff` |
+| AUG-02 | A directory that was switched off while it checked a password still connected or created an account. It let nobody in | beta.1 | Low | The same question, in the one place where accounts come from | `TestSwitchedOff` |
+| AUG-03 | **A passkey with a key of any size**: 20 seconds of a processor for each sign-in, for anybody with an account | beta.1 | Medium | 16 KiB for an answer | `TestPasskeys` |
+| AUG-04 | **The filter of a directory could end the process**; a directory could send 2 GiB, or any number of smaller messages | beta.1 | Medium | 1000 bytes; 8 MiB and 20 seconds for an answer | `TestHostileDirectory`, `TestTalkativeDirectory` |
+| AUG-05 | Recovery codes had 50 bits; the standard asks for 64 | beta.1 | Low: behind a slow hash and a limit | 74 bits | `TestSecondFactorCodesWorkOnce` |
+| AUG-06 | No notice when recovery codes were replaced | beta.1 | Low | Mail | `TestOwnAccount` |
+| AUG-07 | A password of 8 characters, allowed because of a second factor, stayed when the factor went | beta.1 | Medium | Replaced at the next sign-in | `TestShortPasswordAlone` |
+| AUG-08 | Nobody saw which clients are unused and which secrets are old | beta.1 | Low | *Insights*, last use | `TestUnusedClients` |
+| AUG-09 | **Keys and descriptions of others were kept without an end**: gigabytes for somebody who wants it | beta.1 | Medium | 2000 sets, 100 keys, only the keys | `TestKeysTakeLittleRoom` |
+| AUG-10 | **A connection to the database waited for somebody else's server** when a client proved itself with a key at an address | beta.1 | Medium | Keys are read before the transaction | `TestClientAuthentication` |
+| AUG-11 | One organization could take every place for comparing passwords | beta.1 | Medium | Three quarters at most | `TestHashesLeaveRoom` |
+| AUG-12 | Failed proofs of clients were recorded without a limit | beta.1 | Low | A limit for each network | `TestClientAuthentication` |
+| AUG-13 | A provider's notice of signing out was remembered until the end it named, also the year 9999 | beta.5 | Low | A day | `TestEndedAtTheProvider` |
+
+AUG-09 to AUG-13 and the rest of AUG-04 were found by a reader without our assumptions, in code that is older than this cycle and that our own passes had gone through more than once.
+
+## Looked at, and nothing found
+
+| What | How |
+|---|---|
+| Every query of a sign-in and of a request for tokens fails once | `TestEveryQueryOfASignInMayBeTheLast`, `TestEveryQueryForTokensMayBeTheLast`. Without the line that stops at a failed count, the first one fails: the test notices |
+| Keys of clients, providers and DPoP of any size | The JOSE library refuses large ones. A limit of our own was written, found to be unnecessary, and taken out again |
+| SAML: comments in names, size, depth, inflated messages | Limits in the libraries, and 1 MiB for a message |
+| The `state` in six libraries | Each compares it with the browser's own |
+| Sessions that gave offline access | Ending what came through a provider reaches their tokens too |
+
+## Where we differ from the standard, and stay
+
+100 wrong passwords *a day*, not in total, because otherwise anybody could lock anybody out. One address for notices. Level 3 is not offered. Mail codes as the first factor, if an organization wants them. Reasons: [conformance](../security/conformance.md#nist-sp-800-63b-4).
+
+## Machine identity
+
+Nothing was wrong; the limits are written down in [workloads](../integrations/workloads.md): a platform's token can be shown again while it is valid, because platforms issue them so; certificates are not checked for revocation, so a lost one has to be taken from the client.

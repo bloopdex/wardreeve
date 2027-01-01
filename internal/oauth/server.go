@@ -19,6 +19,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/safehttp"
 	"github.com/bloopdex/wardreeve/internal/session"
 	"github.com/bloopdex/wardreeve/internal/tenant"
+	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 )
 
@@ -57,6 +58,8 @@ type Server struct {
 	Net       *safehttp.Client
 	UI        UI
 	ClientCAs *x509.CertPool // for tls_client_auth
+
+	Record func(ip string) bool // whether one more refused client from an address is worth a place in the audit log; nil: always
 
 	attempts attempts // to read the documents of published clients
 }
@@ -150,9 +153,17 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request, site Site, fn func
 		s.sendError(w, r, site, err)
 		return
 	}
+	var keys map[string]jose.JSONWebKeySet
+	if assertion := r.PostForm.Get("client_assertion"); assertion != "" {
+		var err error
+		if keys, err = s.fetchKeys(r.Context(), site, id, assertion); err != nil {
+			s.sendError(w, r, site, err)
+			return
+		}
+	}
 	var out any
 	err := s.do(r.Context(), site, func(tx *db.Tx) error {
-		c, err := s.authenticate(r.Context(), tx, r, site)
+		c, err := s.authenticate(r.Context(), tx, r, site, keys)
 		if err == nil {
 			out, err = fn(audit.WithOrigin(r.Context(), "client:"+c.ID, audit.IP(r.Context()), audit.Agent(r.Context())), tx, c)
 		}

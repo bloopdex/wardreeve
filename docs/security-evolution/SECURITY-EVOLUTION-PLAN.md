@@ -46,4 +46,7 @@ Each finding went the same way: found, repeated against the code, weighed, desig
 | 4 | Authentication: providers that are switched off, recovery codes, short passwords | Done |
 | 5 | Clients nobody uses, permissions that wait; random lives of requests; a database that dies before every query | Done |
 | 6 | Whoever is in charge of an object decides about requests for it | Done |
-| 7 | The same fault test for sign-in and tokens; reviews of everything new; documents | Done |
+| 7 | The same fault test for sign-in and tokens; an approval needs approvers whose accounts work until it is used | Done |
+| 8 | Input without end: policies, directories, passkeys, signatures | Done |
+| 9 | One organization against the others on the same server: memory, connections, places for passwords, the log | Done |
+| 10 | Reviews of everything new from several sides, two by readers without our assumptions; what they found; documents | Done |

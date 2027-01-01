@@ -133,7 +133,7 @@ func TestEndedAtTheProvider(t *testing.T) {
 	}
 	tell := func(typ string, m map[string]any) error { return f.Ended(f.ctx, f.t, "corp", p.says(typ, m)) }
 	for name, bad := range map[string]map[string]any{
-		"another issuer": {"iss": "https://evil.test"}, "another client": {"aud": "other"}, "expired": {"exp": time.Now().Add(-time.Hour).Unix()}, "no end": {"exp": nil}, "no event": {"events": nil}, "another event": {"events": map[string]any{"x": map[string]any{}}},
+		"another issuer": {"iss": "https://evil.test"}, "another client": {"aud": "other"}, "expired": {"exp": time.Now().Add(-time.Hour).Unix()}, "no end": {"exp": nil}, "two days old, and valid": {"iat": time.Now().Add(-48 * time.Hour).Unix(), "exp": time.Now().Add(time.Hour).Unix()}, "no beginning": {"iat": nil}, "no event": {"events": nil}, "another event": {"events": map[string]any{"x": map[string]any{}}},
 		"an ID token": {"nonce": "n"}, "nobody": {"sub": nil}, "no ID": {"jti": nil},
 	} {
 		m := message(map[string]any{"sub": "ann"})
@@ -169,6 +169,17 @@ func TestEndedAtTheProvider(t *testing.T) {
 	if err := tell("logout+jwt", one); err != nil {
 		t.Error("told twice:", err)
 	}
+	if err := tell("logout+jwt", message(map[string]any{"sid": "nobody", "exp": 253402300000})); err != nil { // the year 9999
+		t.Error(err)
+	}
+	f.do(func(tx *db.Tx) error {
+		var long bool
+		err := tx.QueryRow(f.ctx, `SELECT coalesce(max(expires_at), now()) > now() + interval '2 days' FROM seen_ids WHERE tenant_id = $1 AND kind = 'logout'`, tx.Tenant).Scan(&long)
+		if long {
+			t.Error("a message is remembered for as long as the provider says")
+		}
+		return err
+	})
 	if err := tell("logout+jwt", message(map[string]any{"sid": "a2"})); err != nil || runs(again) {
 		t.Error("without a person:", err)
 	}

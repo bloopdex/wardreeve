@@ -307,7 +307,7 @@ func (s *Service) SignUp(ctx context.Context, t uuid.UUID, site Site, username, 
 			return err
 		}
 		var err error
-		if hash, err = s.Hash.Hash(ctx, password); err != nil {
+		if hash, err = s.Hash.Hash(ctx, t, password); err != nil {
 			return err
 		}
 	}

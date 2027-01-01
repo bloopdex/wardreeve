@@ -40,12 +40,14 @@ None of this was weakened for speed or availability, and there is no setting tha
 - An approval was for *an action on an object*. Whoever asked could change the amount afterwards. This is the most serious gap of the cycle, and was how the feature was designed and documented, not a slip: [AZG-02](AUTHORIZATION-GAP-REGISTER.md).
 - Approvals were for administrators only. In practice the head of the team decides. Without that, either nobody asks, or too many people get the right to approve everything.
 - An agent looked for the word `approvals` in the text of policies to know what it cannot answer. Written with an escape, the word would not have been found. It looks at the parsed policies now.
+- **Policies were trusted to be reasonable.** They are input of an organization, and the parser and type checker that read them have no limits of their own: a text of half a megabyte ended the process, and with it the decisions of every other organization. Their depth is weighed before they are parsed now ([AZG-08](AUTHORIZATION-GAP-REGISTER.md)).
+- What approvers read was not built for a requester who wants to mislead them: values, actions and names of objects are in quotes now where they could pass for something else.
 
 ## What was considered and left
 
 | Idea | Why not |
 |---|---|
-| A cache of decisions | The gain is small (a check takes [about a millisecond](../performance.md)) and the published defects of others are mostly there |
+| A cache of decisions | The gain is small (half of all checks take [less than 5 ms](../performance.md), most of it one round trip to the database) and the published defects of others are mostly there |
 | Priorities among policies | They make a prohibition depend on a number. An exception belongs into the `forbid`, where it can be read |
 | Exclusion in relations | `denied` and policies say it. Others' worst mistakes are in exclusion over several paths |
 | A proof for all inputs with Cedar's analysis tools | They are written in Rust with a solver, and would be a second language in the product. A naive twin on random worlds finds much of the same, and runs in every build |

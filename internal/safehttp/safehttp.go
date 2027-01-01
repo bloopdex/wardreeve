@@ -164,14 +164,30 @@ type jwksEntry struct {
 	good time.Time // of the last success
 }
 
+// Whoever names an address also decides what is kept of it in memory, for everybody: so few sets, and little of each.
+const maxKeySets, maxKeys = 2000, 100
+
+// lean keeps what checking a signature needs.
+func lean(set jose.JSONWebKeySet) (out jose.JSONWebKeySet) {
+	for _, k := range set.Keys {
+		if len(out.Keys) < maxKeys && len(k.KeyID) <= 500 && k.IsPublic() {
+			out.Keys = append(out.Keys, jose.JSONWebKey{Key: k.Key, KeyID: k.KeyID, Algorithm: k.Algorithm, Use: k.Use})
+		}
+	}
+	return out
+}
+
 // Keys returns the key set at an address. It is refreshed after ten minutes, and sooner, but at
 // most every 30 seconds, when it lacks kid. A set older than a day is not used.
 func (c *Client) Keys(ctx context.Context, address, kid string) (jose.JSONWebKeySet, error) {
 	c.mu.Lock()
 	e := c.jwks[address]
 	if e == nil {
-		if len(c.jwks) > 10000 {
-			clear(c.jwks)
+		for other := range c.jwks {
+			if len(c.jwks) < maxKeySets {
+				break
+			}
+			delete(c.jwks, other)
 		}
 		e = &jwksEntry{}
 		c.jwks[address] = e
@@ -185,7 +201,7 @@ func (c *Client) Keys(ctx context.Context, address, kid string) (jose.JSONWebKey
 		var set jose.JSONWebKeySet
 		err := c.JSON(context.WithoutCancel(ctx), address, &set) // for everybody who comes in the next 30 seconds; it has its own time limit
 		if err == nil {
-			e.keys, e.good = set, time.Now()
+			e.keys, e.good = lean(set), time.Now()
 		} else if time.Since(e.good) > 24*time.Hour {
 			return set, err
 		}

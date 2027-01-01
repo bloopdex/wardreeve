@@ -64,9 +64,12 @@ func (s *Service) discover(ctx context.Context, issuer string) (metadata, error)
 			return m, err
 		}
 	}
+	if b, _ := json.Marshal(m); len(b) > 10<<10 { // it is kept in memory
+		return m, errors.New("the description of the provider is too long")
+	}
 	s.discovered.mu.Lock()
 	defer s.discovered.mu.Unlock()
-	if s.discovered.m == nil || len(s.discovered.m) > 10000 {
+	if s.discovered.m == nil || len(s.discovered.m) > 2000 {
 		s.discovered.m = map[string]cached{}
 	}
 	s.discovered.m[issuer] = cached{m, time.Now().Add(time.Hour)}

@@ -710,6 +710,63 @@ func TestHostileDirectory(t *testing.T) {
 	}
 }
 
+// Nor do many messages of a size that is allowed.
+func TestTalkativeDirectory(t *testing.T) {
+	f := setup(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	sent := make(chan int64, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		c.Read(make([]byte, 1000))
+		c.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		// An answer to a question that nobody asked, with a text of a megabyte.
+		body := append([]byte{0x02, 0x01, 0x63, 0x78, 0x83, 0x10, 0x00, 0x05, 0x04, 0x83, 0x10, 0x00, 0x00}, make([]byte, 1<<20)...)
+		message := append([]byte{0x30, 0x83, byte(len(body) >> 16), byte(len(body) >> 8), byte(len(body))}, body...)
+		n := int64(0)
+		for range 500 {
+			k, err := c.Write(message)
+			if n += int64(k); err != nil {
+				break
+			}
+		}
+		sent <- n
+	}()
+	if _, err := f.search(&LDAP{URL: "ldap://" + ln.Addr().String(), BindDN: "cn=reader", BaseDN: "dc=corp"}, "x"); err == nil {
+		t.Error("a bind without an answer worked")
+	}
+	if n := <-sent; n > 64<<20 {
+		t.Errorf("%d MiB were read", n>>20)
+	}
+	// One connection asks about everybody, so what counts is each answer.
+	here, there := net.Pipe()
+	defer there.Close()
+	line := &short{Conn: here}
+	go func() {
+		for question := make([]byte, 1); ; {
+			if _, err := there.Read(question); err != nil {
+				return
+			}
+			there.Write(make([]byte, 5<<20))
+		}
+	}()
+	for range 4 {
+		if _, err := line.Write([]byte{0}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(line, make([]byte, 5<<20)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 type zeros struct{}
 
 func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
