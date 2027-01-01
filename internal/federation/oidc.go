@@ -96,6 +96,7 @@ type upstream struct {
 	State      string    `json:"state"`
 	Nonce      string    `json:"nonce"`
 	Verifier   string    `json:"verifier"`
+	Asked      time.Time `json:"asked"`
 }
 
 // CallbackURL is the address to register at the provider. Each connection has its own, so an
@@ -124,13 +125,13 @@ func (s *Service) Start(ctx context.Context, t uuid.UUID, flow, slug string, sit
 	if state == "" {
 		state = secret.Token()
 	}
-	u := upstream{c.ID, state, secret.Token(), secret.Token()}
-	hint := ""
+	u := upstream{c.ID, state, secret.Token(), secret.Token(), time.Now()}
+	hint, again := "", false
 	if err := s.Authn.With(ctx, t, flow, func(tx *db.Tx, f *authn.Flow) error {
 		if f.Kind != "login" && f.Kind != "link" {
 			return authn.ErrFlow
 		}
-		hint = f.Hint
+		hint, again = f.Hint, f.Again()
 		f.Upstream, _ = json.Marshal(u)
 		return nil
 	}); err != nil {
@@ -143,6 +144,9 @@ func (s *Service) Start(ctx context.Context, t uuid.UUID, flow, slug string, sit
 		q.Set("scope", "read:user user:email")
 	} else {
 		q.Set("nonce", u.Nonce)
+		if again { // with an open session there, the provider would otherwise answer without asking anybody anything
+			q.Set("max_age", "0")
+		}
 	}
 	if strings.Contains(hint, "@") {
 		q.Set("login_hint", hint)
@@ -171,6 +175,7 @@ func (s *Service) Callback(ctx context.Context, t uuid.UUID, flow, slug string, 
 	var c Connection
 	var u upstream
 	var password string
+	again := false
 	err = s.Authn.With(ctx, t, flow, func(tx *db.Tx, f *authn.Flow) (err error) {
 		if f.Upstream == nil || json.Unmarshal(f.Upstream, &u) != nil {
 			return authn.ErrFlow
@@ -186,7 +191,7 @@ func (s *Service) Callback(ctx context.Context, t uuid.UUID, flow, slug string, 
 		if !c.Enabled || u.Connection != c.ID || subtle.ConstantTimeCompare([]byte(u.State), []byte(q.Get("state"))) != 1 {
 			return authn.ErrFlow
 		}
-		f.Upstream = nil // each answer counts once
+		f.Upstream, again = nil, f.Again() // each answer counts once
 		password, err = s.secret(ctx, tx, c.ID)
 		return err
 	})
@@ -210,6 +215,13 @@ func (s *Service) Callback(ctx context.Context, t uuid.UUID, flow, slug string, 
 	if err != nil {
 		return false, s.trouble(ctx, t, c, "token", err)
 	}
+	var since *time.Time // a provider that says nothing is believed to have asked; its clock may be a little behind
+	if at := time.Unix(id.AuthTime, 0); id.AuthTime > 0 && at.Before(u.Asked.Add(-time.Minute)) {
+		since = &at
+	}
+	if since != nil && again {
+		return false, s.trouble(ctx, t, c, "token", errors.New("the person was to sign in again, and the provider did not ask them to (max_age)"))
+	}
 	return linked, s.Authn.With(ctx, t, flow, func(tx *db.Tx, f *authn.Flow) error {
 		linkTo := uuid.Nil
 		if linked = f.Kind == "link"; linked {
@@ -229,7 +241,7 @@ func (s *Service) Callback(ctx context.Context, t uuid.UUID, flow, slug string, 
 			return authn.ErrFlow // the person has ended it meanwhile
 		}
 		f.UpstreamSession = id.Session
-		return s.Authn.Federated(ctx, tx, f, user, c.ID, level(c, id))
+		return s.Authn.Federated(ctx, tx, f, user, c.ID, level(c, id), since)
 	})
 }
 
@@ -383,6 +395,9 @@ func fromClaims(c Connection, m map[string]any) Identity {
 		id.EmailVerified = v
 	case string: // some providers send text
 		id.EmailVerified, _ = strconv.ParseBool(v)
+	}
+	if at, ok := m["auth_time"].(float64); ok {
+		id.AuthTime = int64(at)
 	}
 	claim := c.Settings.GroupClaim
 	if claim == "" {

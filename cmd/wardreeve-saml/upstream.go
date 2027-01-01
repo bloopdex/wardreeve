@@ -126,7 +126,7 @@ func (b *bridge) authorize(w http.ResponseWriter, r *http.Request, u *upstream) 
 		return
 	}
 	sp := *u.sp
-	if q.Get("prompt") == "login" {
+	if q.Get("prompt") == "login" || q.Has("max_age") { // how long ago it was, nobody knows before asking
 		sp.ForceAuthn, a.Fresh = new(true), time.Now()
 	}
 	binding := saml.HTTPRedirectBinding

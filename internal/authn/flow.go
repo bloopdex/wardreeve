@@ -31,6 +31,7 @@ type Flow struct {
 	Client   string `json:"client,omitempty"`  // that sent the person here
 	Create   bool   `json:"create,omitempty"`  // show the registration first (prompt=create)
 	MinAAL   int    `json:"min_aal,omitempty"` // asked for by the client or application
+	Fresh    bool   `json:"fresh,omitempty"`   // the client asked how long ago the person may have signed in
 	Hint     string `json:"hint,omitempty"`
 	// Languages are those that the application says the person reads (ui_locales).
 	Languages string `json:"languages,omitempty"`
@@ -50,6 +51,8 @@ type Flow struct {
 	Upstream   json.RawMessage `json:"upstream,omitempty"` // state of a sign-in elsewhere
 
 	UpstreamSession string `json:"upstream_session,omitempty"` // what the provider calls the session there
+	// Since is when the person signed in at the provider, if that was before they were sent there and nothing was asked here.
+	Since *time.Time `json:"since,omitempty"`
 
 	Risk      int      `json:"risk,omitempty"`
 	Signals   []string `json:"signals,omitempty"`
@@ -284,7 +287,7 @@ func (f *Flow) add(level int, amr ...string) {
 			f.AMR = append(f.AMR, a)
 		}
 	}
-	f.AAL = max(had, level)
+	f.AAL, f.Since = max(had, level), nil
 	if f.AAL >= 2 && !slices.Contains(f.AMR, "mfa") {
 		f.AMR = append(f.AMR, "mfa")
 	}
@@ -465,7 +468,7 @@ func (s *Service) Password(ctx context.Context, t uuid.UUID, token, login, passw
 				} else if err != nil {
 					return err
 				}
-				if err := s.Federated(ctx, tx, f, user, who.Connection, who.Level); err != nil {
+				if err := s.Federated(ctx, tx, f, user, who.Connection, who.Level, nil); err != nil {
 					return err
 				}
 				if err := clear(ctx, tx, key, entry); err != nil {
@@ -754,14 +757,18 @@ func (s *Service) Code(ctx context.Context, t uuid.UUID, token, kind, code strin
 	})
 }
 
+// Again reports whether the person has to sign in although they may have a session: here, and then at a provider as well.
+func (f *Flow) Again() bool { return f.Kind == "login" && (f.Fresh || f.Session != uuid.Nil) }
+
 // Federated accepts a sign-in that an identity provider has confirmed. level 2 is given only when
 // the connection is trusted for it.
-func (s *Service) Federated(ctx context.Context, tx *db.Tx, f *Flow, user directory.User, connection uuid.UUID, level int) error {
+func (s *Service) Federated(ctx context.Context, tx *db.Tx, f *Flow, user directory.User, connection uuid.UUID, level int, since *time.Time) error {
 	if err := s.accept(ctx, tx, f, user); err != nil {
 		return err
 	}
 	f.Connection, f.Upstream = &connection, nil
 	f.add(level, "fed")
+	f.Since = since
 	return nil
 }
 
@@ -816,7 +823,7 @@ func (s *Service) settled(ctx context.Context, tx *db.Tx, f *Flow, user director
 	if err := clear(ctx, tx, keys...); err != nil {
 		return err
 	}
-	*f = Flow{Kind: "login", ReturnTo: f.ReturnTo, Hint: user.Username, Device: f.Device, Own: f.Own, Want: f.Want, Client: f.Client, App: f.App, MinAAL: f.MinAAL}
+	*f = Flow{Kind: "login", ReturnTo: f.ReturnTo, Hint: user.Username, Device: f.Device, Own: f.Own, Want: f.Want, Client: f.Client, App: f.App, MinAAL: f.MinAAL, Fresh: f.Fresh}
 	return nil
 }
 
@@ -947,7 +954,7 @@ func (s *Service) FinishThen(ctx context.Context, t uuid.UUID, token string, the
 			}
 		}
 		set := st.Tenant.Settings
-		sess, cookie, err = session.Create(ctx, tx, session.New{UserID: f.User, AMR: f.AMR, AAL: f.AAL, Risk: f.Risk, Idle: set.Idle(), Max: set.Max(), Concurrent: set.Session.MaxConcurrent, Connection: f.Connection, Upstream: f.UpstreamSession})
+		sess, cookie, err = session.Create(ctx, tx, session.New{UserID: f.User, AMR: f.AMR, AAL: f.AAL, Risk: f.Risk, Idle: set.Idle(), Max: set.Max(), Concurrent: set.Session.MaxConcurrent, Connection: f.Connection, Upstream: f.UpstreamSession, AuthTime: f.Since})
 		if err != nil {
 			return err
 		}

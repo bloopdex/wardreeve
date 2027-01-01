@@ -465,7 +465,7 @@ func (p *Pages) restart(w http.ResponseWriter, r *http.Request, site oauth.Site)
 	}
 	var f authn.Flow
 	err := p.OAuth.Authn.With(r.Context(), site.Tenant.ID, token, func(_ *db.Tx, old *authn.Flow) error {
-		f = authn.Flow{Kind: "login", ReturnTo: old.ReturnTo, App: old.App, Client: old.Client, MinAAL: old.MinAAL, Languages: old.Languages}
+		f = authn.Flow{Kind: "login", ReturnTo: old.ReturnTo, App: old.App, Client: old.Client, MinAAL: old.MinAAL, Languages: old.Languages, Fresh: old.Again()}
 		return nil
 	})
 	if err != nil {

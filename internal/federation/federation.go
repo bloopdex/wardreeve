@@ -311,6 +311,7 @@ type Identity struct {
 	Attributes    map[string]any `json:"attributes"`
 	MFA           bool           `json:"mfa"`
 	Session       string         `json:"-"` // what the provider calls the session there
+	AuthTime      int64          `json:"-"` // when the person signed in there, if it says so
 
 	confirm func(tx *db.Tx, u directory.User) error // asks for the address of a new account; nil where the source is trusted
 }

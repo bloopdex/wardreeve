@@ -67,6 +67,14 @@ The next version is not published. What is here is about approvals, what policie
 - People get a mail when their recovery codes are replaced.
 - A password that was allowed to be short because there was a second factor has to be replaced at the next sign-in when that factor is gone.
 - An approval is not used up, and the operation refused, when the person who asked or too many of those who approved were suspended since.
+- **To sign in again means to sign in again at the provider, too** (all versions to 1.0.0-beta.5). Who was still signed in there came back without a question, and `prompt=login`, `max_age` and whatever here needs a recent sign-in took it for a new one. Wardreeve sends `max_age=0` then, looks at the
+  provider's `auth_time`, and refuses an answer that is older. Without `auth_time`, which GitHub never gives, nobody can tell, and it is as before ([which providers](docs/authentication/providers.md#signing-in-again)). Medium severity where applications or people rely on it.
+- **Whoever may set up connections could stop the server for every organization on it with the name of an attribute** in the settings of a directory (all versions to 1.0.0-beta.5). Medium severity, for the same reason as the filter.
+- Somebody who removed two ways to sign in at the same moment could be left with none, and a password that the organization does not take, or a provider that is switched off, counted as one (all versions to 1.0.0-beta.5).
+- Wrong codes and passwords count for a name that nobody has as they do for one that somebody has. The difference told who exists (all versions to 1.0.0-beta.5). Low severity.
+- An application that renews its tokens for fewer scopes gets an ID token for these, too. Low severity: it was entitled to what it got (all versions to 1.0.0-beta.5).
+- What a device was allowed with a code is listed among the applications with access, where the person can end it (all versions to 1.0.0-beta.5).
+- When an address is changed through SCIM, the old one hears of it, as with every other change. Low severity.
 
 ### Added
 
@@ -78,6 +86,27 @@ The next version is not published. What is here is about approvals, what policie
 - A version says what its scenarios leave open, which relations lead to nothing, and how many stored relationships its model would not accept.
 - *Insights* finds clients that nobody uses, secrets older than a year that never end, roles with permissions for something that is not there, and relationships that no longer fit. Clients show when they were last used.
 - `GET /api/v1/requests?mine=true`: only what the caller may decide about.
+- The metric `wardreeve_jobs_failed_total`.
+
+### Fixed
+
+All of it in every version to 1.0.0-beta.5.
+
+- While the database was away, a valid token could be answered with 401, which makes applications throw it away. It is 500 or 503 now, and `check` by an agent was never affected.
+- `list-objects` and `list-subjects` say `complete: false` when they could not decide about something. The limit of `list-subjects` counts people with access and no longer those who were looked at, so approvers are found behind many others.
+- Entries of the decision log were lost together with one that the database does not take, such as a text with a zero byte.
+- A review that ends leaves access alone that was given, or given for longer, since it began. Two people cannot both close the look back at an emergency.
+- A new logo no longer takes back settings that somebody else changes at the same moment.
+- One odd entry in a directory no longer ends the comparison for everybody after it.
+- A tenant is created with its owner or not at all.
+- A mail is not sent twice because the mail server hangs up early or Wardreeve stops, nor because sending took longer than 20 seconds. Mails wait up to three days for a mail server to be set up, instead of a number of attempts.
+- A message is tried 15 times, which makes the two days that the documents promise. It was about 30 hours.
+- Jobs that fail no longer look as if they had worked: `wardreeve_jobs_last_success_timestamp_seconds` stands still, and is missing where `WARDREEVE_JOBS` is off. A job that breaks in one tenant does not keep the others waiting.
+- `/readyz` does not fail because all connections are in use, and a server that stops answers agents that wait, instead of hanging up on them after 20 seconds.
+- *Overview* warns of secrets of providers that are about to end. The check of the audit log through the API cannot take a seal that is made meanwhile for a gap.
+- A merge patch that names a field in other capitals changes it. Before, it was answered with 200 and did nothing.
+- SCIM keeps the language of a person, and a phone number that stays the same stays confirmed.
+- Signing out works for an application whose ID token is signed with a key that is gone: the person is asked.
 
 ## [1.0.0-beta.5] - 2027-01-01
 

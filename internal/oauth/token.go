@@ -141,7 +141,7 @@ func (s *Server) tokens(ctx context.Context, tx *db.Tx, site Site, c Client, g g
 		}
 	}
 	if slices.Contains(scopes, ScopeOpenID) {
-		out.IDToken, err = s.idToken(ctx, tx, site, c, g, nonce, out.AccessToken)
+		out.IDToken, err = s.idToken(ctx, tx, site, c, g, scopes, nonce, out.AccessToken)
 	}
 	return out, err
 }

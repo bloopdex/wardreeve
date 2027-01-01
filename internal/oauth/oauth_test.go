@@ -690,7 +690,7 @@ func TestDeviceFlow(t *testing.T) {
 	}
 	answer := func(d reply, allow bool) error {
 		return f.DB.InTenant(f.ctx, f.site.Tenant.ID, func(tx *db.Tx) error {
-			return f.AnswerDevice(f.ctx, tx, f.sess, strings.ToLower(str(d.J, "user_code")), allow)
+			return f.AnswerDevice(f.ctx, tx, f.site, f.sess, strings.ToLower(str(d.J, "user_code")), allow)
 		})
 	}
 	d := start()
@@ -709,6 +709,13 @@ func TestDeviceFlow(t *testing.T) {
 	if err := answer(d, true); err != db.ErrNotFound {
 		t.Error("answered twice:", err)
 	}
+	f.do(func(tx *db.Tx) error {
+		l, err := Consents(f.ctx, tx, f.user.ID)
+		if err == nil && (len(l) != 1 || l[0].ClientID != f.client.ID || len(l[0].Scopes) != 2) {
+			t.Errorf("the device is not among what has access: %+v", l)
+		}
+		return err
+	})
 	set("last_poll_at = NULL")
 	tok := poll(d)
 	tok.want(t, 200, "")

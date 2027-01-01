@@ -384,7 +384,7 @@ func (s *Server) decide(ctx context.Context, tx *db.Tx, site Site, c Client, req
 		if err := wait(); err != nil {
 			return outcome{}, err
 		}
-		f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/oauth/authorize?rid=" + id, App: c.AppName, Client: c.ID, MinAAL: req.AAL, Hint: req.Hint, Languages: req.Languages, Create: slices.Contains(req.Prompt, "create")}
+		f := authn.Flow{Kind: "login", ReturnTo: site.Base + "/oauth/authorize?rid=" + id, App: c.AppName, Client: c.ID, MinAAL: req.AAL, Hint: req.Hint, Languages: req.Languages, Create: slices.Contains(req.Prompt, "create"), Fresh: req.MaxAge != nil || slices.Contains(req.Prompt, "login")}
 		if sess != nil {
 			f.Session = sess.ID
 			if !again && !other { // only the level is missing

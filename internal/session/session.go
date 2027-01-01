@@ -51,16 +51,17 @@ type New struct {
 	Idle, Max  time.Duration
 	Concurrent int // 0: no limit
 	Connection *uuid.UUID
-	Upstream   string // the provider's name for its session
+	Upstream   string     // the provider's name for its session
+	AuthTime   *time.Time // nil: now
 }
 
 // Create starts a session and returns its token. Every sign-in and step-up makes a new token, so
 // one planted before is worthless (SE-01).
 func Create(ctx context.Context, tx *db.Tx, n New) (Session, string, error) {
 	token := secret.Token()
-	s, err := db.One[Session](ctx, tx, `INSERT INTO sessions AS s (tenant_id, hash, user_id, amr, aal, risk, idle_seconds, expires_at, ip, user_agent, connection_id, upstream)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,nullif($12, '')) RETURNING `+Columns, tx.Tenant, secret.Hash(token), n.UserID, n.AMR, n.AAL, n.Risk, int(n.Idle/time.Second),
-		time.Now().Add(n.Max), audit.IP(ctx), audit.Agent(ctx), n.Connection, n.Upstream)
+	s, err := db.One[Session](ctx, tx, `INSERT INTO sessions AS s (tenant_id, hash, user_id, amr, aal, risk, idle_seconds, expires_at, ip, user_agent, connection_id, upstream, auth_time)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,nullif($12, ''),coalesce($13, now())) RETURNING `+Columns, tx.Tenant, secret.Hash(token), n.UserID, n.AMR, n.AAL, n.Risk, int(n.Idle/time.Second),
+		time.Now().Add(n.Max), audit.IP(ctx), audit.Agent(ctx), n.Connection, n.Upstream, n.AuthTime)
 	if err != nil {
 		return s, "", err
 	}

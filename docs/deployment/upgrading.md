@@ -55,6 +55,9 @@ Nothing has to be done for people and applications. This is about the next versi
 | The description of a provider has at most 10 KiB, and a set of keys at an address at most 100 keys | Nothing. Those of large providers have 2 KiB and a handful of keys |
 | Failed proofs of clients are recorded up to `WARDREEVE_RATE_LIMIT` in a minute for each network; what comes after is in the log of the server | If you count them, count there as well |
 | The filter for a directory has at most 1000 bytes | Shorten it if it is longer. The connection works, but cannot be saved until then |
+| `auth_time` is the time at the provider, if it tells one and that was before the person was sent there | Nothing for most. Whoever comes with a sign-in of this morning is asked again before they change their account, as everybody else is. If a provider does not ask although it is told to (`max_age=0`), signing in *again* with it fails, and the audit log says so: `identity.failed` |
+| `wardreeve_jobs_last_success_timestamp_seconds` is missing where `WARDREEVE_JOBS` is off, and stands still while a job fails | Alert on `time() - max(…)` over all servers ([what to watch](../administration/operations.md#what-to-watch)) |
+| Give `/readyz` 3 seconds (`timeoutSeconds`) | It is in our `kubernetes.yaml` |
 
 ## From 1.0.0-beta.4
 

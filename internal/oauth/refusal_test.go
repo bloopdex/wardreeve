@@ -208,7 +208,7 @@ func TestDeviceNeedsTheLevel(t *testing.T) {
 	answer := func() error {
 		d := f.post("/oauth/device", vals("scope", "openid"), f.auth()...)
 		return f.DB.InTenant(f.ctx, f.site.Tenant.ID, func(tx *db.Tx) error {
-			return f.AnswerDevice(f.ctx, tx, f.sess, str(d.J, "user_code"), true)
+			return f.AnswerDevice(f.ctx, tx, f.site, f.sess, str(d.J, "user_code"), true)
 		})
 	}
 	if err := answer(); err == nil {

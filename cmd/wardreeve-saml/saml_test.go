@@ -349,10 +349,12 @@ func TestUpstreamRefuses(t *testing.T) {
 	refused("a transient name", b, "corp", f.login(c, to), 303)
 	c.session.NameIDFormat = string(saml.PersistentNameIDFormat)
 	b = f.browser()
-	to = f.begin(b, "corp", url.Values{"prompt": {"login"}}).Header.Get("Location")
-	c.session.CreateTime = time.Now().Add(-time.Hour)
-	refused("an old sign-in although a new one was asked for", b, "corp", f.login(c, to), 303)
-	c.session.CreateTime = time.Time{}
+	for _, asked := range []url.Values{{"prompt": {"login"}}, {"max_age": {"0"}}} {
+		to = f.begin(b, "corp", asked).Header.Get("Location")
+		c.session.CreateTime = time.Now().Add(-time.Hour)
+		refused("an old sign-in although a new one was asked for", b, "corp", f.login(c, to), 303)
+		c.session.CreateTime = time.Time{}
+	}
 
 	// The tenant's side.
 	for name, q := range map[string]url.Values{"address": {"redirect_uri": {"https://evil.test/"}}, "client": {"client_id": {"x"}}} {

@@ -264,6 +264,62 @@ func TestOpenIDProvider(t *testing.T) {
 	})
 }
 
+// Somebody who is still signed in at the provider has not signed in now: an application that asks for a fresh sign-in, and
+// everything here that needs one, would take whoever sits at the open browser for the person.
+func TestSignedInLongAgo(t *testing.T) {
+	f := setup(t)
+	p := newProvider(t)
+	f.save(Connection{Slug: "corp", Kind: "oidc", Name: "Corp", Settings: Settings{Issuer: p.URL, ClientID: "wardreeve", Domains: []string{"corp.test"}}}, "s3cret")
+	then := time.Now().Add(-5 * time.Hour).Truncate(time.Second)
+	claims := func(at any) { p.claims = map[string]any{"email": "ann@corp.test", "email_verified": true, "auth_time": at} }
+	start := func(in authn.Flow) (flow string, sent url.Values) {
+		in.Kind = "login"
+		f.do(func(tx *db.Tx) (err error) { flow, err = f.Authn.Begin(f.ctx, tx, in); return err })
+		to, err := f.Start(f.ctx, f.t, flow, "corp", f.site, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, _ := url.Parse(to)
+		p.nonce = u.Query().Get("nonce")
+		return flow, u.Query()
+	}
+	back := func(flow string, sent url.Values) (session.Session, error) {
+		if _, err := f.Callback(f.ctx, f.t, flow, "corp", url.Values{"code": {"c"}, "state": {sent.Get("state")}}, f.site); err != nil {
+			return session.Session{}, err
+		}
+		s, _, _, err := f.Authn.Finish(f.ctx, f.t, flow)
+		return s, err
+	}
+
+	claims(then.Unix())
+	flow, sent := start(authn.Flow{})
+	s, err := back(flow, sent)
+	if err != nil || !s.AuthTime.Equal(then) || sent.Has("max_age") {
+		t.Fatal("an old sign-in at the provider:", s.AuthTime, err, sent)
+	}
+	// To sign in again is to sign in again there.
+	for name, in := range map[string]authn.Flow{"with a session": {Session: s.ID}, "the client asks": {Fresh: true}} {
+		claims(then.Unix())
+		if flow, sent = start(in); sent.Get("max_age") != "0" {
+			t.Error(name, "the provider is not told:", sent)
+		}
+		if _, err := back(flow, sent); err == nil {
+			t.Error(name, "an old sign-in counts as a new one")
+		}
+		claims(time.Now().Add(-20 * time.Second).Unix()) // its clock is a little behind
+		flow, sent = start(in)
+		if s, err := back(flow, sent); err != nil || time.Since(s.AuthTime) > 10*time.Second {
+			t.Error(name, s.AuthTime, err)
+		}
+	}
+	// One that does not say when is believed.
+	claims(nil)
+	flow, sent = start(authn.Flow{Fresh: true})
+	if s, err := back(flow, sent); err != nil || time.Since(s.AuthTime) > 10*time.Second {
+		t.Error(s.AuthTime, err)
+	}
+}
+
 // Who gets an existing account (FE-02).
 func TestLinking(t *testing.T) {
 	f := setup(t)

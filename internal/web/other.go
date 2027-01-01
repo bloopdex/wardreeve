@@ -186,7 +186,7 @@ func (p *Pages) answerDevice(w http.ResponseWriter, r *http.Request, site oauth.
 		if sess == nil || r.PostForm.Get("user") != sess.UserID.String() {
 			return authn.ErrFlow // the page was shown to someone else
 		}
-		err = p.OAuth.AnswerDevice(actor(r.Context(), sess.UserID), tx, *sess, r.PostForm.Get("code"), allow)
+		err = p.OAuth.AnswerDevice(actor(r.Context(), sess.UserID), tx, site, *sess, r.PostForm.Get("code"), allow)
 		if errors.As(err, &refused) {
 			return nil
 		}

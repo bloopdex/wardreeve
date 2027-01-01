@@ -277,12 +277,12 @@ func (s *Server) refreshToken(ctx context.Context, tx *db.Tx, c Client, g grant)
 	return t, err
 }
 
-func (s *Server) idToken(ctx context.Context, tx *db.Tx, site Site, c Client, g grant, nonce, accessToken string) (string, error) {
+func (s *Server) idToken(ctx context.Context, tx *db.Tx, site Site, c Client, g grant, scopes []string, nonce, accessToken string) (string, error) {
 	now := time.Now()
 	cl := map[string]any{}
 	if c.Settings.ClaimsInIDToken {
 		var err error
-		if cl, err = s.userClaims(ctx, tx, g.UserID, g.Scopes, c); err != nil {
+		if cl, err = s.userClaims(ctx, tx, g.UserID, scopes, c); err != nil {
 			return "", err
 		}
 	}

@@ -123,7 +123,7 @@ func FindDevice(ctx context.Context, tx *db.Tx, code string) (DeviceRequest, err
 
 // AnswerDevice lets the person of a session allow or refuse a waiting device. The page always
 // asks, because someone else may have sent them the code.
-func (s *Server) AnswerDevice(ctx context.Context, tx *db.Tx, sess session.Session, code string, allow bool) error {
+func (s *Server) AnswerDevice(ctx context.Context, tx *db.Tx, site Site, sess session.Session, code string, allow bool) error {
 	d, c, err := pendingDevice(ctx, tx, code)
 	if err != nil {
 		return err
@@ -138,6 +138,10 @@ func (s *Server) AnswerDevice(ctx context.Context, tx *db.Tx, sess session.Sessi
 		return fail("access_denied", "The application needs a second factor.")
 	}
 	if err := s.assigned(ctx, tx, c, d.Data.Audience, sess); err != nil {
+		return err
+	}
+	// So that it stands among the applications with access, where the person can end it.
+	if err := saveConsent(ctx, tx, c, sess, consentTo(site, c, request{Scopes: d.Data.Scopes, Audience: d.Data.Audience})); err != nil {
 		return err
 	}
 	g, err := s.grantFor(ctx, tx, c, sess, d.Data.Scopes, d.Data.Audience, d.Data.Issuer)
