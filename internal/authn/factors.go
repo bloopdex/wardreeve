@@ -353,7 +353,7 @@ func (s *Service) NewRecoveryCodes(ctx context.Context, tx *db.Tx, user director
 	return codes, audit.Record(ctx, tx, audit.Event{Type: "credential.recovery_codes_made", Target: "user:" + user.ID.String()})
 }
 
-// Codes had about 50 bits before 1.0.0-beta.6, few enough to try them all against a plain hash from a stolen database.
+// Codes had about 50 bits until 1.0.0-beta.5, few enough to try them all against a plain hash from a stolen database.
 // The user as salt lets one hash find the row. Spaces, dashes and case do not matter.
 func recoveryHash(user uuid.UUID, code string) []byte {
 	return argon2.IDKey([]byte(strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(code))), append([]byte("recovery"), user[:]...), 1, 8<<10, 1, 32)

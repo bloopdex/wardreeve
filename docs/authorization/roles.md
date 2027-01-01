@@ -56,7 +56,10 @@ The page of a role shows who has it, where it can be given, what contains it, an
 
 ## Keep it small
 
-- *Governance*, *Insights* finds access that nobody uses, roles that give the same twice, and ways in which somebody could give themselves more.
+- *Governance*, *Insights* finds access that nobody uses, roles that give the same twice, and ways in which somebody could give themselves more. Also:
+  - **Clients that nobody uses**, and secrets that are older than a year and never end. It says so only after Wardreeve has recorded their use for long enough, and never of clients that [nobody registered](../integrations/mcp.md).
+  - **Permissions for something that is not there**: the role names an application, type or action that no longer exists. They open nothing now. They would if something got that name again, which is why you should remove them.
+  - **Relationships that no longer fit the model**, after a new version was published.
 - *Separation of duties* says which roles nobody may hold together, through groups too.
 - *Reviews* ask the people responsible, at regular times, whether each one is still needed.
 - *Explorer*, *What somebody has*, lists everything of one person: direct, through groups, and what ends by itself.

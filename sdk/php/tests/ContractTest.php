@@ -87,7 +87,7 @@ final class ContractTest extends TestCase
     /** @return array<string, array{array<string, mixed>}> */
     public static function visible(): array { return Cases::of('visible'); }
 
-    /** @param array<string, mixed> $x */
+    /** @param array{ok: bool, decision: array<string, mixed>, record: array<string, mixed>, want: mixed} $x */
     #[DataProvider('visible')]
     public function testVisible(array $x): void
     {

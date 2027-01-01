@@ -13,6 +13,23 @@ To go back, restore the backup with the old version. There is no way back withou
 while it runs, replaces it, and checks that sessions, passkeys, tokens, decisions and the audit log are still right. It also starts the new program on the old tables and the old one on the new, which both must
 refuse; lets something else use the tables during the update; kills the update in the middle; and counts the rows of every table before and after.
 
+## From 1.0.0-beta.5
+
+Nothing has to be done for people and applications. This is about the next version, which is not published yet.
+
+| What | What to do |
+|---|---|
+| Migrations 16 to 19 add columns for the values of an approval, for approvals that were used, for short passwords and for the last use of a client | `wardreeve migrate`. They take moments |
+| Models can name the types `decimal`, `datetime` and `ip`, an action in `approve`, and policies `context.sys.time` and values in `require_approval` | **Update all agents before you publish a version that uses them.** An agent of beta.5 refuses such a version, and with it every question about the application |
+| New recovery codes have 15 characters instead of 10. Codes that people printed go on working | Nothing. An application with pages of its own must not check the length of a code |
+| Whoever signs in with a password that is shorter than 15 characters and has no second factor (any more) has to choose a longer one, if it was set since this version. Older passwords are not known to be short and stay | Nothing. Applications with pages of their own see the stage `password`, as for a password that has expired |
+| A sign-in through a provider that is switched off meanwhile ends with an error | Nothing |
+| `GET /api/v1/clients` gives `last_used_at`. It is empty until a client is used for the first time after the update, and exact to the hour | Wait as long as `governance.stale_days` says before you conclude anything from it. *Insights* waits by itself |
+| The state of an access request can be `used` | Programs that list all states learn a new one |
+| Roles that name an application, type or action that does not exist are reported | Look at *Insights* once |
+| A policy can join or nest at most 1000 conditions, and a path has at most 32 parts. **A published version beyond that is no longer read, and every question about its application is refused** | Nothing for policies that people wrote. If a program writes yours, have it use sets with `contains`, or several policies, and publish that before the update |
+| The filter for a directory has at most 1000 bytes | Shorten it if it is longer. The connection works, but cannot be saved until then |
+
 ## From 1.0.0-beta.4
 
 Nothing has to be done for people and applications.

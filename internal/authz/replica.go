@@ -244,7 +244,11 @@ func (r *Replica) Apply(raw []byte) (err error) {
 			if len(problems) > 0 {
 				return fmt.Errorf("policy version %d: %w", b.Policy.Version, problems[0])
 			}
-			set, text = s, b.Policy.Policies
+			// As parsed: what somebody wrote may hide a name behind escapes.
+			set = s
+			for _, p := range s.Policies() {
+				text += p.Text
+			}
 		}
 	}
 	state := r.state

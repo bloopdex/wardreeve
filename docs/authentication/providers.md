@@ -41,6 +41,18 @@ An OpenID provider that sends *back-channel logout* messages can end sessions he
 session (in Keycloak: *Backchannel logout URL* and *Backchannel logout session required*). Then a sign-out there, by the person or an administrator, ends what they began here through this provider, and applications are told as after
 [any end](../adr/033-ends-reach-everybody.md). Access that an application was given for when nobody is there (`offline_access`) goes on, as the standard says. This is not the way to remove people who left: suspend them here, or let SCIM do it.
 
+## When a provider was taken over
+
+Whoever controls a provider can sign in as everybody who comes through it. *Identity providers*, the provider, *Switch off*, and tick *Sign out everybody who came through it*. In a script, in this order:
+
+```sh
+wardreeve api PATCH connections/ID '{"enabled": false}'
+wardreeve api DELETE connections/ID/sessions
+```
+
+Switched off, it vouches for nobody: a sign-in through it that is under way does not finish. The second call ends the sessions that came from it, and the tokens applications got in them, also those for when nobody is there, except
+your own. Passkeys, passwords and API tokens that somebody added to an account meanwhile stay: the audit log lists them (`credential.passkey_added`, `token.created` and others) for the time in question.
+
 ## The secret
 
 It is encrypted when you save it, and never shown again, not to you and not over the API: only whether there is one. *New client secret* replaces it. Change the address of the

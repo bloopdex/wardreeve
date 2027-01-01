@@ -56,7 +56,7 @@ if (stage.step === 'done') startSession(stage.person.identity, stage.person.toke
 | `identify` | Username and password, passkey, *Continue with …* for each of `providers`, a code by mail. `sign_up` says whether people can register |
 | `second` | The second factor: `totp`, `passkey`, `sms` or `recovery` |
 | `confirm_email` | A code that was sent by mail, because the sign-in is unusual |
-| `password` | A new password (`new_password`), at least `min_password` characters: it is temporary, too old, or was asked for by a link |
+| `password` | A new password (`new_password`), at least `min_password` characters: it is temporary, too old, too short without a second factor, or was asked for by a link |
 | `enroll` | A second factor has to be set up: `enroll_passkey`, `enroll_totp`. The next stage can bring `recovery_codes`: show them once |
 | `blocked` | It was refused as too risky. There is nothing to answer |
 | `done` | `person` has who it is and their tokens. The attempt is over |

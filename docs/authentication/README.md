@@ -97,9 +97,11 @@ wardreeve api PATCH tenant '{"settings": {"login": {"mfa": "all", "no_password":
 |---|---|---|
 | Passkeys | Yes, always | 2 |
 | Passwords | Yes; `no_password` turns them off | 1, or 2 with an authenticator app |
-| Authenticator app, recovery codes | Yes | Second factor |
+| Authenticator app, recovery codes | Yes | Second factor. Recovery codes have 15 characters; older ones with 10 work until they are replaced |
 | Code by mail | No: `email_code` | 1 |
 | Code by SMS | No: `sms_code`, and [a gateway](../extending.md) | Second factor of last resort: only for people without a passkey or an app |
+
+A password may be shorter (8 characters instead of 15) where a second factor is asked for. If that factor is removed later, the next sign-in asks for a longer password.
 
 `mfa` says who must have two factors: `admins` (default), `all`, or `optional`. All settings: [what a tenant decides](../security/README.md#what-a-tenant-decides).
 

@@ -269,3 +269,38 @@ func TestReplicaFollows(t *testing.T) {
 		t.Error("an unknown format is taken")
 	}
 }
+
+// What the agent does not hold it must not decide about, however the policy spells it.
+func TestReplicaLeavesToTheCenter(t *testing.T) {
+	at := func(policies string) *authz.Replica {
+		t.Helper()
+		model, err := json.Marshal(json.RawMessage(authz.TestModel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, _ := json.Marshal(policies)
+		var r authz.Replica
+		if err := r.Apply(fmt.Appendf(nil, `{"format": "authz-bundle/1", "tenant": "0199c0de-0000-7000-8000-000000000000", "revision": "1", "status": "active", "app": {"slug": "app", "audience": "https://app.test"}, "policy": {"version": 1, "model": %s, "policies": %s}}`, model, text)); err != nil {
+			t.Fatal(policies, err)
+		}
+		return &r
+	}
+	q := authz.Request{Principal: "x", Action: "read", Resource: authz.Resource{Ref: authz.Ref{Type: "app.document", ID: "1"}}}
+	in := q
+	in.Session.Present = true
+	for condition, leaves := range map[string][2]bool{
+		`context.sys.emergency`:                                 {false, false},
+		`context.sys.approvals > 0`:                             {true, true},
+		`context.sys["\u{61}pprovals"] > 0`:                     {true, true},
+		`context["sys"]["approv\x61ls"] > 0`:                    {true, true},
+		`(if true then context else context).sys.approvals > 0`: {true, true},
+		`context.sys has risk && context.sys.risk > 1`:          {false, true},
+		`context.sys has "r\u{69}sk"`:                           {false, true},
+		`context.sys.emergency // approvals, risk`:              {false, false},
+	} {
+		r := at("forbid(principal, action, resource) when { " + condition + "\n};")
+		if got := [2]bool{!r.Knows(q), !r.Knows(in)}; got != leaves {
+			t.Errorf("%s: left to the center %v, want %v", condition, got, leaves)
+		}
+	}
+}

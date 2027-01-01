@@ -43,6 +43,8 @@ party has examined this product ([policy](../../SECURITY.md)).
 - Wrong attempts are counted before the secret is checked, so parallel guesses count too: 5 free ones, then a
   pause that doubles up to 15 minutes, and at 100 a day. A browser that the person has used before has its own count, so
   a stranger cannot lock them out. Addresses have their own count.
+- A password that was short because there was a second factor has to be replaced once it is alone.
+- A provider that is switched off or removed lets nobody in, also not in a sign-in that is under way. [Ending what came from it](../authentication/providers.md#when-a-provider-was-taken-over) is one more step.
 - Adding or removing a method, a new password and API tokens need a sign-in as strong as the
   account allows. The person gets a message.
 - Imported hashes (Argon2id, bcrypt, scrypt, PBKDF2) are replaced by Argon2id at the first sign-in. One may take at most 128 MiB and a bounded time; memory for hashing is shared out by size.
@@ -69,7 +71,7 @@ party has examined this product ([policy](../../SECURITY.md)).
 - Tokens can be bound to a key of the client, by DPoP or a client certificate, and a client can require it.
 - **API tokens** have a scope and an end, at most a year. An administrator's token cannot do more than its scope.
 
-All of them, and links, are random values of 256 bits, stored only as SHA-256 hashes. Recovery codes are shorter, 50 bits, and
+All of them, and links, are random values of 256 bits, stored only as SHA-256 hashes. Recovery codes are shorter, 74 bits (50 until 1.0.0-beta.5), and
 stored as Argon2id hashes.
 
 ## Forms and browsers

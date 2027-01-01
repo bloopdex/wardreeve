@@ -184,6 +184,8 @@ forbid that does not name it: `unless { context.sys.emergency }`.
 | `no_export`, `rate N/SECONDS`, `expires_in SECONDS` | Application | As named |
 | `x_...` | Application | Your own |
 
+Two policies that ask for approvals ask together for the larger number and all the values. How an application asks for an approval and uses it up: [approvals](policies.md#approvals).
+
 Wardreeve cannot see whether an application carries out its part. The caller names the kinds it supports, and
 an unnamed one turns the permit into a refusal.
 
@@ -261,3 +263,6 @@ for a single harmless read, in its own code; Wardreeve offers no switch for it.
 10000 memberships per person, 100 ancestors per object, 5 levels of delegation, 200 questions per check, 20
 parents in a request, 1000 relationships per change, 5000 candidates per list. Beyond a limit the answer is a
 refusal, or says that it is incomplete; it is never silently shortened.
+
+Policies of one application: 512 KiB, 1000 policies, 1000 joined or nested conditions in one (less if many are like
+that), 32 parts in a path. A version beyond that cannot be saved.

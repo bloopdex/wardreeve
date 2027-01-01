@@ -195,6 +195,78 @@ var (
 	idRE = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,62}$`)
 )
 
+// tooDeep reports policies whose conditions are nested so deeply that reading them takes minutes, or so much memory for the
+// stack that the whole process ends. It looks at the text, because the parser already has this trouble. What it counts is
+// never less than the depth of the tree, and allows hundreds of times what people write.
+func tooDeep(text string) *Problem {
+	const most, longest, all = 1000, 32, 5_000_000
+	line, start, open, deepest, joins, path, work := 1, 0, 0, 0, 0, 0, 0
+	heavy := func() bool { // at the end of a policy; the time grows with the square
+		depth := deepest + joins
+		work += depth * depth
+		return depth > most || work > all
+	}
+	word := func(c byte) bool { return c == '_' || c >= '0' && c <= '9' || c|32 >= 'a' && c|32 <= 'z' }
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if start == 0 && c > ' ' {
+			start = line
+		}
+		switch {
+		case c == '\n':
+			line++
+		case word(c):
+			from := i
+			for i+1 < len(text) && word(text[i+1]) {
+				i++
+			}
+			if text[from:i+1] == "if" {
+				joins, path = joins+1, 0
+			}
+		case c == '"':
+			for i++; i < len(text) && text[i] != '"'; i++ {
+				if text[i] == '\\' {
+					i++
+				} else if text[i] == '\n' {
+					line++
+				}
+			}
+		case strings.HasPrefix(text[i:], "//"):
+			for i+1 < len(text) && text[i+1] != '\n' {
+				i++
+			}
+		case c == '(' || c == '[' || c == '{':
+			if open++; c == '[' {
+				path++
+			}
+			deepest = max(deepest, open)
+		case c == ')' || c == ']' || c == '}':
+			open--
+		case c == '.':
+			path++
+		case strings.HasPrefix(text[i:], "&&"), strings.HasPrefix(text[i:], "||"):
+			i++
+			joins, path = joins+1, 0
+		case strings.IndexByte("!-+*", c) >= 0:
+			joins, path = joins+1, 0
+		case strings.IndexByte(",<>=", c) >= 0:
+			path = 0
+		case c == ';':
+			if heavy() {
+				return &Problem{Line: start, Message: fmt.Sprintf("the conditions are nested too deeply or joined too often: at most %d in one policy, and less if many are like this. Use a set and contains, or several policies", most)}
+			}
+			start, deepest, joins, path = 0, open, 0, 0
+		}
+		if path > longest {
+			return &Problem{Line: line, Message: fmt.Sprintf("a path has more than %d parts", longest)}
+		}
+	}
+	if heavy() { // the last one has no end
+		return &Problem{Line: start, Message: "the last policy does not end"}
+	}
+	return nil
+}
+
 // Compile parses and type-checks a version. All problems are returned, not only the first.
 func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 	if err := m.Validate(); err != nil {
@@ -202,6 +274,9 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 	}
 	if len(text) > maxPolicyBytes {
 		return nil, []Problem{{Message: fmt.Sprintf("policies are longer than %d bytes", maxPolicyBytes)}}
+	}
+	if p := tooDeep(text); p != nil {
+		return nil, []Problem{*p}
 	}
 	check, err := m.validator()
 	if err != nil {

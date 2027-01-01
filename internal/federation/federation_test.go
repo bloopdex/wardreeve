@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -674,6 +675,44 @@ func TestLDAPEncrypted(t *testing.T) {
 		conn.Close()
 	})
 }
+
+// Neither a filter nor the answers of a directory take the server away from others.
+func TestHostileDirectory(t *testing.T) {
+	f := setup(t)
+	l := LDAP{URL: "ldaps://ldap.test", BindDN: "cn=reader", BaseDN: "dc=corp", Filter: "(" + strings.Repeat("!", 3<<20) + "(uid={login}))"}
+	if err := l.check(f.Net); err == nil {
+		t.Error("a filter with three million levels was accepted")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	sent := make(chan int64, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		c.Read(make([]byte, 1000))
+		c.Write([]byte{0x04, 0x84, 0x7f, 0xff, 0xff, 0xf0}) // a text of almost 2 GiB
+		c.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		n, _ := io.Copy(c, io.LimitReader(zeros{}, 1<<30))
+		sent <- n
+	}()
+	l.URL, l.Filter = "ldap://"+ln.Addr().String(), ""
+	if _, err := f.search(&l, "x"); err == nil {
+		t.Error("a bind without an answer worked")
+	}
+	if n := <-sent; n > 64<<20 {
+		t.Errorf("%d MiB were read", n>>20)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
 
 func TestLDAP(t *testing.T) {
 	f := setup(t)

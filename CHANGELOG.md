@@ -5,6 +5,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+The next version is not published. What is here is about approvals, what policies can say, and who is still able to get in. Four migrations, which only add ([upgrade guide](docs/deployment/upgrading.md#from-100-beta5)).
+
+### Security
+
+- **A provider that was switched off or removed could still finish sign-ins that were under way**, for up to 15 minutes (all versions to 1.0.0-beta.5). Whoever switches a provider off because it was taken over expects that it is over. Low severity: it needs control of a provider that
+  was trusted a moment before. Now it lets nobody in from that moment, and one more step ends the sessions and tokens that came from it ([how](docs/authentication/providers.md#when-a-provider-was-taken-over)).
+- **The author of a policy could stop the server for every organization on it** (all versions to 1.0.0-beta.5): a text with conditions nested without end ended the process or kept it busy for minutes. Medium severity: it needs the right to write policies in one of the organizations, and takes nothing but availability.
+  It matters where people who do not trust each other share a server. There are limits now: 1000 joined or nested conditions in a policy, 32 parts in a path.
+- **Whoever may set up connections could do the same with the filter of a directory** (all versions to 1.0.0-beta.5), or connect a directory that answers with gigabytes. Medium severity, for the same reason. A filter has at most 1000 bytes, a message of a directory 4 MiB.
+- An agent looks at policies as they were understood, not at their text, to know what it has to leave to the server. A name written with escapes was overlooked.
+- Recovery codes have about 74 bits instead of 50. NIST SP 800-63B-4 asks for 64. Old codes work until they are replaced, and stay under a slow hash.
+- People get a mail when their recovery codes are replaced.
+- A password that was allowed to be short because there was a second factor has to be replaced at the next sign-in when that factor is gone.
+- An approval is not used up, and the operation refused, when the person who asked or too many of those who approved were suspended since.
+
+### Added
+
+- **Approvals for exact values.** `require_approval 2, amount` makes an approval count only for the amount that the approvers saw.
+- **Applications ask for approvals** for the person who is there, learn what became of them, and use them up, once ([guide](docs/authorization/policies.md#approvals)).
+- **Whoever is in charge of an object decides about requests for it**, when the model names an action with `approve`. No role in Wardreeve is needed; what waits is on the account page.
+- Attributes and context can be amounts (`decimal`), times (`datetime`) and network addresses (`ip`), and policies can compare the time of the question (`context.sys.time`) with them.
+- `visible` in all six libraries does what `mask_fields` and `limit_fields` ask of an application.
+- A version says what its scenarios leave open, which relations lead to nothing, and how many stored relationships its model would not accept.
+- *Insights* finds clients that nobody uses, secrets older than a year that never end, roles with permissions for something that is not there, and relationships that no longer fit. Clients show when they were last used.
+- `GET /api/v1/requests?mine=true`: only what the caller may decide about.
+
 ## [1.0.0-beta.5] - 2027-01-01
 
 **Update soon if other people can reach your server:** this version corrects defects in security that are in every version before it, each with an [advisory](https://github.com/bloopdex/wardreeve/security/advisories?state=published).

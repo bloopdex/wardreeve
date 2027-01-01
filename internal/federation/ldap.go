@@ -23,6 +23,7 @@ import (
 	"github.com/bloopdex/wardreeve/internal/db"
 	"github.com/bloopdex/wardreeve/internal/directory"
 	"github.com/bloopdex/wardreeve/internal/safehttp"
+	ber "github.com/go-asn1-ber/asn1-ber"
 	"github.com/go-ldap/ldap/v3"
 	"github.com/google/uuid"
 )
@@ -61,6 +62,9 @@ func (l *LDAP) check(n *safehttp.Client) error {
 			*d.field = d.value
 		}
 	}
+	if len(l.Filter) > 1000 { // the library goes one level deeper for each "!", until the stack ends the whole process
+		return invalid("ldap.filter is longer than 1000 bytes")
+	}
 	if _, err := ldap.CompileFilter(strings.ReplaceAll(l.Filter, "{login}", "x")); err != nil || !strings.Contains(l.Filter, "{login}") {
 		return invalid("ldap.filter must be a search filter that contains {login}")
 	}
@@ -69,6 +73,10 @@ func (l *LDAP) check(n *safehttp.Client) error {
 	}
 	return nil
 }
+
+// A directory that an organization chose may answer whatever it likes. Without this one message could be 2 GiB long.
+// shortcut: how many messages come within the 5 seconds of a question is not limited, only by the line; count them when somebody hosts organizations that they do not know.
+func init() { ber.MaxPacketLengthBytes = 4 << 20 }
 
 // dial connects and proves the server's identity.
 func (s *Service) dial(l *LDAP) (*ldap.Conn, error) {
