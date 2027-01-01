@@ -40,6 +40,17 @@ type Cases struct {
 	Calls     []Call  `json:"calls"`
 	Webhooks  []Hook  `json:"webhooks"`
 	Visible   []View  `json:"visible"`
+	Lists     []List  `json:"lists"`
+}
+
+// List is an answer of list-objects, and an object of the type docs.document with everything it lies in. Want is "yes",
+// "no" or "ask", if only check can tell.
+type List struct {
+	Name   string           `json:"name"`
+	List   map[string]any   `json:"list"`
+	Object map[string]any   `json:"object"`
+	Inside []map[string]any `json:"inside"`
+	Want   string           `json:"want"`
 }
 
 // View is a record that somebody may read, and what the obligations of the decision leave of it. One that is not OK must
@@ -252,6 +263,36 @@ func New(base string) *Server {
 	view("two policies that have no field in common", true, m{}, m{"kind": "limit_fields"})
 	view("hidden, but not what", true, nil, m{"kind": "mask_fields"})
 	view("refused", false, nil)
+
+	// ------------------------------------------------------------ lists
+	folder := func(ids ...string) (out []m) {
+		for _, id := range ids {
+			out = append(out, m{"type": "docs.folder", "id": id})
+		}
+		return out
+	}
+	list := func(name, want string, has m, inside ...string) {
+		all := with(m{"all": false, "all_conditional": false, "ids": []string{}, "conditional_ids": nil, "under": []m{}, "under_conditional": nil, "except": []m{}, "complete": true, "revision": "1"}, has)
+		s.Cases.Lists = append(s.Cases.Lists, List{Name: name, List: all, Object: m{"type": "docs.document", "id": "1"}, Inside: folder(inside...), Want: want})
+	}
+	one := []m{{"type": "docs.document", "id": "1"}}
+	list("nothing", "no", nil)
+	list("named", "yes", m{"ids": []string{"1"}})
+	list("another is named", "no", m{"ids": []string{"2"}})
+	list("all", "yes", m{"all": true})
+	list("all but this one", "no", m{"all": true, "except": one})
+	list("all but a folder of the same name", "yes", m{"all": true, "except": folder("1")})
+	list("all but the folder it lies in", "no", m{"all": true, "except": folder("a")}, "b", "a")
+	list("named, in a folder that is refused", "yes", m{"all": true, "ids": []string{"1"}, "except": folder("a")}, "a")
+	list("all, and this one depends", "ask", m{"all": true, "conditional_ids": []string{"1"}})
+	list("all, and its folder depends", "ask", m{"all": true, "under_conditional": folder("a")}, "a")
+	list("all of them depend", "ask", m{"all_conditional": true})
+	list("in a folder", "yes", m{"under": folder("a")}, "b", "a")
+	list("in another folder", "no", m{"under": folder("a")}, "b")
+	list("in a folder that depends", "ask", m{"under_conditional": folder("a")}, "a")
+	list("in two folders that disagree", "ask", m{"under": folder("a"), "except": folder("b")}, "a", "b")
+	list("cut off", "ask", m{"complete": false})
+	list("cut off, but named", "yes", m{"complete": false, "ids": []string{"1"}})
 
 	// ------------------------------------------------------------ sign-in
 	type grant struct{ idToken, userinfo string }

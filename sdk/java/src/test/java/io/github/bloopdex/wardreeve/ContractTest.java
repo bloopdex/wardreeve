@@ -122,6 +122,14 @@ class ContractTest {
 		});
 	}
 
+	@SuppressWarnings("unchecked")
+	@TestFactory Stream<DynamicTest> lists() {
+		return each("lists", x -> {
+			var object = Ref.list(List.of(x.get("object"))).get(0);
+			assertEquals(x.get("want"), Objects.of((Map<String, Object>) x.get("list")).allows(object, Ref.list(x.get("inside")).toArray(Ref[]::new)).name().toLowerCase(java.util.Locale.ROOT));
+		});
+	}
+
 	@Test void confirm() {
 		assertEquals(Account.Confirm.NOTHING, Account.confirm(new IllegalStateException()));
 		for (var x : Map.of("require_aal", Account.Confirm.TWO_FACTORS, "reauthenticate", Account.Confirm.SIGN_IN).entrySet())

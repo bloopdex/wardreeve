@@ -22,7 +22,7 @@ const (
 )
 
 // ObjectList answers "which objects of this type may the principal do this to?" It doubles as a
-// filter for the application's own queries: all, or in one of Under, or one of IDs; minus Except.
+// filter for the application's own queries: one of IDs; or all, or in one of Under, but then neither one of Except nor in one.
 type ObjectList struct {
 	All         bool     `json:"all"`             // every object of the type, also those Wardreeve has never heard of
 	AllIf       bool     `json:"all_conditional"` // the same, subject to a check with attributes
@@ -73,6 +73,13 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 	}
 	climb(name)
 	usT, usR, impT, impR, impI := set.closure()
+	// An object that a policy mentions may be refused or permitted although nothing else says so.
+	var namedT, namedI []string
+	for _, x := range set.named {
+		if slices.Contains(types, x.Type) {
+			namedT, namedI = append(namedT, x.Type), append(namedI, x.ID)
+		}
+	}
 	refs, err := db.All[Ref](ctx, tx, `WITH RECURSIVE
 		us(t, r) AS (SELECT * FROM unnest($3::text[], $4::text[])),
 		imp(t, r, i) AS (SELECT * FROM unnest($5::text[], $6::text[], $7::text[])),
@@ -87,12 +94,13 @@ func (e *Engine) ListObjects(ctx context.Context, tx *db.Tx, r Request) (ObjectL
 		    SELECT mem.t, mem.i, imp.i FROM imp WHERE imp.t = mem.t AND imp.r = mem.r) n),
 		m AS MATERIALIZED (SELECT * FROM mem LIMIT $9),
 		obj(t, i) AS (
+		  (SELECT * FROM unnest($11::text[], $12::text[]) UNION ALL
 		  SELECT x.object_type, x.object_id FROM m JOIN tuples x ON x.tenant_id = $1 AND x.subject_type = m.t AND x.subject_id = m.i AND x.subject_rel = m.r
-		     AND x.object_type = ANY($8::text[]) AND (x.expires_at IS NULL OR x.expires_at > now())
+		     AND x.object_type = ANY($8::text[]) AND (x.expires_at IS NULL OR x.expires_at > now()))
 		  UNION
 		  SELECT x.object_type, x.object_id FROM obj JOIN tuples x ON x.tenant_id = $1 AND x.subject_type = obj.t AND x.subject_id = obj.i AND x.subject_rel = ''
 		     AND x.relation = 'parent' AND x.object_type = ANY($8::text[]) AND (x.expires_at IS NULL OR x.expires_at > now()))
-		SELECT t AS type, i AS id FROM obj LIMIT $10`, tx.Tenant, r.Principal, usT, usR, impT, impR, impI, types, maxMemberships, maxCandidates+1)
+		SELECT t AS type, i AS id FROM obj LIMIT $10`, tx.Tenant, r.Principal, usT, usR, impT, impR, impI, types, maxMemberships, maxCandidates+1, namedT, namedI)
 	if err != nil {
 		return out, err
 	}

@@ -121,7 +121,7 @@ final readonly class Decision
     }
 }
 
-/** A filter for the application's own query: all, or inside one of under, or one of ids; without except. Check the conditional ones one by one. */
+/** A filter for the application's own query: one of ids; or all, or inside one of under, but then neither one of except nor inside one. Check the conditional ones one by one, also if all or under would include them. allows() does this for one object. */
 final readonly class Objects
 {
     /**
@@ -146,6 +146,23 @@ final readonly class Objects
         if (!\is_bool($o['complete'] ?? null)) throw new WardreeveException('the answer cannot be understood');
         $refs = static fn (string $name) => array_map(static fn (array $r) => new Ref(Json::text($r, 'type'), Json::text($r, 'id')), Json::list($o[$name] ?? null));
         return new self(($o['all'] ?? false) === true, ($o['all_conditional'] ?? false) === true, Json::strings($o['ids'] ?? null), Json::strings($o['conditional_ids'] ?? null), $refs('under'), $refs('under_conditional'), $refs('except'), $o['complete'], Json::text($o, 'revision'));
+    }
+
+    /**
+     * Whether an object is in the list. $inside names everything that it lies in, also the outer containers.
+     * @return ?bool null: only check() can tell
+     */
+    public function allows(Ref $object, Ref ...$inside): ?bool
+    {
+        $key = static fn (Ref $x) => "$x->type:$x->id"; // no type has a colon
+        $has = static fn (array $refs, array $of) => array_intersect(array_map($key, $refs), array_map($key, $of)) !== [];
+        if (\in_array($object->id, $this->ids, true)) return true;
+        if (\in_array($object->id, $this->conditionalIds, true) || !$this->complete) return null;
+        if ($has($this->except, [$object])) return false;
+        $under = $has($this->under, $inside);
+        $maybe = $has($this->underConditional, $inside);
+        if ($has($this->except, $inside)) return $under || $maybe ? null : false; // in two containers, and they disagree
+        return $maybe || $this->allConditional ? null : $this->all || $under;
     }
 }
 

@@ -78,7 +78,7 @@ app.MapPost("/signed-out", async (HttpContext http, [FromForm(Name = "logout_tok
 app.MapGet("/documents", async (ClaimsPrincipal user, CancellationToken cancel) =>
 {
     var may = await wardreeve.ListObjectsAsync(new("read", new("docs.document", "*")) { Principal = user.GetSubject(wardreeve) }, cancel);
-    return documents.Where(d => may.All || may.Ids.Contains(d.Key)).Select(d => d.Value);
+    return documents.Where(d => may.Allows(new("docs.document", d.Key)) == true).Select(d => d.Value); // where policies need attributes, check those that are null
 }).RequireAuthorization();
 
 app.MapPost("/documents", async (ClaimsPrincipal user, [FromForm] string title, CancellationToken cancel) =>

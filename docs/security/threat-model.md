@@ -97,7 +97,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T20 | A limit or timeout read as "no relation" | Incomplete facts make the answer indeterminate | `TestLimitsAndFailuresRefuse` |
 | T21 | A malformed model or policy, or one built from input | Compiled before storing; size limits; fuzzed | `FuzzCompile`, `FuzzNotation` |
 | T22 | Expensive relationships | Limits on groups, ancestors, candidates and time | `TestLimitsAndFailuresRefuse` |
-| T23 | A list shows more than a check allows | Every entry is checked | `TestDatabaseAgreesWithReference` |
+| T23 | A list shows more than a check allows | Every entry is checked, and so is every object that a policy names (T127) | `TestDatabaseAgreesWithReference`, `TestListsKeepToPolicies` |
 | T24 | Delegating or granting more than one has | Checked against the giver, at the decision for delegations | `TestDelegation`, `TestNoEscalation`, `TestApplicationAdminCannotEscalate` |
 | T25 | An explanation tells secrets | Own permission; others get the reason and the message of the policy | `TestDecisions`, `TestCallerRules` |
 | T26 | Two allowed changes break a rule together | They wait for each other on the tenant's row | `TestLastOwnerStays`, `TestSeparationOfDutiesUnderConcurrency` |
@@ -196,6 +196,7 @@ tests are checked by `TestDocuments`. Real cases behind the threats:
 | T124 | One organization, or a stranger with a client of their own, takes the connections to the database by being slow. **Possible until 1.0.0-beta.5**, for its own share of them | No call to others while there is a transaction; each organization has a share | `TestClientAuthentication`, `TestOneTenantLeavesRoom` |
 | T125 | One organization takes the places for comparing passwords, with a flood or with imported passwords that take long. **Possible until 1.0.0-beta.5** | At most three quarters for one. **With one place, on a machine with one processor, there is nothing to divide** | `TestHashesLeaveRoom` |
 | T126 | A stranger fills the audit log, which cannot be emptied, with clients that do not exist. **Possible until 1.0.0-beta.5** | A limit for each network, with a line in the log of the server for the rest | `TestClientAuthentication` |
+| T127 | A list used as a filter shows objects that a policy refuses by name: somebody may read everything, a policy excludes one folder, and the list said *all* without an exception. Opening them was refused. **Possible until 1.0.0-beta.5** | Objects and containers that policies name, and what lies in them, are checked as well. The libraries read the answer for the application | `TestListsKeepToPolicies`, `TestContract` |
 
 ## What remains
 

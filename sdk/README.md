@@ -50,6 +50,7 @@ In other languages use an OpenID Connect library for sign-in, and [plain HTTP](.
 | Decide one question | `Check` | `check` | `check` | `check` | `CheckAsync` | `check` |
 | Decide several from one state | `CheckAll` | `checkAll` | `check_all` | `checkAll` | `CheckAllAsync` | `checkAll` |
 | Which objects may somebody act on? | `ListObjects` | `listObjects` | `list_objects` | `listObjects` | `ListObjectsAsync` | `listObjects` |
+| Is this object among them? | `Objects.Allows` | `allows` | `Objects.allows` | `Objects.allows` | `Objects.Allows` | `Objects::allows` |
 | Change relationships | `Write`, `Forget` | `write`, `forget` | `write`, `forget` | `write`, `forget` | `WriteAsync`, `ForgetAsync` | `write`, `forget` |
 | Say what objects are called | `Name` | `name` | `name` | `name` | `NameAsync` | `name` |
 | Any other request, such as users, roles, providers and sessions | `Do` | `do` | `do` | `call` | `CallAsync` | `call` |

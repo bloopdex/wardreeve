@@ -9,6 +9,9 @@ The next version is not published. What is here is about approvals, what policie
 
 ### Security
 
+- **A list could show what a policy refuses** (all versions to 1.0.0-beta.5). If somebody may act on everything, or on everything in a folder, and a policy excludes an object or a folder *by name* (`resource == document::"7"`, `resource in folder::"legal"`), `list-objects` answered *all* without naming the exception.
+  An application that uses the answer as a filter then lists it; opening it was refused. Medium severity, and only with such a policy. The other way round, what a policy permits by name was missing. **Correct your application, too, if it does not look at `except`:** the examples that came with the libraries did not.
+  The libraries have `allows` for it now ([how to read the answer](docs/authorization/README.md#lists)).
 - **A provider that was switched off or removed could still finish sign-ins that were under way**, for up to 15 minutes (all versions to 1.0.0-beta.5). Whoever switches a provider off because it was taken over expects that it is over. Low severity: it needs control of a provider that
   was trusted a moment before. Now it lets nobody in from that moment, and one more step ends the sessions and tokens that came from it ([how](docs/authentication/providers.md#when-a-provider-was-taken-over)).
 - **The author of a policy could stop the server for every organization on it** (all versions to 1.0.0-beta.5): a text with conditions nested without end ended the process or kept it busy for minutes. Medium severity: it needs the right to write policies in one of the organizations, and takes nothing but availability.

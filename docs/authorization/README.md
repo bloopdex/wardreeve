@@ -217,11 +217,22 @@ a delegation was used.
 
 ## Lists
 
-`list-objects` collects candidates from relationships and roles, and then runs the ordinary check on each,
-so a list never shows more than a check allows (`TestDatabaseAgreesWithReference`). The answer works as a filter for
-the application's own query: all objects of the type, or those inside certain containers (`under`), or certain
-`ids`, minus `except`. What depends on attributes that only the application has is listed apart as
-`conditional`: check it again with the attributes. Above 5000 candidates `complete` is `false`, and the
+`list-objects` collects candidates from relationships, roles and the objects that policies name, and then runs the ordinary check on each,
+so a list never shows more than a check allows (`TestDatabaseAgreesWithReference`, `TestListsKeepToPolicies`). The answer works as a filter for
+the application's own query. An object is in it if
+
+1. it is one of `ids`, or
+2. `all` is true, or it lies inside one of `under`, and **neither it nor anything it lies in is one of `except`**.
+
+What depends on attributes that only the application has is listed apart as `conditional_ids`, `under_conditional` and `all_conditional`:
+check these again with the attributes, also where `all` or `under` would include them. Every library does this for one object with
+[`allows`](../../sdk/README.md#what-they-do), which answers yes, no, or that only a check can tell. In SQL, with the folder as a column:
+
+```sql
+WHERE id = ANY(:ids) OR (:all OR folder_id = ANY(:under_folders)) AND id <> ALL(:except_documents) AND folder_id <> ALL(:except_folders)
+```
+
+An application that keeps folders inside folders itself has to compare with all of them, not only with the nearest. Above 5000 candidates `complete` is `false`, and the
 list, also `except`, is only a part: do not show it. Read a page from your own database then, and ask `check` about its objects in one request.
 
 `list-subjects` answers who may do something to one object, and names policies that may let in others.

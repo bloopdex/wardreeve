@@ -258,8 +258,8 @@ func (c *Client) CheckAll(ctx context.Context, minRevision string, qs ...Questio
 }
 
 // Objects tells which objects of a type somebody may act on. It doubles as a filter for the
-// application's own query: All, or inside one of Under, or one of IDs; without Except. Check
-// objects in the conditional lists one by one.
+// application's own query: one of IDs; or All, or inside one of Under, but then neither one of Except nor inside one.
+// Check the conditional ones one by one, also if All or Under would include them. Allows does this for one object.
 type Objects struct {
 	All         bool     `json:"all"`
 	AllIf       bool     `json:"all_conditional"`
@@ -270,6 +270,28 @@ type Objects struct {
 	Except      []Ref    `json:"except"`
 	Complete    bool     `json:"complete"`
 	Revision    string   `json:"revision"`
+}
+
+// Allows says whether an object is in the list. inside names everything that it lies in, also the outer containers. If it is
+// not sure, only Check can tell.
+func (o Objects) Allows(object Ref, inside ...Ref) (yes, sure bool) {
+	in := func(list []Ref) bool {
+		return slices.ContainsFunc(list, func(x Ref) bool { return slices.Contains(inside, x) })
+	}
+	switch under, maybe := in(o.Under), in(o.UnderIf); {
+	case slices.Contains(o.IDs, object.ID):
+		return true, true
+	case slices.Contains(o.Conditional, object.ID) || !o.Complete:
+		return false, false
+	case slices.Contains(o.Except, object):
+		return false, true
+	case in(o.Except):
+		return false, !under && !maybe // in two containers, and they disagree
+	case maybe || o.AllIf:
+		return false, false
+	default:
+		return o.All || under, true
+	}
 }
 
 // ListObjects answers "which objects may they act on?" The ID in the resource is ignored.

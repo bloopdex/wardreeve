@@ -112,6 +112,20 @@ func TestContract(t *testing.T) {
 			t.Errorf("visible: %s: %v %v", x.Name, got, err)
 		}
 	}
+	for _, x := range cs.Lists {
+		var o client.Objects
+		var object client.Ref
+		var inside []client.Ref
+		for from, to := range map[any]any{&x.List: &o, &x.Object: &object, &x.Inside: &inside} {
+			raw, _ := json.Marshal(from)
+			if err := json.Unmarshal(raw, to); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if yes, sure := o.Allows(object, inside...); yes != (x.Want == "yes") || sure != (x.Want != "ask") {
+			t.Errorf("list: %s: %v %v", x.Name, yes, sure)
+		}
+	}
 	for _, x := range cs.Calls {
 		var heard []client.Exchange
 		c := connect(x.Issuer, x.Agent, func(_ context.Context, e client.Exchange) { heard = append(heard, e) })

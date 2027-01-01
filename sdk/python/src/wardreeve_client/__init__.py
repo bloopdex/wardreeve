@@ -171,8 +171,9 @@ class Decision:
 
 @dataclass(frozen=True)
 class Objects:
-    """A filter for the application's own query: all, or inside one of under, or one of ids; without
-    except_. Check the conditional ones one by one."""
+    """A filter for the application's own query: one of ids; or all, or inside one of under, but then
+    neither one of except_ nor inside one. Check the conditional ones one by one, also if all or under
+    would include them. allows does this for one object."""
 
     all: bool
     all_conditional: bool
@@ -183,6 +184,25 @@ class Objects:
     except_: list[Ref]
     complete: bool
     revision: str
+
+    def allows(self, object: Ref, *inside: Ref) -> bool | None:
+        """Whether an object is in the list. inside names everything that it lies in, also the outer
+        containers. None: only check can tell."""
+        if object.id in self.ids:
+            return True
+        if object.id in self.conditional_ids or not self.complete:
+            return None
+        if object in self.except_:
+            return False
+        under, maybe = (any(x in inside for x in refs) for refs in (self.under, self.under_conditional))
+        if any(x in inside for x in self.except_):
+            return None if under or maybe else False  # in two containers, and they disagree
+        return None if maybe or self.all_conditional else self.all or under
+
+
+def _objects(o: Any) -> Objects:
+    refs = {k: [Ref(r["type"], r["id"]) for r in o.get(k) or []] for k in ("under", "under_conditional", "except")}
+    return Objects(o["all"], o["all_conditional"], o["ids"] or [], o["conditional_ids"] or [], refs["under"], refs["under_conditional"], refs["except"], o["complete"], o["revision"])
 
 
 @dataclass(frozen=True)
@@ -321,8 +341,7 @@ class Client:
     def list_objects(self, question: Question) -> Objects:
         """Which objects of a type may somebody act on? The ID in the resource is ignored."""
         o, _ = self._send(True, "POST", "/api/v1/list-objects", _lean(question))
-        refs = {k: [Ref(r["type"], r["id"]) for r in o.get(k) or []] for k in ("under", "under_conditional", "except")}
-        return Objects(o["all"], o["all_conditional"], o["ids"] or [], o["conditional_ids"] or [], refs["under"], refs["under_conditional"], refs["except"], o["complete"], o["revision"])
+        return _objects(o)
 
     def write(self, app: str, add: Iterable[Tuple] = (), remove: Iterable[Tuple] = ()) -> str:
         """Adds and removes relationships in one step and returns the revision, for check_all. Writing

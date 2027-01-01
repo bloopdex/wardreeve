@@ -45,7 +45,7 @@ What the market calls by many names, and whether Wardreeve can do it. Each row w
 | Application, page, endpoint | Wardreeve | The application or its [middleware](../integrations/README.md) |
 | Object | Wardreeve | The application, after `check`, or with `list-objects` in its query |
 | Field | A policy, with `mask_fields` and `limit_fields` | The application, with `visible`. Nested fields, search, sorting, totals and exports: the application alone |
-| Row of a table | `list-objects` gives names, or containers and exceptions | The application's query. No translation of policies into SQL: **4** |
+| Row of a table | `list-objects` gives names, or containers and exceptions; `allows` reads it | The application's query. No translation of policies into SQL: **4** |
 | Operation with its values | A policy and `require_approval` with names | Wardreeve checks the approval. Using it up once: the application calls |
 | Export, print, copy | An action of its own, or an obligation with a name of the application | The application |
 

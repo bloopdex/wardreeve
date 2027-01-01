@@ -99,7 +99,7 @@ public sealed record Decision
     }
 }
 
-/// <summary>A filter for the application's own query: all, or inside one of Under, or one of Ids; without Except. Check the conditional ones one by one.</summary>
+/// <summary>A filter for the application's own query: one of Ids; or all, or inside one of Under, but then neither one of Except nor inside one. Check the conditional ones one by one, also if All or Under would include them. <see cref="Allows"/> does this for one object.</summary>
 public sealed record Objects
 {
     /// <summary>Every object of the type.</summary>
@@ -128,6 +128,21 @@ public sealed record Objects
 
     /// <summary>The state that the answer comes from.</summary>
     public string Revision { get; init => field = value ?? ""; } = "";
+
+    /// <summary>Whether an object is in the list. null: only a check can tell.</summary>
+    /// <param name="item">The object.</param>
+    /// <param name="inside">Everything that it lies in, also the outer containers.</param>
+    public bool? Allows(Ref item, params IReadOnlyCollection<Ref> inside)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(inside);
+        if (Ids.Contains(item.Id)) return true;
+        if (ConditionalIds.Contains(item.Id) || !Complete) return null;
+        if (Except.Contains(item)) return false;
+        bool under = Under.Any(inside.Contains), maybe = UnderConditional.Any(inside.Contains);
+        if (Except.Any(inside.Contains)) return under || maybe ? null : false; // in two containers, and they disagree
+        return maybe || AllConditional ? null : All || under;
+    }
 }
 
 /// <summary>A user, the members of a group (type group, relation member), or another object.</summary>

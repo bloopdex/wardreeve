@@ -65,7 +65,7 @@ if (!d.allowed) return refuse(d.reason, d.required);
 - Ask on the server, at the place where the action happens; hiding a button is not protection.
 - **No answer is a no.** The libraries throw on errors; do not catch them into a permit.
 - `step_up_required` and `reauthentication_required` are not the end: send the person to sign in again with the `required` level.
-- For lists, `list-objects` returns a filter for your own query. Do not check a thousand rows one by one.
+- For lists, `list-objects` returns a filter for your own query. Do not check a thousand rows one by one. **Mind `except`**: `all` is true for somebody who may read everything but one document ([how to read the answer](../authorization/README.md#lists)).
 - Carry out the obligations you named in `supports`.
 
 ## 6. Test it

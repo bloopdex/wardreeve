@@ -89,10 +89,20 @@ export function visible<T extends object>(decision: Decision, record: T): { [K i
   // Without args two policies have no field in common, so nothing is left.
   return Object.fromEntries(Object.entries(record).filter(([k]) => !only || only.args?.includes(k)).map(([k, v]) => [k, hidden?.args!.includes(k) ? null : v])) as { [K in keyof T]?: T[K] | null };
 }
-/** A filter for the application's own query: all, or inside one of under, or one of ids; without except. Check the conditional ones one by one. */
+/** A filter for the application's own query: one of ids; or all, or inside one of under, but then neither one of except nor inside one. Check the conditional ones one by one, also if all or under would include them. `allows` does this for one object. */
 export interface Objects {
   all: boolean; all_conditional: boolean; ids: string[] | null; conditional_ids: string[] | null;
   under: Ref[] | null; under_conditional: Ref[] | null; except: Ref[] | null; complete: boolean; revision: string;
+}
+/** Whether an object is in the list. `inside` names everything that it lies in, also the outer containers. undefined: only `check` can tell. */
+export function allows(list: Objects, object: Ref, ...inside: Ref[]): boolean | undefined {
+  const has = (refs: Ref[] | null, of: Ref[]) => !!refs?.some(x => of.some(y => x.type === y.type && x.id === y.id));
+  if (list.ids?.includes(object.id)) return true;
+  if (list.conditional_ids?.includes(object.id) || !list.complete) return undefined;
+  if (has(list.except, [object])) return false;
+  const under = has(list.under, inside), maybe = has(list.under_conditional, inside);
+  if (has(list.except, inside)) return under || maybe ? undefined : false; // in two containers, and they disagree
+  return maybe || list.all_conditional ? undefined : list.all || under;
 }
 export interface Tuple { object: Ref; relation: string; subject: Ref & { relation?: string }; expires_at?: string }
 /** What an access token says. `sub` is the only stable name of the person or service. */

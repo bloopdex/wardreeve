@@ -20,5 +20,7 @@ Found by the authors in this cycle. *Since* says in which published versions it 
 | AZG-14 | In the list of requests two different questions could have been taken for one, if an object was called like another and the number of a request | Not published | Low: it showed a request to somebody it was not for | A sign between them that no name can have | Read, not tested alone |
 | AZG-15 | Calls in a row and names of names got around the first limit of AZG-08 and took 7 seconds. Found by a reader who did not write it | Not published | Low | They count | `TestNestedConditions` |
 | AZG-16 | Roles with permissions for what is not there open it when it comes | beta.1 | Low | Reported | `TestFindings` |
+| AZG-17 | **A list used as a filter did not know of objects that a policy names.** With *all* it showed them although the policy refuses them, and without it left out what a policy permits by name | beta.1 | Medium: names and contents in a list, for applications with such a policy. Opening was refused | They are candidates like others | `TestListsKeepToPolicies`: 210,000 random questions once, 12,600 in each run |
+| AZG-18 | **Our own examples in six languages ignored `except`** and showed everything where the answer was *all but one*. Whoever copied them has the same mistake | beta.1 | Medium, in applications | `allows` in every library, the examples use it, and the guide says it in a formula | `TestContract`, 17 cases |
 
 Open: [deferred](DEFERRED-SECURITY-FINDINGS.md).

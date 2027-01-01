@@ -45,6 +45,7 @@ What was tried against authorization and sign-in, what stops it, and which test 
 | Hide a denial behind a limit | More groups than are read | Refused, `limit` | `TestLimitsAndFailuresRefuse` |
 | Cut the database off in the middle | At every query, and by a time limit | Refused; nothing half done | `TestEveryQueryMayBeTheLast`, `TestCutOffLookupHidesNoDenial` |
 | Shadow a policy by another | Order, names, text | The order does not matter; a name counts once | `TestCombineObligationsIsOrderFree`, `TestCompileFindsMistakes` |
+| Somebody who may read everything, and a policy that excludes a folder by name | Ask for the list, and for each document | **The list said all, until beta.5.** Now it names the exception | `TestListsKeepToPolicies` |
 | Random organizations | Groups, folders, roles, denials, policies | The same answer as a slow evaluator of a few lines | `TestDatabaseAgreesWithReference`, `TestEngineAgreesWithReference` |
 | A policy an agent misreads | Names with escapes | It asks the server | `TestReplicaLeavesToTheCenter` |
 

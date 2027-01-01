@@ -5,6 +5,7 @@ How security is tested, and what each way can find. Commands: [testing](../testi
 | Way | What it finds | Where |
 |---|---|---|
 | **Comparison with a naive twin** on random worlds | A wrong decision that nobody thought of | `TestDatabaseAgreesWithReference`, `TestEngineAgreesWithReference`, `TestReplicaFollows` |
+| **Random policies**, asked in three ways | A list, an agent and a check that do not say the same | `TestListsKeepToPolicies` |
 | **Random lives** of an object against a model | An order of steps that lets somebody through | `TestRequestsFollowTheRules` |
 | **Cut at every query** | Half a change; an answer before the commit; a guess that does not count | `testkit.Cut`, three tests `TestEveryQuery…` |
 | **Parallel** calls of what may happen once | Races | `TestApprovalRaces`, `TestParallelRedemption`, `TestLinksWorkOnceInParallel`, `TestChangesAtTheSameTime`; the race detector in every build |

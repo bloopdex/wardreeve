@@ -1,7 +1,7 @@
 // A small application: people sign in with Wardreeve, and Wardreeve decides who may see which document.
 // Its settings come from the environment; see ../../README.md. Run: node example/app.ts
 import express, { type Request, type Response } from 'express';
-import { Client, type Authenticated, type Identity, type Login } from '../src/index.ts'; // in your own project: 'wardreeve-client'
+import { allows, Client, type Authenticated, type Identity, type Login } from '../src/index.ts'; // in your own project: 'wardreeve-client'
 
 const env = (name: string) => process.env[name] ?? (() => { throw new Error(name + ' is not set'); })();
 const address = env('APP_ADDRESS'); // http://localhost:8081
@@ -67,7 +67,7 @@ app.use('/documents', (req, res, next) => {
 
 app.get('/documents', async (_req, res) => {
   const may = await wardreeve.listObjects({ principal: res.locals['who'].sub, action: 'read', resource: { type: 'docs.document' } });
-  res.json(may.all ? [...documents.values()] : (may.ids ?? []).flatMap(id => documents.get(id) ?? []));
+  res.json([...documents].filter(([id]) => allows(may, doc(id))).map(([, d]) => d)); // where policies need attributes, ask check if it is undefined
 });
 
 app.post('/documents', async (req, res) => {

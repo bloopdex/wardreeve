@@ -163,7 +163,8 @@ type PolicyInfo struct {
 	Line        int          `json:"line"`
 	Text        string       `json:"text"`
 
-	unknowable bool // depends on attributes that only the application has
+	unknowable bool  // depends on attributes that only the application has
+	names      []Ref // entities it mentions, with the types as the policy writes them
 }
 
 // Set is one compiled, immutable version of an application's model and policies.
@@ -175,6 +176,7 @@ type Set struct {
 	policies *cedar.PolicySet
 	known    *cedar.PolicySet // for lists: the policies that need no attributes from the application
 	scopes   *cedar.PolicySet // for lists: the others, without their conditions
+	named    []Ref            // for lists: objects that a policy mentions. What holds for them may hold for no other
 	info     map[string]PolicyInfo
 	check    *validate.Validator
 }
@@ -375,6 +377,12 @@ func Compile(app string, version int, m Model, text string) (*Set, []Problem) {
 				bad("%s is not in the model, so asking for it is always false", r)
 			}
 		}
+		for _, x := range inf.names {
+			x.Type = map[bool]string{true: "group", false: app + "." + x.Type}[x.Type == "Group"]
+			if !slices.Contains(s.named, x) {
+				s.named = append(s.named, x)
+			}
+		}
 		s.info[id] = inf
 		s.policies.Add(cedar.PolicyID(id), p)
 		if inf.unknowable {
@@ -430,6 +438,11 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 				walk(x)
 			}
 		case map[string]any:
+			if t, ok := n["type"].(string); ok {
+				if id, ok := n["id"].(string); ok {
+					inf.names = append(inf.names, Ref{t, id})
+				}
+			}
 			for op, arg := range n {
 				named = named || op == "Var" && arg == "principal"
 				if a, ok := arg.(map[string]any); ok && (op == "." || op == "has") {
@@ -447,6 +460,7 @@ func inspect(p *cedar.Policy, inf *PolicyInfo) (*cedar.Policy, error) {
 		}
 	}
 	walk(doc["conditions"])
+	walk(doc["resource"])
 	inf.Reads = uniq(inf.Reads)
 	inf.Reads = slices.DeleteFunc(inf.Reads, func(r string) bool { return r == "context.sys" })
 	inf.Everybody = inf.Effect == "permit" && !named && !slices.Contains(inf.Reads, "context.sys.granted")
