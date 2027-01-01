@@ -17,7 +17,7 @@ How security is tested, and what each way can find. Commands: [testing](../testi
 | **Updates from every version** | Data that an update loses or opens | `TestUpgrade` |
 | **Change the code, and see the test fail** | Tests that test nothing | By hand for each correction, and [mutations](../testing.md#do-the-tests-notice) |
 | **Others' published mistakes** | Blind spots | [Research](SECURITY-RESEARCH.md) |
-| **A reader without our assumptions** | What the authors take for granted | A program that read the changes of this cycle. **Not an independent examination** |
+| **A reader without our assumptions** | What the authors take for granted | Programs that read the code without our reasons, thirteen times. **Not an independent examination** |
 
 ## Rules
 
@@ -28,4 +28,4 @@ How security is tested, and what each way can find. Commands: [testing](../testi
 
 ## What this cannot show
 
-That nothing was forgotten. Every test here was thought of by those who wrote the code. Twice in this cycle an outside hint (a mistake of another product; a reader without our assumptions) found at once what our own tests had not looked for. That is the best reason for an [examination](../security/examination.md).
+That nothing was forgotten. Every test here was thought of by those who wrote the code. Again and again in this cycle an outside hint (a mistake of another product; a reader without our assumptions) found at once what our own tests had not looked for: most gaps of the last third were found that way. That is the best reason for an [examination](../security/examination.md).

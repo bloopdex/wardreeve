@@ -49,4 +49,9 @@ Each finding went the same way: found, repeated against the code, weighed, desig
 | 7 | The same fault test for sign-in and tokens; an approval needs approvers whose accounts work until it is used | Done |
 | 8 | Input without end: policies, directories, passkeys, signatures | Done |
 | 9 | One organization against the others on the same server: memory, connections, places for passwords, the log | Done |
-| 10 | Reviews of everything new from several sides, two by readers without our assumptions; what they found; documents | Done |
+| 10 | Reviews of everything new from several sides, two by readers without our assumptions; what they found | Done |
+| 11 | Lists: everything that a policy denies, also to those who act for others | Done |
+| 12 | The ends of access: a password, a session, an invitation, an application, in every combination | Done |
+| 13 | What five more readers found in sign-in, administration, clients, operation and libraries | Done |
+| 14 | Pages, mails and questions: do they say what happens? | Done |
+| 15 | Three readers more, one of them against our own corrections; documents | Done |
