@@ -187,7 +187,7 @@
       "wardreeve.client.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "Wardreeve.Client": "[1.0.0-beta.4, )"
+          "Wardreeve.Client": "[1.0.0-beta.5, )"
         }
       }
     }

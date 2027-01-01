@@ -1,6 +1,6 @@
 # Completion assessment
 
-Where Wardreeve stands after this cycle, as of 2027-01-01, on the branch `product-evolution`. **Not merged, not released:** 1.0.0-beta.4 is still the published version, and nothing here is in it. The [assessment before](../product-completion/COMPLETION-ASSESSMENT.md) stays as it was written.
+Where Wardreeve stands after this cycle, as of 2027-01-01, on the branch `product-evolution`. Since then it was merged and, on the same day, released with 1.0.0-beta.5; what follows is as it was written before. The [assessment before](../product-completion/COMPLETION-ASSESSMENT.md) stays as it was written.
 
 **Verdict.** The gaps of high weight that were found are closed, and the last passes found only small ones. It stays a **beta for evaluation**: nobody outside has examined it, it has not run anywhere for real, and six of its seven languages have been read by nobody who speaks them. More code does not change that.
 

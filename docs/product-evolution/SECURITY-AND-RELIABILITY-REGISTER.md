@@ -5,7 +5,7 @@ What was corrected before is in the [register of the last cycle](../product-comp
 
 ## Corrected, and possible in published versions
 
-Weight as in [incident response](../security/incident-response.md). None of it is in a release yet.
+Weight as in [incident response](../security/incident-response.md). Released with 1.0.0-beta.5, each with an [advisory](../product-completion/SECURITY-GAP-REGISTER.md#advisories) where it was a gap.
 
 | Gap | Versions | Who could use it | Weight | Commit | Test, which fails without the correction |
 |---|---|---|---|---|---|
@@ -28,7 +28,7 @@ Weight as in [incident response](../security/incident-response.md). None of it i
 | A key for providers named the token endpoint as its audience, which [RFC 10070](https://www.rfc-editor.org/rfc/rfc10070) warns of; now the issuer comes first | Low | `2f6558b` | `TestKeyInsteadOfSecret`, `TestKeycloak` |
 | The hourly look for unused accounts never finished with 50,000 people who have tokens; the reminders neither, if statistics were missing | Medium | `c3ba94f` | `TestLargeHousekeeping` |
 | *Use a secret* in the console took the trust away first and made the secret second. If the second was refused, the program was locked out | Medium | `1ef75b1` | `TestSecretOrProof` |
-| If the list of leaked passwords did not answer, the log held five characters of the SHA-1 of the password that somebody had just chosen | Low | with this page | `TestBreachedPasswords` |
+| If the list of leaked passwords did not answer, the log held five characters of the SHA-1 of the password that somebody had just chosen | Low | `fbb6b0a` | `TestBreachedPasswords` |
 | The notice about a new phone number went to the new address, if both changed together | Low | `1ef75b1` | `TestOwnAccount` |
 
 ## Reviewed and left

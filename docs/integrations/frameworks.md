@@ -13,7 +13,7 @@ How an API built with your framework accepts access tokens and asks before it an
 | [PHP](#php) | Laravel, Symfony | | Slim, and others with PSR-15 |
 
 There is nothing for Ruby, Rust, Swift, Dart or Elixir ([why](../product-evolution/SDK-AND-INTEGRATION-ROADMAP.md)): use an OpenID Connect library of theirs, and [plain HTTP](README.md#without-a-library) for decisions.
-C#, PHP and everything but `net/http`, Express, Connect and FastAPI came after 1.0.0-beta.4.
+C#, PHP and everything but `net/http`, Express, Connect and FastAPI came with 1.0.0-beta.5.
 
 ## What all of them answer
 

@@ -33,7 +33,7 @@ services:
     logging: *log
 
   wardreeve:
-    image: ${WARDREEVE_IMAGE:-ghcr.io/bloopdex/wardreeve:1.0.0-beta.4}
+    image: ${WARDREEVE_IMAGE:-ghcr.io/bloopdex/wardreeve:1.0.0-beta.5}
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }

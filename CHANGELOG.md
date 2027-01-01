@@ -5,29 +5,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0-beta.5] - 2027-01-01
+
+**Update soon if other people can reach your server:** this version corrects defects in security that are in every version before it, each with an [advisory](https://github.com/bloopdex/wardreeve/security/advisories?state=published).
+It also brings six languages besides English, libraries for C# and PHP, import of users, accounts and tenants that end, and the setup of an organization in files. Ten migrations, which only add; what behaves differently is in the [upgrade guide](docs/deployment/upgrading.md#from-100-beta4).
+Still a beta, and examined by nobody outside the project.
+
 ### Security
 
 - **People who lost an application went on getting tokens for it** (1.0.0-beta.1 to beta.4). With *Only people with a role in it may sign in*, that was asked at the sign-in, but not when a refresh token was used, for up to 90 days, nor for a token that another client got for this application. Decisions by
-  `check` were not affected: they never looked at the token's age. The same holds for the second factor that an application asks for. Both are now asked for every new token.
+  `check` were not affected: they never looked at the token's age. The same holds for the second factor that an application asks for. Both are now asked for every new token. [GHSA-g2hq-hm2j-g6gp](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-g2hq-hm2j-g6gp).
 - **A registration could be prepared for somebody else** (1.0.0-beta.1 to beta.4), only where a tenant lets anybody register: with another person's address and a password of one's own. If that person clicked the link in the mail, the account existed, with a password that the stranger knew. Now the password has to be typed where the
-  link was opened ([ADR-045](docs/adr/045-how-accounts-arrive.md)).
-- **One identity provider could get the answer of another** (1.0.0-beta.4), only for applications with sign-in pages of their own, in an organization with several providers of which one is dishonest or taken over: it sent the browser on to another provider, and was handed the code that came back. With that it could sign in as the person. An answer is now passed on only if it came to the address of the provider that the sign-in began with.
-- The secret name of a sign-in on an application's own pages also worked on the hosted pages, if somebody got hold of it (1.0.0-beta.4). Now it works only for the application, as documented. A sign-in that has begun when the server is updated starts again.
-- **An imported password hash could demand any amount of memory and time** (1.0.0-beta.1 to beta.4). Only administrators can import. There are limits now.
-- **A code by SMS could stand in for a passkey or an authenticator app** (1.0.0-beta.1 to beta.4), only where a tenant allows SMS codes: whoever had the password and the phone number could ask for one. SMS is now only for accounts with nothing better, as the documentation said.
-- Codes by mail could be asked for by hand where the tenant does not offer them (1.0.0-beta.1 to beta.4).
-- **People's own change of an address counts when the link sent there is opened**, not before ([ADR-047](docs/adr/047-an-address-counts-when-proven.md)). Until 1.0.0-beta.4 the old address stopped working at once, and the answer told which addresses are taken.
-- Older recovery links end when an account is recovered or its password is changed.
-- **A sign-in that somebody else had begun went on after a new password**, after a recovery and after *end all sessions*, for up to 15 minutes (1.0.0-beta.1 to beta.4). It mattered where a second factor is required and the account had none yet: whoever knew the old password could still set up one of their own. Such sign-ins end now too.
-- **Old secrets of a client came back** (1.0.0-beta.1 to beta.4), if it changed to a key, a certificate or no secret at all and later to a secret again: also one that was given up because it had leaked. Secrets end with the change now, and a change back needs a new one.
-- What lets somebody act as a client, such as a key or a trusted platform, and another person's address or phone number can be changed in the console only by somebody who signed in within the last hour, as for a new secret or an invitation (1.0.0-beta.1 to beta.4). API tokens are not affected.
+  link was opened ([ADR-045](docs/adr/045-how-accounts-arrive.md)). [GHSA-9hg8-xfff-hqj8](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-9hg8-xfff-hqj8).
+- **One identity provider could get the answer of another** (1.0.0-beta.4), only for applications with sign-in pages of their own, in an organization with several providers of which one is dishonest or taken over: it sent the browser on to another provider, and was handed the code that came back. With that it could sign in as the person. An answer is now passed on only if it came to the address of the provider that the sign-in began with. [GHSA-mjcc-mxjc-8m92](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-mjcc-mxjc-8m92).
+- The secret name of a sign-in on an application's own pages also worked on the hosted pages, if somebody got hold of it (1.0.0-beta.4). Now it works only for the application, as documented. A sign-in that has begun when the server is updated starts again. [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
+- An imported password hash could demand any amount of memory and time (1.0.0-beta.1 to beta.4). Until now only the operator could bring one in, with a changed file for `wardreeve tenant import`. There are limits now, also for the new import of users.
+- **A code by SMS could stand in for a passkey or an authenticator app** (1.0.0-beta.1 to beta.4), only where a tenant allows SMS codes: whoever had the password and the phone number could ask for one. SMS is now only for accounts with nothing better, as the documentation said. [GHSA-69pf-39ff-4fpj](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-69pf-39ff-4fpj).
+- Codes by mail could be asked for by hand where the tenant does not offer them (1.0.0-beta.1 to beta.4). [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
+- **People's own change of an address counts when the link sent there is opened**, not before ([ADR-047](docs/adr/047-an-address-counts-when-proven.md)). Until 1.0.0-beta.4 the old address stopped working at once, and the answer told which addresses are taken. [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
+- Older recovery links end when an account is recovered or its password is changed. [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
+- **A sign-in that somebody else had begun went on after a new password**, after a recovery and after *end all sessions*, for up to 15 minutes (1.0.0-beta.1 to beta.4). It mattered where a second factor is required and the account had none yet: whoever knew the old password could still set up one of their own. Such sign-ins end now too. [GHSA-c5g9-3cvc-3p55](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-c5g9-3cvc-3p55).
+- **Old secrets of a client came back** (1.0.0-beta.1 to beta.4), if it changed to a key, a certificate or no secret at all and later to a secret again: also one that was given up because it had leaked. Secrets end with the change now, and a change back needs a new one. [GHSA-fw5g-r49f-9ccm](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-fw5g-r49f-9ccm).
+- What lets somebody act as a client, such as a key or a trusted platform, and another person's address or phone number can be changed in the console only by somebody who signed in within the last hour, as for a new secret or an invitation (1.0.0-beta.1 to beta.4). API tokens are not affected. [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
 - An address with a wide @ and the like is refused.
-- **A standby of PostgreSQL is never asked** (1.0.0-beta.1 to beta.4). An address that led to one by mistake, such as a proxy's for reading, made `check` answer with what the standby knew, which can be behind: access that had been taken away was still permitted. Of several addresses the primary is now found without `target_session_attrs`.
-- Two changes of the same object at the same moment could lose one that had been answered with 200, also one that took something away (1.0.0-beta.1 to beta.4). They wait for each other now.
-- **Whoever hung up at the right moment kept the keys of an outside client or provider from being read** (1.0.0-beta.1 to beta.4), for everybody and 30 seconds each time. The Go library had the same for the server's keys.
-- The Go and Python libraries accepted the server's known keys for longer than an hour while it was away. After an hour they refuse now, as they always said.
-- After signing out nobody is sent to an application that was switched off (1.0.0-beta.1 to beta.4). Its address may belong to somebody else by now.
-- Marking somebody's phone number as confirmed needs control over that person, as it does for their address.
+- **A standby of PostgreSQL is never asked** (1.0.0-beta.1 to beta.4). An address that led to one by mistake, such as a proxy's for reading, made `check` answer with what the standby knew, which can be behind: access that had been taken away was still permitted. Of several addresses the primary is now found without `target_session_attrs`. [GHSA-rv8v-p38x-5hqw](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-rv8v-p38x-5hqw).
+- Two changes of the same object at the same moment could lose one that had been answered with 200, also one that took something away (1.0.0-beta.1 to beta.4). They wait for each other now. [GHSA-f38x-23xh-5q8j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-f38x-23xh-5q8j).
+- **Whoever hung up at the right moment kept the keys of an outside client or provider from being read** (1.0.0-beta.1 to beta.4), for everybody and 30 seconds each time. The Go library had the same for the server's keys. [GHSA-54vj-2jrw-j99h](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-54vj-2jrw-j99h).
+- The Go and Python libraries accepted the server's known keys for longer than an hour while it was away. After an hour they refuse now, as they always said. [GHSA-q97m-rxm9-g52r](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-q97m-rxm9-g52r).
+- After signing out nobody is sent to an application that was switched off (1.0.0-beta.1 to beta.4). Its address may belong to somebody else by now. [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
+- Marking somebody's phone number as confirmed needs control over that person, as it does for their address. [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
 
 ### Added
 
@@ -59,7 +65,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Assistants and other programs that nobody registers** can use an API that lets them ([guide](docs/integrations/mcp.md), [ADR-043](docs/adr/043-clients-that-nobody-registers.md)), as MCP expects: they describe themselves at an address on the web (`published_clients` of an application). Built on a draft, off by default.
 - Client libraries: `describe` makes what an API says about where to sign in (RFC 9728), and the middleware names it.
 - **Attributes of people in tokens** under names of your choice (`claims` and `claims_in_access_token` of a client).
-
 - **Accounts can end by themselves** ([ADR-042](docs/adr/042-ends-of-accounts-and-tenants.md)): a moment after which nothing of an account works (`valid_until`, `wardreeve user until`), and a rule that suspends unused accounts a week after a warning (`lifecycle.suspend_inactive_days`).
 - **Tenants can be deleted**: suspended at once, erased after a time, with a way back until then (`wardreeve tenant delete` and `keep`, `PUT` and `DELETE /api/v1/tenants/{id}/deletion`, *Settings*, *Tenants*).
 - **People can download what is stored about them** (`GET /api/v1/me/export`) and, if the tenant allows it, delete their account (`DELETE /api/v1/me`, `lifecycle.self_delete`).
@@ -80,9 +85,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- An LDAP directory that answers slowly held up the regular work of all organizations while its accounts were compared: the end of sessions and accounts, seals, new keys (1.0.0-beta.1 to beta.4).
+- A decision in an access review that was made while somebody else closed the review was stored and not carried out (1.0.0-beta.1 to beta.4). [GHSA-76fg-8x2x-353j](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-76fg-8x2x-353j).
+- An LDAP directory that answers slowly held up the regular work of all organizations while its accounts were compared: the end of sessions and accounts, seals, new keys (1.0.0-beta.1 to beta.4). [GHSA-q898-fv79-94px](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-q898-fv79-94px).
 - **One webhook that never answered delayed the mails of everybody** (1.0.0-beta.1 to beta.4), of other organizations too: codes and links went out when twenty of its messages had been tried, up to three minutes later. Each receiver now waits
-  only for itself, and of the mails that wait, the newest goes first, so that a code does not queue behind a thousand invitations.
+  only for itself, and of the mails that wait, the newest goes first, so that a code does not queue behind a thousand invitations. [GHSA-q898-fv79-94px](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-q898-fv79-94px).
 - **The overview was slow in large tenants, and with 90 days failed**: with 3 million audit events and a million decisions it took up to 7 seconds, and 90 days more than the 30 seconds that a request may take. Now 1.8 and
   4 seconds. What one person did, or what happened to them, is found in the audit log in some milliseconds, however long it is. The upgrade builds two indexes for that, about 5 seconds for each million events.
 - **Old decisions, tokens and messages were deleted all at once**, which PostgreSQL stopped after 30 seconds when there were some millions: then nothing was deleted, and there were more an hour later. They are deleted in pieces now, and trouble with one table does not keep the others. A tenant with a table that takes longer than 30 seconds to read can be exported.
@@ -92,7 +98,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The Go library opened a new connection for nearly every question when more than two were asked at once, which cost time and in the end every port of the machine. It keeps them now, also with an `http.Client` of your own that has no `Transport`.
 - After PostgreSQL had restarted, a server with more than four connections waiting for work answered the first requests with 503, although the database was back (1.0.0-beta.1 to beta.4).
 - Two people of the same name, or one person with two windows, who came from an identity provider for the first time at the same moment: only one got in, the other saw an error.
-- **One person whom a directory no longer knows could keep all others here** (1.0.0-beta.1 to beta.4): if the last owner had left the LDAP directory, or anything else went wrong with one account, people who had left too were not suspended. Each is now treated for themselves.
+- **One person whom a directory no longer knows could keep all others here** (1.0.0-beta.1 to beta.4): if the last owner had left the LDAP directory, or anything else went wrong with one account, people who had left too were not suspended. Each is now treated for themselves. [GHSA-5w6w-4vxp-xg7q](https://github.com/bloopdex/wardreeve/security/advisories/GHSA-5w6w-4vxp-xg7q).
 - The last owner, whom a group of an identity provider makes owner, could not sign in any more once the provider left that group out. Now they come in and keep it, and the event `identity.groups_refused` says so.
 - A query parameter that is given twice is refused with 400. Until now the first one counted.
 - A member of a group that is neither a user nor a group is refused with 400, not 503.
@@ -267,7 +273,8 @@ by anybody outside the project**: use it to evaluate, not for other people's acc
 - **The console** for administrators, policy authors and people themselves.
 - **Libraries** for Go, TypeScript, Python and Java, and an OpenAPI 3.1 description of the interface.
 
-[Unreleased]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.4...HEAD
+[Unreleased]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.5...HEAD
+[1.0.0-beta.5]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.4...v1.0.0-beta.5
 [1.0.0-beta.4]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.3...v1.0.0-beta.4
 [1.0.0-beta.3]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.2...v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/bloopdex/wardreeve/compare/v1.0.0-beta.1...v1.0.0-beta.2

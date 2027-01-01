@@ -1,7 +1,7 @@
 {
   "name": "bloopdex/wardreeve-client",
   "description": "Client for Wardreeve: tokens, decisions, relationships and sign-in, with middleware for Laravel and a token handler and voter for Symfony.",
-  "version": "1.0.0-beta.4",
+  "version": "1.0.0-beta.5",
   "type": "library",
   "license": "Apache-2.0",
   "keywords": ["authorization", "authentication", "openid-connect", "oauth", "laravel", "symfony", "wardreeve"],

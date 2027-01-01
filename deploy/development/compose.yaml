@@ -30,7 +30,7 @@ services:
     network_mode: none
 
   setup:
-    image: ${WARDREEVE_IMAGE:-ghcr.io/bloopdex/wardreeve:1.0.0-beta.4}
+    image: ${WARDREEVE_IMAGE:-ghcr.io/bloopdex/wardreeve:1.0.0-beta.5}
     build: ../.. # when the image cannot be fetched
     command: [setup, --owner, "${WARDREEVE_OWNER:-admin}", --tenant, acme, --name, Acme]
     depends_on:
@@ -47,7 +47,7 @@ services:
     networks: [data]
 
   wardreeve:
-    image: ${WARDREEVE_IMAGE:-ghcr.io/bloopdex/wardreeve:1.0.0-beta.4}
+    image: ${WARDREEVE_IMAGE:-ghcr.io/bloopdex/wardreeve:1.0.0-beta.5}
     depends_on:
       setup: { condition: service_completed_successfully }
     environment: *settings

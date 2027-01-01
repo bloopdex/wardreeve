@@ -3,7 +3,7 @@
 Sign people in and ask who may do what, with [Wardreeve](https://github.com/bloopdex/wardreeve). Beta, for evaluation: nobody outside the project has examined it.
 
 ```sh
-pip install wardreeve-client==1.0.0b4      # with FastAPI: "wardreeve-client[fastapi]==1.0.0b4"
+pip install wardreeve-client==1.0.0b5      # with FastAPI: "wardreeve-client[fastapi]==1.0.0b5"
 ```
 
 ```python

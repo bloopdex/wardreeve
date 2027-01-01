@@ -1,6 +1,6 @@
 # Completion assessment
 
-Where Wardreeve stands after the search for what is missing, as of 2026-12-31, on the branch `product-completion`. **Not merged, not released:** 1.0.0-beta.4 is still the published version.
+Where Wardreeve stands after the search for what is missing, as of 2026-12-31, on the branch `product-completion`. Since then it was merged and, on 2027-01-01, released with 1.0.0-beta.5; what follows is as it was written before.
 
 **Verdict.** Against its [requirements](../requirements.md#state) and the [matrix](MASTER-CAPABILITY-MATRIX.md) it is complete: nothing of high weight is missing, and what is missing of medium weight waits for the owner, a device, an account or a machine. It stays a
 **beta for evaluation**, since nobody outside has examined it and it has not run anywhere for real. That cannot be made up for by writing code.
