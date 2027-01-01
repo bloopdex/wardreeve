@@ -83,233 +83,292 @@ type person struct {
 	Created   time.Time
 }
 
+// analysis is what the rules below look at, and what they found.
+type analysis struct {
+	s  *Service
+	tx *db.Tx
+	*usageMap
+	days  int
+	stale time.Time
+	who   map[string]person
+	names map[string]string     // of groups
+	held  []authz.Tuple         // role assignments that count
+	known map[string]*authz.Set // the active policies of each application; nil if it has none
+	out   []Finding
+}
+
 // Analyze looks for access that is unused, doubled, contradictory or easy to widen.
 func (s *Service) Analyze(ctx context.Context, tx *db.Tx, staleDays int) ([]Finding, error) {
 	if staleDays <= 0 {
 		staleDays = 90
 	}
-	stale := time.Now().Add(-time.Duration(staleDays) * 24 * time.Hour)
-	out := []Finding{}
 	u, err := usage(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	people, err := db.All[person](ctx, tx, `SELECT id::text, username, kind, `+db.Status+` AS status, last_login_at AS last_login, created_at AS created FROM users WHERE tenant_id = $1`, tx.Tenant)
-	if err != nil {
-		return nil, err
-	}
-	who := map[string]person{}
-	for _, p := range people {
-		who[p.ID] = p
-	}
-	groups, err := db.All[struct{ ID, Name string }](ctx, tx, `SELECT id::text, name FROM groups WHERE tenant_id = $1`, tx.Tenant)
-	if err != nil {
-		return nil, err
-	}
-	names := map[string]string{}
-	for _, g := range groups {
-		names[g.ID] = g.Name
-	}
-	all, err := authz.Find(ctx, tx, authz.Filter{Relation: "role.*", Limit: 100000})
-	if err != nil {
-		return nil, err
-	}
-	if len(all) == 100000 {
-		out = append(out, Finding{Kind: "incomplete", Level: "warning", Detail: "More than 100000 role assignments: this analysis looked at a part of them."})
-	}
-	all = slices.DeleteFunc(all, func(t authz.Tuple) bool { return t.ExpiresAt != nil && t.ExpiresAt.Before(time.Now()) })
-
-	// What each person holds, with the way it came.
-	type holding struct {
-		t   authz.Tuple
-		via string // empty: directly
-	}
-	has := map[string][]holding{}
-	for _, t := range all {
-		if t.Subject.Type == "user" {
-			has[t.Subject.ID] = append(has[t.Subject.ID], holding{t, ""})
-			continue
-		}
-		ms, ok := u.members[t.Subject.ID]
-		if !ok {
-			if ms, err = s.members(ctx, tx, t.Subject); err != nil {
-				return nil, err
-			}
-			u.members[t.Subject.ID] = ms
-		}
-		if len(ms) == 0 {
-			out = append(out, Finding{"empty_group", "info", t.Subject.String(), names[t.Subject.ID], fmt.Sprintf("The group holds %s on %s but has no members.", t.Relation[5:], t.Object), &t})
-		}
-		for _, m := range ms {
-			has[m] = append(has[m], holding{t, names[t.Subject.ID]})
-		}
-	}
-	for id, hs := range has {
-		p, ok := who[id]
-		if !ok {
-			continue
-		}
-		sub := "user:" + id
-		for _, h := range hs {
-			role := h.t.Relation[5:]
-			if h.via == "" {
-				if p.Status == "suspended" {
-					out = append(out, Finding{"suspended_with_access", "info", sub, p.Username, fmt.Sprintf("Suspended, but still holds %s on %s. It would count again when the account is reactivated.", role, h.t.Object), &h.t})
-				}
-				for _, o := range hs {
-					wider := o.t.Object == h.t.Object || o.t.Object.Type == "tenant"
-					if o.t.String() != h.t.String() && wider && (o.t.ExpiresAt == nil) && contains(u.roles[o.t.Relation[5:]].Effective, u.roles[role].Effective) &&
-						(o.via != "" || !contains(u.roles[role].Effective, u.roles[o.t.Relation[5:]].Effective) || o.t.Object != h.t.Object || o.t.Relation < h.t.Relation) {
-						from := "directly"
-						if o.via != "" {
-							from = "through " + o.via
-						}
-						out = append(out, Finding{"redundant", "info", sub, p.Username, fmt.Sprintf("%s on %s adds nothing: %s on %s, held %s, already includes it.", role, h.t.Object, o.t.Relation[5:], o.t.Object, from), &h.t})
-						break
-					}
-				}
-				if last := u.of(h.t); p.Created.Before(stale) && (last == nil || last.Before(stale)) {
-					when := "never"
-					if last != nil {
-						when = "last on " + last.Format("2006-01-02")
-					}
-					out = append(out, Finding{"unused", "warning", sub, p.Username, fmt.Sprintf("%s on %s was not used in the last %d days (%s).", role, h.t.Object, staleDays, when), &h.t})
-				} else if last != nil && role != authz.OwnerRole {
-					if used, total := u.share(id, role); total >= 5 && used*5 <= total {
-						out = append(out, Finding{"overprivileged", "info", sub, p.Username, fmt.Sprintf("Uses %d of the %d permissions of %s on %s. A smaller role may do.", used, total, role, h.t.Object), &h.t})
-					}
-				}
-			}
-			if h.via != "" && slices.Contains(u.roles[role].Effective, "*:*") {
-				out = append(out, Finding{"indirect_owner", "warning", sub, p.Username, "Holds full control of the tenant through the group " + h.via + ".", nil})
-			}
-		}
-		if p.Kind == "human" && p.Status == "active" && p.Created.Before(stale) && (p.LastLogin == nil || p.LastLogin.Before(stale)) {
-			out = append(out, Finding{"dormant", "warning", sub, p.Username, fmt.Sprintf("Has roles but did not sign in for %d days.", staleDays), nil})
-		}
-	}
-
-	// Ways to more access without another person.
-	for _, r := range u.roles {
-		if r.Settings.Requestable && r.Settings.Approvals == 0 {
-			level := "info"
-			if authz.Administrative(r.Effective) {
-				level = "critical"
-			}
-			out = append(out, Finding{"self_service_role", level, "role:" + r.Name, r.Name, fmt.Sprintf("Anyone can take this role for up to %d minutes without an approval.", r.Settings.MaxMinutes), nil})
-		}
-	}
-	managers, err := authz.Find(ctx, tx, authz.Filter{Relation: "manager", Limit: 100000})
-	if err != nil {
-		return nil, err
-	}
-	// Who is in a group is also in those around it, so its managers decide about what they hold.
-	around, err := db.All[struct{ Inner, Outer string }](ctx, tx, `WITH RECURSIVE up(inner_id, outer_id) AS (
-		SELECT object_id, object_id FROM tuples WHERE tenant_id = $1 AND object_type = 'group' AND relation = 'manager'
-		UNION SELECT up.inner_id, x.object_id FROM up JOIN tuples x ON x.tenant_id = $1 AND x.subject_type = 'group' AND x.subject_id = up.outer_id AND x.object_type = 'group' AND (x.expires_at IS NULL OR x.expires_at > now()))
-		SELECT inner_id AS inner, outer_id AS outer FROM up`, tx.Tenant)
-	if err != nil {
-		return nil, err
-	}
-	up := map[string][]string{}
-	for _, a := range around {
-		up[a.Inner] = append(up[a.Inner], a.Outer)
-	}
-	for _, m := range managers {
-		if m.Object.Type != "group" || m.Subject.Type != "user" || m.ExpiresAt != nil && m.ExpiresAt.Before(time.Now()) {
-			continue
-		}
-		for _, t := range all {
-			if t.Subject.Type == "group" && slices.Contains(up[m.Object.ID], t.Subject.ID) && authz.Administrative(u.roles[t.Relation[5:]].Effective) {
-				out = append(out, Finding{"escalation_path", "warning", m.Subject.String(), who[m.Subject.ID].Username, fmt.Sprintf("Manages the group %s, which holds %s on %s, and so decides who gets it.", names[m.Object.ID], t.Relation[5:], t.Object), nil})
-			}
-		}
-	}
-
-	// Rules that someone breaks, and grants that a denial cancels.
-	conflicts, err := s.Authz.Conflicts(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	for _, c := range conflicts {
-		id := strings.TrimPrefix(c.User, "user:")
-		out = append(out, Finding{"separation_of_duties", "critical", c.User, who[id].Username, "Holds too many roles of the rule " + c.Rule + ".", nil})
-	}
-	denied, err := db.All[struct{ Relation, Object, Subject, Name string }](ctx, tx, `SELECT g.relation, g.object_type || ':' || g.object_id AS object, g.subject_type || ':' || g.subject_id AS subject, coalesce(u.username, '') AS name
-		FROM tuples d JOIN tuples g ON g.tenant_id = d.tenant_id AND g.object_type = d.object_type AND g.object_id = d.object_id AND g.subject_type = d.subject_type AND g.subject_id = d.subject_id AND g.subject_rel = d.subject_rel
-		LEFT JOIN users u ON u.tenant_id = g.tenant_id AND u.id::text = g.subject_id AND g.subject_type = 'user'
-		WHERE d.tenant_id = $1 AND d.relation = 'denied' AND g.relation <> 'denied' AND g.relation <> 'parent' LIMIT 1000`, tx.Tenant)
-	if err != nil {
-		return nil, err
-	}
-	for _, d := range denied {
-		out = append(out, Finding{"contradiction", "info", d.Subject, d.Name, fmt.Sprintf("Is %s of %s and also denied there. The denial wins.", d.Relation, d.Object), nil})
-	}
-	// What a newer model would not accept any more. It stays stored, so that one can go back.
-	apps, err := authz.Apps(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	known := map[string]*authz.Set{}
-	for _, a := range apps {
-		set, err := s.Authz.Active(ctx, tx, a)
-		if err != nil {
+	a := &analysis{s: s, tx: tx, usageMap: u, days: staleDays, stale: time.Now().Add(-time.Duration(staleDays) * 24 * time.Hour), who: map[string]person{}, names: map[string]string{}, known: map[string]*authz.Set{}, out: []Finding{}}
+	for _, step := range []func(context.Context) error{a.load, a.holders, a.selfService, a.managers, a.conflicts, a.contradictions, a.models, a.programs, a.waiting} {
+		if err := step(ctx); err != nil {
 			return nil, err
-		}
-		if known[a.Slug] = set; set == nil {
-			continue
-		}
-		n, some, err := s.Authz.Misfits(ctx, tx, set)
-		if err != nil {
-			return nil, err
-		}
-		if n > 0 {
-			out = append(out, Finding{"outdated_relationships", "warning", "application:" + a.ID.String(), a.Name, fmt.Sprintf("%d relationships do not fit the model of today, such as %s. They still count wherever the model knows the relation.", n, some[0]), nil})
-		}
-	}
-	// Programs: what nobody uses can be stolen all the same. Until the use is recorded for long enough, nothing is said.
-	type program struct {
-		ID, Name, App string
-		Used          time.Time
-		Secret        *time.Time // the oldest one that never ends
-	}
-	programs, err := db.All[program](ctx, tx, `SELECT c.id, coalesce(c.settings->>'client_name', '') AS name, a.name AS app, greatest(c.created_at, c.last_used_at, (SELECT at FROM schema_migrations WHERE version = 19)) AS used,
-		(SELECT min((s->>'created_at')::timestamptz) FROM jsonb_array_elements(c.secrets) s WHERE s->>'expires_at' IS NULL) AS secret
-		FROM clients c JOIN applications a ON a.tenant_id = c.tenant_id AND a.id = c.app_id WHERE c.tenant_id = $1 AND c.enabled AND c.id !~ '^https?://' ORDER BY c.id`, tx.Tenant)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range programs {
-		if p.Used.Before(stale) {
-			out = append(out, Finding{"unused_client", "warning", "client:" + p.ID, p.Name, fmt.Sprintf("The client of %s was not used in the last %d days.", p.App, staleDays), nil})
-		} else if p.Secret != nil && p.Secret.Before(time.Now().AddDate(-1, 0, 0)) {
-			out = append(out, Finding{"old_secret", "info", "client:" + p.ID, p.Name, fmt.Sprintf("The client of %s has a secret from %s that never ends.", p.App, p.Secret.Format("2006-01-02")), nil})
-		}
-	}
-	// A permission waits for what it names: an application that is made later with the same key would meet it.
-	for _, r := range u.roles {
-		for _, p := range r.Permissions {
-			typ, act, _ := strings.Cut(p, ":")
-			slug, kind, ok := strings.Cut(typ, ".")
-			if set, there := known[slug]; ok && !there {
-				out = append(out, Finding{"waiting_permission", "warning", "role:" + r.Name, r.Name, fmt.Sprintf("Contains %s, but there is no application “%s”. Whoever holds the role would have this in an application that gets the key later.", p, slug), nil})
-			} else if ok && set != nil && kind != "*" {
-				t, there := set.Model.Types[kind]
-				if _, has := t.Actions[act]; there && (has || act == "*") {
-					continue
-				}
-				out = append(out, Finding{"waiting_permission", "info", "role:" + r.Name, r.Name, fmt.Sprintf("Contains %s, which the active version of the application does not know.", p), nil})
-			}
 		}
 	}
 	order := map[string]int{"critical": 0, "warning": 1, "info": 2}
-	slices.SortFunc(out, func(a, b Finding) int {
+	slices.SortFunc(a.out, func(a, b Finding) int {
 		if order[a.Level] != order[b.Level] {
 			return order[a.Level] - order[b.Level]
 		}
 		return strings.Compare(a.Kind+a.Subject+a.Detail, b.Kind+b.Subject+b.Detail)
 	})
-	return out, nil
+	return a.out, nil
+}
+
+// load reads who there is and which roles are assigned.
+func (a *analysis) load(ctx context.Context) error {
+	people, err := db.All[person](ctx, a.tx, `SELECT id::text, username, kind, `+db.Status+` AS status, last_login_at AS last_login, created_at AS created FROM users WHERE tenant_id = $1`, a.tx.Tenant)
+	if err != nil {
+		return err
+	}
+	for _, p := range people {
+		a.who[p.ID] = p
+	}
+	groups, err := db.All[struct{ ID, Name string }](ctx, a.tx, `SELECT id::text, name FROM groups WHERE tenant_id = $1`, a.tx.Tenant)
+	if err != nil {
+		return err
+	}
+	for _, g := range groups {
+		a.names[g.ID] = g.Name
+	}
+	all, err := authz.Find(ctx, a.tx, authz.Filter{Relation: "role.*", Limit: 100000})
+	if err != nil {
+		return err
+	}
+	if len(all) == 100000 {
+		a.out = append(a.out, Finding{Kind: "incomplete", Level: "warning", Detail: "More than 100000 role assignments: this analysis looked at a part of them."})
+	}
+	a.held = slices.DeleteFunc(all, func(t authz.Tuple) bool { return t.ExpiresAt != nil && t.ExpiresAt.Before(time.Now()) })
+	return nil
+}
+
+// holding is a role that somebody has, with the way it came.
+type holding struct {
+	t   authz.Tuple
+	via string // the group; empty: directly
+}
+
+// holders looks at the roles that each person holds, directly and through groups.
+func (a *analysis) holders(ctx context.Context) error {
+	has := map[string][]holding{}
+	for _, t := range a.held {
+		if t.Subject.Type == "user" {
+			has[t.Subject.ID] = append(has[t.Subject.ID], holding{t, ""})
+			continue
+		}
+		ms, ok := a.members[t.Subject.ID]
+		if !ok {
+			var err error
+			if ms, err = a.s.members(ctx, a.tx, t.Subject); err != nil {
+				return err
+			}
+			a.members[t.Subject.ID] = ms
+		}
+		if len(ms) == 0 {
+			a.out = append(a.out, Finding{"empty_group", "info", t.Subject.String(), a.names[t.Subject.ID], fmt.Sprintf("The group holds %s on %s but has no members.", t.Relation[5:], t.Object), &t})
+		}
+		for _, m := range ms {
+			has[m] = append(has[m], holding{t, a.names[t.Subject.ID]})
+		}
+	}
+	for id, hs := range has {
+		p, ok := a.who[id]
+		if !ok {
+			continue
+		}
+		sub := "user:" + id
+		for _, h := range hs {
+			if h.via == "" {
+				a.direct(p, h.t, hs)
+			} else if slices.Contains(a.roles[h.t.Relation[5:]].Effective, "*:*") {
+				a.out = append(a.out, Finding{"indirect_owner", "warning", sub, p.Username, "Holds full control of the tenant through the group " + h.via + ".", nil})
+			}
+		}
+		if p.Kind == "human" && p.Status == "active" && p.Created.Before(a.stale) && (p.LastLogin == nil || p.LastLogin.Before(a.stale)) {
+			a.out = append(a.out, Finding{"dormant", "warning", sub, p.Username, fmt.Sprintf("Has roles but did not sign in for %d days.", a.days), nil})
+		}
+	}
+	return nil
+}
+
+// direct looks at one role that a person was given by name, among all that they have.
+func (a *analysis) direct(p person, t authz.Tuple, all []holding) {
+	sub, role := "user:"+p.ID, t.Relation[5:]
+	if p.Status == "suspended" {
+		a.out = append(a.out, Finding{"suspended_with_access", "info", sub, p.Username, fmt.Sprintf("Suspended, but still holds %s on %s. It would count again when the account is reactivated.", role, t.Object), &t})
+	}
+	for _, o := range all {
+		wider := o.t.Object == t.Object || o.t.Object.Type == "tenant"
+		if o.t.String() != t.String() && wider && (o.t.ExpiresAt == nil) && contains(a.roles[o.t.Relation[5:]].Effective, a.roles[role].Effective) &&
+			(o.via != "" || !contains(a.roles[role].Effective, a.roles[o.t.Relation[5:]].Effective) || o.t.Object != t.Object || o.t.Relation < t.Relation) {
+			from := "directly"
+			if o.via != "" {
+				from = "through " + o.via
+			}
+			a.out = append(a.out, Finding{"redundant", "info", sub, p.Username, fmt.Sprintf("%s on %s adds nothing: %s on %s, held %s, already includes it.", role, t.Object, o.t.Relation[5:], o.t.Object, from), &t})
+			break
+		}
+	}
+	if last := a.of(t); p.Created.Before(a.stale) && (last == nil || last.Before(a.stale)) {
+		when := "never"
+		if last != nil {
+			when = "last on " + last.Format("2006-01-02")
+		}
+		a.out = append(a.out, Finding{"unused", "warning", sub, p.Username, fmt.Sprintf("%s on %s was not used in the last %d days (%s).", role, t.Object, a.days, when), &t})
+	} else if last != nil && role != authz.OwnerRole {
+		if used, total := a.share(p.ID, role); total >= 5 && used*5 <= total {
+			a.out = append(a.out, Finding{"overprivileged", "info", sub, p.Username, fmt.Sprintf("Uses %d of the %d permissions of %s on %s. A smaller role may do.", used, total, role, t.Object), &t})
+		}
+	}
+}
+
+// selfService finds ways to more access without another person.
+func (a *analysis) selfService(ctx context.Context) error {
+	for _, r := range a.roles {
+		if r.Settings.Requestable && r.Settings.Approvals == 0 {
+			level := "info"
+			if authz.Administrative(r.Effective) {
+				level = "critical"
+			}
+			a.out = append(a.out, Finding{"self_service_role", level, "role:" + r.Name, r.Name, fmt.Sprintf("Anyone can take this role for up to %d minutes without an approval.", r.Settings.MaxMinutes), nil})
+		}
+	}
+	return nil
+}
+
+// managers finds those who decide about a group that holds more than they do.
+func (a *analysis) managers(ctx context.Context) error {
+	managers, err := authz.Find(ctx, a.tx, authz.Filter{Relation: "manager", Limit: 100000})
+	if err != nil {
+		return err
+	}
+	// Who is in a group is also in those around it, so its managers decide about what they hold.
+	around, err := db.All[struct{ Inner, Outer string }](ctx, a.tx, `WITH RECURSIVE up(inner_id, outer_id) AS (
+		SELECT object_id, object_id FROM tuples WHERE tenant_id = $1 AND object_type = 'group' AND relation = 'manager'
+		UNION SELECT up.inner_id, x.object_id FROM up JOIN tuples x ON x.tenant_id = $1 AND x.subject_type = 'group' AND x.subject_id = up.outer_id AND x.object_type = 'group' AND (x.expires_at IS NULL OR x.expires_at > now()))
+		SELECT inner_id AS inner, outer_id AS outer FROM up`, a.tx.Tenant)
+	if err != nil {
+		return err
+	}
+	up := map[string][]string{}
+	for _, g := range around {
+		up[g.Inner] = append(up[g.Inner], g.Outer)
+	}
+	for _, m := range managers {
+		if m.Object.Type != "group" || m.Subject.Type != "user" || m.ExpiresAt != nil && m.ExpiresAt.Before(time.Now()) {
+			continue
+		}
+		for _, t := range a.held {
+			if t.Subject.Type == "group" && slices.Contains(up[m.Object.ID], t.Subject.ID) && authz.Administrative(a.roles[t.Relation[5:]].Effective) {
+				a.out = append(a.out, Finding{"escalation_path", "warning", m.Subject.String(), a.who[m.Subject.ID].Username, fmt.Sprintf("Manages the group %s, which holds %s on %s, and so decides who gets it.", a.names[m.Object.ID], t.Relation[5:], t.Object), nil})
+			}
+		}
+	}
+	return nil
+}
+
+// conflicts finds who breaks a rule about roles that exclude each other.
+func (a *analysis) conflicts(ctx context.Context) error {
+	conflicts, err := a.s.Authz.Conflicts(ctx, a.tx)
+	if err != nil {
+		return err
+	}
+	for _, c := range conflicts {
+		id := strings.TrimPrefix(c.User, "user:")
+		a.out = append(a.out, Finding{"separation_of_duties", "critical", c.User, a.who[id].Username, "Holds too many roles of the rule " + c.Rule + ".", nil})
+	}
+	return nil
+}
+
+// contradictions finds grants that a denial cancels.
+func (a *analysis) contradictions(ctx context.Context) error {
+	denied, err := db.All[struct{ Relation, Object, Subject, Name string }](ctx, a.tx, `SELECT g.relation, g.object_type || ':' || g.object_id AS object, g.subject_type || ':' || g.subject_id AS subject, coalesce(u.username, '') AS name
+		FROM tuples d JOIN tuples g ON g.tenant_id = d.tenant_id AND g.object_type = d.object_type AND g.object_id = d.object_id AND g.subject_type = d.subject_type AND g.subject_id = d.subject_id AND g.subject_rel = d.subject_rel
+		LEFT JOIN users u ON u.tenant_id = g.tenant_id AND u.id::text = g.subject_id AND g.subject_type = 'user'
+		WHERE d.tenant_id = $1 AND d.relation = 'denied' AND g.relation <> 'denied' AND g.relation <> 'parent' LIMIT 1000`, a.tx.Tenant)
+	if err != nil {
+		return err
+	}
+	for _, d := range denied {
+		a.out = append(a.out, Finding{"contradiction", "info", d.Subject, d.Name, fmt.Sprintf("Is %s of %s and also denied there. The denial wins.", d.Relation, d.Object), nil})
+	}
+	return nil
+}
+
+// models finds what a newer model would not accept any more. It stays stored, so that one can go back.
+func (a *analysis) models(ctx context.Context) error {
+	apps, err := authz.Apps(ctx, a.tx)
+	if err != nil {
+		return err
+	}
+	for _, app := range apps {
+		set, err := a.s.Authz.Active(ctx, a.tx, app)
+		if err != nil {
+			return err
+		}
+		if a.known[app.Slug] = set; set == nil {
+			continue
+		}
+		n, some, err := a.s.Authz.Misfits(ctx, a.tx, set)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			a.out = append(a.out, Finding{"outdated_relationships", "warning", "application:" + app.ID.String(), app.Name, fmt.Sprintf("%d relationships do not fit the model of today, such as %s. They still count wherever the model knows the relation.", n, some[0]), nil})
+		}
+	}
+	return nil
+}
+
+// programs finds clients that nobody uses, which can be stolen all the same. Until the use is recorded for long enough, nothing is said.
+func (a *analysis) programs(ctx context.Context) error {
+	type program struct {
+		ID, Name, App string
+		Used          time.Time
+		Secret        *time.Time // the oldest one that never ends
+	}
+	programs, err := db.All[program](ctx, a.tx, `SELECT c.id, coalesce(c.settings->>'client_name', '') AS name, a.name AS app, greatest(c.created_at, c.last_used_at, (SELECT at FROM schema_migrations WHERE version = 19)) AS used,
+		(SELECT min((s->>'created_at')::timestamptz) FROM jsonb_array_elements(c.secrets) s WHERE s->>'expires_at' IS NULL) AS secret
+		FROM clients c JOIN applications a ON a.tenant_id = c.tenant_id AND a.id = c.app_id WHERE c.tenant_id = $1 AND c.enabled AND c.id !~ '^https?://' ORDER BY c.id`, a.tx.Tenant)
+	if err != nil {
+		return err
+	}
+	for _, p := range programs {
+		if p.Used.Before(a.stale) {
+			a.out = append(a.out, Finding{"unused_client", "warning", "client:" + p.ID, p.Name, fmt.Sprintf("The client of %s was not used in the last %d days.", p.App, a.days), nil})
+		} else if p.Secret != nil && p.Secret.Before(time.Now().AddDate(-1, 0, 0)) {
+			a.out = append(a.out, Finding{"old_secret", "info", "client:" + p.ID, p.Name, fmt.Sprintf("The client of %s has a secret from %s that never ends.", p.App, p.Secret.Format("2006-01-02")), nil})
+		}
+	}
+	return nil
+}
+
+// waiting finds permissions that wait for what they name: an application that is made later with the same key would meet it.
+// It comes after models, which knows the applications.
+func (a *analysis) waiting(ctx context.Context) error {
+	for _, r := range a.roles {
+		for _, p := range r.Permissions {
+			typ, act, _ := strings.Cut(p, ":")
+			slug, kind, ok := strings.Cut(typ, ".")
+			if set, there := a.known[slug]; ok && !there {
+				a.out = append(a.out, Finding{"waiting_permission", "warning", "role:" + r.Name, r.Name, fmt.Sprintf("Contains %s, but there is no application “%s”. Whoever holds the role would have this in an application that gets the key later.", p, slug), nil})
+			} else if ok && set != nil && kind != "*" {
+				t, there := set.Model.Types[kind]
+				if _, has := t.Actions[act]; there && (has || act == "*") {
+					continue
+				}
+				a.out = append(a.out, Finding{"waiting_permission", "info", "role:" + r.Name, r.Name, fmt.Sprintf("Contains %s, which the active version of the application does not know.", p), nil})
+			}
+		}
+	}
+	return nil
 }
 
 // share counts the permissions of a role that a user has used. Wildcards cannot be counted.

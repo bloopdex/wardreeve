@@ -267,8 +267,3 @@ func (s *Service) Maintain(ctx context.Context, tx *db.Tx) error {
 	_, err = tx.Exec(ctx, `DELETE FROM signing_keys WHERE tenant_id = $1 AND state IN ('retired','revoked') AND retired_at < now() - $2::interval`, tx.Tenant, KeepRetired)
 	return err
 }
-
-// Tenant-independent check that a public key's algorithm is one we accept from others.
-func AcceptedAlgs() []jose.SignatureAlgorithm {
-	return []jose.SignatureAlgorithm{jose.ES256, jose.ES384, jose.PS256, jose.RS256, jose.EdDSA}
-}

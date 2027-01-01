@@ -310,7 +310,7 @@ func (s *Server) Learn(ctx context.Context, site Site, id string) error {
 		return later()
 	}
 	return s.do(ctx, site, func(tx *db.Tx) error {
-		if wrong == errOther && known != nil {
+		if errors.Is(err, errOther) && known != nil {
 			if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at = now() WHERE tenant_id = $1 AND client_id = $2 AND revoked_at IS NULL`, tx.Tenant, id); err != nil {
 				return err
 			}

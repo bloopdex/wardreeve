@@ -217,72 +217,14 @@ func (s *Settings) check(net *safehttp.Client) error {
 	if slices.Contains(s.Grants, grantCode) && len(s.RedirectURIs) == 0 {
 		return invalid("the authorization code grant needs a redirect URI")
 	}
-	for _, u := range slices.Concat(s.RedirectURIs, s.PostLogoutURIs) {
-		if err := checkRedirect(u); err != nil {
-			return err
-		}
+	if err := s.checkAddresses(net); err != nil {
+		return err
 	}
-	for _, u := range []string{s.BackchannelURI, s.JWKSURI} {
-		if u != "" {
-			if err := net.CheckURL(u); err != nil {
-				return authz.Invalid{Msg: err.Error()}
-			}
-		}
+	if err := s.checkOwn(); err != nil {
+		return err
 	}
-	for _, u := range []string{s.LogoURI, s.FrontchannelURI, s.URI, s.LoginURI} {
-		if p, err := url.Parse(u); u != "" && (err != nil || p.Scheme != "https" && !loopback(p) || p.Host == "") {
-			return invalid("%q must be an https address", u)
-		}
-	}
-	own := slices.Contains(s.Scopes, ScopeLogin)
-	if own || slices.Contains(s.Scopes, ScopeManage) {
-		if s.Auth == "none" || !s.Trusted {
-			return invalid("the scopes login and account.manage are for the organization's own applications: they need trusted, and a client that can keep a secret")
-		}
-	} else if len(s.LoginOrigins) > 0 {
-		return invalid("login_origins needs the scope login or account.manage")
-	}
-	if own && (!slices.Contains(s.Grants, grantClient) || !slices.Contains(s.Grants, grantCode)) {
-		return invalid("the scope login needs the grant types client_credentials and authorization_code")
-	}
-	if s.LinkURI != "" {
-		if !own {
-			return invalid("link_uri needs the scope login")
-		}
-		if p, err := url.Parse(s.LinkURI); err != nil || p.Scheme != "https" && !loopback(p) || p.Host == "" || p.Fragment != "" || p.Query().Has("token") {
-			return invalid("%q must be an https address without a fragment", s.LinkURI)
-		}
-	}
-	for _, o := range s.LoginOrigins {
-		if p, err := url.Parse(o); err != nil || p.Scheme != "https" && !loopback(p) || p.Host == "" || o != p.Scheme+"://"+strings.ToLower(p.Host) {
-			return invalid("login_origins: %q is not an origin such as https://app.example.com", o)
-		}
-	}
-	switch s.Auth {
-	case "private_key_jwt":
-		if (s.JWKS == nil || len(s.JWKS.Keys) == 0) && s.JWKSURI == "" && len(s.Workloads) == 0 {
-			return invalid("private_key_jwt needs jwks, jwks_uri or workloads")
-		}
-	case "tls_client_auth":
-		if (s.TLSSubject == "") == (s.TLSSAN == "") {
-			return invalid("tls_client_auth needs either tls_client_auth_subject_dn or tls_client_auth_san")
-		}
-	case "self_signed_tls_client_auth":
-		if s.JWKS == nil || len(s.JWKS.Keys) == 0 {
-			return invalid("self_signed_tls_client_auth needs jwks with x5c certificates")
-		}
-	}
-	if s.JWKS != nil {
-		for _, k := range s.JWKS.Keys {
-			if !k.Valid() || !k.IsPublic() {
-				return invalid("jwks must hold public keys only")
-			}
-		}
-	}
-	for _, w := range s.Workloads {
-		if err := net.CheckURL(w.JWKSURI); err != nil || w.Audience == "" || w.Subject == "" || strings.Contains(w.Subject, "*") {
-			return invalid("a workload needs a jwks_uri, an audience and an exact subject")
-		}
+	if err := s.checkKeys(net); err != nil {
+		return err
 	}
 	if s.PKCEOptional && s.Auth == "none" {
 		return invalid("public clients always need PKCE")
@@ -318,6 +260,97 @@ func (s *Settings) check(net *safehttp.Client) error {
 		}
 	}
 	return nil
+}
+
+// checkAddresses looks at where people are sent and what the server calls.
+func (s *Settings) checkAddresses(net *safehttp.Client) error {
+	for _, u := range slices.Concat(s.RedirectURIs, s.PostLogoutURIs) {
+		if err := checkRedirect(u); err != nil {
+			return err
+		}
+	}
+	for _, u := range []string{s.BackchannelURI, s.JWKSURI} {
+		if u != "" {
+			if err := net.CheckURL(u); err != nil {
+				return authz.Invalid{Msg: err.Error()}
+			}
+		}
+	}
+	for _, u := range []string{s.LogoURI, s.FrontchannelURI, s.URI, s.LoginURI} {
+		if u != "" && secure(u) == nil {
+			return invalid("%q must be an https address", u)
+		}
+	}
+	return nil
+}
+
+// checkOwn looks at what only the organization's own applications may have: pages for signing in, and for the account.
+func (s *Settings) checkOwn() error {
+	own := slices.Contains(s.Scopes, ScopeLogin)
+	if own || slices.Contains(s.Scopes, ScopeManage) {
+		if s.Auth == "none" || !s.Trusted {
+			return invalid("the scopes login and account.manage are for the organization's own applications: they need trusted, and a client that can keep a secret")
+		}
+	} else if len(s.LoginOrigins) > 0 {
+		return invalid("login_origins needs the scope login or account.manage")
+	}
+	if own && (!slices.Contains(s.Grants, grantClient) || !slices.Contains(s.Grants, grantCode)) {
+		return invalid("the scope login needs the grant types client_credentials and authorization_code")
+	}
+	if s.LinkURI != "" {
+		if !own {
+			return invalid("link_uri needs the scope login")
+		}
+		if p := secure(s.LinkURI); p == nil || p.Fragment != "" || p.Query().Has("token") {
+			return invalid("%q must be an https address without a fragment", s.LinkURI)
+		}
+	}
+	for _, o := range s.LoginOrigins {
+		if p := secure(o); p == nil || o != p.Scheme+"://"+strings.ToLower(p.Host) {
+			return invalid("login_origins: %q is not an origin such as https://app.example.com", o)
+		}
+	}
+	return nil
+}
+
+// checkKeys looks at how the client proves who it is.
+func (s *Settings) checkKeys(net *safehttp.Client) error {
+	switch s.Auth {
+	case "private_key_jwt":
+		if (s.JWKS == nil || len(s.JWKS.Keys) == 0) && s.JWKSURI == "" && len(s.Workloads) == 0 {
+			return invalid("private_key_jwt needs jwks, jwks_uri or workloads")
+		}
+	case "tls_client_auth":
+		if (s.TLSSubject == "") == (s.TLSSAN == "") {
+			return invalid("tls_client_auth needs either tls_client_auth_subject_dn or tls_client_auth_san")
+		}
+	case "self_signed_tls_client_auth":
+		if s.JWKS == nil || len(s.JWKS.Keys) == 0 {
+			return invalid("self_signed_tls_client_auth needs jwks with x5c certificates")
+		}
+	}
+	if s.JWKS != nil {
+		for _, k := range s.JWKS.Keys {
+			if !k.Valid() || !k.IsPublic() {
+				return invalid("jwks must hold public keys only")
+			}
+		}
+	}
+	for _, w := range s.Workloads {
+		if err := net.CheckURL(w.JWKSURI); err != nil || w.Audience == "" || w.Subject == "" || strings.Contains(w.Subject, "*") {
+			return invalid("a workload needs a jwks_uri, an audience and an exact subject")
+		}
+	}
+	return nil
+}
+
+// secure reads an address with https, or http on the own machine. It returns nil for any other.
+func secure(s string) *url.URL {
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" && !loopback(u) || u.Host == "" {
+		return nil
+	}
+	return u
 }
 
 var claimRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_:/.-]{0,199}$`)

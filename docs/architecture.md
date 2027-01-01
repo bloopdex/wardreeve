@@ -158,5 +158,5 @@ The tenant `system` administers the platform: it can create, suspend and list te
 | Passkeys | `go-webauthn` | [022](adr/022-sign-in-methods-and-assurance.md) |
 | LDAP; SAML | `go-ldap`; `crewjam/saml` in its own program | [019](adr/019-saml-in-a-separate-program.md) |
 
-Fourteen direct dependencies, three of them only for tests. Licences are collected by
+Sixteen direct dependencies, three of them only for tests. Licences are collected by
 [`scripts/licenses.sh`](../scripts/licenses.sh) and shipped with every release.

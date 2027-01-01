@@ -1,7 +1,6 @@
 package authz
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -533,18 +532,6 @@ func (s *State) load(w want, now time.Time) *facts {
 	}
 	f.limits(len(f.member), len(seen))
 	return f
-}
-
-// Tuples returns every tuple, sorted.
-func (s *State) Tuples() []Tuple {
-	var out []Tuple
-	for _, m := range s.bySubj {
-		for _, t := range m {
-			out = append(out, t)
-		}
-	}
-	slices.SortFunc(out, func(a, b Tuple) int { return cmp.Compare(a.String(), b.String()) })
-	return out
 }
 
 func mustJSON(v any) []byte {

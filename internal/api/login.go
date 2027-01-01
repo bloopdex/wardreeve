@@ -247,14 +247,7 @@ func (s *Server) login() []Route {
 			var codes []string
 			switch in.Method {
 			case "password":
-				var st authn.Step
-				if err = c.OAuth.DB.InTenant(c, t, func(tx *db.Tx) (err error) { st, err = a.Next(c, tx, key); return err }); err != nil {
-					break
-				}
-				if in.Login = strings.TrimSpace(in.Login); st.Flow.Fixed {
-					in.Login = st.User.Username
-				}
-				err = a.Password(c, t, key, in.Login, in.Password)
+				err = a.Password(c, t, key, strings.TrimSpace(in.Login), in.Password)
 			case "passkey":
 				err = a.Passkey(c, t, key, at, in.Response)
 			case "totp", "recovery", "email", "sms":

@@ -140,16 +140,9 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 	if err != nil {
 		return nil, err
 	}
-	// Each request needs its principal's facts, and those of everyone in a delegation chain.
-	type part struct {
-		req   int
-		who   string
-		via   []string // delegation IDs, on the first part
-		first bool     // of one way to an answer; a request that relies on a delegation may have several
-	}
 	var parts []part
 	var ws []want
-	delegated := e.chains
+	delegated := chainsFunc(e.chains)
 	if opt.listing {
 		delegated = e.chainsOnce()
 	}
@@ -175,27 +168,13 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 			}
 			w.implicit = append(w.implicit, Ref{"application", apps[app].String()})
 		}
-		ways := []part{{req: i, who: r.Principal, first: true}}
-		if r.Capability != "" || r.OnBehalfOf != "" {
-			chains, _, err := delegated(ctx, tx, r, false)
-			if err != nil {
-				return nil, err
-			}
-			if len(chains) == 0 {
-				out[i] = out[i].with(Deny, ReasonDelegation, "no valid delegation covers this")
-				continue
-			}
-			ways = nil
-			for _, ds := range chains {
-				start := len(ways)
-				ways = append(ways, part{req: i, who: ds[len(ds)-1].Delegator.String(), first: true})
-				for _, d := range ds {
-					ways[start].via = append(ways[start].via, d.ID.String())
-					if d.Delegatee != nil {
-						ways = append(ways, part{req: i, who: d.Delegatee.String()})
-					}
-				}
-			}
+		ways, err := waysTo(ctx, tx, i, r, delegated)
+		if err != nil {
+			return nil, err
+		}
+		if len(ways) == 0 {
+			out[i] = out[i].with(Deny, ReasonDelegation, "no valid delegation covers this")
+			continue
 		}
 		for _, p := range ways {
 			w.principal = p.who
@@ -232,6 +211,36 @@ func (e *Engine) CheckTx(ctx context.Context, tx *db.Tx, reqs []Request, opt Opt
 		}
 	}
 	return out, nil
+}
+
+// part is somebody whose facts an answer needs: the principal, and everyone in a delegation chain.
+type part struct {
+	req   int
+	who   string
+	via   []string // delegation IDs, on the first part
+	first bool     // of one way to an answer; a request that relies on a delegation may have several
+}
+
+// chainsFunc finds the delegations that a request relies on: see chains.
+type chainsFunc func(ctx context.Context, tx *db.Tx, r Request, every bool) ([][]delegation, bool, error)
+
+// waysTo returns the ways to an answer for request i, one after another. There is none if it relies on a delegation that is not valid.
+func waysTo(ctx context.Context, tx *db.Tx, i int, r Request, delegated chainsFunc) (ways []part, err error) {
+	if r.Capability == "" && r.OnBehalfOf == "" {
+		return []part{{req: i, who: r.Principal, first: true}}, nil
+	}
+	chains, _, err := delegated(ctx, tx, r, false)
+	for _, ds := range chains {
+		start := len(ways)
+		ways = append(ways, part{req: i, who: ds[len(ds)-1].Delegator.String(), first: true})
+		for _, d := range ds {
+			ways[start].via = append(ways[start].via, d.ID.String())
+			if d.Delegatee != nil {
+				ways = append(ways, part{req: i, who: d.Delegatee.String()})
+			}
+		}
+	}
+	return ways, err
 }
 
 // checkParents looks at the containers that the application names. They are its own, or groups if its model puts any type
@@ -478,7 +487,7 @@ func (e *Engine) chains(ctx context.Context, tx *db.Tx, r Request, every bool) (
 
 // chainsOnce is chains for the many questions of a list, which differ in nothing but the object or the one who asks: it reads
 // the delegations of each only once.
-func (e *Engine) chainsOnce() func(context.Context, *db.Tx, Request, bool) ([][]delegation, bool, error) {
+func (e *Engine) chainsOnce() chainsFunc {
 	type known struct {
 		chains [][]delegation
 		all    bool

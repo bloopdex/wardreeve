@@ -76,6 +76,7 @@ The next version is not published. What is here is about approvals, what policie
 - What a device was allowed with a code is listed among the applications with access, where the person can end it (all versions to 1.0.0-beta.5).
 - When an address is changed through SCIM, the old one hears of it, as with every other change. Low severity.
 - An agent on a machine that slept answered the first questions from a copy older than `WARDREEVE_AGENT_MAX_AGE` allows (all versions to 1.0.0-beta.5). Low severity.
+- Whoever confirms that it is them with the password of a directory is asked for there by their own name, whatever the form says. Guesses at the password of somebody else counted for the wrong person. Low severity, all versions to 1.0.0-beta.5.
 
 ### Added
 

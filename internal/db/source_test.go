@@ -96,3 +96,43 @@ func TestEveryQueryNamesTheTenant(t *testing.T) {
 		t.Errorf("only %d uses of tables found", n)
 	}
 }
+
+// An error that says more on its way up is no longer the same value: who compares with == then takes “there is none” for a
+// fault of the database, or the other way round.
+func TestErrorsAreNotCompared(t *testing.T) {
+	name := regexp.MustCompile(`^Err[A-Z]|^err[A-Z]`)
+	n := 0
+	for _, root := range []string{"..", "../../cmd", "../../client"} {
+		filepath.WalkDir(root, func(path string, _ fs.DirEntry, _ error) error {
+			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			set := token.NewFileSet()
+			file, err := parser.ParseFile(set, path, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n++
+			ast.Inspect(file, func(node ast.Node) bool {
+				x, ok := node.(*ast.BinaryExpr)
+				if !ok || x.Op != token.EQL && x.Op != token.NEQ {
+					return true
+				}
+				for _, side := range []ast.Expr{x.X, x.Y} {
+					id, _ := side.(*ast.Ident)
+					if s, ok := side.(*ast.SelectorExpr); ok {
+						id = s.Sel
+					}
+					if id != nil && name.MatchString(id.Name) && id.Name != "ErrAbortHandler" { // what recover returns, which is no error
+						t.Errorf("%s: use errors.Is for %s", set.Position(x.Pos()), id.Name)
+					}
+				}
+				return true
+			})
+			return nil
+		})
+	}
+	if n < 100 {
+		t.Errorf("only %d files found", n)
+	}
+}
